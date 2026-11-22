@@ -176,6 +176,10 @@ namespace JEEditor::Editor
         func setupWoolyVSCodeConfig()
         {
             let engine_root = normalize(host_path());
+            // wooly.woolangPath / woortPath 指向的是动态库所在目录（二进制
+            // 目录），macOS .app 包里它与 host_path()（Contents/Resources）
+            // 不是同一个目录。
+            let engine_binary_root = ModulePrepare::engineBinaryRoot();
             
             do mkdir(workpath() / ".vscode");
             let settings_path = workpath() / ".vscode" / "settings.json";
@@ -208,8 +212,8 @@ namespace JEEditor::Editor
                     engine_root->to_string,
                     (workpath() / ".temp" / "vfs")->to_string,
                 ] as dynamic);
-            dat->set("wooly.woolangPath" as dynamic, engine_root->to_string as dynamic);
-            dat->set("wooly.woortPath" as dynamic, engine_root->to_string as dynamic);
+            dat->set("wooly.woolangPath" as dynamic, engine_binary_root->to_string as dynamic);
+            dat->set("wooly.woortPath" as dynamic, engine_binary_root->to_string as dynamic);
             
             match (dat->serialize)
             {

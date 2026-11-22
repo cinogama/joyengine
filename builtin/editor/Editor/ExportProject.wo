@@ -1540,9 +1540,10 @@ namespace JEEditor::Editor
             settings: Settings)
         {
             let engine_root = normalize(std::host_path());
+            let engine_binary_root = ModulePrepare::engineBinaryRoot();
             
-            // 1. 可执行文件：host_path 下与当前进程同名的文件。
-            let exe_src = engine_root / filename(normalize(std::cmdlines()[0]));
+            // 1. 可执行文件：引擎二进制目录下与当前进程同名的文件。
+            let exe_src = engine_binary_root / filename(normalize(std::cmdlines()[0]));
             let exe_dst_name = settings.m_project_name
                 + (os == Os::WINDOWS ? ".exe" | "");
             let exe_dst = export_path / exe_dst_name;
@@ -1567,7 +1568,7 @@ namespace JEEditor::Editor
                 
             for (let lib_name : libs)
             {
-                let lib_path = engine_root / lib_name;
+                let lib_path = engine_binary_root / lib_name;
                 if (!isfile(lib_path))
                 {
                     prepare->postMessage(F"未找到运行库，跳过：{lib_name}");

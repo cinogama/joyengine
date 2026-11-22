@@ -260,6 +260,29 @@ namespace JEEditor::Editor
                 ;
         }
         
+        // 引擎可执行文件与动态库所在目录（“二进制目录”）。开发构建中它与
+        // host_path() 相同；macOS .app 包里 host_path() 指向 Contents/Resources
+        // 数据目录，而可执行文件与动态库位于 Contents/MacOS，因此凡是要使用
+        // 二进制而不是数据（链接引擎核心库、复制导出运行库、给 Wooly 指定
+        // libwoo 目录）都必须使用这里的目录。
+        public func engineBinaryRoot()=> path_t
+        {
+            let exe_path = normalize(std::cmdlines()[0]);
+            
+            // 扁平布局（开发构建、Windows/Linux 发行包）：可执行文件就在
+            // 数据目录里，host_path() 即二进制目录。
+            let engine_root = normalize(std::host_path());
+            if (isfile(engine_root / filename(exe_path)))
+                return engine_root;
+                
+            // .app 布局：argv[0] 由 LaunchServices 以绝对路径传入，指向
+            // Contents/MacOS 下的可执行文件。
+            if (isfile(exe_path))
+                return parent(exe_path);
+                
+            return engine_root;
+        }
+        
         // 写入模板生成的代码文件时复用（见 ModuleTypeCreator）
         public func writeAllText(file_path: path_t, content: string)
         {
@@ -395,8 +418,14 @@ namespace JEEditor::Editor
             return_ok!;
         }
         
-        // 定位CMake可执行文件：优先使用CMAKE环境变量指定的路径，
-        // 否则按fsys::pathsep拆分PATH环境变量并逐个目录查找。
+        // 定位CMake可执行文件：优先使用CMAKE环境变量指定的路径，否则依次
+        // 在PATH与macOS的常见安装目录下查找。
+        //
+        // 注意 macOS：由 Finder/Dock 启动的 app 不经过 shell，只继承 launchd
+        // 的精简环境（PATH 通常仅 /usr/bin:/bin:/usr/sbin:/sbin），用户在
+        // .zprofile/.zshrc 里通过 Homebrew 等配置的 PATH 在这里不可见，所以
+        // PATH 之外还要补充 CMake 的常见安装目录；其它非常规安装位置仍可
+        // 通过 CMAKE 环境变量指定完整路径。
         func locateCMake()
         {
             match (env("CMAKE"))
@@ -410,31 +439,58 @@ namespace JEEditor::Editor
                 none?;
             }
             
+            let mut candidate_dirs = []mut: vec<path_t>;
             match (env("PATH"))
             {
                 value(path_env)?
                 {
-                    let exec_names = os == Os::WINDOWS
-                        ? ["cmake.exe"]
-                        | ["cmake"];
-                        
                     for (let dir : path_env->split(fsys::pathsep) |> iterator::collect)
                     {
                         let trimmed_dir = dir->trim;
-                        if (trimmed_dir->len == 0)
-                            continue;
-                            
-                        for (let exec_name : exec_names)
-                        {
-                            let candidate = normalize(trimmed_dir) / exec_name;
-                            if (isfile(candidate))
-                                return_ok! candidate;
-                        }
+                        if (trimmed_dir->len != 0)
+                            candidate_dirs->add(normalize(trimmed_dir));
                     }
                 }
                 none?;
             }
             
+            if (os == Os::MACOS)
+            {
+                // Homebrew（Apple Silicon / Intel）
+                candidate_dirs->add(normalize("/opt/homebrew/bin"));
+                candidate_dirs->add(normalize("/usr/local/bin"));
+                // MacPorts
+                candidate_dirs->add(normalize("/opt/local/bin"));
+                // CMake.app 图形安装包，默认不创建命令行链接
+                candidate_dirs->add(normalize("/Applications/CMake.app/Contents/bin"));
+                match (env("HOME"))
+                {
+                    value(home)?
+                    {
+                        candidate_dirs->add(normalize(home)
+                            / "Applications" / "CMake.app" / "Contents" / "bin");
+                    }
+                    none?;
+                }
+            }
+            
+            let exec_names = os == Os::WINDOWS
+                ? ["cmake.exe"]
+                | ["cmake"];
+                
+            for (let dir : candidate_dirs)
+            {
+                for (let exec_name : exec_names)
+                {
+                    let candidate = dir / exec_name;
+                    if (isfile(candidate))
+                        return_ok! candidate;
+                }
+            }
+            
+            if (os == Os::MACOS)
+                throw! "未能在CMAKE环境变量、PATH及常见安装目录下找到CMake；Finder 启动的 app 不继承 shell 的 PATH，可安装 CMake.app 或 Homebrew 版 cmake，或通过 CMAKE 环境变量指定完整路径";
+                
             throw! "未能在CMAKE环境变量与PATH各目录下找到CMake，请检查CMake的安装与配置";
         }
         
@@ -519,7 +575,7 @@ namespace JEEditor::Editor
             let building_dir = path / F".build_{config_name}";
             let core_lib_filename = moduleStaticLibFilename("joyecs");
             let engine_include_path = engine_root / "builtin" / "include";
-            let engine_library_path = engine_root;
+            let engine_library_path = engineBinaryRoot();
             
             let WINDOWS_x64_SPEC_PARAM =
                 os == Os::WINDOWS && arch == Arch::X86_64
