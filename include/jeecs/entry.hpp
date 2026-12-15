@@ -327,8 +327,8 @@ namespace jeecs
                 "{\n"
                 "    pub enum pub simulation_space_type\n"
                 "    {\n"
-                "        world   = 0,\n"
-                "        local   = 1,\n"
+                "        World   = 0,\n"
+                "        Local   = 1,\n"
                 "    }\n"
                 "}\n");
 
