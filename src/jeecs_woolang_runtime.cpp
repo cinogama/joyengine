@@ -148,7 +148,7 @@ namespace jeecs::woolang_runtime
 
             panic_hook.reset();
         }
-        wo_finish(nullptr, nullptr);
+        wo_finish();
     }
 }
 

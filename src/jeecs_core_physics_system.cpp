@@ -625,7 +625,7 @@ namespace jeecs::physics
                     physics2d_detail::load_scene_physics_config_from_path(current_path);
                 if (loaded.has_value())
                 {
-                    m_scene_config = move(loaded.value());
+                    m_scene_config = std::move(loaded.value());
                     m_config_loaded = true;
                 }
 
@@ -679,7 +679,7 @@ namespace jeecs::physics
             }
             else
             {
-                pw = move(prev_it->second);
+                pw = std::move(prev_it->second);
                 // (prev_it entry is left empty; m_worlds is replaced at end of frame.)
             }
 
@@ -706,7 +706,7 @@ namespace jeecs::physics
             }
             pw->substeps_snap = layer.substeps;
 
-            this_frame.emplace(lid, move(pw));
+            this_frame.emplace(lid, std::move(pw));
         }
 
         return this_frame;
@@ -820,7 +820,7 @@ namespace jeecs::physics
                 nr.entity = e;
                 nr.body = new_body;
                 nr.shape = b2_nullShapeId;
-                auto inserted = pw->bodies.emplace(new_body, move(nr));
+                auto inserted = pw->bodies.emplace(new_body, std::move(nr));
                 rec = &inserted.first->second;
             }
             rec->last_seen_frame = m_frame;
@@ -1261,7 +1261,7 @@ namespace jeecs::physics
         phase_step(this_frame);
 
         // Promote this_frame into m_worlds (drops worlds not seen this frame).
-        m_worlds = move(this_frame);
+        m_worlds = std::move(this_frame);
 
         // Now query against the promoted m_worlds for write-back & contact collection.
         phase_sync_bodies_out();
