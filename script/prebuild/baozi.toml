@@ -1,0 +1,32 @@
+name = "prebuild"
+
+[woolang]
+[dependence]
+[dependence.buffer]
+path = "pkg"
+
+[dependence.filestream]
+path = "pkg"
+
+[dependence.fsys]
+path = "pkg"
+
+[dependence.iterator]
+path = "pkg"
+
+[dependence.regex]
+path = "pkg"
+
+[dependence.try]
+path = "pkg"
+
+[dependence.worst]
+path = "pkg"
+
+[dependence.std]
+path = "pkg"
+
+[test_dependence]
+[test_dependence.test]
+path = "pkg"
+

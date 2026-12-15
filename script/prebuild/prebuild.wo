@@ -1,6 +1,6 @@
 // Joyengine 4.x
-import pkg::std;
 
+import pkg::std;
 import pkg::fsys;
 import pkg::try;
 import pkg::iterator;
@@ -10,17 +10,18 @@ import pkg::worst::macro;
 import pkg::filestream;
 import pkg::buffer;
 
+using std;
 using fsys;
 using iterator;
 
 let current_workpath = parent(parent(parent(normalize(__FILE__!))));
 
-std::println(F"Build.wo: current workpath: {current_workpath->to_string()}.");
+println(F"Build.wo: current workpath: {current_workpath->to_string()}.");
 
 let third_party_located_path = current_workpath / "3rd";
 let build_path = current_workpath / "build";
 
-func readall(path: fsys::path_t)=> option<string>
+func readall(path: path_t)=> option<string>
 {
     try! fs = filestream::open(path, filestream::mode::read);
     defer do fs->close();
@@ -28,7 +29,7 @@ func readall(path: fsys::path_t)=> option<string>
     let buf = fs->readbuf(fs->len);
     return option::value(buf: buffer as string);
 }
-func writeall(path: fsys::path_t, content: buffer)=> bool
+func writeall(path: path_t, content: buffer)=> bool
 {
     match (filestream::open(path, filestream::mode::write))
     {
@@ -42,7 +43,7 @@ func writeall(path: fsys::path_t, content: buffer)=> bool
 }
 
 func copy_file_consider_last_modified_time(
-    source_path: fsys::path_t, target_path_to_place_dir: fsys::path_t, filter_func: (fsys::path_t)=> bool)=> result<void, string>
+    source_path: path_t, target_path_to_place_dir: path_t, filter_func: (path_t)=> bool)=> result<void, string>
 {
     if (! isfile(source_path))
         throw! F"Source file {source_path->to_string()} does not exist or not a file.";
@@ -74,21 +75,21 @@ func copy_file_consider_last_modified_time(
     {
         if (filter_func(source_path))
         {
-            std::println(F"Copying file {source_path->to_string()} to {target_file_path->to_string()}.");
+            println(F"Copying file {source_path->to_string()} to {target_file_path->to_string()}.");
             try! _ = copy(source_path, target_file_path)
                 -> or_map(\eno = F"Unable to copy {source_path->to_string()} to {target_file_path->to_string()}: {eno}";);
         }
         else
-            std::println(
+            println(
                 F"File {source_path->to_string()} does not match filter, skipping copy to {target_file_path->to_string()}.");
     }
     else
-        std::println(
+        println(
             F"File {source_path->to_string()} is already up to date, skipping copy to {target_file_path->to_string()}.");
             
     return_ok!;
 }
-func copy_entier_dir(source_dir: fsys::path_t, target_path_to_place_dir: fsys::path_t, filter_func: (fsys::path_t)=> bool)=> result<void, string>
+func copy_entier_dir(source_dir: path_t, target_path_to_place_dir: path_t, filter_func: (path_t)=> bool)=> result<void, string>
 {
     if (! isdir(source_dir))
         throw! F"Source directory {source_dir->to_string()} does not exist or not a dir.";
@@ -131,7 +132,7 @@ func copy_all_licenses()
                     do mkdir(parent(target_path));
                     do copy(p, target_path);
                     
-                    std::println("Copy license file: ", p->to_string());
+                    println("Copy license file: ", p->to_string());
                 }
             }
         }
@@ -207,10 +208,10 @@ func scan_extern_function_in_path(i, skip_process_and_socket)
         if (!result->contains(libname))
             result[libname] = {}mut;
             
-        std::println(F"Found {libname}::{funcname}");
+        println(F"Found {libname}::{funcname}");
         result[libname][funcname] = do nil;
     }
-    return result->>\k, v = (k, (immut v)->unmapping->>\kv = kv.0;->std::sort(\l, r = l < r;));;
+    return result->>\k, v = (k, (immut v)->unmapping->>\kv = kv.0;->sort(\l, r = l < r;));;
 }
 
 func scan_pkg_entry_leave_function_in_path(i, skip_process_and_socket)
@@ -236,12 +237,12 @@ func scan_pkg_entry_leave_function_in_path(i, skip_process_and_socket)
             {
                 if (!entry_r->search(content) |> collect -> empty)
                 {
-                    std::println(F"Found {pkgname} entry function.");
+                    println(F"Found {pkgname} entry function.");
                     entrys->set(pkgname, do nil);
                 }
                 if (!leave_r->search(content) |> collect -> empty)
                 {
-                    std::println(F"Found {pkgname} leave function.");
+                    println(F"Found {pkgname} leave function.");
                     leaves->set(pkgname, do nil);
                 }
             }
@@ -331,7 +332,7 @@ extern "C"
 }
 #endif
 
-void je_extern_lib_module_init_impl(std::vector<woort_Dylib*>* out_lib_handles)
+void je_extern_lib_module_init_impl(vector<woort_Dylib*>* out_lib_handles)
 {
     assert(out_lib_handles != nullptr && out_lib_handles->empty());
 #if JE4_STATIC_LINK_MODULE_AND_PKGS
@@ -351,7 +352,7 @@ void je_extern_lib_module_init_impl(std::vector<woort_Dylib*>* out_lib_handles)
 #endif
 }
 
-void je_extern_lib_module_finish_impl(std::vector<woort_Dylib*>* inout_lib_handles)
+void je_extern_lib_module_finish_impl(vector<woort_Dylib*>* inout_lib_handles)
 {
     assert(inout_lib_handles != nullptr);
     for (auto* lib : *inout_lib_handles)
@@ -423,7 +424,7 @@ func generate_je_3rd_pkg_decls(skip_process_and_socket: bool)=> result<void, str
     result += @"
 #endif
 
-void je_extern_lib_3rd_pkgs_init_impl(std::vector<woort_Dylib*>* out_lib_handles)
+void je_extern_lib_3rd_pkgs_init_impl(vector<woort_Dylib*>* out_lib_handles)
 {
     assert(out_lib_handles != nullptr && out_lib_handles->empty()); 
 
@@ -445,7 +446,7 @@ void je_extern_lib_3rd_pkgs_init_impl(std::vector<woort_Dylib*>* out_lib_handles
 #endif    
 }
 
-void je_extern_lib_3rd_pkgs_finish_impl(std::vector<woort_Dylib*>* inout_lib_handles)
+void je_extern_lib_3rd_pkgs_finish_impl(vector<woort_Dylib*>* inout_lib_handles)
 {
 "@;
     result += @"
@@ -492,7 +493,7 @@ func main()
     let mut copy_pkg_src_only = false;
     let mut skip_process_and_socket = false;
     
-    for (let cmd : std::cmdlines())
+    for (let cmd : cmdlines())
     {
         if (cmd == "-static-link-pkgs")
             copy_pkg_src_only = true;
@@ -503,7 +504,7 @@ func main()
     }
     
     // 删掉之前的编译缓存
-    do fsys::remove(build_path / "builtin" / "editor" / "main.wo.je4cache");
+    do remove(build_path / "builtin" / "editor" / "main.wo.je4cache");
 
     try! _ = copy_pkgs(copy_pkg_src_only);
     if (copy_gles_emu)
@@ -523,12 +524,12 @@ match (main())
 {
     ok(_)?
     {
-        std::println("Done.");
+        println("Done.");
         return 0;
     }
     err(msg)?
     {
-        std::println(F"Failed: {msg}.");
+        println(F"Failed: {msg}.");
         return -1;
     }
 }
