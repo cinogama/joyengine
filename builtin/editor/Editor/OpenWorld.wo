@@ -115,9 +115,9 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: OpenWorld)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_SAVED_SETTINGS
                 ;
         }
         pub func getSizeConstraints(_: OpenWorld)=> SizeConstraints
@@ -132,8 +132,8 @@ namespace JEEditor::Editor
         {
             return option::value <|
                 Shortcut::begin()
-                    ->shortCut([ImGuiKey::ImGuiKey_Enter], \= self->openSelected();)
-                    ->shortCut([ImGuiKey::ImGuiKey_Escape], \= self.m_closed = true;)
+                    ->shortCut([ImGuiKey::ENTER], \= self->openSelected();)
+                    ->shortCut([ImGuiKey::ESCAPE], \= self.m_closed = true;)
                     ->finish();
         }
 
@@ -237,7 +237,7 @@ namespace JEEditor::Editor
             let list_avail = GetContentRegionAvail();
             let list_height = list_avail.1 > 52. ? list_avail.1 - 44. | 52.;
             if (BeginChildSizeFlags("##world_list", list_avail.0, list_height,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawList();
             }

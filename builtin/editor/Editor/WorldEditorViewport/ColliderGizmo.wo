@@ -330,7 +330,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 松开左键时结束拖拽并提交撤销记录
         if (self.m_collider_dragging
-            && !IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && !IsMouseDown(ImGuiMouseButton::LEFT))
         {
             self->finishColliderDrag();
             self.m_collider_dragging = false;
@@ -461,7 +461,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
             // 悬停手柄上按下左键：开始拖拽
             if (self.m_collider_hover_handle != GIZMO_HANDLE_NONE
-                && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+                && IsMouseClicked(ImGuiMouseButton::LEFT))
             {
                 self->beginColliderDrag(
                     selected_entity, selected_euid, kind,

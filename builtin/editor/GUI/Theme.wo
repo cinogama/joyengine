@@ -108,76 +108,76 @@ namespace JEEditor::GUI::Theme
     // 压栈，避免影响引擎内嵌的其他 ImGui 使用方。
     pub func apply()
     {
-        SetStyleColor(ImGuiCol::ImGuiCol_Text, asStyleColor(TEXT));
-        SetStyleColor(ImGuiCol::ImGuiCol_TextDisabled, asStyleColor(TEXT_MUTED));
+        SetStyleColor(ImGuiCol::TEXT, asStyleColor(TEXT));
+        SetStyleColor(ImGuiCol::TEXT_DISABLED, asStyleColor(TEXT_MUTED));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_WindowBg, asStyleColor(PANEL_BG));
-        SetStyleColor(ImGuiCol::ImGuiCol_ChildBg, asStyleColor((22, 23, 27, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_PopupBg, asStyleColor((33, 34, 39, 250)));
-        SetStyleColor(ImGuiCol::ImGuiCol_Border, asStyleColor(BORDER));
-        SetStyleColor(ImGuiCol::ImGuiCol_BorderShadow, (0., 0., 0., 0.));
+        SetStyleColor(ImGuiCol::WINDOW_BG, asStyleColor(PANEL_BG));
+        SetStyleColor(ImGuiCol::CHILD_BG, asStyleColor((22, 23, 27, 255)));
+        SetStyleColor(ImGuiCol::POPUP_BG, asStyleColor((33, 34, 39, 250)));
+        SetStyleColor(ImGuiCol::BORDER, asStyleColor(BORDER));
+        SetStyleColor(ImGuiCol::BORDER_SHADOW, (0., 0., 0., 0.));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_FrameBg, asStyleColor((42, 44, 50, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_FrameBgHovered, asStyleColor((52, 55, 62, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_FrameBgActive, asStyleColor((62, 65, 73, 255)));
+        SetStyleColor(ImGuiCol::FRAME_BG, asStyleColor((42, 44, 50, 255)));
+        SetStyleColor(ImGuiCol::FRAME_BG_HOVERED, asStyleColor((52, 55, 62, 255)));
+        SetStyleColor(ImGuiCol::FRAME_BG_ACTIVE, asStyleColor((62, 65, 73, 255)));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_TitleBg, asStyleColor((20, 21, 25, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TitleBgActive, asStyleColor((38, 40, 46, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TitleBgCollapsed, asStyleColor((20, 21, 25, 210)));
-        SetStyleColor(ImGuiCol::ImGuiCol_MenuBarBg, asStyleColor((20, 21, 25, 255)));
+        SetStyleColor(ImGuiCol::TITLE_BG, asStyleColor((20, 21, 25, 255)));
+        SetStyleColor(ImGuiCol::TITLE_BG_ACTIVE, asStyleColor((38, 40, 46, 255)));
+        SetStyleColor(ImGuiCol::TITLE_BG_COLLAPSED, asStyleColor((20, 21, 25, 210)));
+        SetStyleColor(ImGuiCol::MENU_BAR_BG, asStyleColor((20, 21, 25, 255)));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_ScrollbarBg, asStyleColor((0, 0, 0, 40)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ScrollbarGrab, asStyleColor((92, 95, 104, 190)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ScrollbarGrabHovered, asStyleColor((120, 124, 134, 210)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ScrollbarGrabActive, asStyleColor(ACCENT));
+        SetStyleColor(ImGuiCol::SCROLLBAR_BG, asStyleColor((0, 0, 0, 40)));
+        SetStyleColor(ImGuiCol::SCROLLBAR_GRAB, asStyleColor((92, 95, 104, 190)));
+        SetStyleColor(ImGuiCol::SCROLLBAR_GRAB_HOVERED, asStyleColor((120, 124, 134, 210)));
+        SetStyleColor(ImGuiCol::SCROLLBAR_GRAB_ACTIVE, asStyleColor(ACCENT));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_CheckMark, asStyleColor(ACCENT));
-        SetStyleColor(ImGuiCol::ImGuiCol_SliderGrab, asStyleColor(ACCENT));
-        SetStyleColor(ImGuiCol::ImGuiCol_SliderGrabActive, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::CHECK_MARK, asStyleColor(ACCENT));
+        SetStyleColor(ImGuiCol::SLIDER_GRAB, asStyleColor(ACCENT));
+        SetStyleColor(ImGuiCol::SLIDER_GRAB_ACTIVE, asStyleColor(ACCENT_HOVER));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_Button, asStyleColor((46, 48, 55, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, asStyleColor((60, 63, 72, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ButtonActive, asStyleColor((74, 78, 88, 255)));
+        SetStyleColor(ImGuiCol::BUTTON, asStyleColor((46, 48, 55, 255)));
+        SetStyleColor(ImGuiCol::BUTTON_HOVERED, asStyleColor((60, 63, 72, 255)));
+        SetStyleColor(ImGuiCol::BUTTON_ACTIVE, asStyleColor((74, 78, 88, 255)));
 
         // Header 同时用于折叠头、树节点与 Selectable：中性底 + 橙色选中语义
-        SetStyleColor(ImGuiCol::ImGuiCol_Header, asStyleColor((56, 59, 67, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_HeaderHovered, asStyleColor((70, 74, 84, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_HeaderActive, asStyleColor(ACCENT_SOFT_ACTIVE));
+        SetStyleColor(ImGuiCol::HEADER, asStyleColor((56, 59, 67, 255)));
+        SetStyleColor(ImGuiCol::HEADER_HOVERED, asStyleColor((70, 74, 84, 255)));
+        SetStyleColor(ImGuiCol::HEADER_ACTIVE, asStyleColor(ACCENT_SOFT_ACTIVE));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_Separator, asStyleColor(SEPARATOR));
-        SetStyleColor(ImGuiCol::ImGuiCol_SeparatorHovered, asStyleColor(ACCENT));
-        SetStyleColor(ImGuiCol::ImGuiCol_SeparatorActive, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::SEPARATOR, asStyleColor(SEPARATOR));
+        SetStyleColor(ImGuiCol::SEPARATOR_HOVERED, asStyleColor(ACCENT));
+        SetStyleColor(ImGuiCol::SEPARATOR_ACTIVE, asStyleColor(ACCENT_HOVER));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_ResizeGrip, asStyleColor((255, 255, 255, 26)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ResizeGripHovered, asStyleColor(ACCENT_SOFT_HOVER));
-        SetStyleColor(ImGuiCol::ImGuiCol_ResizeGripActive, asStyleColor(ACCENT_SOFT_ACTIVE));
+        SetStyleColor(ImGuiCol::RESIZE_GRIP, asStyleColor((255, 255, 255, 26)));
+        SetStyleColor(ImGuiCol::RESIZE_GRIP_HOVERED, asStyleColor(ACCENT_SOFT_HOVER));
+        SetStyleColor(ImGuiCol::RESIZE_GRIP_ACTIVE, asStyleColor(ACCENT_SOFT_ACTIVE));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_Tab, asStyleColor((33, 35, 40, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TabHovered, asStyleColor((54, 57, 65, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TabActive, asStyleColor((46, 49, 56, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TabUnfocused, asStyleColor((28, 29, 34, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TabUnfocusedActive, asStyleColor((38, 40, 46, 255)));
+        SetStyleColor(ImGuiCol::TAB, asStyleColor((33, 35, 40, 255)));
+        SetStyleColor(ImGuiCol::TAB_HOVERED, asStyleColor((54, 57, 65, 255)));
+        SetStyleColor(ImGuiCol::TAB_ACTIVE, asStyleColor((46, 49, 56, 255)));
+        SetStyleColor(ImGuiCol::TAB_UNFOCUSED, asStyleColor((28, 29, 34, 255)));
+        SetStyleColor(ImGuiCol::TAB_UNFOCUSED_ACTIVE, asStyleColor((38, 40, 46, 255)));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_DockingPreview, asStyleColor(ACCENT_SOFT_ACTIVE));
-        SetStyleColor(ImGuiCol::ImGuiCol_DockingEmptyBg, asStyleColor((18, 19, 22, 255)));
+        SetStyleColor(ImGuiCol::DOCKING_PREVIEW, asStyleColor(ACCENT_SOFT_ACTIVE));
+        SetStyleColor(ImGuiCol::DOCKING_EMPTY_BG, asStyleColor((18, 19, 22, 255)));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_PlotLines, asStyleColor(INFO));
-        SetStyleColor(ImGuiCol::ImGuiCol_PlotLinesHovered, asStyleColor(ACCENT_HOVER));
-        SetStyleColor(ImGuiCol::ImGuiCol_PlotHistogram, asStyleColor(ACCENT));
-        SetStyleColor(ImGuiCol::ImGuiCol_PlotHistogramHovered, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::PLOT_LINES, asStyleColor(INFO));
+        SetStyleColor(ImGuiCol::PLOT_LINES_HOVERED, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::PLOT_HISTOGRAM, asStyleColor(ACCENT));
+        SetStyleColor(ImGuiCol::PLOT_HISTOGRAM_HOVERED, asStyleColor(ACCENT_HOVER));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_TableHeaderBg, asStyleColor((33, 35, 40, 255)));
-        SetStyleColor(ImGuiCol::ImGuiCol_TableBorderStrong, asStyleColor(BORDER_STRONG));
-        SetStyleColor(ImGuiCol::ImGuiCol_TableBorderLight, asStyleColor(BORDER));
-        SetStyleColor(ImGuiCol::ImGuiCol_TableRowBg, (0., 0., 0., 0.));
-        SetStyleColor(ImGuiCol::ImGuiCol_TableRowBgAlt, asStyleColor((255, 255, 255, 8)));
+        SetStyleColor(ImGuiCol::TABLE_HEADER_BG, asStyleColor((33, 35, 40, 255)));
+        SetStyleColor(ImGuiCol::TABLE_BORDER_STRONG, asStyleColor(BORDER_STRONG));
+        SetStyleColor(ImGuiCol::TABLE_BORDER_LIGHT, asStyleColor(BORDER));
+        SetStyleColor(ImGuiCol::TABLE_ROW_BG, (0., 0., 0., 0.));
+        SetStyleColor(ImGuiCol::TABLE_ROW_BG_ALT, asStyleColor((255, 255, 255, 8)));
 
-        SetStyleColor(ImGuiCol::ImGuiCol_TextSelectedBg, asStyleColor(ACCENT_SOFT_ACTIVE));
-        SetStyleColor(ImGuiCol::ImGuiCol_DragDropTarget, asStyleColor(ACCENT_HOVER));
-        SetStyleColor(ImGuiCol::ImGuiCol_NavHighlight, asStyleColor(ACCENT_HOVER));
-        SetStyleColor(ImGuiCol::ImGuiCol_NavWindowingHighlight, asStyleColor(ACCENT_HOVER));
-        SetStyleColor(ImGuiCol::ImGuiCol_NavWindowingDimBg, asStyleColor((0, 0, 0, 140)));
-        SetStyleColor(ImGuiCol::ImGuiCol_ModalWindowDimBg, asStyleColor((0, 0, 0, 165)));
+        SetStyleColor(ImGuiCol::TEXT_SELECTED_BG, asStyleColor(ACCENT_SOFT_ACTIVE));
+        SetStyleColor(ImGuiCol::DRAG_DROP_TARGET, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::NAV_HIGHLIGHT, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::NAV_WINDOWING_HIGHLIGHT, asStyleColor(ACCENT_HOVER));
+        SetStyleColor(ImGuiCol::NAV_WINDOWING_DIM_BG, asStyleColor((0, 0, 0, 140)));
+        SetStyleColor(ImGuiCol::MODAL_WINDOW_DIM_BG, asStyleColor((0, 0, 0, 165)));
     }
 
     // ---- 窗口级样式 ----
@@ -185,8 +185,8 @@ namespace JEEditor::GUI::Theme
     // 底部状态栏：比常规窗口更深、更贴近屏幕边缘，弱化存在感但仍可读。
     pub func pushStatusBarStyle()
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_WindowBg, (22, 23, 27, 245));
-        PushStyleColor(ImGuiCol::ImGuiCol_Border, SEPARATOR);
+        PushStyleColor(ImGuiCol::WINDOW_BG, (22, 23, 27, 245));
+        PushStyleColor(ImGuiCol::BORDER, SEPARATOR);
     }
     pub func popStatusBarStyle()
     {
@@ -196,16 +196,16 @@ namespace JEEditor::GUI::Theme
     // 打开窗口前压栈、窗口 End 后弹栈：统一内边距、控件间距与圆角。
     pub func pushWindowStyle()
     {
-        PushStyleVec2(StyleVar::ImGuiStyleVar_WindowPadding, (10., 10.));
-        PushStyleVec2(StyleVar::ImGuiStyleVar_ItemSpacing, (8., 6.));
-        PushStyleReal(StyleVar::ImGuiStyleVar_WindowRounding, 6.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_ChildRounding, 5.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_PopupRounding, 5.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_FrameRounding, 4.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_GrabRounding, 4.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_TabRounding, 4.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_ScrollbarRounding, 8.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_ScrollbarSize, 12.);
+        PushStyleVec2(StyleVar::WINDOW_PADDING, (10., 10.));
+        PushStyleVec2(StyleVar::ITEM_SPACING, (8., 6.));
+        PushStyleReal(StyleVar::WINDOW_ROUNDING, 6.);
+        PushStyleReal(StyleVar::CHILD_ROUNDING, 5.);
+        PushStyleReal(StyleVar::POPUP_ROUNDING, 5.);
+        PushStyleReal(StyleVar::FRAME_ROUNDING, 4.);
+        PushStyleReal(StyleVar::GRAB_ROUNDING, 4.);
+        PushStyleReal(StyleVar::TAB_ROUNDING, 4.);
+        PushStyleReal(StyleVar::SCROLLBAR_ROUNDING, 8.);
+        PushStyleReal(StyleVar::SCROLLBAR_SIZE, 12.);
     }
     pub func popWindowStyle()
     {
@@ -216,10 +216,10 @@ namespace JEEditor::GUI::Theme
 
     pub func pushPrimaryButtonStyle()
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_Button, ACCENT);
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, ACCENT_HOVER);
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, ACCENT_ACTIVE);
-        PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_ON_ACCENT);
+        PushStyleColor(ImGuiCol::BUTTON, ACCENT);
+        PushStyleColor(ImGuiCol::BUTTON_HOVERED, ACCENT_HOVER);
+        PushStyleColor(ImGuiCol::BUTTON_ACTIVE, ACCENT_ACTIVE);
+        PushStyleColor(ImGuiCol::TEXT, TEXT_ON_ACCENT);
     }
     pub func popPrimaryButtonStyle()
     {
@@ -235,12 +235,12 @@ namespace JEEditor::GUI::Theme
 
     pub func pushGhostButtonStyle()
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_Button, (0, 0, 0, 0));
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, ACCENT_SOFT_HOVER);
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, ACCENT_SOFT_ACTIVE);
-        PushStyleColor(ImGuiCol::ImGuiCol_Border, BORDER_STRONG);
-        PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT);
-        PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 1.);
+        PushStyleColor(ImGuiCol::BUTTON, (0, 0, 0, 0));
+        PushStyleColor(ImGuiCol::BUTTON_HOVERED, ACCENT_SOFT_HOVER);
+        PushStyleColor(ImGuiCol::BUTTON_ACTIVE, ACCENT_SOFT_ACTIVE);
+        PushStyleColor(ImGuiCol::BORDER, BORDER_STRONG);
+        PushStyleColor(ImGuiCol::TEXT, TEXT);
+        PushStyleReal(StyleVar::FRAME_BORDER_SIZE, 1.);
     }
     pub func popGhostButtonStyle()
     {
@@ -257,10 +257,10 @@ namespace JEEditor::GUI::Theme
 
     pub func pushDangerButtonStyle()
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_Button, DANGER);
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, DANGER_HOVER);
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, DANGER_ACTIVE);
-        PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_ON_DANGER);
+        PushStyleColor(ImGuiCol::BUTTON, DANGER);
+        PushStyleColor(ImGuiCol::BUTTON_HOVERED, DANGER_HOVER);
+        PushStyleColor(ImGuiCol::BUTTON_ACTIVE, DANGER_ACTIVE);
+        PushStyleColor(ImGuiCol::TEXT, TEXT_ON_DANGER);
     }
     pub func popDangerButtonStyle()
     {
@@ -273,21 +273,21 @@ namespace JEEditor::GUI::Theme
     {
         if (active)
         {
-            PushStyleColor(ImGuiCol::ImGuiCol_Button, ACCENT_SOFT);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, ACCENT_SOFT_HOVER);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, ACCENT_SOFT_ACTIVE);
-            PushStyleColor(ImGuiCol::ImGuiCol_Text, ACCENT_TEXT);
-            PushStyleColor(ImGuiCol::ImGuiCol_Border, ACCENT_SOFT_ACTIVE);
-            PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 1.);
+            PushStyleColor(ImGuiCol::BUTTON, ACCENT_SOFT);
+            PushStyleColor(ImGuiCol::BUTTON_HOVERED, ACCENT_SOFT_HOVER);
+            PushStyleColor(ImGuiCol::BUTTON_ACTIVE, ACCENT_SOFT_ACTIVE);
+            PushStyleColor(ImGuiCol::TEXT, ACCENT_TEXT);
+            PushStyleColor(ImGuiCol::BORDER, ACCENT_SOFT_ACTIVE);
+            PushStyleReal(StyleVar::FRAME_BORDER_SIZE, 1.);
         }
         else
         {
-            PushStyleColor(ImGuiCol::ImGuiCol_Button, (0, 0, 0, 0));
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, (255, 255, 255, 14));
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, (255, 255, 255, 26));
-            PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_MUTED);
-            PushStyleColor(ImGuiCol::ImGuiCol_Border, (0, 0, 0, 0));
-            PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 0.);
+            PushStyleColor(ImGuiCol::BUTTON, (0, 0, 0, 0));
+            PushStyleColor(ImGuiCol::BUTTON_HOVERED, (255, 255, 255, 14));
+            PushStyleColor(ImGuiCol::BUTTON_ACTIVE, (255, 255, 255, 26));
+            PushStyleColor(ImGuiCol::TEXT, TEXT_MUTED);
+            PushStyleColor(ImGuiCol::BORDER, (0, 0, 0, 0));
+            PushStyleReal(StyleVar::FRAME_BORDER_SIZE, 0.);
         }
     }
     pub func popToolbarToggleStyle()
@@ -306,18 +306,18 @@ namespace JEEditor::GUI::Theme
     // 日志等级筛选芯片：彩色圆点 + 文本，激活时用等级色浅底。
     pub func levelChip(label: string, active: bool, color: Color32RGBA)=> bool
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_Button,
+        PushStyleColor(ImGuiCol::BUTTON,
             active ? mixColor(PANEL_BG, color, 0.30, 255) | (0, 0, 0, 0));
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered,
+        PushStyleColor(ImGuiCol::BUTTON_HOVERED,
             active ? mixColor(PANEL_BG, color, 0.40, 255) | (255, 255, 255, 18));
-        PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive,
+        PushStyleColor(ImGuiCol::BUTTON_ACTIVE,
             active ? mixColor(PANEL_BG, color, 0.50, 255) | (255, 255, 255, 30));
-        PushStyleColor(ImGuiCol::ImGuiCol_Text,
+        PushStyleColor(ImGuiCol::TEXT,
             active ? color | TEXT_FAINT);
-        PushStyleColor(ImGuiCol::ImGuiCol_Border,
+        PushStyleColor(ImGuiCol::BORDER,
             active ? mixColor(color, color, 0., 120) | (0, 0, 0, 0));
 
-        PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 1.);
+        PushStyleReal(StyleVar::FRAME_BORDER_SIZE, 1.);
         let clicked = ButtonSize(label, (0., 0.));
         PopStyleVar(1);
         PopStyleColor(5);
@@ -328,11 +328,11 @@ namespace JEEditor::GUI::Theme
     // 控件边界；激活态用品牌橙，和编辑器的选中语义一致。
     pub func pushOverlayControlStyle()
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_FrameBg, (18, 19, 23, 175));
-        PushStyleColor(ImGuiCol::ImGuiCol_FrameBgHovered, (42, 45, 52, 225));
-        PushStyleColor(ImGuiCol::ImGuiCol_FrameBgActive, ACCENT_SOFT_ACTIVE);
-        PushStyleColor(ImGuiCol::ImGuiCol_CheckMark, ACCENT_TEXT);
-        PushStyleColor(ImGuiCol::ImGuiCol_Text, (238, 238, 242, 255));
+        PushStyleColor(ImGuiCol::FRAME_BG, (18, 19, 23, 175));
+        PushStyleColor(ImGuiCol::FRAME_BG_HOVERED, (42, 45, 52, 225));
+        PushStyleColor(ImGuiCol::FRAME_BG_ACTIVE, ACCENT_SOFT_ACTIVE);
+        PushStyleColor(ImGuiCol::CHECK_MARK, ACCENT_TEXT);
+        PushStyleColor(ImGuiCol::TEXT, (238, 238, 242, 255));
     }
     pub func popOverlayControlStyle()
     {
@@ -382,7 +382,7 @@ namespace JEEditor::GUI::Theme
         if (IsItemHovered())
             do SetTooltip(full_path);
 
-        PushStyleColor(ImGuiCol::ImGuiCol_Separator, ACCENT_SOFT_ACTIVE);
+        PushStyleColor(ImGuiCol::SEPARATOR, ACCENT_SOFT_ACTIVE);
         Separator();
         PopStyleColor(1);
         Spacing();
@@ -397,7 +397,7 @@ namespace JEEditor::GUI::Theme
             SameLine();
             TextDisabled(detail);
         }
-        PushStyleColor(ImGuiCol::ImGuiCol_Separator, ACCENT_SOFT_ACTIVE);
+        PushStyleColor(ImGuiCol::SEPARATOR, ACCENT_SOFT_ACTIVE);
         Separator();
         PopStyleColor(1);
         Spacing();
@@ -406,9 +406,9 @@ namespace JEEditor::GUI::Theme
     // 小节标题：统一 SeparatorText 的字色与分隔线强度。
     pub func sectionLabel(label: string)=> void
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_MUTED);
-        PushStyleColor(ImGuiCol::ImGuiCol_Separator, SEPARATOR);
-        PushStyleReal(StyleVar::ImGuiStyleVar_SeparatorTextBorderSize, 1.);
+        PushStyleColor(ImGuiCol::TEXT, TEXT_MUTED);
+        PushStyleColor(ImGuiCol::SEPARATOR, SEPARATOR);
+        PushStyleReal(StyleVar::SEPARATOR_TEXT_BORDER_SIZE, 1.);
         SeparatorText(label);
         PopStyleVar(1);
         PopStyleColor(2);
@@ -444,7 +444,7 @@ namespace JEEditor::GUI::Theme
     pub func toolbarSeparator()=> void
     {
         SameLine();
-        PushStyleColor(ImGuiCol::ImGuiCol_Separator, BORDER_STRONG);
+        PushStyleColor(ImGuiCol::SEPARATOR, BORDER_STRONG);
         Separator();
         PopStyleColor(1);
         SameLine();

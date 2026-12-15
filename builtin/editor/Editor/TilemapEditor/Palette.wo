@@ -175,7 +175,7 @@ namespace JEEditor::Editor::TilemapEditor
                     do draw_palette_layer_selector(state, ts_id);
                     if (BeginChildSizeFlags("##palette_grid",
                         GetContentRegionAvail()[0], 0.,
-                        WindowsAttribute::ImGuiWindowFlags_NoMove))
+                        WindowsAttribute::NO_MOVE))
                         do draw_tile_grid(state, ts_id, false);
                     EndChild();
                 }
@@ -237,7 +237,7 @@ namespace JEEditor::Editor::TilemapEditor
                                 do draw_palette_layer_selector(state, ts_id);
                                 if (BeginChildSizeFlags("##palette_grid",
                                     GetContentRegionAvail()[0], 0.,
-                                    WindowsAttribute::ImGuiWindowFlags_NoMove))
+                                    WindowsAttribute::NO_MOVE))
                                     do draw_tile_grid(state, ts_id, true);
                                 EndChild();
                                 do EndTabItem();
@@ -536,7 +536,7 @@ namespace JEEditor::Editor::TilemapEditor
                 true);
 
         if (item_hovered && inside
-            && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && IsMouseClicked(ImGuiMouseButton::LEFT))
         {
             // 按下：从该格开始框选（同时设为单格画笔）
             state.m_stamp_anchor = option::value((hx, hy));
@@ -551,13 +551,13 @@ namespace JEEditor::Editor::TilemapEditor
         {
             value((ax, ay))?
             {
-                if (IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+                if (IsMouseDown(ImGuiMouseButton::LEFT))
                 {
                     do update_stamp_box(state, ts_id, ax, ay,
                         clamp_grid_cell(hx, xc), clamp_grid_cell(hy, yc));
                 }
                 else if (IsMouseReleased(
-                    ImGuiMouseButton::ImGuiMouseButton_Left))
+                    ImGuiMouseButton::LEFT))
                 {
                     do update_stamp_box(state, ts_id, ax, ay,
                         clamp_grid_cell(hx, xc), clamp_grid_cell(hy, yc));
@@ -594,7 +594,7 @@ namespace JEEditor::Editor::TilemapEditor
                 false);
 
         if (item_hovered && inside
-            && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && IsMouseClicked(ImGuiMouseButton::LEFT))
         {
             // 按下：从该格开始框选，同时设为当前编辑的瓦片（锚点）
             state.m_stamp_anchor = option::value((hx, hy));
@@ -609,11 +609,11 @@ namespace JEEditor::Editor::TilemapEditor
         {
             value((ax, ay))?
             {
-                if (IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+                if (IsMouseDown(ImGuiMouseButton::LEFT))
                     do update_stamp_box(state, ts_id, ax, ay,
                         clamp_grid_cell(hx, xc), clamp_grid_cell(hy, yc));
                 else if (IsMouseReleased(
-                    ImGuiMouseButton::ImGuiMouseButton_Left))
+                    ImGuiMouseButton::LEFT))
                 {
                     do update_stamp_box(state, ts_id, ax, ay,
                         clamp_grid_cell(hx, xc), clamp_grid_cell(hy, yc));

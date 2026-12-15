@@ -320,7 +320,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         viewport_rect: option<(ImVec2, ImVec2)>)=> void
     {
         // 记录右键按下起点与“按下发生在视口内”标记。
-        if (hovered && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Right))
+        if (hovered && IsMouseClicked(ImGuiMouseButton::RIGHT))
         {
             self.m_rmb_press_pos = GetMousePos();
             self.m_rmb_press_in_viewport = true;
@@ -328,7 +328,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 未在视口内按下 / 按住（环视）中：不处理。
         if (!self.m_rmb_press_in_viewport
-            || IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Right))
+            || IsMouseDown(ImGuiMouseButton::RIGHT))
             return;
         self.m_rmb_press_in_viewport = false;
 

@@ -74,8 +74,8 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: Shutdown)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoTitleBar
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse;
+            return WindowsAttribute::NO_TITLE_BAR
+                + WindowsAttribute::NO_COLLAPSE;
         }
         pub func getTitle(_: Shutdown)=> string
         {

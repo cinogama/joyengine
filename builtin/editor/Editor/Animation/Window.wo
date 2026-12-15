@@ -163,7 +163,7 @@ namespace JEEditor::Editor::Animation
             return option::value <|
                 Shortcut::begin()
                     ->shortCut(
-                        [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_S],
+                        [ImGuiKey::MOD_CTRL, ImGuiKey::S],
                         \= try_save(state);)
                     ->finish();
         }
@@ -227,18 +227,18 @@ namespace JEEditor::Editor::Animation
             let body_h = avail[1];
 
             // 左：动作
-            do PushStyleColor(ImGuiCol::ImGuiCol_ChildBg, Theme::SURFACE_BG);
+            do PushStyleColor(ImGuiCol::CHILD_BG, Theme::SURFACE_BG);
             if (BeginChildSizeFlags("##left", left_w, body_h,
-                    WindowsAttribute::ImGuiWindowFlags_AlwaysUseWindowPadding))
+                    WindowsAttribute::ALWAYS_USE_WINDOW_PADDING))
                 do _render_action_panel(state);
             EndChild();
             do PopStyleColor(1);
             SameLine();
 
             // 中：预览 + 时间轴
-            do PushStyleColor(ImGuiCol::ImGuiCol_ChildBg, Theme::SURFACE_BG);
+            do PushStyleColor(ImGuiCol::CHILD_BG, Theme::SURFACE_BG);
             if (BeginChildSizeFlags("##center", center_w, body_h,
-                    WindowsAttribute::ImGuiWindowFlags_AlwaysUseWindowPadding))
+                    WindowsAttribute::ALWAYS_USE_WINDOW_PADDING))
             {
                 match (ctx->current_action)
                 {
@@ -251,9 +251,9 @@ namespace JEEditor::Editor::Animation
             SameLine();
 
             // 右：属性
-            do PushStyleColor(ImGuiCol::ImGuiCol_ChildBg, Theme::SURFACE_BG);
+            do PushStyleColor(ImGuiCol::CHILD_BG, Theme::SURFACE_BG);
             if (BeginChildSizeFlags("##right", right_w, body_h,
-                    WindowsAttribute::ImGuiWindowFlags_AlwaysUseWindowPadding))
+                    WindowsAttribute::ALWAYS_USE_WINDOW_PADDING))
             {
                 match (ctx->current_action)
                 {

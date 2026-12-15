@@ -69,4 +69,5 @@ Syntax-check `.wo` code with `baozi check` — compilation only, the script is N
 ## Conventions
 
 - Sources are UTF-8; MSVC builds pass `/utf-8`.
+- **Enum enumerators are `UPPER_SNAKE_CASE`** in both C++ and Woolang engine code (e.g. `JE_LOG_WARNING`, `WindowsAttribute::NO_TITLE_BAR`). Woolang bindings of C/ImGui enums drop the source prefix.
 - Commits follow Conventional Commits with scopes, e.g. `fix(ui): ...`, `feat(graphic): ...`, `refactor(editor): ...`.

@@ -174,13 +174,13 @@ namespace JEEditor::Editor
             // 让整行的命中区横跨面板剩余宽度。标签仍用完整短名参与排版
             // 与 ID 生成，但以透明文字色绘制，下面再手绘双色文本
             pushSectionHeaderStyle();
-            PushStyleColor(ImGuiCol::ImGuiCol_Text, (0, 0, 0, 0));
+            PushStyleColor(ImGuiCol::TEXT, (0, 0, 0, 0));
             do TreeNodeEx(row_label,
-                TreeNodeAttribute::ImGuiTreeNodeFlags_Leaf
-                    + TreeNodeAttribute::ImGuiTreeNodeFlags_Framed
-                    + TreeNodeAttribute::ImGuiTreeNodeFlags_SpanAvailWidth
-                    + TreeNodeAttribute::ImGuiTreeNodeFlags_NoTreePushOnOpen
-                    + TreeNodeAttribute::ImGuiTreeNodeFlags_AllowItemOverlap);
+                TreeNodeAttribute::LEAF
+                    + TreeNodeAttribute::FRAMED
+                    + TreeNodeAttribute::SPAN_AVAIL_WIDTH
+                    + TreeNodeAttribute::NO_TREE_PUSH_ON_OPEN
+                    + TreeNodeAttribute::ALLOW_ITEM_OVERLAP);
             PopStyleColor(1);
             if (IsItemHovered())
                 do SetTooltip(systype->name);
@@ -189,7 +189,7 @@ namespace JEEditor::Editor
             // (6, 5)，叶子 Framed 节点的文本起点即 cursor + FramePadding；
             // 文本在行尾 × 之前截断，避免压到按钮
             let (_, row_max) = GetItemRect();
-            let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
+            let text_c = GetStyleColor(ImGuiCol::TEXT);
             let text_pos = (row_x + 6., row_y + 5.);
             let draw = GetWindowDrawList();
             let mut text_x = text_pos.0;
@@ -230,9 +230,9 @@ namespace JEEditor::Editor
             let (cursor_x, cursor_y) = GetCursorPos();
             let (avail_width, _) = GetContentRegionAvail();
             SetCursorPos((cursor_x + avail_width - 28., cursor_y));
-            PushStyleColor(ImGuiCol::ImGuiCol_Button, (0, 0, 0, 0));
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, Theme::DANGER);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, Theme::DANGER_ACTIVE);
+            PushStyleColor(ImGuiCol::BUTTON, (0, 0, 0, 0));
+            PushStyleColor(ImGuiCol::BUTTON_HOVERED, Theme::DANGER);
+            PushStyleColor(ImGuiCol::BUTTON_ACTIVE, Theme::DANGER_ACTIVE);
             if (ButtonSize(F"×##{tag}_remove", (24., 0.)))
                 requestRemoveSystem(wctx, systype, is_world_system);
             PopStyleColor(3);
@@ -248,8 +248,8 @@ namespace JEEditor::Editor
             title: string, count: int, description: string,
             accent: (real, real, real, real))
         {
-            let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
-            let bg_c = GetStyleColor(ImGuiCol::ImGuiCol_WindowBg);
+            let text_c = GetStyleColor(ImGuiCol::TEXT);
+            let bg_c = GetStyleColor(ImGuiCol::WINDOW_BG);
             let (x, y) = GetCursorScreenPos();
             let width = GetContentRegionAvail().0;
             let height = GetFrameHeight() + 2.;

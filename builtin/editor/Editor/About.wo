@@ -152,9 +152,9 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: About)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_SAVED_SETTINGS
                 ;
         }
         pub func isModal(_: About)=> bool
@@ -165,7 +165,7 @@ namespace JEEditor::Editor
         {
             return option::value <|
                 Shortcut::begin()
-                    -> shortCut([ImGuiKey::ImGuiKey_Enter], \=self.m_closed = true;)
+                    -> shortCut([ImGuiKey::ENTER], \=self.m_closed = true;)
                     -> finish
                     ;
         }
@@ -188,9 +188,9 @@ namespace JEEditor::Editor
 
             // 双栏：左侧授权文件列表，右侧选中文件的内容查看
             let panel_height = 320.;
-            PushStyleColor(ImGuiCol::ImGuiCol_ChildBg, k_panel_bg_color);
+            PushStyleColor(ImGuiCol::CHILD_BG, k_panel_bg_color);
             if (BeginChildSizeFlags("##license_list", 280., panel_height,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawLicenseListPanel();
             }
@@ -199,7 +199,7 @@ namespace JEEditor::Editor
             SameLine();
 
             if (BeginChildSizeFlags("##license_view", 470., panel_height,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawLicenseViewPanel();
             }

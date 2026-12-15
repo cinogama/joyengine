@@ -296,8 +296,8 @@ namespace JEEditor::Editor
         // 文字色混合），保证是深色蓝带而不是抢眼的浅灰条。
         func showGroupHeader(title: string, count: int)
         {
-            let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
-            let bg_c = GetStyleColor(ImGuiCol::ImGuiCol_WindowBg);
+            let text_c = GetStyleColor(ImGuiCol::TEXT);
+            let bg_c = GetStyleColor(ImGuiCol::WINDOW_BG);
             let (x, y) = GetCursorScreenPos();
             let width = GetContentRegionAvail().0;
             let height = GetFrameHeight();
@@ -932,7 +932,7 @@ namespace JEEditor::Editor
             // 高亮文字色压在标题栏样式之上，随标题一起弹出
             pushSectionHeaderStyle();
             if (comp_added)
-                PushStyleColor(ImGuiCol::ImGuiCol_Text, PREFAB_OVERRIDE_COLOR);
+                PushStyleColor(ImGuiCol::TEXT, PREFAB_OVERRIDE_COLOR);
                 
             // AllowItemOverlap 允许后绘制的行尾 × 按钮抢占重叠区域的
             // 悬停与点击；折叠头的命中区总是横跨整行且忽略
@@ -940,7 +940,7 @@ namespace JEEditor::Editor
             // 组件默认折叠，用户展开后 ImGui 按标题 ID 记住展开状态
             let expanded = CollapsingHeaderFlags(
                 F"{short_name}##{cname}",
-                TreeNodeAttribute::ImGuiTreeNodeFlags_AllowItemOverlap);
+                TreeNodeAttribute::ALLOW_ITEM_OVERLAP);
                 
             if (comp_added)
             {
@@ -1034,7 +1034,7 @@ namespace JEEditor::Editor
                     {
                         let label =
                             F"预设体 \"{ref.m_path}\" 无法读取，差异高亮已停用##prefab_src";
-                        PushStyleColor(ImGuiCol::ImGuiCol_Text, (220, 130, 90, 255));
+                        PushStyleColor(ImGuiCol::TEXT, (220, 130, 90, 255));
                         if (Selectable(label))
                             Browser::requestNavigateTo(
                                 ResourcePath::toLocalResourcePath(ref.m_path));

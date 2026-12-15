@@ -83,7 +83,7 @@ namespace jeecs::particle
             math::vec3 offset = {};
             switch (emitter.m_shape)
             {
-            case Emitter::shape_type::sphere: // 球体（体积内均匀）
+            case Emitter::shape_type::SPHERE: // 球体（体积内均匀）
             {
                 const math::vec3 dir = random_direction_around(
                     math::vec3(0.f, 1.f, 0.f), math::PI);
@@ -91,7 +91,7 @@ namespace jeecs::particle
                     * std::cbrt(math::random(0.0f, 1.0f)));
                 break;
             }
-            case Emitter::shape_type::circle: // 圆（局部 XY 平面内）
+            case Emitter::shape_type::CIRCLE: // 圆（局部 XY 平面内）
             {
                 const float angle = math::random(0.0f, 2.f * math::PI);
                 const float radius = emitter.m_shape_radius
@@ -102,13 +102,13 @@ namespace jeecs::particle
                     0.f);
                 break;
             }
-            case Emitter::shape_type::box: // 盒（半边长 m_shape_size）
+            case Emitter::shape_type::BOX: // 盒（半边长 m_shape_size）
                 offset = math::vec3(
                     math::random(-1.0f, 1.0f) * emitter.m_shape_size.x,
                     math::random(-1.0f, 1.0f) * emitter.m_shape_size.y,
                     math::random(-1.0f, 1.0f) * emitter.m_shape_size.z);
                 break;
-            case Emitter::shape_type::point: // 点
+            case Emitter::shape_type::POINT: // 点
             default:
                 break;
             }
@@ -339,7 +339,7 @@ namespace jeecs::particle
             }
 
             const bool world_space =
-                emitter.m_simulation_space != Emitter::simulation_space_type::local;
+                emitter.m_simulation_space != Emitter::simulation_space_type::LOCAL;
 
             if (emitter.m_playing)
             {

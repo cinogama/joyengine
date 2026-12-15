@@ -68,7 +68,7 @@ namespace JEEditor::Editor::TilemapEditor
 
         let (rmin, rmax) = GetItemRect();
         let mid_y = (rmin[1] + rmax[1]) * 0.5;
-        let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
+        let text_c = GetStyleColor(ImGuiCol::TEXT);
         let line_c = IsItemHovered() || IsItemActive()
             ? mixStyleColor(text_c, ACTIVE_LAYER_ACCENT, 0.65, 220)
             | mixStyleColor(text_c, text_c, 0., 80);

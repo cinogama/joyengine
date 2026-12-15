@@ -238,7 +238,7 @@ namespace JEEditor::Editor
             Separator();
             
             let avail = GetContentRegionAvail();
-            let list_flags = WindowsAttribute::ImGuiWindowFlags_HorizontalScrollbar;
+            let list_flags = WindowsAttribute::HORIZONTAL_SCROLLBAR;
             if (BeginChildSizeFlags("##LogList", avail.0, avail.1, list_flags))
                 self->drawLogs();
             EndChild();

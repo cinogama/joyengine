@@ -169,13 +169,13 @@ namespace JEEditor::Editor
                 && prefab_path->unwrap->len > 0;
 
             let mut node_flags =
-                TreeNodeAttribute::ImGuiTreeNodeFlags_DefaultOpen
-                + TreeNodeAttribute::ImGuiTreeNodeFlags_OpenOnArrow
-                + TreeNodeAttribute::ImGuiTreeNodeFlags_SpanAvailWidth;
+                TreeNodeAttribute::DEFAULT_OPEN
+                + TreeNodeAttribute::OPEN_ON_ARROW
+                + TreeNodeAttribute::SPAN_AVAIL_WIDTH;
             if (!has_children)
-                node_flags += TreeNodeAttribute::ImGuiTreeNodeFlags_Leaf;
+                node_flags += TreeNodeAttribute::LEAF;
             if (is_selected)
-                node_flags += TreeNodeAttribute::ImGuiTreeNodeFlags_Selected;
+                node_flags += TreeNodeAttribute::SELECTED;
 
             // 节点 ID：优先用稳定的调试 EUID，无 EUID 的实体以帧内
             // 序号兜底
@@ -195,14 +195,14 @@ namespace JEEditor::Editor
             // 折叠头都染橙）；预置体实例的文字用信息蓝区分
             if (is_selected)
             {
-                PushStyleColor(ImGuiCol::ImGuiCol_Header, Theme::ACCENT_SOFT);
-                PushStyleColor(ImGuiCol::ImGuiCol_HeaderHovered,
+                PushStyleColor(ImGuiCol::HEADER, Theme::ACCENT_SOFT);
+                PushStyleColor(ImGuiCol::HEADER_HOVERED,
                     Theme::ACCENT_SOFT_HOVER);
-                PushStyleColor(ImGuiCol::ImGuiCol_HeaderActive,
+                PushStyleColor(ImGuiCol::HEADER_ACTIVE,
                     Theme::ACCENT_SOFT_ACTIVE);
             }
             if (is_prefab_instance)
-                PushStyleColor(ImGuiCol::ImGuiCol_Text, Theme::INFO);
+                PushStyleColor(ImGuiCol::TEXT, Theme::INFO);
 
             let node_open = TreeNodeEx(
                 F"{entity_name}##{label_id}", node_flags);
@@ -686,7 +686,7 @@ namespace JEEditor::Editor
                         && !IsPopupOpen("##new_entity_picker")
                         && IsMouseHoveringRect(
                             (wpos.0, wpos.1), (wpos.0 + wsize.0, wpos.1 + wsize.1))
-                        && IsMouseReleased(ImGuiMouseButton::ImGuiMouseButton_Right))
+                        && IsMouseReleased(ImGuiMouseButton::RIGHT))
                         OpenPopup(ENTITYLIST_BLANK_CONTEXT_MENU_ID);
 
                     if (BeginPopup(ENTITYLIST_BLANK_CONTEXT_MENU_ID))

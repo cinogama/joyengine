@@ -889,11 +889,11 @@ namespace jeecs::physics
             const bool  want_trigger = trigger != nullptr;
 
             PhysicsWorld::BodyRecord::ShapeKind want_kind =
-                PhysicsWorld::BodyRecord::ShapeKind::None;
-            if (box)     want_kind = PhysicsWorld::BodyRecord::ShapeKind::Box;
-            else if (circle)  want_kind = PhysicsWorld::BodyRecord::ShapeKind::Circle;
-            else if (capsule) want_kind = PhysicsWorld::BodyRecord::ShapeKind::Capsule;
-            else if (mesh)    want_kind = PhysicsWorld::BodyRecord::ShapeKind::Mesh;
+                PhysicsWorld::BodyRecord::ShapeKind::NONE;
+            if (box)     want_kind = PhysicsWorld::BodyRecord::ShapeKind::BOX;
+            else if (circle)  want_kind = PhysicsWorld::BodyRecord::ShapeKind::CIRCLE;
+            else if (capsule) want_kind = PhysicsWorld::BodyRecord::ShapeKind::CAPSULE;
+            else if (mesh)    want_kind = PhysicsWorld::BodyRecord::ShapeKind::MESH;
 
             bool force_rebuild = (rec->cached_kind != want_kind);
             if (!force_rebuild)
@@ -901,17 +901,17 @@ namespace jeecs::physics
                 // Diff geometry.
                 switch (want_kind)
                 {
-                case PhysicsWorld::BodyRecord::ShapeKind::Box:
+                case PhysicsWorld::BodyRecord::ShapeKind::BOX:
                     if (rec->cached_box_size != box->size) force_rebuild = true;
                     break;
-                case PhysicsWorld::BodyRecord::ShapeKind::Circle:
+                case PhysicsWorld::BodyRecord::ShapeKind::CIRCLE:
                     if (rec->cached_circle_r != circle->radius) force_rebuild = true;
                     break;
-                case PhysicsWorld::BodyRecord::ShapeKind::Capsule:
+                case PhysicsWorld::BodyRecord::ShapeKind::CAPSULE:
                     if (rec->cached_capsule_r != capsule->radius
                         || rec->cached_capsule_h != capsule->height) force_rebuild = true;
                     break;
-                case PhysicsWorld::BodyRecord::ShapeKind::Mesh:
+                case PhysicsWorld::BodyRecord::ShapeKind::MESH:
                     if (rec->cached_mesh_vertices.size()
                         != mesh->vertices.points.size())
                     {
@@ -965,7 +965,7 @@ namespace jeecs::physics
                 b2ShapeId new_shape = b2_nullShapeId;
                 switch (want_kind)
                 {
-                case PhysicsWorld::BodyRecord::ShapeKind::Box:
+                case PhysicsWorld::BodyRecord::ShapeKind::BOX:
                 {
                     b2Polygon box_poly = b2MakeBox(
                         abs(box->size.x) * 0.5f,
@@ -974,7 +974,7 @@ namespace jeecs::physics
                     rec->cached_box_size = box->size;
                     break;
                 }
-                case PhysicsWorld::BodyRecord::ShapeKind::Circle:
+                case PhysicsWorld::BodyRecord::ShapeKind::CIRCLE:
                 {
                     b2Circle c;
                     c.center = b2Vec2{ 0.f, 0.f };
@@ -983,7 +983,7 @@ namespace jeecs::physics
                     rec->cached_circle_r = circle->radius;
                     break;
                 }
-                case PhysicsWorld::BodyRecord::ShapeKind::Capsule:
+                case PhysicsWorld::BodyRecord::ShapeKind::CAPSULE:
                 {
                     const float r = abs(capsule->radius) ;
                     const float h = abs(capsule->height) * 0.5f;
@@ -1006,7 +1006,7 @@ namespace jeecs::physics
                     rec->cached_capsule_h = capsule->height;
                     break;
                 }
-                case PhysicsWorld::BodyRecord::ShapeKind::Mesh:
+                case PhysicsWorld::BodyRecord::ShapeKind::MESH:
                 {
                     // Scale the outline by Offset::Scale, then decompose
                     // into convex parts (compound shapes on one body).

@@ -21,7 +21,7 @@ namespace JEEditor::GUI::Drag
     pub func DragPayload<T>(payload: T)
         where require!(T: IDragPayload);
     {
-        if (BeginDragDropSourceAttr(DragAttribute::ImGuiDragDropFlags_SourceAllowNullID))
+        if (BeginDragDropSourceAttr(DragAttribute::SOURCE_ALLOW_NULL_ID))
         {
             defer EndDragDropSource();
             do SetDragDropPayload(typeof<T>::payload_type, payload->dump);

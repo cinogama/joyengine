@@ -44,9 +44,9 @@ namespace JEEditor::GUI::Forms
         }
         pub func getAttrib(_: InputBox)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_SAVED_SETTINGS
                 ;
         }
         pub func isModal(_: InputBox)=> bool
@@ -57,7 +57,7 @@ namespace JEEditor::GUI::Forms
         {
             return option::value <|
                 Shortcut::begin()
-                    -> shortCut([ImGuiKey::ImGuiKey_Enter], \= self->onEnter;)
+                    -> shortCut([ImGuiKey::ENTER], \= self->onEnter;)
                     -> finish
                     ;
         }
@@ -83,7 +83,7 @@ namespace JEEditor::GUI::Forms
                 self.m_content = self.m_default;
                 
             Spacing();
-            PushStyleColor(ImGuiCol::ImGuiCol_Separator, Theme::SEPARATOR);
+            PushStyleColor(ImGuiCol::SEPARATOR, Theme::SEPARATOR);
             Separator();
             PopStyleColor(1);
             

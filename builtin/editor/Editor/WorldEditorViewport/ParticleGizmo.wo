@@ -126,11 +126,11 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func particleShapeKind(emitter: Particle::Emitter)=> ParticleShapeKind
     {
         let shape = emitter.shape->get;
-        if (shape == Particle::Emitter::shape_type::sphere)
+        if (shape == Particle::Emitter::shape_type::SPHERE)
             return ParticleShapeKind::SPHERE;
-        if (shape == Particle::Emitter::shape_type::circle)
+        if (shape == Particle::Emitter::shape_type::CIRCLE)
             return ParticleShapeKind::CIRCLE;
-        if (shape == Particle::Emitter::shape_type::box)
+        if (shape == Particle::Emitter::shape_type::BOX)
             return ParticleShapeKind::BOX;
         return ParticleShapeKind::POINT;
     }
@@ -392,7 +392,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 松开左键时结束拖拽并提交撤销记录
         if (self.m_particle_dragging
-            && !IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && !IsMouseDown(ImGuiMouseButton::LEFT))
         {
             self->finishParticleDrag();
             self.m_particle_dragging = false;
@@ -533,7 +533,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
             // 悬停手柄上按下左键：开始拖拽
             if (self.m_particle_hover_handle != GIZMO_HANDLE_NONE
-                && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+                && IsMouseClicked(ImGuiMouseButton::LEFT))
             {
                 self->beginParticleDrag(
                     selected_entity, selected_euid, kind,

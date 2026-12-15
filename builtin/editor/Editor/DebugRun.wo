@@ -295,9 +295,9 @@ namespace JEEditor::Editor::DebugRun
         {
             // NoResize + AlwaysAutoResize 由窗口系统按 AutoSize 尺寸
             // 约束补上（见 Windows::_make_window_attrib）
-            return WindowsAttribute::ImGuiWindowFlags_NoTitleBar
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoDocking;
+            return WindowsAttribute::NO_TITLE_BAR
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_DOCKING;
         }
         pub func getSizeConstraints(_: DebugRunToolbar)=> SizeConstraints
         {
@@ -323,10 +323,10 @@ namespace JEEditor::Editor::DebugRun
         // 焦点在游戏视口，停止条的快捷键需要全局生效
         pub func onUpdate(_: DebugRunToolbar)=> void
         {
-            let shift_down = IsKeyDown(ImGuiKey::ImGuiMod_Shift);
-            let f5_down = IsKeyDown(ImGuiKey::ImGuiKey_F5);
+            let shift_down = IsKeyDown(ImGuiKey::MOD_SHIFT);
+            let f5_down = IsKeyDown(ImGuiKey::F5);
             let stop_key_down = shift_down && f5_down;
-            let f6_down = IsKeyDown(ImGuiKey::ImGuiKey_F6);
+            let f6_down = IsKeyDown(ImGuiKey::F6);
             let toggle_key_down = shift_down && f6_down;
             
             if (stop_key_down)

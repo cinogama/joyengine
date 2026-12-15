@@ -332,7 +332,7 @@ namespace jeecs::graphic
 
         // 字号基准轴与布局一致：width_unit 取 x，否则取 y。
         const float base_axis =
-            elem.unit_kind == Element::ratio_unit::width_unit
+            elem.unit_kind == Element::ratio_unit::WIDTH_UNIT
             ? rect.size.x : rect.size.y;
         if (base_axis <= 0.f || layout.key_font_px <= 0)
             return;

@@ -269,7 +269,7 @@ namespace JEEditor::GUI::Widgets
     // 成员之间的淡色分界线
     pub func memberSeparator()=> void
     {
-        PushStyleColor(ImGuiCol::ImGuiCol_Separator, Theme::SEPARATOR);
+        PushStyleColor(ImGuiCol::SEPARATOR, Theme::SEPARATOR);
         Separator();
         PopStyleColor(1);
     }
@@ -282,20 +282,20 @@ namespace JEEditor::GUI::Widgets
     // MenuItem 配色不受影响）。
     pub func pushSectionHeaderStyle()=> void
     {
-        let header_c = GetStyleColor(ImGuiCol::ImGuiCol_Header);
-        let window_c = GetStyleColor(ImGuiCol::ImGuiCol_WindowBg);
-        let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
+        let header_c = GetStyleColor(ImGuiCol::HEADER);
+        let window_c = GetStyleColor(ImGuiCol::WINDOW_BG);
+        let text_c = GetStyleColor(ImGuiCol::TEXT);
         let base_c = mixColorF(header_c, window_c, 0.45);
-        PushStyleColor(ImGuiCol::ImGuiCol_Header,
+        PushStyleColor(ImGuiCol::HEADER,
             mixStyleColor(header_c, window_c, 0.45, 255));
-        PushStyleColor(ImGuiCol::ImGuiCol_HeaderHovered,
+        PushStyleColor(ImGuiCol::HEADER_HOVERED,
             mixStyleColor(base_c, text_c, 0.12, 255));
-        PushStyleColor(ImGuiCol::ImGuiCol_HeaderActive,
+        PushStyleColor(ImGuiCol::HEADER_ACTIVE,
             Theme::ACCENT_SOFT_ACTIVE);
-        PushStyleColor(ImGuiCol::ImGuiCol_Border, Theme::BORDER);
-        PushStyleVec2(StyleVar::ImGuiStyleVar_FramePadding, (7., 5.));
-        PushStyleReal(StyleVar::ImGuiStyleVar_FrameRounding, 4.);
-        PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 1.);
+        PushStyleColor(ImGuiCol::BORDER, Theme::BORDER);
+        PushStyleVec2(StyleVar::FRAME_PADDING, (7., 5.));
+        PushStyleReal(StyleVar::FRAME_ROUNDING, 4.);
+        PushStyleReal(StyleVar::FRAME_BORDER_SIZE, 1.);
     }
     pub func popSectionHeaderStyle()=> void
     {

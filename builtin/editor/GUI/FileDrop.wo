@@ -94,7 +94,7 @@ namespace JEEditor::GUI::FileDrop
         if (has_value)
         {
             // 去掉 SameLine 默认的横向间隔，使字段与清除按钮恰好铺满整行
-            PushStyleVec2(StyleVar::ImGuiStyleVar_ItemSpacing, (0., 0.));
+            PushStyleVec2(StyleVar::ITEM_SPACING, (0., 0.));
             SameLine();
             if (ButtonSize("×###file_drop_clear", (CLEAR_BUTTON_WIDTH, 0.)))
                 result = option::value(option::none);

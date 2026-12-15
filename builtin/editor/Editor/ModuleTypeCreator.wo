@@ -337,10 +337,10 @@ namespace JEEditor::Editor
             ldef->SetAutoIndentation(true);
 
             // 不加 Identifier 分词则所有文本停留在 Default 灰色，高亮全部失效
-            ldef->AddTokenRegex(@"[A-Za-z_][A-Za-z0-9_]*"@, CodeEditorContext::PaletteIndex::Identifier);
-            ldef->AddTokenRegex(@"0[xX][0-9A-Fa-f]+"@, CodeEditorContext::PaletteIndex::Number);
-            ldef->AddTokenRegex(@"[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?"@, CodeEditorContext::PaletteIndex::Number);
-            ldef->AddTokenRegex(@""(\\.|[^"\\])*""@, CodeEditorContext::PaletteIndex::String);
+            ldef->AddTokenRegex(@"[A-Za-z_][A-Za-z0-9_]*"@, CodeEditorContext::PaletteIndex::IDENTIFIER);
+            ldef->AddTokenRegex(@"0[xX][0-9A-Fa-f]+"@, CodeEditorContext::PaletteIndex::NUMBER);
+            ldef->AddTokenRegex(@"[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?"@, CodeEditorContext::PaletteIndex::NUMBER);
+            ldef->AddTokenRegex(@""(\\.|[^"\\])*""@, CodeEditorContext::PaletteIndex::STRING);
 
             ctx->SetLanguageDefinition(ldef);
             return ctx;
@@ -390,9 +390,9 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: ModuleTypeCreator)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings;
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_SAVED_SETTINGS;
         }
         pub func getSizeConstraints(_: ModuleTypeCreator)=> SizeConstraints
         {
@@ -406,8 +406,8 @@ namespace JEEditor::Editor
         {
             return option::value <|
                 Shortcut::begin()
-                    ->shortCut([ImGuiKey::ImGuiKey_Enter], \= self->confirmByShortcut();)
-                    ->shortCut([ImGuiKey::ImGuiKey_Escape], \= self->cancel();)
+                    ->shortCut([ImGuiKey::ENTER], \= self->confirmByShortcut();)
+                    ->shortCut([ImGuiKey::ESCAPE], \= self->cancel();)
                     ->finish
                 ;
         }
@@ -424,19 +424,19 @@ namespace JEEditor::Editor
             let pending_remove = []mut as vec<int>;
 
             if (BeginTable("##member_table", 4,
-                    TableFlags::ImGuiTableFlags_RowBg
-                    + TableFlags::ImGuiTableFlags_BordersInnerH
-                    + TableFlags::ImGuiTableFlags_SizingFixedFit))
+                    TableFlags::ROW_BG
+                    + TableFlags::BORDERS_INNER_H
+                    + TableFlags::SIZING_FIXED_FIT))
             {
-                TableSetupColumn("成员名", TableColumnFlags::ImGuiTableColumnFlags_WidthStretch, 0.);
-                TableSetupColumn("类型", TableColumnFlags::ImGuiTableColumnFlags_WidthFixed, 130.);
-                TableSetupColumn("初始值", TableColumnFlags::ImGuiTableColumnFlags_WidthStretch, 0.);
-                TableSetupColumn("操作", TableColumnFlags::ImGuiTableColumnFlags_WidthFixed, 58.);
+                TableSetupColumn("成员名", TableColumnFlags::WIDTH_STRETCH, 0.);
+                TableSetupColumn("类型", TableColumnFlags::WIDTH_FIXED, 130.);
+                TableSetupColumn("初始值", TableColumnFlags::WIDTH_STRETCH, 0.);
+                TableSetupColumn("操作", TableColumnFlags::WIDTH_FIXED, 58.);
                 TableHeadersRow();
 
                 for (let mut i = 0; i < self.m_members->len; i += 1)
                 {
-                    TableNextRow(TableRowFlags::ImGuiTableRowFlags_None, 0.);
+                    TableNextRow(TableRowFlags::NONE, 0.);
 
                     do TableNextColumn();
                     match (InputText(F"##member_name_{i}", self.m_members[i].m_name))

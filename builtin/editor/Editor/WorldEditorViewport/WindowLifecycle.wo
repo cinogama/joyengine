@@ -620,31 +620,31 @@ namespace JEEditor::Editor::WorldEditorViewport
         return option::value <|
             Shortcut::begin()
                 ->shortCut(
-                    [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_Z], \= self->undo();)
+                    [ImGuiKey::MOD_CTRL, ImGuiKey::Z], \= self->undo();)
                 ->shortCut(
-                    [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_Y], \= self->redo();)
+                    [ImGuiKey::MOD_CTRL, ImGuiKey::Y], \= self->redo();)
                 ->shortCut(
-                    [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_S], \= self->saveByShortcut();)
+                    [ImGuiKey::MOD_CTRL, ImGuiKey::S], \= self->saveByShortcut();)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_W], \= self->switchGizmoModeByShortcut(GizmoMode::TRANSLATE);)
+                    [ImGuiKey::W], \= self->switchGizmoModeByShortcut(GizmoMode::TRANSLATE);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_E], \= self->switchGizmoModeByShortcut(GizmoMode::ROTATE);)
+                    [ImGuiKey::E], \= self->switchGizmoModeByShortcut(GizmoMode::ROTATE);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_R], \= self->switchGizmoModeByShortcut(GizmoMode::SCALE);)
+                    [ImGuiKey::R], \= self->switchGizmoModeByShortcut(GizmoMode::SCALE);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_G], \= self->toggleGizmoSpaceByShortcut();)
+                    [ImGuiKey::G], \= self->toggleGizmoSpaceByShortcut();)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_0], \= self->switchGizmoLayerByShortcut(GizmoLayer::ALL);)
+                    [ImGuiKey::_0], \= self->switchGizmoLayerByShortcut(GizmoLayer::ALL);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_1], \= self->switchGizmoLayerByShortcut(GizmoLayer::TRANSFORM);)
+                    [ImGuiKey::_1], \= self->switchGizmoLayerByShortcut(GizmoLayer::TRANSFORM);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_2], \= self->switchGizmoLayerByShortcut(GizmoLayer::COLLIDER);)
+                    [ImGuiKey::_2], \= self->switchGizmoLayerByShortcut(GizmoLayer::COLLIDER);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_3], \= self->switchGizmoLayerByShortcut(GizmoLayer::LIGHT2D);)
+                    [ImGuiKey::_3], \= self->switchGizmoLayerByShortcut(GizmoLayer::LIGHT2D);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_4], \= self->switchGizmoLayerByShortcut(GizmoLayer::PARTICLE);)
+                    [ImGuiKey::_4], \= self->switchGizmoLayerByShortcut(GizmoLayer::PARTICLE);)
                 ->shortCut(
-                    [ImGuiKey::ImGuiKey_5], \= self->switchGizmoLayerByShortcut(GizmoLayer::AUDIO);)
+                    [ImGuiKey::_5], \= self->switchGizmoLayerByShortcut(GizmoLayer::AUDIO);)
                 ->finish();
     }
     pub func onUpdate(self: WorldEditorViewport)
@@ -682,7 +682,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
         
         let viewport_focused =
-            IsWindowFocusedFlags(FocusedFlags::ImGuiFocusedFlags_RootAndChildWindows);
+            IsWindowFocusedFlags(FocusedFlags::ROOT_AND_CHILD_WINDOWS);
         if (viewport_focused)
             s_last_focusd_world_view = option::value(self);
             

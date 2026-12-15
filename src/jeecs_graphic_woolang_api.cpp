@@ -1546,24 +1546,24 @@ WOORT_API woort_api jeecs_shader_wrap_result_pack(void)
     */
     enum WoshaderType
     {
-        Float,
-        Float2,
-        Float3,
-        Float4,
-        Float2x2,
-        Float3x3,
-        Float4x4,
-        Integer,
-        Integer2,
-        Integer3,
-        Integer4,
-        Texture2D,
-        Texture2DArray,
-        Texture3D,
-        TextureCube,
-        Texture2DMS,
-        Structure, // User defined structure.
-        Color,     // float4 storage, tagged by woshader::Type::Color.
+        FLOAT,
+        FLOAT2,
+        FLOAT3,
+        FLOAT4,
+        FLOAT2X2,
+        FLOAT3X3,
+        FLOAT4X4,
+        INTEGER,
+        INTEGER2,
+        INTEGER3,
+        INTEGER4,
+        TEXTURE_2D,
+        TEXTURE_2D_ARRAY,
+        TEXTURE_3D,
+        TEXTURE_CUBE,
+        TEXTURE_2D_MS,
+        STRUCTURE, // User defined structure.
+        COLOR,     // float4 storage, tagged by woshader::Type::Color.
     };
     enum WoshaderFilter
     {
@@ -1580,20 +1580,20 @@ WOORT_API woort_api jeecs_shader_wrap_result_pack(void)
         {
             switch (t)
             {
-            case Float: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT;
-            case Float2: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT2;
-            case Float3: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT3;
-            case Float4: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT4;
-            case Float2x2: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT2X2;
-            case Float3x3: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT3X3;
-            case Float4x4: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT4X4;
-            case Integer: return JE_GL_SHADER_UNIFORM_TYPE_INT;
-            case Integer2: return JE_GL_SHADER_UNIFORM_TYPE_INT2;
-            case Integer3: return JE_GL_SHADER_UNIFORM_TYPE_INT3;
-            case Integer4: return JE_GL_SHADER_UNIFORM_TYPE_INT4;
+            case FLOAT: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT;
+            case FLOAT2: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT2;
+            case FLOAT3: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT3;
+            case FLOAT4: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT4;
+            case FLOAT2X2: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT2X2;
+            case FLOAT3X3: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT3X3;
+            case FLOAT4X4: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT4X4;
+            case INTEGER: return JE_GL_SHADER_UNIFORM_TYPE_INT;
+            case INTEGER2: return JE_GL_SHADER_UNIFORM_TYPE_INT2;
+            case INTEGER3: return JE_GL_SHADER_UNIFORM_TYPE_INT3;
+            case INTEGER4: return JE_GL_SHADER_UNIFORM_TYPE_INT4;
             // Color uses FLOAT4 storage; the color semantics are carried by
             // the uniform mask recorded next to the type.
-            case Color: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT4;
+            case COLOR: return JE_GL_SHADER_UNIFORM_TYPE_FLOAT4;
             default:
                 debug::logfatal("Unsupport woshader type: %d.", (int)t);
                 return JE_GL_SHADER_UNIFORM_TYPE_FLOAT;
@@ -1633,15 +1633,15 @@ WOORT_API woort_api jeecs_shader_wrap_result_pack(void)
         {
             switch (t)
             {
-            case WoshaderType::Texture2D:
+            case WoshaderType::TEXTURE_2D:
                 return je_gl_texture_kind_t::TEXTURE_2D;
-            case WoshaderType::Texture2DArray:
+            case WoshaderType::TEXTURE_2D_ARRAY:
                 return je_gl_texture_kind_t::TEXTURE_ARRAY;
-            case WoshaderType::Texture3D:
+            case WoshaderType::TEXTURE_3D:
                 return je_gl_texture_kind_t::TEXTURE_3D;
-            case WoshaderType::TextureCube:
+            case WoshaderType::TEXTURE_CUBE:
                 return je_gl_texture_kind_t::TEXTURE_CUBE;
-            case WoshaderType::Texture2DMS:
+            case WoshaderType::TEXTURE_2D_MS:
                 return je_gl_texture_kind_t::TEXTURE_MSAA;
             default:
                 debug::logfatal("Unsupport woshader texture type: %d.", (int)t);
@@ -1745,7 +1745,7 @@ WOORT_API woort_api jeecs_shader_wrap_result_pack(void)
         const auto woshader_type = (WoshaderType)woort_int(tmp2);
         uniform_variable.m_type =
             parse_woshader_type_to_je_uniform_type(woshader_type);
-        uniform_variable.m_uniform_mask = woshader_type == WoshaderType::Color
+        uniform_variable.m_uniform_mask = woshader_type == WoshaderType::COLOR
             ? JE_GL_SHADER_UNIFORM_MASK_COLOR
             : JE_GL_SHADER_UNIFORM_MASK_NONE;
 

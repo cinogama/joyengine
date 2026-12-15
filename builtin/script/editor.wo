@@ -816,14 +816,14 @@ namespace UserInterface::Element::alignment
             // 圆点（RadioButton）标出；格子从控件列起点排布、间距均匀，
             // 读作一块“方位垫”，不再是一串平铺的复选框
             let cells = [
-                alignment::left + alignment::top, alignment::top, alignment::right + alignment::top,
-                alignment::left, alignment::center, alignment::right,
-                alignment::left + alignment::bottom, alignment::bottom, alignment::right + alignment::bottom,
+                alignment::LEFT + alignment::TOP, alignment::TOP, alignment::RIGHT + alignment::TOP,
+                alignment::LEFT, alignment::CENTER, alignment::RIGHT,
+                alignment::LEFT + alignment::BOTTOM, alignment::BOTTOM, alignment::RIGHT + alignment::BOTTOM,
             ];
             let mut newval = val;
             let col_x = Widgets::editColumnX();
 
-            PushStyleVec2(StyleVar::ImGuiStyleVar_ItemSpacing, (10., 6.));
+            PushStyleVec2(StyleVar::ITEM_SPACING, (10., 6.));
             for (let mut row = 0; row < 3; row += 1)
             {
                 Widgets::setCursorX(col_x);

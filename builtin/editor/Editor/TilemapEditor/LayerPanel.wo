@@ -109,25 +109,25 @@ namespace JEEditor::Editor::TilemapEditor
         let is_active = row == state.m_layer;
         let row_label = F"{lname}##layer{row}";
 
-        let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
+        let text_c = GetStyleColor(ImGuiCol::TEXT);
 
         pushSectionHeaderStyle();
         // 活动层：标题栏填充向强调蓝偏移（此刻 GetStyleColor 取到的
         // 已是 pushSectionHeaderStyle 混出的底色）
         if (is_active)
-            PushStyleColor(ImGuiCol::ImGuiCol_Header,
-                mixStyleColor(GetStyleColor(ImGuiCol::ImGuiCol_Header),
+            PushStyleColor(ImGuiCol::HEADER,
+                mixStyleColor(GetStyleColor(ImGuiCol::HEADER),
                     ACTIVE_LAYER_ACCENT, 0.30, 255));
         // 隐藏层：标题文字弱化
         if (visible == 0)
-            PushStyleColor(ImGuiCol::ImGuiCol_Text,
+            PushStyleColor(ImGuiCol::TEXT,
                 mixStyleColor(text_c, text_c, 0., 110));
 
         // OpenOnArrow 划分「点行选中 / 点箭头展开」；AllowItemOverlap
         // 放行行尾状态徽标覆盖标题栏
         let expanded = CollapsingHeaderFlags(row_label,
-            TreeNodeAttribute::ImGuiTreeNodeFlags_OpenOnArrow
-                + TreeNodeAttribute::ImGuiTreeNodeFlags_AllowItemOverlap);
+            TreeNodeAttribute::OPEN_ON_ARROW
+                + TreeNodeAttribute::ALLOW_ITEM_OVERLAP);
 
         // 命中事件必须紧跟标题项读取（此刻标题项仍是最后绘制的 item，
         // 随后提交的行尾徽标会接管重叠区域）；点箭头只切展开，不算选中
@@ -197,10 +197,10 @@ namespace JEEditor::Editor::TilemapEditor
         {
             // 显隐/锁定：透明底“薄片”开关（悬停浮出底色），锁定时
             // 开关文字染琥珀色
-            PushStyleColor(ImGuiCol::ImGuiCol_Button, (0, 0, 0, 0));
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered,
+            PushStyleColor(ImGuiCol::BUTTON, (0, 0, 0, 0));
+            PushStyleColor(ImGuiCol::BUTTON_HOVERED,
                 mixStyleColor(text_c, text_c, 0., 34));
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive,
+            PushStyleColor(ImGuiCol::BUTTON_ACTIVE,
                 mixStyleColor(text_c, text_c, 0., 60));
             let vis_w = CalcTextSize("可见").0 + 12.;
             let lock_w = CalcTextSize("未锁").0 + 12.;
@@ -211,7 +211,7 @@ namespace JEEditor::Editor::TilemapEditor
             }
             SameLine();
             if (locked != 0)
-                PushStyleColor(ImGuiCol::ImGuiCol_Text,
+                PushStyleColor(ImGuiCol::TEXT,
                     mixStyleColor(text_c, LOCKED_ACCENT, 0.65, 255));
             if (ButtonSize(locked != 0 ? F"锁定##l{row}" | F"未锁##l{row}", (lock_w, 0.)))
             {

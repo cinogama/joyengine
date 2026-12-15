@@ -147,8 +147,8 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: ModulePrepare)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse;
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE;
         }
         pub func getSizeConstraints(_: ModulePrepare)=> SizeConstraints
         {
@@ -193,7 +193,7 @@ namespace JEEditor::Editor
             let avail = GetContentRegionAvail();
             if (BeginChildSizeFlags("##ModulePrepareMessages",
                     avail.0, avail.1 - (finished ? 30. | 0.),
-                    WindowsAttribute::ImGuiWindowFlags_HorizontalScrollbar))
+                    WindowsAttribute::HORIZONTAL_SCROLLBAR))
             {
                 PushTextWrapPos(0.);
                 if (self.m_logbuf->empty)

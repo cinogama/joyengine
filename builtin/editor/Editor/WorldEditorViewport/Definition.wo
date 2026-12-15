@@ -846,10 +846,10 @@ namespace JEEditor::Editor
         {
             // 运行期临时视口没有“未保存”概念，不标记未保存文档
             if (self.m_is_runtime_editing)
-                return WindowsAttribute::ImGuiWindowFlags_None;
+                return WindowsAttribute::NONE;
             if (self.m_saving_path->is_none)
-                return WindowsAttribute::ImGuiWindowFlags_UnsavedDocument;
-            return WindowsAttribute::ImGuiWindowFlags_None;
+                return WindowsAttribute::UNSAVED_DOCUMENT;
+            return WindowsAttribute::NONE;
         }
     }
 }

@@ -226,7 +226,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 松开左键时结束拖拽并提交撤销记录
         if (self.m_light_dragging
-            && !IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && !IsMouseDown(ImGuiMouseButton::LEFT))
         {
             self->finishLightDrag();
             self.m_light_dragging = false;
@@ -339,7 +339,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
             // 悬停手柄上按下左键：开始拖拽
             if (self.m_light_hover_handle != GIZMO_HANDLE_NONE
-                && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+                && IsMouseClicked(ImGuiMouseButton::LEFT))
             {
                 self->beginLightDrag(
                     selected_entity, selected_euid,

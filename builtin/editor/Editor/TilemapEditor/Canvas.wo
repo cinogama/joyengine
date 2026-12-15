@@ -62,7 +62,7 @@ namespace JEEditor::Editor::TilemapEditor
                     mouse[1] - pmin[1] - wy * tile_px as real * new_zoom);
             }
         }
-        if (IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Middle) && (hovered || active))
+        if (IsMouseDown(ImGuiMouseButton::MIDDLE) && (hovered || active))
         {
             let delta = GetMouseDeltaPos();
             state.m_pan = (state.m_pan[0] + delta[0], state.m_pan[1] + delta[1]);
@@ -189,7 +189,7 @@ namespace JEEditor::Editor::TilemapEditor
                             let rh = (math::abs(ay - hy) + 1) as real * cellpx;
                             // 右键拖出的矩形染红，提示将清除该范围
                             let erasing = IsMouseDown(
-                                ImGuiMouseButton::ImGuiMouseButton_Right);
+                                ImGuiMouseButton::RIGHT);
                             do dl->AddRect(
                                 (origin[0] + left as real * cellpx, origin[1] + top as real * cellpx),
                                 (origin[0] + left as real * cellpx + rw,
@@ -208,7 +208,7 @@ namespace JEEditor::Editor::TilemapEditor
         //（按住右键时染红，提示将清除该块） ----
         if (state.m_tool == tool::PENCIL && state->stamp_is_block())
         {
-            let erasing = IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Right);
+            let erasing = IsMouseDown(ImGuiMouseButton::RIGHT);
             match (hover_cell)
             {
                 value(cell)?
@@ -244,12 +244,12 @@ namespace JEEditor::Editor::TilemapEditor
         // 按住时不会混写。左键沿用"画布子窗口聚焦时才响应"，避免与其他
         // 面板抢输入；右键不会改变 ImGui 焦点（焦点仍停在调色板等面板
         // 上），故只按悬停判定 ----
-        let l_click = IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left);
-        let l_down = IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left);
-        let l_up = IsMouseReleased(ImGuiMouseButton::ImGuiMouseButton_Left);
-        let r_click = IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Right);
-        let r_down = IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Right);
-        let r_up = IsMouseReleased(ImGuiMouseButton::ImGuiMouseButton_Right);
+        let l_click = IsMouseClicked(ImGuiMouseButton::LEFT);
+        let l_down = IsMouseDown(ImGuiMouseButton::LEFT);
+        let l_up = IsMouseReleased(ImGuiMouseButton::LEFT);
+        let r_click = IsMouseClicked(ImGuiMouseButton::RIGHT);
+        let r_down = IsMouseDown(ImGuiMouseButton::RIGHT);
+        let r_up = IsMouseReleased(ImGuiMouseButton::RIGHT);
         let l_event = l_click || l_down || l_up;
         let r_event = r_click || r_down || r_up;
         let focused = IsWindowFocused();

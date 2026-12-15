@@ -70,9 +70,9 @@ namespace JEEditor::GUI::Statebar
                     Theme::pushStatusBarStyle();
                     let show = BeginViewportSideBar(
                             "EditorStatebar",
-                            Direction::ImGuiDir_Down,
+                            Direction::DOWN,
                             bar_height,
-                            WindowsAttribute::ImGuiWindowFlags_None);
+                            WindowsAttribute::NONE);
                     Theme::popStatusBarStyle();
                     began->set(true);
                     if (show)

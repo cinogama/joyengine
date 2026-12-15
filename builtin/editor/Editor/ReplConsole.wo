@@ -105,11 +105,11 @@ namespace JEEditor::Editor
             
             // ImGuiColorTextEdit 仅在正则/分词器把某段文本识别为 Identifier 后，
             // 才会比对关键字表。若不添加任何 AddTokenRegex，所有字符都会停留在
-            // PaletteIndex::Default（灰色），导致关键字/数字等高亮全部失效。
-            ldef->AddTokenRegex(@"[A-Za-z_][A-Za-z0-9_]*"@, CodeEditorContext::PaletteIndex::Identifier);
-            ldef->AddTokenRegex(@"0[xX][0-9A-Fa-f]+"@, CodeEditorContext::PaletteIndex::Number);
-            ldef->AddTokenRegex(@"[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?"@, CodeEditorContext::PaletteIndex::Number);
-            ldef->AddTokenRegex(@""(\\.|[^"\\])*""@, CodeEditorContext::PaletteIndex::String);
+            // PaletteIndex::DEFAULT（灰色），导致关键字/数字等高亮全部失效。
+            ldef->AddTokenRegex(@"[A-Za-z_][A-Za-z0-9_]*"@, CodeEditorContext::PaletteIndex::IDENTIFIER);
+            ldef->AddTokenRegex(@"0[xX][0-9A-Fa-f]+"@, CodeEditorContext::PaletteIndex::NUMBER);
+            ldef->AddTokenRegex(@"[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?"@, CodeEditorContext::PaletteIndex::NUMBER);
+            ldef->AddTokenRegex(@""(\\.|[^"\\])*""@, CodeEditorContext::PaletteIndex::STRING);
             
             ctx->SetLanguageDefinition(ldef);
             return ctx;
@@ -148,9 +148,9 @@ namespace JEEditor::Editor
         {
             return option::value <|
                 JEEditor::GUI::Shortcut::begin()
-                    -> shortCut([ImGuiKey::ImGuiKey_Enter], \= self->commitInput();)
-                    -> shortCut([ImGuiKey::ImGuiKey_UpArrow], \= self->historyPrev();)
-                    -> shortCut([ImGuiKey::ImGuiKey_DownArrow], \= self->historyNext();)
+                    -> shortCut([ImGuiKey::ENTER], \= self->commitInput();)
+                    -> shortCut([ImGuiKey::UP_ARROW], \= self->historyPrev();)
+                    -> shortCut([ImGuiKey::DOWN_ARROW], \= self->historyNext();)
                     -> finish
                     ;
         }
@@ -364,7 +364,7 @@ namespace JEEditor::Editor
             let output_h = avail.1 - editorHeight();
             
             if (output_h > 0. && BeginChildSizeFlags("##ReplOutput", avail.0, output_h,
-                    WindowsAttribute::ImGuiWindowFlags_HorizontalScrollbar))
+                    WindowsAttribute::HORIZONTAL_SCROLLBAR))
                 self->drawOutput();
             EndChild();
             

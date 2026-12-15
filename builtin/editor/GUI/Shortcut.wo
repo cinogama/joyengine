@@ -39,7 +39,7 @@ namespace JEEditor::GUI
         }
         pub func update(self: Shortcut)
         {
-            let is_focused = IsWindowFocusedFlags(FocusedFlags::ImGuiFocusedFlags_RootAndChildWindows);
+            let is_focused = IsWindowFocusedFlags(FocusedFlags::ROOT_AND_CHILD_WINDOWS);
             shortcuts_walk@ for (let (keys, action, triggered) : self.m_shortcut_records)
             {
                 if (!is_focused)

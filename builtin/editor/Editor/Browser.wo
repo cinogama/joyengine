@@ -480,7 +480,7 @@ namespace JEEditor::Editor
             return option::value <|
                 Shortcut::begin()
                     ->shortCut(
-                        [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_H],
+                        [ImGuiKey::MOD_CTRL, ImGuiKey::H],
                         \= self->toggleShowHidden();)
                         ->finish();
         }
@@ -514,7 +514,7 @@ namespace JEEditor::Editor
             let list_width = avail.0 - tree_width;
             
             if (BeginChildSizeFlags("##BrowserTree", tree_width, avail.1,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawTree();
             }
@@ -523,7 +523,7 @@ namespace JEEditor::Editor
             SameLine();
             
             if (BeginChildSizeFlags("##BrowserList", list_width, avail.1,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawFileList();
             }
@@ -1468,13 +1468,13 @@ namespace JEEditor::Editor
             let root_name = filename(self.m_root);
             let display_name = root_name->len > 0 ? root_name | "项目";
             
-            let mut root_flags = TreeNodeAttribute::ImGuiTreeNodeFlags_DefaultOpen
-                + TreeNodeAttribute::ImGuiTreeNodeFlags_OpenOnArrow
-                + TreeNodeAttribute::ImGuiTreeNodeFlags_OpenOnDoubleClick
-                + TreeNodeAttribute::ImGuiTreeNodeFlags_SpanAvailWidth;
+            let mut root_flags = TreeNodeAttribute::DEFAULT_OPEN
+                + TreeNodeAttribute::OPEN_ON_ARROW
+                + TreeNodeAttribute::OPEN_ON_DOUBLE_CLICK
+                + TreeNodeAttribute::SPAN_AVAIL_WIDTH;
                 
             if (isSamePath(self.m_current, self.m_root))
-                root_flags += TreeNodeAttribute::ImGuiTreeNodeFlags_Selected;
+                root_flags += TreeNodeAttribute::SELECTED;
                 
             let root_open = TreeNodeEx(F"{display_name}##browser_root", root_flags);
             
@@ -1510,12 +1510,12 @@ namespace JEEditor::Editor
                 let is_selected = has_selected
                     && selected_str == d->to_string();
                     
-                let mut flags = TreeNodeAttribute::ImGuiTreeNodeFlags_OpenOnArrow
-                    + TreeNodeAttribute::ImGuiTreeNodeFlags_OpenOnDoubleClick
-                    + TreeNodeAttribute::ImGuiTreeNodeFlags_SpanAvailWidth;
+                let mut flags = TreeNodeAttribute::OPEN_ON_ARROW
+                    + TreeNodeAttribute::OPEN_ON_DOUBLE_CLICK
+                    + TreeNodeAttribute::SPAN_AVAIL_WIDTH;
                     
                 if (is_selected)
-                    flags += TreeNodeAttribute::ImGuiTreeNodeFlags_Selected;
+                    flags += TreeNodeAttribute::SELECTED;
                     
                 let node_open = TreeNodeEx(F"{name}##{d->to_string()}", flags);
                 
@@ -1620,7 +1620,7 @@ namespace JEEditor::Editor
         // 这一时机（IsMouseReleased + IsItemHovered）。
         func isRowRightClicked()=> bool
         {
-            return IsMouseReleased(ImGuiMouseButton::ImGuiMouseButton_Right)
+            return IsMouseReleased(ImGuiMouseButton::RIGHT)
                 && IsItemHovered();
         }
         
@@ -1676,11 +1676,11 @@ namespace JEEditor::Editor
                     // 选中行用品牌橙浅底强调；未选中行沿用中性 Hover
                     if (is_selected)
                     {
-                        PushStyleColor(ImGuiCol::ImGuiCol_Header,
+                        PushStyleColor(ImGuiCol::HEADER,
                             Theme::ACCENT_SOFT);
-                        PushStyleColor(ImGuiCol::ImGuiCol_HeaderHovered,
+                        PushStyleColor(ImGuiCol::HEADER_HOVERED,
                             Theme::ACCENT_SOFT_HOVER);
-                        PushStyleColor(ImGuiCol::ImGuiCol_HeaderActive,
+                        PushStyleColor(ImGuiCol::HEADER_ACTIVE,
                             Theme::ACCENT_SOFT_ACTIVE);
                     }
                     let clicked = SelectableSelected(
@@ -1713,11 +1713,11 @@ namespace JEEditor::Editor
                     let line_pos = GetCursorScreenPos();
                     if (is_selected)
                     {
-                        PushStyleColor(ImGuiCol::ImGuiCol_Header,
+                        PushStyleColor(ImGuiCol::HEADER,
                             Theme::ACCENT_SOFT);
-                        PushStyleColor(ImGuiCol::ImGuiCol_HeaderHovered,
+                        PushStyleColor(ImGuiCol::HEADER_HOVERED,
                             Theme::ACCENT_SOFT_HOVER);
-                        PushStyleColor(ImGuiCol::ImGuiCol_HeaderActive,
+                        PushStyleColor(ImGuiCol::HEADER_ACTIVE,
                             Theme::ACCENT_SOFT_ACTIVE);
                     }
                     let clicked = SelectableSelected(

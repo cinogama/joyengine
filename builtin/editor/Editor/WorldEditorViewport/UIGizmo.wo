@@ -390,10 +390,10 @@ namespace JEEditor::Editor::WorldEditorViewport
                     // 中键拖拽平移可见窗口（内容跟手；屏幕 y 向下、
                     // 显示空间 y 向上，故 y 取反）
                     if (hovered && IsMouseClicked(
-                            ImGuiMouseButton::ImGuiMouseButton_Middle))
+                            ImGuiMouseButton::MIDDLE))
                         self.m_ui_view_panning = true;
                     if (!IsMouseDown(
-                            ImGuiMouseButton::ImGuiMouseButton_Middle))
+                            ImGuiMouseButton::MIDDLE))
                         self.m_ui_view_panning = false;
                     if (self.m_ui_view_panning)
                     {
@@ -420,7 +420,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     }
 
                     // F 聚焦选中元素
-                    if (hovered && IsKeyPressed(ImGuiKey::ImGuiKey_F, false))
+                    if (hovered && IsKeyPressed(ImGuiKey::F, false))
                         self->uiFocusSelected();
                 }
             }
@@ -829,14 +829,14 @@ namespace JEEditor::Editor::WorldEditorViewport
         //（置于左键松开判定之前，优先于提交）
         if (self.m_ui_dragging
             && self.m_ui_drag_active
-            && IsKeyPressed(ImGuiKey::ImGuiKey_Escape, false))
+            && IsKeyPressed(ImGuiKey::ESCAPE, false))
         {
             self->cancelUIDrag();
         }
 
         // 松开左键：结束拖拽并提交撤销记录
         if (self.m_ui_dragging
-            && !IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && !IsMouseDown(ImGuiMouseButton::LEFT))
         {
             self->finishUIDrag(rect_min as vec2, rect_size as vec2);
             self.m_ui_dragging = false;
@@ -955,7 +955,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     // 手柄挂 size 层框（内侧）；Ctrl 为吸附键。
                     // 比例层框与绘制一致做纹素对齐（uiQuantizeRect），
                     // 保证手柄“所见即所点”
-                    let handle_box = IsKeyDown(ImGuiKey::ImGuiKey_LeftShift)
+                    let handle_box = IsKeyDown(ImGuiKey::LEFT_SHIFT)
                         ? size_box
                         | uiQuantizeRect(
                             ui_info.m_center,
@@ -969,7 +969,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
                     // 悬停手柄上按下左键：开始拖拽
                     if (handle != UI_HANDLE_NONE
-                        && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+                        && IsMouseClicked(ImGuiMouseButton::LEFT))
                         self->beginUIDrag(e, ui_info, handle, mouse, rmin, rsize, dr);
 
                     return_value!;
@@ -1010,7 +1010,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             // Shift 切到绝对通道；移动/缩放在拖拽开始时定层并冻结
             //（单位一随之冻结；绝对层的换算系数恒为 1）
             let edit_ratio = handle != UI_HANDLE_ROTATE
-                && !IsKeyDown(ImGuiKey::ImGuiKey_LeftShift);
+                && !IsKeyDown(ImGuiKey::LEFT_SHIFT);
             self.m_ui_drag_edit_ratio = edit_ratio;
             self.m_ui_drag_unit_px = edit_ratio ? info.m_unit_px | (1., 1.) as vec2;
 
@@ -1109,7 +1109,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 GetMousePos() as vec2, rmin, rsize, display_range);
             let delta_disp = mouse_disp - self.m_ui_drag_start_mouse;
 
-            let ctrl_down = IsKeyDown(ImGuiKey::ImGuiMod_Ctrl);
+            let ctrl_down = IsKeyDown(ImGuiKey::MOD_CTRL);
             let handle = self.m_ui_drag_handle;
             // 拖拽期间编辑层与单位一冻结（拖拽开始时按 Shift 定层）
             let edit_ratio = self.m_ui_drag_edit_ratio;
@@ -1491,7 +1491,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         // 内容、保持浮点）
         let edit_ratio = self.m_ui_dragging
             ? self.m_ui_drag_edit_ratio
-            | !IsKeyDown(ImGuiKey::ImGuiKey_LeftShift);
+            | !IsKeyDown(ImGuiKey::LEFT_SHIFT);
         let handle_half = (edit_ratio ? main_size | self.m_ui_draw_size_box) * 0.5;
 
         // 参考矩形（父元素矩形或整个显示区）：父的可见边缘同样量化到

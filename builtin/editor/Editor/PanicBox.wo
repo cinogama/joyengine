@@ -44,10 +44,10 @@ namespace JEEditor::Editor
             SetNextWindowSizeConstraints((440., 300.), (4096., 4096.));
             
             let (show, open) = BeginAttrOpen(F"Woolang Panic##{JobID()}",
-                WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoResize
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings);
+                WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_RESIZE
+                + WindowsAttribute::NO_SAVED_SETTINGS);
             defer End();
             
             if (show)
@@ -78,7 +78,7 @@ namespace JEEditor::Editor
                 Text("调用栈:");
                 let avail = GetContentRegionAvail();
                 if (BeginChildSizeFlags("##PanicTrace", avail.0, avail.1 - 30.,
-                        WindowsAttribute::ImGuiWindowFlags_HorizontalScrollbar))
+                        WindowsAttribute::HORIZONTAL_SCROLLBAR))
                 {
                     PushTextWrapPos(0.);
                     Text(self.m_trace);

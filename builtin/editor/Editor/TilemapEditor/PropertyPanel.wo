@@ -1208,8 +1208,8 @@ namespace JEEditor::Editor::TilemapEditor
         // ---- 预览：伪球面高光 + 盘缘 + 格点 + 方位手柄 ----
         let dl = GetWindowDrawList();
         let radius = half - 1.;
-        let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
-        let frame_c = GetStyleColor(ImGuiCol::ImGuiCol_FrameBg);
+        let text_c = GetStyleColor(ImGuiCol::TEXT);
+        let frame_c = GetStyleColor(ImGuiCol::FRAME_BG);
         let hot = pressed || active || IsItemHovered();
         // 背向（指向屏幕内）时手柄/盘缘改用琥珀色，与正面蓝盘区分
         let accent_f = use_back ? (1., 0.72, 0.35, 1.) | (0.42, 0.62, 0.95, 1.);

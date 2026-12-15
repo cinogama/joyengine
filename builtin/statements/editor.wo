@@ -467,7 +467,7 @@ namespace jeapi
                         i32_to_color32(node.color->or(DEFAULT_NODE_COLOR));
                         
                     node_editor::PushStyleColor(
-                        node_editor::StyleColor::StyleColor_NodeBg,
+                        node_editor::StyleColor::NODE_BG,
                         (
                             (r as real * color_high_light_factor) as int,
                             (g as real * color_high_light_factor) as int,
@@ -796,13 +796,13 @@ namespace jeapi
                 static let mut right_mouse_down_time = 0.,
                 mut mouse_down_pos = (0., 0.);
                 
-                if (IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Right))
+                if (IsMouseClicked(ImGuiMouseButton::RIGHT))
                 {
                     right_mouse_down_time = std::clock();
                     mouse_down_pos = GetMousePos();
                 }
                 
-                if (IsItemHovered() && IsMouseReleased(ImGuiMouseButton::ImGuiMouseButton_Right))
+                if (IsItemHovered() && IsMouseReleased(ImGuiMouseButton::RIGHT))
                 {
                     if (std::clock() - right_mouse_down_time < 0.2)
                     {
@@ -907,7 +907,7 @@ namespace jeapi
                     editor_context.mouse_on_canvas_pos =
                         node_editor::ScreenToCanvas(mouse_pos_in_viewport);
                         
-                    PushStyleColor(ImGuiCol::ImGuiCol_Text, (255, 255, 255, 255));
+                    PushStyleColor(ImGuiCol::TEXT, (255, 255, 255, 255));
                     defer PopStyleColor(1);
                     
                     for (let (nuid, node) : editor_context.graph_context->walk_eval_nodes)

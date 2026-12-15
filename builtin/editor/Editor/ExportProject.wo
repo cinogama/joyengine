@@ -257,8 +257,8 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: ExportProject)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse;
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE;
         }
         pub func getSizeConstraints(_: ExportProject)=> SizeConstraints
         {
@@ -359,8 +359,8 @@ namespace JEEditor::Editor
             let segment = width / (count as real);
             let cy = sy + radius + 2.;
 
-            let text_c = GetStyleColor(ImGuiCol::ImGuiCol_Text);
-            let disabled_c = GetStyleColor(ImGuiCol::ImGuiCol_TextDisabled);
+            let text_c = GetStyleColor(ImGuiCol::TEXT);
+            let disabled_c = GetStyleColor(ImGuiCol::TEXT_DISABLED);
 
             let accent_soft = (219, 134, 63, 210);
             let accent_glow = (242, 176, 109, 40);
@@ -428,12 +428,12 @@ namespace JEEditor::Editor
         // 步骤内容卡片：主题色底、微圆角、加厚内边距
         func beginStepCard()=> bool
         {
-            PushStyleColor(ImGuiCol::ImGuiCol_ChildBg, k_panel_bg_color);
-            PushStyleReal(StyleVar::ImGuiStyleVar_ChildRounding, 6.);
-            PushStyleReal(StyleVar::ImGuiStyleVar_ChildBorderSize, 1.);
-            PushStyleVec2(StyleVar::ImGuiStyleVar_WindowPadding, (16., 14.));
+            PushStyleColor(ImGuiCol::CHILD_BG, k_panel_bg_color);
+            PushStyleReal(StyleVar::CHILD_ROUNDING, 6.);
+            PushStyleReal(StyleVar::CHILD_BORDER_SIZE, 1.);
+            PushStyleVec2(StyleVar::WINDOW_PADDING, (16., 14.));
             return BeginChildSizeFlags("##export_step_card", k_content_width,
-                k_content_height, WindowsAttribute::ImGuiWindowFlags_None);
+                k_content_height, WindowsAttribute::NONE);
         }
         func endStepCard()
         {
@@ -492,7 +492,7 @@ namespace JEEditor::Editor
                 list_height = 80.;
 
             if (BeginChildSizeFlags("##export_world_list", avail.0, list_height,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 if (self.m_worlds->len == 0)
                 {
@@ -766,13 +766,13 @@ namespace JEEditor::Editor
         {
             do self;
 
-            PushStyleColor(ImGuiCol::ImGuiCol_Button, k_primary_btn_color);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered,
+            PushStyleColor(ImGuiCol::BUTTON, k_primary_btn_color);
+            PushStyleColor(ImGuiCol::BUTTON_HOVERED,
                 k_primary_btn_hover_color);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive,
+            PushStyleColor(ImGuiCol::BUTTON_ACTIVE,
                 k_primary_btn_active_color);
-            PushStyleColor(ImGuiCol::ImGuiCol_Text, Theme::TEXT_ON_ACCENT);
-            PushStyleReal(StyleVar::ImGuiStyleVar_FrameRounding, 5.);
+            PushStyleColor(ImGuiCol::TEXT, Theme::TEXT_ON_ACCENT);
+            PushStyleReal(StyleVar::FRAME_ROUNDING, 5.);
 
             let clicked = ButtonSize(label, btn_size);
 

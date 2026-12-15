@@ -445,7 +445,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     / particleSafeScaleDiv(particleAxisComp(scale, axis)));
                 let mut full = half * 2.;
 
-                if (IsKeyDown(ImGuiKey::ImGuiMod_Ctrl))
+                if (IsKeyDown(ImGuiKey::MOD_CTRL))
                     full = audioRoundTo(full, 0.1);
                 if (full < AUDIO_MIN_SIZE)
                     full = AUDIO_MIN_SIZE;
@@ -481,7 +481,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 let mut fade = local_dist - half[1];
                 if (fade < 0.)
                     fade = 0.;
-                if (IsKeyDown(ImGuiKey::ImGuiMod_Ctrl))
+                if (IsKeyDown(ImGuiKey::MOD_CTRL))
                     fade = audioRoundTo(fade, 0.1);
 
                 zone.fade->set(fade);
@@ -524,7 +524,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 let mut distance = mathf::abs(param);
                 if (distance < AUDIO_MIN_SIZE)
                     distance = AUDIO_MIN_SIZE;
-                if (IsKeyDown(ImGuiKey::ImGuiMod_Ctrl))
+                if (IsKeyDown(ImGuiKey::MOD_CTRL))
                     distance = audioRoundTo(distance, 0.1);
 
                 if (handle == AUDIO_HANDLE_SOURCE_MAX)
@@ -584,7 +584,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 松开左键时结束拖拽并提交撤销记录
         if (self.m_audio_dragging
-            && !IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Left))
+            && !IsMouseDown(ImGuiMouseButton::LEFT))
         {
             self->finishAudioDrag();
             self.m_audio_dragging = false;
@@ -663,7 +663,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             self.m_audio_hover_handle = best;
 
             if (best != GIZMO_HANDLE_NONE
-                && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left))
+                && IsMouseClicked(ImGuiMouseButton::LEFT))
             {
                 self->beginAudioDrag(
                     selected_entity,

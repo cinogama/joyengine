@@ -37,7 +37,7 @@ namespace JEEditor::GUI::Windows
         pub func getAttrib(self)=> WindowsAttribute
         {
             do self;
-            return WindowsAttribute::ImGuiWindowFlags_None;
+            return WindowsAttribute::NONE;
         }
         pub func getSizeConstraints(self)=> SizeConstraints
         {
@@ -212,20 +212,20 @@ namespace JEEditor::GUI::Windows
         // 直接在协程顶层 OpenPopup/BeginPopupModal 会导致 popup ID 逐帧漂移。
         // 载体窗口标题固定，在它内部开弹窗可保证 ID 恒定。
         let s_modal_carrier_title = "##JEEditorModalCarrier";
-        let s_modal_carrier_attrib = WindowsAttribute::ImGuiWindowFlags_NoTitleBar
-            + WindowsAttribute::ImGuiWindowFlags_NoResize
-            + WindowsAttribute::ImGuiWindowFlags_NoMove
-            + WindowsAttribute::ImGuiWindowFlags_NoScrollbar
-            + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-            + WindowsAttribute::ImGuiWindowFlags_AlwaysAutoResize
-            + WindowsAttribute::ImGuiWindowFlags_NoBackground
-            + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
-            + WindowsAttribute::ImGuiWindowFlags_NoMouseInputs
-            + WindowsAttribute::ImGuiWindowFlags_NoFocusOnAppearing
-            + WindowsAttribute::ImGuiWindowFlags_NoBringToFrontOnFocus
-            + WindowsAttribute::ImGuiWindowFlags_NoNavInputs
-            + WindowsAttribute::ImGuiWindowFlags_NoNavFocus
-            + WindowsAttribute::ImGuiWindowFlags_NoDocking
+        let s_modal_carrier_attrib = WindowsAttribute::NO_TITLE_BAR
+            + WindowsAttribute::NO_RESIZE
+            + WindowsAttribute::NO_MOVE
+            + WindowsAttribute::NO_SCROLLBAR
+            + WindowsAttribute::NO_COLLAPSE
+            + WindowsAttribute::ALWAYS_AUTO_RESIZE
+            + WindowsAttribute::NO_BACKGROUND
+            + WindowsAttribute::NO_SAVED_SETTINGS
+            + WindowsAttribute::NO_MOUSE_INPUTS
+            + WindowsAttribute::NO_FOCUS_ON_APPEARING
+            + WindowsAttribute::NO_BRING_TO_FRONT_ON_FOCUS
+            + WindowsAttribute::NO_NAV_INPUTS
+            + WindowsAttribute::NO_NAV_FOCUS
+            + WindowsAttribute::NO_DOCKING
             ;
             
         // 新模态入栈即成为栈顶；让出一帧给被抢占者完成最后一次渲染检查，
@@ -278,19 +278,19 @@ namespace JEEditor::GUI::Windows
             
             if (!state.m_is_unique)
                 attrib = attrib as int->bor(
-                    WindowsAttribute::ImGuiWindowFlags_NoSavedSettings as int) as WindowsAttribute;
+                    WindowsAttribute::NO_SAVED_SETTINGS as int) as WindowsAttribute;
                     
             if (menu->is_value)
                 attrib = attrib as int->bor(
-                    WindowsAttribute::ImGuiWindowFlags_MenuBar as int) as WindowsAttribute;
+                    WindowsAttribute::MENU_BAR as int) as WindowsAttribute;
                     
             match (i->getSizeConstraints)
             {
                 Unlimited?;
                 AutoSize?
                     attrib = attrib as int->bor(
-                        (WindowsAttribute::ImGuiWindowFlags_NoResize
-                            + WindowsAttribute::ImGuiWindowFlags_AlwaysAutoResize)
+                        (WindowsAttribute::NO_RESIZE
+                            + WindowsAttribute::ALWAYS_AUTO_RESIZE)
                             as int) as WindowsAttribute;
                 Limited((min, max))?
                     SetNextWindowSizeConstraints(min, max);
@@ -356,7 +356,7 @@ namespace JEEditor::GUI::Windows
         }
         
         // 模态展示：先渲染隐藏载体窗口，再在载体上弹出模态弹窗。
-        // 弹窗由 ImGui 自动居中于视口并使背景变暗（ImGuiCol_ModalWindowDimBg）。
+        // 弹窗由 ImGui 自动居中于视口并使背景变暗（MODAL_WINDOW_DIM_BG）。
         func _engine_imgui_modal_show_job(
             i: IWindows, title: string, state: WindowsState,
             menu: option<Menu>, shortcut: option<Shortcut>,

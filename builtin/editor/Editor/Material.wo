@@ -658,7 +658,7 @@ namespace JEEditor::Editor
             // 分区标题栏样式与检视面板的组件块一致
             pushSectionHeaderStyle();
             let opened = CollapsingHeaderFlags(
-                "模型", TreeNodeAttribute::ImGuiTreeNodeFlags_DefaultOpen);
+                "模型", TreeNodeAttribute::DEFAULT_OPEN);
             popSectionHeaderStyle();
             if (opened)
             {
@@ -741,7 +741,7 @@ namespace JEEditor::Editor
             // 分区标题栏样式与检视面板的组件块一致
             pushSectionHeaderStyle();
             let opened = CollapsingHeaderFlags(
-                "着色器", TreeNodeAttribute::ImGuiTreeNodeFlags_DefaultOpen);
+                "着色器", TreeNodeAttribute::DEFAULT_OPEN);
             popSectionHeaderStyle();
             if (opened)
             {
@@ -765,8 +765,8 @@ namespace JEEditor::Editor
                     // AllowItemOverlap 让行尾的上移/下移/移除按钮可抢占点击
                     let shader_opened = TreeNodeEx(
                         F"{idx}: {shaderDisplayName(sinst)}##material_shader_{idx}",
-                        TreeNodeAttribute::ImGuiTreeNodeFlags_SpanAvailWidth
-                            + TreeNodeAttribute::ImGuiTreeNodeFlags_AllowItemOverlap);
+                        TreeNodeAttribute::SPAN_AVAIL_WIDTH
+                            + TreeNodeAttribute::ALLOW_ITEM_OVERLAP);
 
                     // 悬浮提示完整路径与该行的拖放插入说明
                     match (sinst->path)
@@ -1003,7 +1003,7 @@ namespace JEEditor::Editor
             // 分区标题栏样式与检视面板的组件块一致
             pushSectionHeaderStyle();
             let opened = CollapsingHeaderFlags(
-                "纹理", TreeNodeAttribute::ImGuiTreeNodeFlags_DefaultOpen);
+                "纹理", TreeNodeAttribute::DEFAULT_OPEN);
             popSectionHeaderStyle();
             if (opened)
             {

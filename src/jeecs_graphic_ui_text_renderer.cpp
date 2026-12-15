@@ -142,15 +142,15 @@ namespace jeecs::graphic::ui
         const float bh = layout.block_h * camera_scale;
 
         float h_off = (rect.size.x - bw) * 0.5f;
-        if (0 != (align & Element::alignment::left))
+        if (0 != (align & Element::alignment::LEFT))
             h_off = 0.f;
-        else if (0 != (align & Element::alignment::right))
+        else if (0 != (align & Element::alignment::RIGHT))
             h_off = rect.size.x - bw;
 
         float v_off = (rect.size.y - bh) * 0.5f;
-        if (0 != (align & Element::alignment::bottom))
+        if (0 != (align & Element::alignment::BOTTOM))
             v_off = 0.f;
-        else if (0 != (align & Element::alignment::top))
+        else if (0 != (align & Element::alignment::TOP))
             v_off = rect.size.y - bh;
 
         return math::vec2(
@@ -177,7 +177,7 @@ namespace jeecs::graphic::ui
 
         const auto rect = elem.resolve_layout(world, win_w, win_h);
         const float base =
-            elem.unit_kind == Element::ratio_unit::width_unit
+            elem.unit_kind == Element::ratio_unit::WIDTH_UNIT
             ? rect.size.x : rect.size.y;
         if (base <= 0.f)
             return invalidate();
@@ -189,7 +189,7 @@ namespace jeecs::graphic::ui
 
         const int font_px = (int)std::lround(base);
         const int wrap_w =
-            text.wrap == UserInterface::Text::wrap_mode::word
+            text.wrap == UserInterface::Text::wrap_mode::WORD
             ? (int)std::lround(rect.size.x) : -1;
 
         // 脏检查：键完全一致则沿用上一帧布局。
@@ -304,8 +304,8 @@ namespace jeecs::graphic::ui
         const float block_h =
             fm.ascent + fm.descent + (float)(line_count - 1) * fm.line_height;
 
-        const bool align_left = 0 != (text.alignment & Element::alignment::left);
-        const bool align_right = 0 != (text.alignment & Element::alignment::right);
+        const bool align_left = 0 != (text.alignment & Element::alignment::LEFT);
+        const bool align_right = 0 != (text.alignment & Element::alignment::RIGHT);
 
         cache.glyphs.clear();
         for (size_t k = 0; k < line_count; ++k)

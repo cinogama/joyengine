@@ -47,7 +47,7 @@
 
 | 分组 | 成员（括号内为默认值） | 说明 |
 | --- | --- | --- |
-| 发射 | `shape`（point） | 发射区域：`point` / `sphere`（体积内）/ `circle`（局部 XY 平面圆盘）/ `box` |
+| 发射 | `shape`（POINT） | 发射区域：`POINT` / `SPHERE`（体积内）/ `CIRCLE`（局部 XY 平面圆盘）/ `BOX` |
 | | `shape_radius`（0.25）、`shape_size`（0.5, 0.5, 0.5） | 球/圆的半径；盒的**半**边长 |
 | | `spawn_rate`（32） | 每秒连续发射数量 |
 | | `burst_count`（0）、`burst_interval`（1） | 每隔 interval 秒爆发 count 个；count 为 0 时关闭 |
@@ -61,15 +61,15 @@
 | 生命周期调制 | `color_over_lifetime` | 颜色渐变：`m_times` 与 `m_colors` 一一对应的关键帧（升序），默认由不透明白渐变到透明白 |
 | | `size_over_lifetime` | 标量曲线：`m_keys` 为 (时间, 数值) 关键帧，默认恒为 1 |
 | 通用 | `max_particles`（512） | 粒子数上限（最多 65536） |
-| | `simulation_space`（world） | 模拟空间，见下节 |
+| | `simulation_space`（WORLD） | 模拟空间，见下节 |
 | | `playing`（true）、`clear_particles`（false） | 播放开关与清空标记 |
 
 生命周期调制以粒子的归一化年龄 t = 已存活时间 / 寿命（0 ~ 1）采样，结果**乘**到初始值上：颜色 = 初始色 × 渐变色，尺寸 = 初始尺寸 × 曲线值。关键帧之间线性插值，t 超出范围时取首/末关键帧。
 
 ### 世界空间与局部空间
 
-* `world`：粒子位置存于世界坐标。发射器移动时，已发射的粒子留在原地——适合拖尾、烟迹；
-* `local`：粒子位置存于发射器的局部坐标，整体随发射器一起移动、旋转、缩放——适合附着在角色身上的光环；此时 `gravity` 按发射器的局部坐标系解释。
+* `WORLD`：粒子位置存于世界坐标。发射器移动时，已发射的粒子留在原地——适合拖尾、烟迹；
+* `LOCAL`：粒子位置存于发射器的局部坐标，整体随发射器一起移动、旋转、缩放——适合附着在角色身上的光环；此时 `gravity` 按发射器的局部坐标系解释。
 
 ### 播放控制
 
@@ -111,7 +111,7 @@ void FxSystem::Update()
         emitter.m_burst_count = 20;
         emitter.m_burst_interval = 0.5f;
         emitter.m_simulation_space =
-            Particle::Emitter::simulation_space_type::local;
+            Particle::Emitter::simulation_space_type::LOCAL;
     }
 }
 ```
@@ -149,7 +149,7 @@ void FxSystem::Update()
 
 ### 发射细节（`emit_one`）
 
-* 发射偏移：`sphere` 用随机方向 × 半径 × ∛rand 得到体积内均匀分布；`circle` 用 半径 × √rand 得到圆盘内均匀分布；`box` 在 ±`shape_size` 内逐轴均匀；
+* 发射偏移：`SPHERE` 用随机方向 × 半径 × ∛rand 得到体积内均匀分布；`CIRCLE` 用 半径 × √rand 得到圆盘内均匀分布；`BOX` 在 ±`shape_size` 内逐轴均匀；
 * 初速方向：以“发射器世界旋转 × `direction`”为轴，在半角 `spread_angle` 的圆锥内按余弦均匀采样，≥ 180° 退化为均匀球面；
 * 世界空间下偏移先乘发射器的 `local_scale`、再经世界旋转与位置变换；局部空间下偏移与速度直接存于局部坐标；
 * 初始颜色在线性空间中以同一个随机系数对 `color_min` / `color_max` 的四个通道插值；

@@ -280,7 +280,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         
         // 游标手柄/碰撞体/光源形状/粒子发射器/UI 元素编辑手柄被悬停或
         // 拖拽时，点击不用于选取实体
-        if (hovered && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Left)
+        if (hovered && IsMouseClicked(ImGuiMouseButton::LEFT)
             && self.m_gizmo_hover_handle == GIZMO_HANDLE_NONE
             && self.m_collider_hover_handle == GIZMO_HANDLE_NONE
             && !self.m_collider_dragging
@@ -400,10 +400,10 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
         // UI 编辑模式下中键已由 updateUIViewNavigation 接管为视图平移
         if (hovered && !self->uiEditingActive()
-            && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Middle))
+            && IsMouseClicked(ImGuiMouseButton::MIDDLE))
             self.m_is_pan_active = true;
 
-        if (!IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Right))
+        if (!IsMouseDown(ImGuiMouseButton::RIGHT))
         {
             if (self.m_is_look_active)
             {
@@ -411,7 +411,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 input::set_lock_mouse(false);
             }
         }
-        if (!IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Middle))
+        if (!IsMouseDown(ImGuiMouseButton::MIDDLE))
             self.m_is_pan_active = false;
             
         let (mdx, mdy) = GetMouseDeltaPos();
@@ -435,16 +435,16 @@ namespace JEEditor::Editor::WorldEditorViewport
         if (self.m_is_look_active)
         {
             let speed = CAMERA_MOVE_SPEED
-                * (IsKeyDown(ImGuiKey::ImGuiKey_LeftShift)
+                * (IsKeyDown(ImGuiKey::LEFT_SHIFT)
                     ? CAMERA_FAST_MOVE_MULTIPLIER | 1.)
                 * dt;
                 
-            let mf = (IsKeyDown(ImGuiKey::ImGuiKey_W) ? 1. | 0.)
-                - (IsKeyDown(ImGuiKey::ImGuiKey_S) ? 1. | 0.);
-            let mr = (IsKeyDown(ImGuiKey::ImGuiKey_D) ? 1. | 0.)
-                - (IsKeyDown(ImGuiKey::ImGuiKey_A) ? 1. | 0.);
-            let mu = (IsKeyDown(ImGuiKey::ImGuiKey_E) ? 1. | 0.)
-                - (IsKeyDown(ImGuiKey::ImGuiKey_Q) ? 1. | 0.);
+            let mf = (IsKeyDown(ImGuiKey::W) ? 1. | 0.)
+                - (IsKeyDown(ImGuiKey::S) ? 1. | 0.);
+            let mr = (IsKeyDown(ImGuiKey::D) ? 1. | 0.)
+                - (IsKeyDown(ImGuiKey::A) ? 1. | 0.);
+            let mu = (IsKeyDown(ImGuiKey::E) ? 1. | 0.)
+                - (IsKeyDown(ImGuiKey::Q) ? 1. | 0.);
                 
             if (mf != 0. || mr != 0. || mu != 0.)
             {
@@ -520,10 +520,10 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
         // UI 编辑模式下中键已由 updateUIViewNavigation 接管为视图平移
         if (hovered && !self->uiEditingActive()
-            && IsMouseClicked(ImGuiMouseButton::ImGuiMouseButton_Middle))
+            && IsMouseClicked(ImGuiMouseButton::MIDDLE))
             self.m_is_pan_active = true;
-        if (!IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Right)
-            && !IsMouseDown(ImGuiMouseButton::ImGuiMouseButton_Middle))
+        if (!IsMouseDown(ImGuiMouseButton::RIGHT)
+            && !IsMouseDown(ImGuiMouseButton::MIDDLE))
             self.m_is_pan_active = false;
             
         let (mdx, mdy) = GetMouseDeltaPos();
@@ -571,15 +571,15 @@ namespace JEEditor::Editor::WorldEditorViewport
         if (self.m_rmb_press_in_viewport)
         {
             let speed = CAMERA_MOVE_SPEED
-                * (IsKeyDown(ImGuiKey::ImGuiKey_LeftShift)
+                * (IsKeyDown(ImGuiKey::LEFT_SHIFT)
                     ? CAMERA_FAST_MOVE_MULTIPLIER | 1.)
                 / ortho.scale->get
                 * dt;
                 
-            let mu = (IsKeyDown(ImGuiKey::ImGuiKey_W) ? 1. | 0.)
-                - (IsKeyDown(ImGuiKey::ImGuiKey_S) ? 1. | 0.);
-            let mr = (IsKeyDown(ImGuiKey::ImGuiKey_D) ? 1. | 0.)
-                - (IsKeyDown(ImGuiKey::ImGuiKey_A) ? 1. | 0.);
+            let mu = (IsKeyDown(ImGuiKey::W) ? 1. | 0.)
+                - (IsKeyDown(ImGuiKey::S) ? 1. | 0.);
+            let mr = (IsKeyDown(ImGuiKey::D) ? 1. | 0.)
+                - (IsKeyDown(ImGuiKey::A) ? 1. | 0.);
                 
             if (mu != 0. || mr != 0.)
             {
@@ -594,7 +594,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         if (hovered && !self->uiEditingActive() && wv != 0.)
         {
             let scale = ortho.scale->get;
-            if (IsKeyDown(ImGuiKey::ImGuiMod_Ctrl))
+            if (IsKeyDown(ImGuiKey::MOD_CTRL))
             {
                 // Ctrl+滚轮调整摄像机深度（LocalPosition 的 z 轴），
                 // 步长随当前缩放比例反比缩放（放大后细调），与平移保持同一手感

@@ -10,70 +10,70 @@ namespace je::gui
     
     pub enum pub WindowsAttribute
     {
-        ImGuiWindowFlags_None                   = 0,
-        ImGuiWindowFlags_NoTitleBar             = 0x00000001,   // Disable title-bar
-        ImGuiWindowFlags_NoResize               = 0x00000002,   // Disable user resizing with the lower-right grip
-        ImGuiWindowFlags_NoMove                 = 0x00000004,   // Disable user moving the window
-        ImGuiWindowFlags_NoScrollbar            = 0x00000008,   // Disable scrollbars (window can still scroll with mouse or programmatically)
-        ImGuiWindowFlags_NoScrollWithMouse      = 0x00000010,   // Disable user vertically scrolling with mouse wheel. On child window, mouse wheel will be forwarded to the parent unless NoScrollbar is also set.
-        ImGuiWindowFlags_NoCollapse             = 0x00000020,   // Disable user collapsing window by double-clicking on it. Also referred to as Window Menu Button (e.g. within a docking node).
-        ImGuiWindowFlags_AlwaysAutoResize       = 0x00000040,   // Resize every window to its content every frame
-        ImGuiWindowFlags_NoBackground           = 0x00000080,   // Disable drawing background color (WindowBg, etc.) and outside border. Similar as using SetNextWindowBgAlpha(0.0f).
-        ImGuiWindowFlags_NoSavedSettings        = 0x00000100,   // Never load/save settings in .ini file
-        ImGuiWindowFlags_NoMouseInputs          = 0x00000200,   // Disable catching mouse, hovering test with pass through.
-        ImGuiWindowFlags_MenuBar                = 0x00000400,  // Has a menu-bar
-        ImGuiWindowFlags_HorizontalScrollbar    = 0x00000800,  // Allow horizontal scrollbar to appear (off by default). You may use SetNextWindowContentSize(ImVec2(width,0.0f)); prior to calling Begin() to specify width. Read code in imgui_demo in the "Horizontal Scrolling" section.
-        ImGuiWindowFlags_NoFocusOnAppearing     = 0x00001000,  // Disable taking focus when transitioning from hidden to visible state
-        ImGuiWindowFlags_NoBringToFrontOnFocus  = 0x00002000,  // Disable bringing window to front when taking focus (e.g. clicking on it or programmatically giving it focus)
-        ImGuiWindowFlags_AlwaysVerticalScrollbar= 0x00004000,  // Always show vertical scrollbar (even if ContentSize.y < Size.y)
-        ImGuiWindowFlags_AlwaysHorizontalScrollbar=0x00008000,  // Always show horizontal scrollbar (even if ContentSize.x < Size.x)
-        ImGuiWindowFlags_AlwaysUseWindowPadding = 0x00010000,  // Ensure child windows without border uses style.WindowPadding (ignored by default for non-bordered child windows, because more convenient)
-        
-        ImGuiWindowFlags_NoNavInputs            = 0x00040000,  // No gamepad/keyboard navigation within the window
-        ImGuiWindowFlags_NoNavFocus             = 0x00080000,  // No focusing toward this window with gamepad/keyboard navigation (e.g. skipped by CTRL+TAB)
-        ImGuiWindowFlags_UnsavedDocument        = 0x00100000,  // Display a dot next to the title. When used in a tab/docking context, tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
-        ImGuiWindowFlags_NoDocking              = 0x00200000,  // Disable docking of this window
-    //ImGuiWindowFlags_NoNav                  = ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus,
-    //ImGuiWindowFlags_NoDecoration           = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoCollapse,
-    //ImGuiWindowFlags_NoInputs               = ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus,
+        NONE                   = 0,
+        NO_TITLE_BAR             = 0x00000001,   // Disable title-bar
+        NO_RESIZE               = 0x00000002,   // Disable user resizing with the lower-right grip
+        NO_MOVE                 = 0x00000004,   // Disable user moving the window
+        NO_SCROLLBAR            = 0x00000008,   // Disable scrollbars (window can still scroll with mouse or programmatically)
+        NO_SCROLL_WITH_MOUSE      = 0x00000010,   // Disable user vertically scrolling with mouse wheel. On child window, mouse wheel will be forwarded to the parent unless NoScrollbar is also set.
+        NO_COLLAPSE             = 0x00000020,   // Disable user collapsing window by double-clicking on it. Also referred to as Window Menu Button (e.g. within a docking node).
+        ALWAYS_AUTO_RESIZE       = 0x00000040,   // Resize every window to its content every frame
+        NO_BACKGROUND           = 0x00000080,   // Disable drawing background color (WindowBg, etc.) and outside border. Similar as using SetNextWindowBgAlpha(0.0f).
+        NO_SAVED_SETTINGS        = 0x00000100,   // Never load/save settings in .ini file
+        NO_MOUSE_INPUTS          = 0x00000200,   // Disable catching mouse, hovering test with pass through.
+        MENU_BAR                = 0x00000400,  // Has a menu-bar
+        HORIZONTAL_SCROLLBAR    = 0x00000800,  // Allow horizontal scrollbar to appear (off by default). You may use SetNextWindowContentSize(ImVec2(width,0.0f)); prior to calling Begin() to specify width. Read code in imgui_demo in the "Horizontal Scrolling" section.
+        NO_FOCUS_ON_APPEARING     = 0x00001000,  // Disable taking focus when transitioning from hidden to visible state
+        NO_BRING_TO_FRONT_ON_FOCUS  = 0x00002000,  // Disable bringing window to front when taking focus (e.g. clicking on it or programmatically giving it focus)
+        ALWAYS_VERTICAL_SCROLLBAR= 0x00004000,  // Always show vertical scrollbar (even if ContentSize.y < Size.y)
+        ALWAYS_HORIZONTAL_SCROLLBAR=0x00008000,  // Always show horizontal scrollbar (even if ContentSize.x < Size.x)
+        ALWAYS_USE_WINDOW_PADDING = 0x00010000,  // Ensure child windows without border uses style.WindowPadding (ignored by default for non-bordered child windows, because more convenient)
+
+        NO_NAV_INPUTS            = 0x00040000,  // No gamepad/keyboard navigation within the window
+        NO_NAV_FOCUS             = 0x00080000,  // No focusing toward this window with gamepad/keyboard navigation (e.g. skipped by CTRL+TAB)
+        UNSAVED_DOCUMENT        = 0x00100000,  // Display a dot next to the title. When used in a tab/docking context, tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
+        NO_DOCKING              = 0x00200000,  // Disable docking of this window
+    //ImGuiWindowFlags_NoNav                  = NO_NAV_INPUTS | NO_NAV_FOCUS,
+    //ImGuiWindowFlags_NoDecoration           = NO_TITLE_BAR | NO_RESIZE | NO_SCROLLBAR | NO_COLLAPSE,
+    //ImGuiWindowFlags_NoInputs               = NO_MOUSE_INPUTS | NO_NAV_INPUTS | NO_NAV_FOCUS,
     }
     
     pub enum pub TreeNodeAttribute
     {
-        ImGuiTreeNodeFlags_None                 = 0,
-        ImGuiTreeNodeFlags_Selected             = 0x0000'0001,   // Draw as selected
-        ImGuiTreeNodeFlags_Framed               = 0x0000'0002,   // Draw frame with background (e.g. for CollapsingHeader)
-        ImGuiTreeNodeFlags_AllowItemOverlap     = 0x0000'0004,   // Hit testing to allow subsequent widgets to overlap this one
-        ImGuiTreeNodeFlags_NoTreePushOnOpen     = 0x0000'0008,   // Don't do a TreePush() when open (e.g. for CollapsingHeader) = no extra indent nor pushing on ID stack
-        ImGuiTreeNodeFlags_NoAutoOpenOnLog      = 0x0000'0010,   // Don't automatically and temporarily open node when Logging is active (by default logging will automatically open tree nodes)
-        ImGuiTreeNodeFlags_DefaultOpen          = 0x0000'0020,   // Default node to be open
-        ImGuiTreeNodeFlags_OpenOnDoubleClick    = 0x0000'0040,   // Need double-click to open node
-        ImGuiTreeNodeFlags_OpenOnArrow          = 0x0000'0080,   // Only open when clicking on the arrow part. If ImGuiTreeNodeFlags_OpenOnDoubleClick is also set, single-click arrow or double-click all box to open.
-        ImGuiTreeNodeFlags_Leaf                 = 0x0000'0100,   // No collapsing, no arrow (use as a convenience for leaf nodes).
-        ImGuiTreeNodeFlags_Bullet               = 0x0000'0200,   // Display a bullet instead of arrow
-        ImGuiTreeNodeFlags_FramePadding         = 0x0000'0400,  // Use FramePadding (even for an unframed text node) to vertically align text baseline to regular widget height. Equivalent to calling AlignTextToFramePadding().
-        ImGuiTreeNodeFlags_SpanAvailWidth       = 0x0000'0800,  // Extend hit box to the right-most edge, even if not framed. This is not the default in order to allow adding other items on the same line. In the future we may refactor the hit system to be front-to-back, allowing natural overlaps and then this can become the default.
-        ImGuiTreeNodeFlags_SpanFullWidth        = 0x0000'1000,  // Extend hit box to the left-most and right-most edges (bypass the indented area).
-        ImGuiTreeNodeFlags_NavLeftJumpsBackHere = 0x0000'2000,  // (WIP) Nav: left direction may move to this TreeNode() from any of its child (items submitted between TreeNode and TreePop)
-        ImGuiTreeNodeFlags_NoScrollOnOpen       = 0x0000'4000,  // FIXME: TODO: Disable automatic scroll on TreePop() if node got just open and contents is not visible
-        ImGuiTreeNodeFlags_CollapsingHeader     = ImGuiTreeNodeFlags_Framed + ImGuiTreeNodeFlags_NoTreePushOnOpen + ImGuiTreeNodeFlags_NoAutoOpenOnLog,
+        NONE                 = 0,
+        SELECTED             = 0x0000'0001,   // Draw as selected
+        FRAMED               = 0x0000'0002,   // Draw frame with background (e.g. for CollapsingHeader)
+        ALLOW_ITEM_OVERLAP     = 0x0000'0004,   // Hit testing to allow subsequent widgets to overlap this one
+        NO_TREE_PUSH_ON_OPEN     = 0x0000'0008,   // Don't do a TreePush() when open (e.g. for CollapsingHeader) = no extra indent nor pushing on ID stack
+        NO_AUTO_OPEN_ON_LOG      = 0x0000'0010,   // Don't automatically and temporarily open node when Logging is active (by default logging will automatically open tree nodes)
+        DEFAULT_OPEN          = 0x0000'0020,   // Default node to be open
+        OPEN_ON_DOUBLE_CLICK    = 0x0000'0040,   // Need double-click to open node
+        OPEN_ON_ARROW          = 0x0000'0080,   // Only open when clicking on the arrow part. If OPEN_ON_DOUBLE_CLICK is also set, single-click arrow or double-click all box to open.
+        LEAF                 = 0x0000'0100,   // No collapsing, no arrow (use as a convenience for leaf nodes).
+        BULLET               = 0x0000'0200,   // Display a bullet instead of arrow
+        FRAME_PADDING         = 0x0000'0400,  // Use FramePadding (even for an unframed text node) to vertically align text baseline to regular widget height. Equivalent to calling AlignTextToFramePadding().
+        SPAN_AVAIL_WIDTH       = 0x0000'0800,  // Extend hit box to the right-most edge, even if not framed. This is not the default in order to allow adding other items on the same line. In the future we may refactor the hit system to be front-to-back, allowing natural overlaps and then this can become the default.
+        SPAN_FULL_WIDTH        = 0x0000'1000,  // Extend hit box to the left-most and right-most edges (bypass the indented area).
+        NAV_LEFT_JUMPS_BACK_HERE = 0x0000'2000,  // (WIP) Nav: left direction may move to this TreeNode() from any of its child (items submitted between TreeNode and TreePop)
+        NO_SCROLL_ON_OPEN       = 0x0000'4000,  // FIXME: TODO: Disable automatic scroll on TreePop() if node got just open and contents is not visible
+        COLLAPSING_HEADER     = FRAMED + NO_TREE_PUSH_ON_OPEN + NO_AUTO_OPEN_ON_LOG,
     };
     
     pub enum pub ImGuiMouseButton
     {
-        ImGuiMouseButton_Left = 0,
-        ImGuiMouseButton_Right = 1,
-        ImGuiMouseButton_Middle = 2,
-        ImGuiMouseButton_COUNT = 5
+        LEFT = 0,
+        RIGHT = 1,
+        MIDDLE = 2,
+        COUNT = 5
         };
 
     pub enum pub Direction  // ImGuiDir
     {
-        ImGuiDir_None    = -1,
-        ImGuiDir_Left    = 0,
-        ImGuiDir_Right   = 1,
-        ImGuiDir_Up      = 2,
-        ImGuiDir_Down    = 3,
+        NONE    = -1,
+        LEFT    = 0,
+        RIGHT   = 1,
+        UP      = 2,
+        DOWN    = 3,
     };
         
     extern("libjoyecs", "je_gui_job_vm_handle")
@@ -113,7 +113,7 @@ namespace je::gui
         pub func BeginAttrOpen(title:string, attribute:WindowsAttribute)=> (bool/* show */, bool /* open */);
     pub func BeginOpen(title:string)
     {
-        return BeginAttrOpen(title, WindowsAttribute::ImGuiWindowFlags_None);
+        return BeginAttrOpen(title, WindowsAttribute::NONE);
     }
     
     extern("libjoyecs", "je_gui_end")
@@ -130,13 +130,13 @@ namespace je::gui
         
     pub enum pub FocusedFlags
     {
-        ImGuiFocusedFlags_None                          = 0x0000,
-        ImGuiFocusedFlags_ChildWindows                  = 0x0001,   // Return true if any children of the window is focused
-        ImGuiFocusedFlags_RootWindow                    = 0x0002,   // Test from root window (top most parent of the current hierarchy)
-        ImGuiFocusedFlags_AnyWindow                     = 0x0004,   // Return true if any window is focused. Important: If you are trying to tell how to dispatch your low-level inputs, do NOT use this. Use 'io.WantCaptureMouse' instead! Please read the FAQ!
-        ImGuiFocusedFlags_NoPopupHierarchy              = 0x0008,   // Do not consider popup hierarchy (do not treat popup emitter as parent of popup) (when used with _ChildWindows or _RootWindow)
-        ImGuiFocusedFlags_DockHierarchy                 = 0x0010,   // Consider docking hierarchy (treat dockspace host as parent of docked window) (when used with _ChildWindows or _RootWindow)
-        ImGuiFocusedFlags_RootAndChildWindows           = ImGuiFocusedFlags_RootWindow + ImGuiFocusedFlags_ChildWindows,
+        NONE                          = 0x0000,
+        CHILD_WINDOWS                  = 0x0001,   // Return true if any children of the window is focused
+        ROOT_WINDOW                    = 0x0002,   // Test from root window (top most parent of the current hierarchy)
+        ANY_WINDOW                     = 0x0004,   // Return true if any window is focused. Important: If you are trying to tell how to dispatch your low-level inputs, do NOT use this. Use 'io.WantCaptureMouse' instead! Please read the FAQ!
+        NO_POPUP_HIERARCHY              = 0x0008,   // Do not consider popup hierarchy (do not treat popup emitter as parent of popup) (when used with _ChildWindows or _RootWindow)
+        DOCK_HIERARCHY                 = 0x0010,   // Consider docking hierarchy (treat dockspace host as parent of docked window) (when used with _ChildWindows or _RootWindow)
+        ROOT_AND_CHILD_WINDOWS           = ROOT_WINDOW + CHILD_WINDOWS,
     }
     
     extern("libjoyecs", "je_gui_is_window_focused")
@@ -252,7 +252,7 @@ namespace je::gui
         
     pub func IsItemClickedLeft()
     {
-        return IsItemClicked(ImGuiMouseButton::ImGuiMouseButton_Left);
+        return IsItemClicked(ImGuiMouseButton::LEFT);
     }
     
     extern("libjoyecs", "je_gui_is_itemtoggledopen")
@@ -277,107 +277,107 @@ namespace je::gui
     pub enum pub ImGuiKey
     {
         // Keyboard
-        ImGuiKey_None = 0,
-        ImGuiKey_Tab = 512,             // == ImGuiKey_NamedKey_BEGIN
-        ImGuiKey_LeftArrow,
-        ImGuiKey_RightArrow,
-        ImGuiKey_UpArrow,
-        ImGuiKey_DownArrow,
-        ImGuiKey_PageUp,
-        ImGuiKey_PageDown,
-        ImGuiKey_Home,
-        ImGuiKey_End,
-        ImGuiKey_Insert,
-        ImGuiKey_Delete,
-        ImGuiKey_Backspace,
-        ImGuiKey_Space,
-        ImGuiKey_Enter,
-        ImGuiKey_Escape,
-        ImGuiKey_LeftCtrl, ImGuiKey_LeftShift, ImGuiKey_LeftAlt, ImGuiKey_LeftSuper,
-        ImGuiKey_RightCtrl, ImGuiKey_RightShift, ImGuiKey_RightAlt, ImGuiKey_RightSuper,
-        ImGuiKey_Menu,
-        ImGuiKey_0, ImGuiKey_1, ImGuiKey_2, ImGuiKey_3, ImGuiKey_4, ImGuiKey_5, ImGuiKey_6, ImGuiKey_7, ImGuiKey_8, ImGuiKey_9,
-        ImGuiKey_A, ImGuiKey_B, ImGuiKey_C, ImGuiKey_D, ImGuiKey_E, ImGuiKey_F, ImGuiKey_G, ImGuiKey_H, ImGuiKey_I, ImGuiKey_J,
-        ImGuiKey_K, ImGuiKey_L, ImGuiKey_M, ImGuiKey_N, ImGuiKey_O, ImGuiKey_P, ImGuiKey_Q, ImGuiKey_R, ImGuiKey_S, ImGuiKey_T,
-        ImGuiKey_U, ImGuiKey_V, ImGuiKey_W, ImGuiKey_X, ImGuiKey_Y, ImGuiKey_Z,
-        ImGuiKey_F1, ImGuiKey_F2, ImGuiKey_F3, ImGuiKey_F4, ImGuiKey_F5, ImGuiKey_F6,
-        ImGuiKey_F7, ImGuiKey_F8, ImGuiKey_F9, ImGuiKey_F10, ImGuiKey_F11, ImGuiKey_F12,
-        ImGuiKey_Apostrophe,        // '
-        ImGuiKey_Comma,             // ,
-        ImGuiKey_Minus,             // -
-        ImGuiKey_Period,            // .
-        ImGuiKey_Slash,             // /
-        ImGuiKey_Semicolon,         // ;
-        ImGuiKey_Equal,             // =
-        ImGuiKey_LeftBracket,       // [
-        ImGuiKey_Backslash,         // \ (this text inhibit multiline comment caused by backslash)
-        ImGuiKey_RightBracket,      // ]
-        ImGuiKey_GraveAccent,       // `
-        ImGuiKey_CapsLock,
-        ImGuiKey_ScrollLock,
-        ImGuiKey_NumLock,
-        ImGuiKey_PrintScreen,
-        ImGuiKey_Pause,
-        ImGuiKey_Keypad0, ImGuiKey_Keypad1, ImGuiKey_Keypad2, ImGuiKey_Keypad3, ImGuiKey_Keypad4,
-        ImGuiKey_Keypad5, ImGuiKey_Keypad6, ImGuiKey_Keypad7, ImGuiKey_Keypad8, ImGuiKey_Keypad9,
-        ImGuiKey_KeypadDecimal,
-        ImGuiKey_KeypadDivide,
-        ImGuiKey_KeypadMultiply,
-        ImGuiKey_KeypadSubtract,
-        ImGuiKey_KeypadAdd,
-        ImGuiKey_KeypadEnter,
-        ImGuiKey_KeypadEqual,
+        NONE = 0,
+        TAB = 512,             // == ImGuiKey_NamedKey_BEGIN
+        LEFT_ARROW,
+        RIGHT_ARROW,
+        UP_ARROW,
+        DOWN_ARROW,
+        PAGE_UP,
+        PAGE_DOWN,
+        HOME,
+        END,
+        INSERT,
+        DELETE,
+        BACKSPACE,
+        SPACE,
+        ENTER,
+        ESCAPE,
+        LEFT_CTRL, LEFT_SHIFT, LEFT_ALT, LEFT_SUPER,
+        RIGHT_CTRL, RIGHT_SHIFT, RIGHT_ALT, RIGHT_SUPER,
+        MENU,
+        _0, _1, _2, _3, _4, _5, _6, _7, _8, _9,
+        A, B, C, D, E, F, G, H, I, J,
+        K, L, M, N, O, P, Q, R, S, T,
+        U, V, W, X, Y, Z,
+        F1, F2, F3, F4, F5, F6,
+        F7, F8, F9, F10, F11, F12,
+        APOSTROPHE,        // '
+        COMMA,             // ,
+        MINUS,             // -
+        PERIOD,            // .
+        SLASH,             // /
+        SEMICOLON,         // ;
+        EQUAL,             // =
+        LEFT_BRACKET,       // [
+        BACKSLASH,         // \ (this text inhibit multiline comment caused by backslash)
+        RIGHT_BRACKET,      // ]
+        GRAVE_ACCENT,       // `
+        CAPS_LOCK,
+        SCROLL_LOCK,
+        NUM_LOCK,
+        PRINT_SCREEN,
+        PAUSE,
+        KEYPAD_0, KEYPAD_1, KEYPAD_2, KEYPAD_3, KEYPAD_4,
+        KEYPAD_5, KEYPAD_6, KEYPAD_7, KEYPAD_8, KEYPAD_9,
+        KEYPAD_DECIMAL,
+        KEYPAD_DIVIDE,
+        KEYPAD_MULTIPLY,
+        KEYPAD_SUBTRACT,
+        KEYPAD_ADD,
+        KEYPAD_ENTER,
+        KEYPAD_EQUAL,
         
         // Gamepad (some of those are analog values, 0.0f to 1.0f)                          // NAVIGATION ACTION
         // (download controller mapping PNG/PSD at http://dearimgui.com/controls_sheets)
-        ImGuiKey_GamepadStart,          // Menu (Xbox)      + (Switch)   Start/Options (PS)
-        ImGuiKey_GamepadBack,           // View (Xbox)      - (Switch)   Share (PS)
-        ImGuiKey_GamepadFaceLeft,       // X (Xbox)         Y (Switch)   Square (PS)        // Tap: Toggle Menu. Hold: Windowing mode (Focus/Move/Resize windows)
-        ImGuiKey_GamepadFaceRight,      // B (Xbox)         A (Switch)   Circle (PS)        // Cancel / Close / Exit
-        ImGuiKey_GamepadFaceUp,         // Y (Xbox)         X (Switch)   Triangle (PS)      // Text Input / On-screen Keyboard
-        ImGuiKey_GamepadFaceDown,       // A (Xbox)         B (Switch)   Cross (PS)         // Activate / Open / Toggle / Tweak
-        ImGuiKey_GamepadDpadLeft,       // D-pad Left                                       // Move / Tweak / Resize Window (in Windowing mode)
-        ImGuiKey_GamepadDpadRight,      // D-pad Right                                      // Move / Tweak / Resize Window (in Windowing mode)
-        ImGuiKey_GamepadDpadUp,         // D-pad Up                                         // Move / Tweak / Resize Window (in Windowing mode)
-        ImGuiKey_GamepadDpadDown,       // D-pad Down                                       // Move / Tweak / Resize Window (in Windowing mode)
-        ImGuiKey_GamepadL1,             // L Bumper (Xbox)  L (Switch)   L1 (PS)            // Tweak Slower / Focus Previous (in Windowing mode)
-        ImGuiKey_GamepadR1,             // R Bumper (Xbox)  R (Switch)   R1 (PS)            // Tweak Faster / Focus Next (in Windowing mode)
-        ImGuiKey_GamepadL2,             // L Trig. (Xbox)   ZL (Switch)  L2 (PS) [Analog]
-        ImGuiKey_GamepadR2,             // R Trig. (Xbox)   ZR (Switch)  R2 (PS) [Analog]
-        ImGuiKey_GamepadL3,             // L Stick (Xbox)   L3 (Switch)  L3 (PS)
-        ImGuiKey_GamepadR3,             // R Stick (Xbox)   R3 (Switch)  R3 (PS)
-        ImGuiKey_GamepadLStickLeft,     // [Analog]                                         // Move Window (in Windowing mode)
-        ImGuiKey_GamepadLStickRight,    // [Analog]                                         // Move Window (in Windowing mode)
-        ImGuiKey_GamepadLStickUp,       // [Analog]                                         // Move Window (in Windowing mode)
-        ImGuiKey_GamepadLStickDown,     // [Analog]                                         // Move Window (in Windowing mode)
-        ImGuiKey_GamepadRStickLeft,     // [Analog]
-        ImGuiKey_GamepadRStickRight,    // [Analog]
-        ImGuiKey_GamepadRStickUp,       // [Analog]
-        ImGuiKey_GamepadRStickDown,     // [Analog]
+        GAMEPAD_START,          // Menu (Xbox)      + (Switch)   Start/Options (PS)
+        GAMEPAD_BACK,           // View (Xbox)      - (Switch)   Share (PS)
+        GAMEPAD_FACE_LEFT,       // X (Xbox)         Y (Switch)   Square (PS)        // Tap: Toggle Menu. Hold: Windowing mode (Focus/Move/Resize windows)
+        GAMEPAD_FACE_RIGHT,      // B (Xbox)         A (Switch)   Circle (PS)        // Cancel / Close / Exit
+        GAMEPAD_FACE_UP,         // Y (Xbox)         X (Switch)   Triangle (PS)      // Text Input / On-screen Keyboard
+        GAMEPAD_FACE_DOWN,       // A (Xbox)         B (Switch)   Cross (PS)         // Activate / Open / Toggle / Tweak
+        GAMEPAD_DPAD_LEFT,       // D-pad Left                                       // Move / Tweak / Resize Window (in Windowing mode)
+        GAMEPAD_DPAD_RIGHT,      // D-pad Right                                      // Move / Tweak / Resize Window (in Windowing mode)
+        GAMEPAD_DPAD_UP,         // D-pad Up                                         // Move / Tweak / Resize Window (in Windowing mode)
+        GAMEPAD_DPAD_DOWN,       // D-pad Down                                       // Move / Tweak / Resize Window (in Windowing mode)
+        GAMEPAD_L1,             // L Bumper (Xbox)  L (Switch)   L1 (PS)            // Tweak Slower / Focus Previous (in Windowing mode)
+        GAMEPAD_R1,             // R Bumper (Xbox)  R (Switch)   R1 (PS)            // Tweak Faster / Focus Next (in Windowing mode)
+        GAMEPAD_L2,             // L Trig. (Xbox)   ZL (Switch)  L2 (PS) [Analog]
+        GAMEPAD_R2,             // R Trig. (Xbox)   ZR (Switch)  R2 (PS) [Analog]
+        GAMEPAD_L3,             // L Stick (Xbox)   L3 (Switch)  L3 (PS)
+        GAMEPAD_R3,             // R Stick (Xbox)   R3 (Switch)  R3 (PS)
+        GAMEPAD_L_STICK_LEFT,     // [Analog]                                         // Move Window (in Windowing mode)
+        GAMEPAD_L_STICK_RIGHT,    // [Analog]                                         // Move Window (in Windowing mode)
+        GAMEPAD_L_STICK_UP,       // [Analog]                                         // Move Window (in Windowing mode)
+        GAMEPAD_L_STICK_DOWN,     // [Analog]                                         // Move Window (in Windowing mode)
+        GAMEPAD_R_STICK_LEFT,     // [Analog]
+        GAMEPAD_R_STICK_RIGHT,    // [Analog]
+        GAMEPAD_R_STICK_UP,       // [Analog]
+        GAMEPAD_R_STICK_DOWN,     // [Analog]
         
         // Aliases: Mouse Buttons (auto-submitted from AddMouseButtonEvent() calls)
         // - This is mirroring the data also written to io.MouseDown[], io.MouseWheel, in a format allowing them to be accessed via standard key API.
-        ImGuiKey_MouseLeft, ImGuiKey_MouseRight, ImGuiKey_MouseMiddle, ImGuiKey_MouseX1, ImGuiKey_MouseX2, ImGuiKey_MouseWheelX, ImGuiKey_MouseWheelY,
+        MOUSE_LEFT, MOUSE_RIGHT, MOUSE_MIDDLE, MOUSE_X1, MOUSE_X2, MOUSE_WHEEL_X, MOUSE_WHEEL_Y,
         
         // [Internal] Reserved for mod storage
-        ImGuiKey_ReservedForModCtrl, ImGuiKey_ReservedForModShift, ImGuiKey_ReservedForModAlt, ImGuiKey_ReservedForModSuper,
-        ImGuiKey_COUNT,
+        RESERVED_FOR_MOD_CTRL, RESERVED_FOR_MOD_SHIFT, RESERVED_FOR_MOD_ALT, RESERVED_FOR_MOD_SUPER,
+        COUNT,
         
         // Keyboard Modifiers (explicitly submitted by backend via AddKeyEvent() calls)
         // - This is mirroring the data also written to io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper, in a format allowing
         //   them to be accessed via standard key API, allowing calls such as IsKeyPressed(), IsKeyReleased(), querying duration etc.
         // - Code polling every key (e.g. an interface to detect a key press for input mapping) might want to ignore those
-        //   and prefer using the real keys (e.g. ImGuiKey_LeftCtrl, ImGuiKey_RightCtrl instead of ImGuiMod_Ctrl).
+        //   and prefer using the real keys (e.g. LEFT_CTRL, RIGHT_CTRL instead of MOD_CTRL).
         // - In theory the value of keyboard modifiers should be roughly equivalent to a logical or of the equivalent left/right keys.
         //   In practice: it's complicated; mods are often provided from different sources. Keyboard layout, IME, sticky keys and
         //   backends tend to interfere and break that equivalence. The safer decision is to relay that ambiguity down to the end-user...
-        ImGuiMod_None                   = 0,
-        ImGuiMod_Ctrl                   = 0x1000, // 1 << 12, // Ctrl
-        ImGuiMod_Shift                  = 0x2000, // 1 << 13, // Shift
-        ImGuiMod_Alt                    = 0x4000, // 1 << 14, // Option/Menu
-        ImGuiMod_Super                  = 0x8000, // 1 << 15, // Cmd/Super/Windows
-        ImGuiMod_Shortcut               = 0x0800, // 1 << 11, // Alias for Ctrl (non-macOS) _or_ Super (macOS).
-        ImGuiMod_Mask_                  = 0xF800,  // 5-bits
+        MOD_NONE                   = 0,
+        MOD_CTRL                   = 0x1000, // 1 << 12, // Ctrl
+        MOD_SHIFT                  = 0x2000, // 1 << 13, // Shift
+        MOD_ALT                    = 0x4000, // 1 << 14, // Option/Menu
+        MOD_SUPER                  = 0x8000, // 1 << 15, // Cmd/Super/Windows
+        MOD_SHORTCUT               = 0x0800, // 1 << 11, // Alias for Ctrl (non-macOS) _or_ Super (macOS).
+        MOD_MASK                  = 0xF800,  // 5-bits
     }
     
     extern("libjoyecs", "je_gui_is_key_down")
@@ -398,37 +398,37 @@ namespace je::gui
         
     pub enum pub TabBarAttribute
     {
-        ImGuiTabBarFlags_None                           = 0,
-        ImGuiTabBarFlags_Reorderable                    = 1,   // Allow manually dragging tabs to re-order them + New tabs are appended at the end of list
-        ImGuiTabBarFlags_AutoSelectNewTabs              = 2,   // Automatically select new tabs when they appear
-        ImGuiTabBarFlags_TabListPopupButton             = 4,   // Disable buttons to open the tab list popup
-        ImGuiTabBarFlags_NoCloseWithMiddleMouseButton   = 8,   // Disable behavior of closing tabs (that are submitted with p_open != NULL) with middle mouse button. You can still repro this behavior on user's side with if (IsItemHovered() && IsMouseClicked(2)) *p_open = false.
-        ImGuiTabBarFlags_NoTabListScrollingButtons      = 16,   // Disable scrolling buttons (apply when fitting policy is ImGuiTabBarFlags_FittingPolicyScroll)
-        ImGuiTabBarFlags_NoTooltip                      = 32,   // Disable tooltips when hovering a tab
-        ImGuiTabBarFlags_FittingPolicyResizeDown        = 64,   // Resize tabs when they don't fit
-        ImGuiTabBarFlags_FittingPolicyScroll            = 128,   // Add scroll buttons when tabs don't fit
-        ImGuiTabBarFlags_FittingPolicyMask_             = ImGuiTabBarFlags_FittingPolicyResizeDown + ImGuiTabBarFlags_FittingPolicyScroll,
-        ImGuiTabBarFlags_FittingPolicyDefault_          = ImGuiTabBarFlags_FittingPolicyResizeDown,
+        NONE                           = 0,
+        REORDERABLE                    = 1,   // Allow manually dragging tabs to re-order them + New tabs are appended at the end of list
+        AUTO_SELECT_NEW_TABS              = 2,   // Automatically select new tabs when they appear
+        TAB_LIST_POPUP_BUTTON             = 4,   // Disable buttons to open the tab list popup
+        NO_CLOSE_WITH_MIDDLE_MOUSE_BUTTON   = 8,   // Disable behavior of closing tabs (that are submitted with p_open != NULL) with middle mouse button. You can still repro this behavior on user's side with if (IsItemHovered() && IsMouseClicked(2)) *p_open = false.
+        NO_TAB_LIST_SCROLLING_BUTTONS      = 16,   // Disable scrolling buttons (apply when fitting policy is FITTING_POLICY_SCROLL)
+        NO_TOOLTIP                      = 32,   // Disable tooltips when hovering a tab
+        FITTING_POLICY_RESIZE_DOWN        = 64,   // Resize tabs when they don't fit
+        FITTING_POLICY_SCROLL            = 128,   // Add scroll buttons when tabs don't fit
+        FITTING_POLICY_MASK             = FITTING_POLICY_RESIZE_DOWN + FITTING_POLICY_SCROLL,
+        FITTING_POLICY_DEFAULT          = FITTING_POLICY_RESIZE_DOWN,
     }
     
     pub enum pub TabItemAttribute
     {
-        ImGuiTabItemFlags_None                          = 0,
-        ImGuiTabItemFlags_UnsavedDocument               = 1,   // Display a dot next to the title + tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
-        ImGuiTabItemFlags_SetSelected                   = 2,   // Trigger flag to programmatically make the tab selected when calling BeginTabItem()
-        ImGuiTabItemFlags_NoCloseWithMiddleMouseButton  = 4,   // Disable behavior of closing tabs (that are submitted with p_open != NULL) with middle mouse button. You can still repro this behavior on user's side with if (IsItemHovered() && IsMouseClicked(2)) *p_open = false.
-        ImGuiTabItemFlags_NoPushId                      = 8,   // Don't call PushID(tab->ID)/PopID() on BeginTabItem()/EndTabItem()
-        ImGuiTabItemFlags_NoTooltip                     = 16,   // Disable tooltip for the given tab
-        ImGuiTabItemFlags_NoReorder                     = 32,   // Disable reordering this tab or having another tab cross over this tab
-        ImGuiTabItemFlags_Leading                       = 64,   // Enforce the tab position to the left of the tab bar (after the tab list popup button)
-        ImGuiTabItemFlags_Trailing                      = 128,    // Enforce the tab position to the right of the tab bar (before the scrolling buttons)
+        NONE                          = 0,
+        UNSAVED_DOCUMENT               = 1,   // Display a dot next to the title + tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
+        SET_SELECTED                   = 2,   // Trigger flag to programmatically make the tab selected when calling BeginTabItem()
+        NO_CLOSE_WITH_MIDDLE_MOUSE_BUTTON  = 4,   // Disable behavior of closing tabs (that are submitted with p_open != NULL) with middle mouse button. You can still repro this behavior on user's side with if (IsItemHovered() && IsMouseClicked(2)) *p_open = false.
+        NO_PUSH_ID                      = 8,   // Don't call PushID(tab->ID)/PopID() on BeginTabItem()/EndTabItem()
+        NO_TOOLTIP                     = 16,   // Disable tooltip for the given tab
+        NO_REORDER                     = 32,   // Disable reordering this tab or having another tab cross over this tab
+        LEADING                       = 64,   // Enforce the tab position to the left of the tab bar (after the tab list popup button)
+        TRAILING                      = 128,    // Enforce the tab position to the right of the tab bar (before the scrolling buttons)
     }
     
     extern("libjoyecs", "je_gui_begintabbar")
         pub func BeginTabBarAttr(label: string, attr: TabBarAttribute)=> bool;
     pub func BeginTabBar(label: string)
     {
-        return BeginTabBarAttr(label, TabBarAttribute::ImGuiTabBarFlags_None);
+        return BeginTabBarAttr(label, TabBarAttribute::NONE);
     }
     extern("libjoyecs", "je_gui_endtabbar")
         pub func EndTabBar()=> void;
@@ -440,11 +440,11 @@ namespace je::gui
         
     pub func BeginTabItem(label: string)
     {
-        return BeginTabItemAttr(label, TabItemAttribute::ImGuiTabItemFlags_None);
+        return BeginTabItemAttr(label, TabItemAttribute::NONE);
     }
     pub func BeginTabItemOpen(label: string)
     {
-        return BeginTabItemAttrOpen(label, TabItemAttribute::ImGuiTabItemFlags_None);
+        return BeginTabItemAttrOpen(label, TabItemAttribute::NONE);
     }
     
     extern("libjoyecs", "je_gui_endtabitem")
@@ -515,31 +515,31 @@ namespace je::gui
         
     pub enum pub ImGuiInputTextFlags
     {
-        ImGuiInputTextFlags_None                = 0,
-        ImGuiInputTextFlags_CharsDecimal        = 0x00000001,   // Allow 0123456789.+-*/
-        ImGuiInputTextFlags_CharsHexadecimal    = 0x00000002,   // Allow 0123456789ABCDEFabcdef
-        ImGuiInputTextFlags_CharsUppercase      = 0x00000004,   // Turn a..z into A..Z
-        ImGuiInputTextFlags_CharsNoBlank        = 0x00000008,   // Filter out spaces, tabs
-        ImGuiInputTextFlags_AutoSelectAll       = 0x00000010,   // Select entire text when first taking mouse focus
-        ImGuiInputTextFlags_EnterReturnsTrue    = 0x00000020,   // Return 'true' when Enter is pressed (as opposed to every time the value was modified). Consider looking at the IsItemDeactivatedAfterEdit() function.
-        ImGuiInputTextFlags_CallbackCompletion  = 0x00000040,   // Callback on pressing TAB (for completion handling)
-        ImGuiInputTextFlags_CallbackHistory     = 0x00000080,   // Callback on pressing Up/Down arrows (for history handling)
-        ImGuiInputTextFlags_CallbackAlways      = 0x00000100,   // Callback on each iteration. User code may query cursor position, modify text buffer.
-        ImGuiInputTextFlags_CallbackCharFilter  = 0x00000200,   // Callback on character inputs to replace or discard them. Modify 'EventChar' to replace or discard, or return 1 in callback to discard.
-        ImGuiInputTextFlags_AllowTabInput       = 0x00000400,  // Pressing TAB input a '\t' character into the text field
-        ImGuiInputTextFlags_CtrlEnterForNewLine = 0x00000800,  // In multi-line mode, unfocus with Enter, add new line with Ctrl+Enter (default is opposite: unfocus with Ctrl+Enter, add line with Enter).
-        ImGuiInputTextFlags_NoHorizontalScroll  = 0x00001000,  // Disable following the cursor horizontally
-        ImGuiInputTextFlags_AlwaysOverwrite     = 0x00002000,  // Overwrite mode
-        ImGuiInputTextFlags_ReadOnly            = 0x00004000,  // Read-only mode
-        ImGuiInputTextFlags_Password            = 0x00008000,  // Password mode, display all characters as '*'
-        ImGuiInputTextFlags_NoUndoRedo          = 0x00010000,  // Disable undo/redo. Note that input text owns the text data while active, if you want to provide your own undo/redo stack you need e.g. to call ClearActiveID().
-        ImGuiInputTextFlags_CharsScientific     = 0x00020000,  // Allow 0123456789.+-*/eE (Scientific notation input)
-        ImGuiInputTextFlags_CallbackResize      = 0x00040000,  // Callback on buffer capacity changes request (beyond 'buf_size' parameter value), allowing the string to grow. Notify when the string wants to be resized (for string types which hold a cache of their Size). You will be provided a new BufSize in the callback and NEED to honor it. (see misc/cpp/imgui_stdlib.h for an example of using this)
-        ImGuiInputTextFlags_CallbackEdit        = 0x00080000,  // Callback on any edit (note that InputText() already returns true on edit, the callback is useful mainly to manipulate the underlying buffer while focus is active)
-        ImGuiInputTextFlags_EscapeClearsAll     = 0x00100000,  // Escape key clears content if not empty, and deactivate otherwise (contrast to default behavior of Escape to revert)
+        NONE                = 0,
+        CHARS_DECIMAL        = 0x00000001,   // Allow 0123456789.+-*/
+        CHARS_HEXADECIMAL    = 0x00000002,   // Allow 0123456789ABCDEFabcdef
+        CHARS_UPPERCASE      = 0x00000004,   // Turn a..z into A..Z
+        CHARS_NO_BLANK        = 0x00000008,   // Filter out spaces, tabs
+        AUTO_SELECT_ALL       = 0x00000010,   // Select entire text when first taking mouse focus
+        ENTER_RETURNS_TRUE    = 0x00000020,   // Return 'true' when Enter is pressed (as opposed to every time the value was modified). Consider looking at the IsItemDeactivatedAfterEdit() function.
+        CALLBACK_COMPLETION  = 0x00000040,   // Callback on pressing TAB (for completion handling)
+        CALLBACK_HISTORY     = 0x00000080,   // Callback on pressing Up/Down arrows (for history handling)
+        CALLBACK_ALWAYS      = 0x00000100,   // Callback on each iteration. User code may query cursor position, modify text buffer.
+        CALLBACK_CHAR_FILTER  = 0x00000200,   // Callback on character inputs to replace or discard them. Modify 'EventChar' to replace or discard, or return 1 in callback to discard.
+        ALLOW_TAB_INPUT       = 0x00000400,  // Pressing TAB input a '\t' character into the text field
+        CTRL_ENTER_FOR_NEW_LINE = 0x00000800,  // In multi-line mode, unfocus with Enter, add new line with Ctrl+Enter (default is opposite: unfocus with Ctrl+Enter, add line with Enter).
+        NO_HORIZONTAL_SCROLL  = 0x00001000,  // Disable following the cursor horizontally
+        ALWAYS_OVERWRITE     = 0x00002000,  // Overwrite mode
+        READ_ONLY            = 0x00004000,  // Read-only mode
+        PASSWORD            = 0x00008000,  // Password mode, display all characters as '*'
+        NO_UNDO_REDO          = 0x00010000,  // Disable undo/redo. Note that input text owns the text data while active, if you want to provide your own undo/redo stack you need e.g. to call ClearActiveID().
+        CHARS_SCIENTIFIC     = 0x00020000,  // Allow 0123456789.+-*/eE (Scientific notation input)
+        CALLBACK_RESIZE      = 0x00040000,  // Callback on buffer capacity changes request (beyond 'buf_size' parameter value), allowing the string to grow. Notify when the string wants to be resized (for string types which hold a cache of their Size). You will be provided a new BufSize in the callback and NEED to honor it. (see misc/cpp/imgui_stdlib.h for an example of using this)
+        CALLBACK_EDIT        = 0x00080000,  // Callback on any edit (note that InputText() already returns true on edit, the callback is useful mainly to manipulate the underlying buffer while focus is active)
+        ESCAPE_CLEARS_ALL     = 0x00100000,  // Escape key clears content if not empty, and deactivate otherwise (contrast to default behavior of Escape to revert)
         
     // Obsolete names
-    //ImGuiInputTextFlags_AlwaysInsertMode  = ImGuiInputTextFlags_AlwaysOverwrite   // [renamed in 1.82] name was not matching behavior
+    //ImGuiInputTextFlags_AlwaysInsertMode  = ALWAYS_OVERWRITE   // [renamed in 1.82] name was not matching behavior
     };
     
     extern("libjoyecs", "je_gui_input_text_box")
@@ -649,62 +649,62 @@ namespace je::gui
         
     pub enum pub ImGuiCol
     {
-        ImGuiCol_Text,
-        ImGuiCol_TextDisabled,
-        ImGuiCol_WindowBg,              // Background of normal windows
-        ImGuiCol_ChildBg,               // Background of child windows
-        ImGuiCol_PopupBg,               // Background of popups, menus, tooltips windows
-        ImGuiCol_Border,
-        ImGuiCol_BorderShadow,
-        ImGuiCol_FrameBg,               // Background of checkbox, radio button, plot, slider, text input
-        ImGuiCol_FrameBgHovered,
-        ImGuiCol_FrameBgActive,
-        ImGuiCol_TitleBg,
-        ImGuiCol_TitleBgActive,
-        ImGuiCol_TitleBgCollapsed,
-        ImGuiCol_MenuBarBg,
-        ImGuiCol_ScrollbarBg,
-        ImGuiCol_ScrollbarGrab,
-        ImGuiCol_ScrollbarGrabHovered,
-        ImGuiCol_ScrollbarGrabActive,
-        ImGuiCol_CheckMark,
-        ImGuiCol_SliderGrab,
-        ImGuiCol_SliderGrabActive,
-        ImGuiCol_Button,
-        ImGuiCol_ButtonHovered,
-        ImGuiCol_ButtonActive,
-        ImGuiCol_Header,                // Header* colors are used for CollapsingHeader, TreeNode, Selectable, MenuItem
-        ImGuiCol_HeaderHovered,
-        ImGuiCol_HeaderActive,
-        ImGuiCol_Separator,
-        ImGuiCol_SeparatorHovered,
-        ImGuiCol_SeparatorActive,
-        ImGuiCol_ResizeGrip,            // Resize grip in lower-right and lower-left corners of windows.
-        ImGuiCol_ResizeGripHovered,
-        ImGuiCol_ResizeGripActive,
-        ImGuiCol_Tab,                   // TabItem in a TabBar
-        ImGuiCol_TabHovered,
-        ImGuiCol_TabActive,
-        ImGuiCol_TabUnfocused,
-        ImGuiCol_TabUnfocusedActive,
-        ImGuiCol_DockingPreview,        // Preview overlay color when about to docking something
-        ImGuiCol_DockingEmptyBg,        // Background color for empty node (e.g. CentralNode with no window docked into it)
-        ImGuiCol_PlotLines,
-        ImGuiCol_PlotLinesHovered,
-        ImGuiCol_PlotHistogram,
-        ImGuiCol_PlotHistogramHovered,
-        ImGuiCol_TableHeaderBg,         // Table header background
-        ImGuiCol_TableBorderStrong,     // Table outer and header borders (prefer using Alpha=1.0 here)
-        ImGuiCol_TableBorderLight,      // Table inner borders (prefer using Alpha=1.0 here)
-        ImGuiCol_TableRowBg,            // Table row background (even rows)
-        ImGuiCol_TableRowBgAlt,         // Table row background (odd rows)
-        ImGuiCol_TextSelectedBg,
-        ImGuiCol_DragDropTarget,        // Rectangle highlighting a drop target
-        ImGuiCol_NavHighlight,          // Gamepad/keyboard: current highlighted item
-        ImGuiCol_NavWindowingHighlight, // Highlight window when using CTRL+TAB
-        ImGuiCol_NavWindowingDimBg,     // Darken/colorize entire screen behind the CTRL+TAB window list, when active
-        ImGuiCol_ModalWindowDimBg,      // Darken/colorize entire screen behind a modal window, when one is active
-        ImGuiCol_COUNT
+        TEXT,
+        TEXT_DISABLED,
+        WINDOW_BG,              // Background of normal windows
+        CHILD_BG,               // Background of child windows
+        POPUP_BG,               // Background of popups, menus, tooltips windows
+        BORDER,
+        BORDER_SHADOW,
+        FRAME_BG,               // Background of checkbox, radio button, plot, slider, text input
+        FRAME_BG_HOVERED,
+        FRAME_BG_ACTIVE,
+        TITLE_BG,
+        TITLE_BG_ACTIVE,
+        TITLE_BG_COLLAPSED,
+        MENU_BAR_BG,
+        SCROLLBAR_BG,
+        SCROLLBAR_GRAB,
+        SCROLLBAR_GRAB_HOVERED,
+        SCROLLBAR_GRAB_ACTIVE,
+        CHECK_MARK,
+        SLIDER_GRAB,
+        SLIDER_GRAB_ACTIVE,
+        BUTTON,
+        BUTTON_HOVERED,
+        BUTTON_ACTIVE,
+        HEADER,                // Header* colors are used for CollapsingHeader, TreeNode, Selectable, MenuItem
+        HEADER_HOVERED,
+        HEADER_ACTIVE,
+        SEPARATOR,
+        SEPARATOR_HOVERED,
+        SEPARATOR_ACTIVE,
+        RESIZE_GRIP,            // Resize grip in lower-right and lower-left corners of windows.
+        RESIZE_GRIP_HOVERED,
+        RESIZE_GRIP_ACTIVE,
+        TAB,                   // TabItem in a TabBar
+        TAB_HOVERED,
+        TAB_ACTIVE,
+        TAB_UNFOCUSED,
+        TAB_UNFOCUSED_ACTIVE,
+        DOCKING_PREVIEW,        // Preview overlay color when about to docking something
+        DOCKING_EMPTY_BG,        // Background color for empty node (e.g. CentralNode with no window docked into it)
+        PLOT_LINES,
+        PLOT_LINES_HOVERED,
+        PLOT_HISTOGRAM,
+        PLOT_HISTOGRAM_HOVERED,
+        TABLE_HEADER_BG,         // Table header background
+        TABLE_BORDER_STRONG,     // Table outer and header borders (prefer using Alpha=1.0 here)
+        TABLE_BORDER_LIGHT,      // Table inner borders (prefer using Alpha=1.0 here)
+        TABLE_ROW_BG,            // Table row background (even rows)
+        TABLE_ROW_BG_ALT,         // Table row background (odd rows)
+        TEXT_SELECTED_BG,
+        DRAG_DROP_TARGET,        // Rectangle highlighting a drop target
+        NAV_HIGHLIGHT,          // Gamepad/keyboard: current highlighted item
+        NAV_WINDOWING_HIGHLIGHT, // Highlight window when using CTRL+TAB
+        NAV_WINDOWING_DIM_BG,     // Darken/colorize entire screen behind the CTRL+TAB window list, when active
+        MODAL_WINDOW_DIM_BG,      // Darken/colorize entire screen behind a modal window, when one is active
+        COUNT
         };
         
     extern("libjoyecs", "je_gui_push_style_color")
@@ -782,19 +782,19 @@ namespace je::gui
         
     pub enum pub DragAttribute
     {
-        ImGuiDragDropFlags_None                         = 0,
+        NONE                         = 0,
         // BeginDragDropSource() flags
-        ImGuiDragDropFlags_SourceNoPreviewTooltip       = 0x0001,   // By default, a successful call to BeginDragDropSource opens a tooltip so you can display a preview or description of the source contents. This flag disable this behavior.
-        ImGuiDragDropFlags_SourceNoDisableHover         = 0x0002,   // By default, when dragging we clear data so that IsItemHovered() will return false, to avoid subsequent user code submitting tooltips. This flag disable this behavior so you can still call IsItemHovered() on the source item.
-        ImGuiDragDropFlags_SourceNoHoldToOpenOthers     = 0x0004,   // Disable the behavior that allows to open tree nodes and collapsing header by holding over them while dragging a source item.
-        ImGuiDragDropFlags_SourceAllowNullID            = 0x0008,   // Allow items such as Text(), Image() that have no unique identifier to be used as drag source, by manufacturing a temporary identifier based on their window-relative position. This is extremely unusual within the dear imgui ecosystem and so we made it explicit.
-        ImGuiDragDropFlags_SourceExtern                 = 0x0010,   // External source (from outside of dear imgui), won't attempt to read current item/window info. Will always return true. Only one Extern source can be active simultaneously.
-        ImGuiDragDropFlags_SourceAutoExpirePayload      = 0x0020,   // Automatically expire the payload if the source cease to be submitted (otherwise payloads are persisting while being dragged)
+        SOURCE_NO_PREVIEW_TOOLTIP       = 0x0001,   // By default, a successful call to BeginDragDropSource opens a tooltip so you can display a preview or description of the source contents. This flag disable this behavior.
+        SOURCE_NO_DISABLE_HOVER         = 0x0002,   // By default, when dragging we clear data so that IsItemHovered() will return false, to avoid subsequent user code submitting tooltips. This flag disable this behavior so you can still call IsItemHovered() on the source item.
+        SOURCE_NO_HOLD_TO_OPEN_OTHERS     = 0x0004,   // Disable the behavior that allows to open tree nodes and collapsing header by holding over them while dragging a source item.
+        SOURCE_ALLOW_NULL_ID            = 0x0008,   // Allow items such as Text(), Image() that have no unique identifier to be used as drag source, by manufacturing a temporary identifier based on their window-relative position. This is extremely unusual within the dear imgui ecosystem and so we made it explicit.
+        SOURCE_EXTERN                 = 0x0010,   // External source (from outside of dear imgui), won't attempt to read current item/window info. Will always return true. Only one Extern source can be active simultaneously.
+        SOURCE_AUTO_EXPIRE_PAYLOAD      = 0x0020,   // Automatically expire the payload if the source cease to be submitted (otherwise payloads are persisting while being dragged)
         // AcceptDragDropPayload() flags
-        ImGuiDragDropFlags_AcceptBeforeDelivery         = 0x0040,  // AcceptDragDropPayload() will returns true even before the mouse button is released. You can then call IsDelivery() to test if the payload needs to be delivered.
-        ImGuiDragDropFlags_AcceptNoDrawDefaultRect      = 0x0080,  // Do not draw the default highlight rectangle when hovering over target.
-        ImGuiDragDropFlags_AcceptNoPreviewTooltip       = 0x0100,  // Request hiding the BeginDragDropSource tooltip from the BeginDragDropTarget site.
-        ImGuiDragDropFlags_AcceptPeekOnly               = ImGuiDragDropFlags_AcceptBeforeDelivery + ImGuiDragDropFlags_AcceptNoDrawDefaultRect,  // For peeking ahead and inspecting the payload before delivery.
+        ACCEPT_BEFORE_DELIVERY         = 0x0040,  // AcceptDragDropPayload() will returns true even before the mouse button is released. You can then call IsDelivery() to test if the payload needs to be delivered.
+        ACCEPT_NO_DRAW_DEFAULT_RECT      = 0x0080,  // Do not draw the default highlight rectangle when hovering over target.
+        ACCEPT_NO_PREVIEW_TOOLTIP       = 0x0100,  // Request hiding the BeginDragDropSource tooltip from the BeginDragDropTarget site.
+        ACCEPT_PEEK_ONLY               = ACCEPT_BEFORE_DELIVERY + ACCEPT_NO_DRAW_DEFAULT_RECT,  // For peeking ahead and inspecting the payload before delivery.
     }
     
     extern("libjoyecs", "je_gui_begin_drag_drop_source")
@@ -864,15 +864,15 @@ namespace je::gui
         
     pub enum pub DockNodeFlags
     {
-        ImGuiDockNodeFlags_None                         = 0,
-        ImGuiDockNodeFlags_KeepAliveOnly                = 0x00000001,   //       // Don't display the dockspace node but keep it alive. Windows docked into this dockspace node won't be undocked.
+        NONE                         = 0,
+        KEEP_ALIVE_ONLY                = 0x00000001,   //       // Don't display the dockspace node but keep it alive. Windows docked into this dockspace node won't be undocked.
         //ImGuiDockNodeFlags_NoCentralNode              = 0x00000002,   //       // Disable Central Node (the node which can stay empty)
-        ImGuiDockNodeFlags_NoDockingOverCentralNode     = 0x00000004,   //       // Disable docking over the Central Node, which will be always kept empty.
-        ImGuiDockNodeFlags_PassthruCentralNode          = 0x00000008,   //       // Enable passthru dockspace: 1) DockSpace() will render a ImGuiCol_WindowBg background covering everything excepted the Central Node when empty. Meaning the host window should probably use SetNextWindowBgAlpha(0.0f) prior to Begin() when using this. 2) When Central Node is empty: let inputs pass-through + won't display a DockingEmptyBg background. See demo for details.
-        ImGuiDockNodeFlags_NoDockingSplit               = 0x00000010,   //       // Disable other windows/nodes from splitting this node.
-        ImGuiDockNodeFlags_NoResize                     = 0x00000020,   // Saved // Disable resizing node using the splitter/separators. Useful with programmatically setup dockspaces.
-        ImGuiDockNodeFlags_AutoHideTabBar               = 0x00000040,   //       // Tab bar will automatically hide when there is a single window in the dock node.
-        ImGuiDockNodeFlags_NoUndocking                  = 0x00000080,   //       // Disable undocking this node.
+        NO_DOCKING_OVER_CENTRAL_NODE     = 0x00000004,   //       // Disable docking over the Central Node, which will be always kept empty.
+        PASSTHRU_CENTRAL_NODE          = 0x00000008,   //       // Enable passthru dockspace: 1) DockSpace() will render a WINDOW_BG background covering everything excepted the Central Node when empty. Meaning the host window should probably use SetNextWindowBgAlpha(0.0f) prior to Begin() when using this. 2) When Central Node is empty: let inputs pass-through + won't display a DockingEmptyBg background. See demo for details.
+        NO_DOCKING_SPLIT               = 0x00000010,   //       // Disable other windows/nodes from splitting this node.
+        NO_RESIZE                     = 0x00000020,   // Saved // Disable resizing node using the splitter/separators. Useful with programmatically setup dockspaces.
+        AUTO_HIDE_TAB_BAR               = 0x00000040,   //       // Tab bar will automatically hide when there is a single window in the dock node.
+        NO_UNDOCKING                  = 0x00000080,   //       // Disable undocking this node.
     };
     
     extern("libjoyecs", "je_gui_dock_space")
@@ -884,37 +884,37 @@ namespace je::gui
     pub enum pub StyleVar
     {
         // Enum name --------------------- // Member in ImGuiStyle structure (see ImGuiStyle for descriptions)
-        ImGuiStyleVar_Alpha,               // float     Alpha
-        ImGuiStyleVar_DisabledAlpha,       // float     DisabledAlpha
-        ImGuiStyleVar_WindowPadding,       // ImVec2    WindowPadding
-        ImGuiStyleVar_WindowRounding,      // float     WindowRounding
-        ImGuiStyleVar_WindowBorderSize,    // float     WindowBorderSize
-        ImGuiStyleVar_WindowMinSize,       // ImVec2    WindowMinSize
-        ImGuiStyleVar_WindowTitleAlign,    // ImVec2    WindowTitleAlign
-        ImGuiStyleVar_ChildRounding,       // float     ChildRounding
-        ImGuiStyleVar_ChildBorderSize,     // float     ChildBorderSize
-        ImGuiStyleVar_PopupRounding,       // float     PopupRounding
-        ImGuiStyleVar_PopupBorderSize,     // float     PopupBorderSize
-        ImGuiStyleVar_FramePadding,        // ImVec2    FramePadding
-        ImGuiStyleVar_FrameRounding,       // float     FrameRounding
-        ImGuiStyleVar_FrameBorderSize,     // float     FrameBorderSize
-        ImGuiStyleVar_ItemSpacing,         // ImVec2    ItemSpacing
-        ImGuiStyleVar_ItemInnerSpacing,    // ImVec2    ItemInnerSpacing
-        ImGuiStyleVar_IndentSpacing,       // float     IndentSpacing
-        ImGuiStyleVar_CellPadding,         // ImVec2    CellPadding
-        ImGuiStyleVar_ScrollbarSize,       // float     ScrollbarSize
-        ImGuiStyleVar_ScrollbarRounding,   // float     ScrollbarRounding
-        ImGuiStyleVar_GrabMinSize,         // float     GrabMinSize
-        ImGuiStyleVar_GrabRounding,        // float     GrabRounding
-        ImGuiStyleVar_TabRounding,         // float     TabRounding
-        ImGuiStyleVar_TabBarBorderSize,    // float     TabBarBorderSize
-        ImGuiStyleVar_ButtonTextAlign,     // ImVec2    ButtonTextAlign
-        ImGuiStyleVar_SelectableTextAlign, // ImVec2    SelectableTextAlign
-        ImGuiStyleVar_SeparatorTextBorderSize,// float  SeparatorTextBorderSize
-        ImGuiStyleVar_SeparatorTextAlign,  // ImVec2    SeparatorTextAlign
-        ImGuiStyleVar_SeparatorTextPadding,// ImVec2    SeparatorTextPadding
-        ImGuiStyleVar_DockingSeparatorSize,// float     DockingSeparatorSize
-        ImGuiStyleVar_COUNT,
+        ALPHA,               // float     Alpha
+        DISABLED_ALPHA,       // float     DisabledAlpha
+        WINDOW_PADDING,       // ImVec2    WindowPadding
+        WINDOW_ROUNDING,      // float     WindowRounding
+        WINDOW_BORDER_SIZE,    // float     WindowBorderSize
+        WINDOW_MIN_SIZE,       // ImVec2    WindowMinSize
+        WINDOW_TITLE_ALIGN,    // ImVec2    WindowTitleAlign
+        CHILD_ROUNDING,       // float     ChildRounding
+        CHILD_BORDER_SIZE,     // float     ChildBorderSize
+        POPUP_ROUNDING,       // float     PopupRounding
+        POPUP_BORDER_SIZE,     // float     PopupBorderSize
+        FRAME_PADDING,        // ImVec2    FramePadding
+        FRAME_ROUNDING,       // float     FrameRounding
+        FRAME_BORDER_SIZE,     // float     FrameBorderSize
+        ITEM_SPACING,         // ImVec2    ItemSpacing
+        ITEM_INNER_SPACING,    // ImVec2    ItemInnerSpacing
+        INDENT_SPACING,       // float     IndentSpacing
+        CELL_PADDING,         // ImVec2    CellPadding
+        SCROLLBAR_SIZE,       // float     ScrollbarSize
+        SCROLLBAR_ROUNDING,   // float     ScrollbarRounding
+        GRAB_MIN_SIZE,         // float     GrabMinSize
+        GRAB_ROUNDING,        // float     GrabRounding
+        TAB_ROUNDING,         // float     TabRounding
+        TAB_BAR_BORDER_SIZE,    // float     TabBarBorderSize
+        BUTTON_TEXT_ALIGN,     // ImVec2    ButtonTextAlign
+        SELECTABLE_TEXT_ALIGN, // ImVec2    SelectableTextAlign
+        SEPARATOR_TEXT_BORDER_SIZE,// float  SeparatorTextBorderSize
+        SEPARATOR_TEXT_ALIGN,  // ImVec2    SeparatorTextAlign
+        SEPARATOR_TEXT_PADDING,// ImVec2    SeparatorTextPadding
+        DOCKING_SEPARATOR_SIZE,// float     DockingSeparatorSize
+        COUNT,
     };
     
     extern("libjoyecs", "je_gui_push_style_real")
@@ -1010,70 +1010,70 @@ namespace je::gui
     // ---- Tables ----
     pub enum pub TableFlags
     {
-        ImGuiTableFlags_None                               = 0,
-        ImGuiTableFlags_Resizable                          = 1,
-        ImGuiTableFlags_Reorderable                        = 2,
-        ImGuiTableFlags_Hideable                           = 4,
-        ImGuiTableFlags_Sortable                           = 8,
-        ImGuiTableFlags_NoSavedSettings                    = 16,
-        ImGuiTableFlags_ContextMenuInBody                  = 32,
-        ImGuiTableFlags_RowBg                              = 64,
-        ImGuiTableFlags_BordersInnerH                      = 128,
-        ImGuiTableFlags_BordersOuterH                      = 256,
-        ImGuiTableFlags_BordersInnerV                      = 512,
-        ImGuiTableFlags_BordersOuterV                      = 1024,
-        ImGuiTableFlags_BordersH                           = ImGuiTableFlags_BordersInnerH + ImGuiTableFlags_BordersOuterH,
-        ImGuiTableFlags_BordersV                           = ImGuiTableFlags_BordersInnerV + ImGuiTableFlags_BordersOuterV,
-        ImGuiTableFlags_BordersInner                       = ImGuiTableFlags_BordersInnerV + ImGuiTableFlags_BordersInnerH,
-        ImGuiTableFlags_BordersOuter                       = ImGuiTableFlags_BordersOuterV + ImGuiTableFlags_BordersOuterH,
-        ImGuiTableFlags_Borders                            = ImGuiTableFlags_BordersInner + ImGuiTableFlags_BordersOuter,
-        ImGuiTableFlags_NoBordersInBody                    = 2048,
-        ImGuiTableFlags_NoBordersInBodyUntilResize         = 4096,
-        ImGuiTableFlags_SizingFixedFit                     = 8192,
-        ImGuiTableFlags_SizingFixedSame                    = 16384,
-        ImGuiTableFlags_SizingStretchProp                  = 24576,
-        ImGuiTableFlags_SizingStretchSame                  = 32768,
-        ImGuiTableFlags_NoHostExtendX                      = 65536,
-        ImGuiTableFlags_NoHostExtendY                      = 131072,
-        ImGuiTableFlags_NoKeepColumnsVisible               = 262144,
-        ImGuiTableFlags_PreciseWidths                      = 524288,
-        ImGuiTableFlags_NoClip                             = 1048576,
-        ImGuiTableFlags_PadOuterX                          = 2097152,
-        ImGuiTableFlags_NoPadOuterX                        = 4194304,
-        ImGuiTableFlags_NoPadInnerX                        = 8388608,
-        ImGuiTableFlags_ScrollX                            = 16777216,
-        ImGuiTableFlags_ScrollY                            = 33554432,
-        ImGuiTableFlags_SortMulti                          = 67108864,
-        ImGuiTableFlags_SortTristate                       = 134217728,
+        NONE                               = 0,
+        RESIZABLE                          = 1,
+        REORDERABLE                        = 2,
+        HIDEABLE                           = 4,
+        SORTABLE                           = 8,
+        NO_SAVED_SETTINGS                    = 16,
+        CONTEXT_MENU_IN_BODY                  = 32,
+        ROW_BG                              = 64,
+        BORDERS_INNER_H                      = 128,
+        BORDERS_OUTER_H                      = 256,
+        BORDERS_INNER_V                      = 512,
+        BORDERS_OUTER_V                      = 1024,
+        BORDERS_H                           = BORDERS_INNER_H + BORDERS_OUTER_H,
+        BORDERS_V                           = BORDERS_INNER_V + BORDERS_OUTER_V,
+        BORDERS_INNER                       = BORDERS_INNER_V + BORDERS_INNER_H,
+        BORDERS_OUTER                       = BORDERS_OUTER_V + BORDERS_OUTER_H,
+        BORDERS                            = BORDERS_INNER + BORDERS_OUTER,
+        NO_BORDERS_IN_BODY                    = 2048,
+        NO_BORDERS_IN_BODY_UNTIL_RESIZE         = 4096,
+        SIZING_FIXED_FIT                     = 8192,
+        SIZING_FIXED_SAME                    = 16384,
+        SIZING_STRETCH_PROP                  = 24576,
+        SIZING_STRETCH_SAME                  = 32768,
+        NO_HOST_EXTEND_X                      = 65536,
+        NO_HOST_EXTEND_Y                      = 131072,
+        NO_KEEP_COLUMNS_VISIBLE               = 262144,
+        PRECISE_WIDTHS                      = 524288,
+        NO_CLIP                             = 1048576,
+        PAD_OUTER_X                          = 2097152,
+        NO_PAD_OUTER_X                        = 4194304,
+        NO_PAD_INNER_X                        = 8388608,
+        SCROLL_X                            = 16777216,
+        SCROLL_Y                            = 33554432,
+        SORT_MULTI                          = 67108864,
+        SORT_TRISTATE                       = 134217728,
     }
     pub enum pub TableRowFlags
     {
-        ImGuiTableRowFlags_None    = 0,
-        ImGuiTableRowFlags_Headers = 1,
+        NONE    = 0,
+        HEADERS = 1,
     }
     pub enum pub TableColumnFlags
     {
-        ImGuiTableColumnFlags_None                  = 0,
-        ImGuiTableColumnFlags_Disabled              = 1,
-        ImGuiTableColumnFlags_DefaultHide           = 2,
-        ImGuiTableColumnFlags_DefaultSort           = 4,
-        ImGuiTableColumnFlags_WidthStretch          = 8,
-        ImGuiTableColumnFlags_WidthFixed            = 16,
-        ImGuiTableColumnFlags_NoResize              = 32,
-        ImGuiTableColumnFlags_NoReorder             = 64,
-        ImGuiTableColumnFlags_NoHide                = 128,
-        ImGuiTableColumnFlags_NoClip                = 256,
-        ImGuiTableColumnFlags_NoSort                = 512,
-        ImGuiTableColumnFlags_NoSortAscending       = 1024,
-        ImGuiTableColumnFlags_NoSortDescending      = 2048,
-        ImGuiTableColumnFlags_NoHeaderLabel         = 4096,
-        ImGuiTableColumnFlags_NoHeaderWidth         = 8192,
-        ImGuiTableColumnFlags_PreferSortAscending   = 16384,
-        ImGuiTableColumnFlags_PreferSortDescending  = 32768,
-        ImGuiTableColumnFlags_IndentEnable          = 65536,
-        ImGuiTableColumnFlags_IndentDisable         = 131072,
-        ImGuiTableColumnFlags_AngledHeader          = 262144,
-        ImGuiTableColumnFlags_WidthMask_            = ImGuiTableColumnFlags_WidthStretch + ImGuiTableColumnFlags_WidthFixed,
+        NONE                  = 0,
+        DISABLED              = 1,
+        DEFAULT_HIDE           = 2,
+        DEFAULT_SORT           = 4,
+        WIDTH_STRETCH          = 8,
+        WIDTH_FIXED            = 16,
+        NO_RESIZE              = 32,
+        NO_REORDER             = 64,
+        NO_HIDE                = 128,
+        NO_CLIP                = 256,
+        NO_SORT                = 512,
+        NO_SORT_ASCENDING       = 1024,
+        NO_SORT_DESCENDING      = 2048,
+        NO_HEADER_LABEL         = 4096,
+        NO_HEADER_WIDTH         = 8192,
+        PREFER_SORT_ASCENDING   = 16384,
+        PREFER_SORT_DESCENDING  = 32768,
+        INDENT_ENABLE          = 65536,
+        INDENT_DISABLE         = 131072,
+        ANGLED_HEADER          = 262144,
+        WIDTH_MASK            = WIDTH_STRETCH + WIDTH_FIXED,
     }
     extern("libjoyecs", "je_gui_begin_table")
         pub func BeginTable(label: string, column_count: int, flags: TableFlags)=> bool;
@@ -1103,7 +1103,7 @@ namespace je::gui
         pub func CollapsingHeaderFlags(label: string, flags: TreeNodeAttribute)=> bool;
     pub func CollapsingHeader(label: string)=> bool
     {
-        return CollapsingHeaderFlags(label, TreeNodeAttribute::ImGuiTreeNodeFlags_None);
+        return CollapsingHeaderFlags(label, TreeNodeAttribute::NONE);
     }
     extern("libjoyecs", "je_gui_radio_button")
         pub func RadioButton(label: string, active: bool)=> bool;
@@ -1122,29 +1122,29 @@ namespace je::gui
     {
         pub enum pub PaletteIndex
         {
-            Default,
-            Keyword,
-            Number,
-            String,
-            CharLiteral,
-            Punctuation,
-            Preprocessor,
-            Identifier,
-            KnownIdentifier,
-            Type,
-            PreprocIdentifier,
-            Comment,
-            MultiLineComment,
-            Background,
-            Cursor,
-            Selection,
-            ErrorMarker,
-            Breakpoint,
-            LineNumber,
-            CurrentLineFill,
-            CurrentLineFillInactive,
-            CurrentLineEdge,
-            Max,
+            DEFAULT,
+            KEYWORD,
+            NUMBER,
+            STRING,
+            CHAR_LITERAL,
+            PUNCTUATION,
+            PREPROCESSOR,
+            IDENTIFIER,
+            KNOWN_IDENTIFIER,
+            TYPE,
+            PREPROC_IDENTIFIER,
+            COMMENT,
+            MULTI_LINE_COMMENT,
+            BACKGROUND,
+            CURSOR,
+            SELECTION,
+            ERROR_MARKER,
+            BREAKPOINT,
+            LINE_NUMBER,
+            CURRENT_LINE_FILL,
+            CURRENT_LINE_FILL_INACTIVE,
+            CURRENT_LINE_EDGE,
+            MAX,
         };
         pub type LanguageDefinition: gchandle
         {
@@ -1321,27 +1321,27 @@ namespace je::gui
             
         pub enum pub StyleColor
         {
-            StyleColor_Bg,
-            StyleColor_Grid,
-            StyleColor_NodeBg,
-            StyleColor_NodeBorder,
-            StyleColor_HovNodeBorder,
-            StyleColor_SelNodeBorder,
-            StyleColor_NodeSelRect,
-            StyleColor_NodeSelRectBorder,
-            StyleColor_HovLinkBorder,
-            StyleColor_SelLinkBorder,
-            StyleColor_HighlightLinkBorder,
-            StyleColor_LinkSelRect,
-            StyleColor_LinkSelRectBorder,
-            StyleColor_PinRect,
-            StyleColor_PinRectBorder,
-            StyleColor_Flow,
-            StyleColor_FlowMarker,
-            StyleColor_GroupBg,
-            StyleColor_GroupBorder,
+            BG,
+            GRID,
+            NODE_BG,
+            NODE_BORDER,
+            HOV_NODE_BORDER,
+            SEL_NODE_BORDER,
+            NODE_SEL_RECT,
+            NODE_SEL_RECT_BORDER,
+            HOV_LINK_BORDER,
+            SEL_LINK_BORDER,
+            HIGHLIGHT_LINK_BORDER,
+            LINK_SEL_RECT,
+            LINK_SEL_RECT_BORDER,
+            PIN_RECT,
+            PIN_RECT_BORDER,
+            FLOW,
+            FLOW_MARKER,
+            GROUP_BG,
+            GROUP_BORDER,
             
-            StyleColor_Count,
+            COUNT,
         }
         
         extern("libjoyecs", "je_gui_node_editor_push_style_color")

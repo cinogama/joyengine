@@ -43,8 +43,8 @@ namespace JEEditor::GUI::Forms
         }
         pub func getAttrib(_: MsgBox)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
                 ;
         }
         pub func isModal(_: MsgBox)=> bool
@@ -55,7 +55,7 @@ namespace JEEditor::GUI::Forms
         {
             return option::value <|
                 Shortcut::begin()
-                    -> shortCut([ImGuiKey::ImGuiKey_Enter], \=self.m_closed = true;)
+                    -> shortCut([ImGuiKey::ENTER], \=self.m_closed = true;)
                     -> finish
                     ;
         }
@@ -77,7 +77,7 @@ namespace JEEditor::GUI::Forms
             Widgets::drawMessageBoxText(self.m_text);
 
             Spacing();
-            PushStyleColor(ImGuiCol::ImGuiCol_Separator, Theme::SEPARATOR);
+            PushStyleColor(ImGuiCol::SEPARATOR, Theme::SEPARATOR);
             Separator();
             PopStyleColor(1);
 

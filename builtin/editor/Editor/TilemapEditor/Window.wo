@@ -328,13 +328,13 @@ namespace JEEditor::Editor::TilemapEditor
             return option::value <|
                 Shortcut::begin()
                     ->shortCut(
-                        [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_S],
+                        [ImGuiKey::MOD_CTRL, ImGuiKey::S],
                         \= try_save_map(editor.m_state);)
                     ->shortCut(
-                        [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_Z],
+                        [ImGuiKey::MOD_CTRL, ImGuiKey::Z],
                         \= editor.m_state->undo();)
                     ->shortCut(
-                        [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_Y],
+                        [ImGuiKey::MOD_CTRL, ImGuiKey::Y],
                         \= editor.m_state->redo();)
                     ->finish();
         }
@@ -437,7 +437,7 @@ namespace JEEditor::Editor::TilemapEditor
             return option::value <|
                 Shortcut::begin()
                     ->shortCut(
-                        [ImGuiKey::ImGuiMod_Ctrl, ImGuiKey::ImGuiKey_S],
+                        [ImGuiKey::MOD_CTRL, ImGuiKey::S],
                         \= try_save_tileset(editor.m_state);)
                     ->finish();
         }

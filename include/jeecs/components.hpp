@@ -330,12 +330,12 @@ namespace jeecs
             // UI 元素的对齐标记，可按位组合（如 left | top）；center 为 0 即无标记。
             enum alignment : uint8_t
             {
-                center = 0,
+                CENTER = 0,
 
-                left = 1 << 0,
-                right = 1 << 1,
-                top = 1 << 2,
-                bottom = 1 << 3,
+                LEFT = 1 << 0,
+                RIGHT = 1 << 1,
+                TOP = 1 << 2,
+                BOTTOM = 1 << 3,
             };
 
             // 相对量（offset_ratio/size_ratio）的单位一基准：
@@ -349,24 +349,24 @@ namespace jeecs
             // 参考矩形：根元素为显示区，子元素为父元素矩形。
             enum ratio_unit : uint8_t
             {
-                height_unit = 0,
-                width_unit = 1,
-                per_axis = 2,
+                HEIGHT_UNIT = 0,
+                WIDTH_UNIT = 1,
+                PER_AXIS = 2,
             };
 
             // 参照锚点：偏移起点位于参照矩形的哪个方位（默认中心）。
             // 根元素的参照矩形是整个显示区；子元素（经 Transform::LocalToParent
             // 挂钩）的参照矩形是父 UI 元素的矩形。由布局阶段解析进 WorldLayout。
-            alignment anchor = alignment::center;
+            alignment anchor = alignment::CENTER;
 
             // 元素枢轴：元素盒上的哪个点对齐到偏移起点（默认元素中心）。
-            alignment pivot = alignment::center;
+            alignment pivot = alignment::CENTER;
 
             // 相对量（offset_ratio/size_ratio）的单位一基准，三选一，见
             // Element::ratio_unit（默认 height_unit，即以参考矩形的
             // 高为单位一）。参考矩形：根元素为显示区，子元素为父元素矩形。
             // 由布局阶段解析进 WorldLayout。
-            ratio_unit unit_kind = ratio_unit::height_unit;
+            ratio_unit unit_kind = ratio_unit::HEIGHT_UNIT;
 
             // 偏移与尺寸各含绝对（像素）与相对两个通道，最终取两者之和。
             // 相对通道按 ratio_unit 取参考矩形的高/宽为单位一：
@@ -412,13 +412,13 @@ namespace jeecs
                 alignment anchor, const WorldLayout::ratio_space& rect) noexcept
             {
                 math::vec2 sign(0.f, 0.f);
-                if (anchor & alignment::left)
+                if (anchor & alignment::LEFT)
                     sign.x -= 1.f;
-                if (anchor & alignment::right)
+                if (anchor & alignment::RIGHT)
                     sign.x += 1.f;
-                if (anchor & alignment::top)
+                if (anchor & alignment::TOP)
                     sign.y += 1.f;
-                if (anchor & alignment::bottom)
+                if (anchor & alignment::BOTTOM)
                     sign.y -= 1.f;
                 return rect.scaled(sign * 0.5f);
             }
@@ -429,13 +429,13 @@ namespace jeecs
                 alignment pivot, const WorldLayout::ratio_space& rect) noexcept
             {
                 math::vec2 sign(0.f, 0.f);
-                if (pivot & alignment::left)
+                if (pivot & alignment::LEFT)
                     sign.x += 1.f;
-                if (pivot & alignment::right)
+                if (pivot & alignment::RIGHT)
                     sign.x -= 1.f;
-                if (pivot & alignment::top)
+                if (pivot & alignment::TOP)
                     sign.y -= 1.f;
-                if (pivot & alignment::bottom)
+                if (pivot & alignment::BOTTOM)
                     sign.y += 1.f;
                 return rect.scaled(sign * 0.5f);
             }
@@ -453,7 +453,7 @@ namespace jeecs
             {
                 switch (kind)
                 {
-                case ratio_unit::height_unit:
+                case ratio_unit::HEIGHT_UNIT:
                     return WorldLayout::ratio_space{
                         math::vec2(rect.absolute.y, rect.absolute.y),
                         math::vec2(0.f, 0.f),
@@ -461,7 +461,7 @@ namespace jeecs
                             rect.per_axis.y + rect.height.y,
                             rect.per_axis.y + rect.height.y),
                         math::vec2(rect.width.y, rect.width.y) };
-                case ratio_unit::width_unit:
+                case ratio_unit::WIDTH_UNIT:
                     return WorldLayout::ratio_space{
                         math::vec2(rect.absolute.x, rect.absolute.x),
                         math::vec2(0.f, 0.f),
@@ -469,7 +469,7 @@ namespace jeecs
                         math::vec2(
                             rect.per_axis.x + rect.width.x,
                             rect.per_axis.x + rect.width.x) };
-                case ratio_unit::per_axis:
+                case ratio_unit::PER_AXIS:
                 default:
                     return rect;
                 }
@@ -562,8 +562,8 @@ namespace jeecs
             //           断词、超宽单词逐字断行，行尾空格不计宽。
             enum wrap_mode : uint8_t
             {
-                none = 0,
-                word = 1,
+                NONE = 0,
+                WORD = 1,
             };
 
             // UTF-8 文本内容，支持内联标记：{scale:f} {color:RRGGBBAA}
@@ -591,10 +591,10 @@ namespace jeecs
             // 行布局采用固定行网格（行高只取决于字体与基准字号，与内容、
             // {scale:} 标记无关），字形按基线相对放置，基线稳定不跳变；
             // 垂直对齐锚定字体度量行盒（ascent..descent），而非墨水包围盒。
-            Element::alignment alignment = Element::alignment::center;
+            Element::alignment alignment = Element::alignment::CENTER;
 
             // 自动换行策略，见 wrap_mode（默认按词换行）。
-            wrap_mode wrap = wrap_mode::word;
+            wrap_mode wrap = wrap_mode::WORD;
 
             // 渲染管线的运行期逐字布局缓存，请勿手动修改（不反射、不序列化）。
             // 脏检查键为（内容, 字体, 量化字号, 折行宽度, 对齐）；布局结果为
@@ -2238,12 +2238,12 @@ namespace jeecs
             // 发射形状种类：决定发射偏移的采样区域（见 emit_one 的 switch）
             enum shape_type : int32_t
             {
-                point = 0,      // 点：无发射偏移
-                sphere = 1,     // 球体：体积内均匀
-                circle = 2,     // 圆（2D）：局部 XY 平面内
-                box = 3,        // 盒：半边长 m_shape_size
+                POINT = 0,      // 点：无发射偏移
+                SPHERE = 1,     // 球体：体积内均匀
+                CIRCLE = 2,     // 圆（2D）：局部 XY 平面内
+                BOX = 3,        // 盒：半边长 m_shape_size
             };
-            shape_type m_shape = shape_type::point;
+            shape_type m_shape = shape_type::POINT;
             float m_shape_radius = 0.25f;           // 球/圆 的发射半径
             math::vec3 m_shape_size = { 0.5f, 0.5f, 0.5f }; // 盒的半边长
             float m_spawn_rate = 32.0f;             // 每秒发射数量
@@ -2280,10 +2280,10 @@ namespace jeecs
             // local=发射器局部空间（整体随发射器刚体运动）
             enum simulation_space_type : int32_t
             {
-                world = 0,
-                local = 1,
+                WORLD = 0,
+                LOCAL = 1,
             };
-            simulation_space_type m_simulation_space = simulation_space_type::world;
+            simulation_space_type m_simulation_space = simulation_space_type::WORLD;
             bool m_playing = true;
             bool m_clear_particles = false;
 

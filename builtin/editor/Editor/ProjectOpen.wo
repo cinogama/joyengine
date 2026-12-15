@@ -200,9 +200,9 @@ namespace JEEditor::Editor
         }
         pub func getAttrib(_: ProjectOpen)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_SAVED_SETTINGS
                 ;
         }
         pub func isModal(_: ProjectOpen)=> bool
@@ -213,7 +213,7 @@ namespace JEEditor::Editor
         {
             return option::value <|
                 Shortcut::begin()
-                    -> shortCut([ImGuiKey::ImGuiKey_Enter], \= self->navigate(self.m_current_input);)
+                    -> shortCut([ImGuiKey::ENTER], \= self->navigate(self.m_current_input);)
                     -> finish
                     ;
         }
@@ -413,9 +413,9 @@ namespace JEEditor::Editor
             
             // 双栏：左侧最近打开的项目，右侧文件夹浏览器
             let panel_height = 280.;
-            PushStyleColor(ImGuiCol::ImGuiCol_ChildBg, k_panel_bg_color);
+            PushStyleColor(ImGuiCol::CHILD_BG, k_panel_bg_color);
             if (BeginChildSizeFlags("##project_history", 250., panel_height,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawHistoryPanel();
             }
@@ -424,7 +424,7 @@ namespace JEEditor::Editor
             SameLine();
             
             if (BeginChildSizeFlags("##project_browser", 430., panel_height,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 self->drawBrowserPanel();
             }
@@ -541,7 +541,7 @@ namespace JEEditor::Editor
             // 子目录列表：填满面板剩余空间
             let list_avail = GetContentRegionAvail();
             if (BeginChildSizeFlags("##project_subdirs", list_avail.0, list_avail.1,
-                    WindowsAttribute::ImGuiWindowFlags_None))
+                    WindowsAttribute::NONE))
             {
                 if (self.m_subdirs->len == 0)
                 {
@@ -572,10 +572,10 @@ namespace JEEditor::Editor
             SameLine();
             
             let avail = GetContentRegionAvail();
-            PushStyleColor(ImGuiCol::ImGuiCol_Button, k_primary_btn_color);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, k_primary_btn_hover_color);
-            PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, k_primary_btn_active_color);
-            PushStyleColor(ImGuiCol::ImGuiCol_Text, Theme::TEXT_ON_ACCENT);
+            PushStyleColor(ImGuiCol::BUTTON, k_primary_btn_color);
+            PushStyleColor(ImGuiCol::BUTTON_HOVERED, k_primary_btn_hover_color);
+            PushStyleColor(ImGuiCol::BUTTON_ACTIVE, k_primary_btn_active_color);
+            PushStyleColor(ImGuiCol::TEXT, Theme::TEXT_ON_ACCENT);
             if (ButtonSize("在此处新建", (avail.0 / 2. - 5., 34.)))
                 self->askToCreateProjectHere();
             SameLine();

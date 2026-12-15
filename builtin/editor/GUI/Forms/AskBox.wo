@@ -43,9 +43,9 @@ namespace JEEditor::GUI::Forms
         }
         pub func getAttrib(_: AskBox)=> WindowsAttribute
         {
-            return WindowsAttribute::ImGuiWindowFlags_NoDocking
-                + WindowsAttribute::ImGuiWindowFlags_NoCollapse
-                + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
+            return WindowsAttribute::NO_DOCKING
+                + WindowsAttribute::NO_COLLAPSE
+                + WindowsAttribute::NO_SAVED_SETTINGS
                 ;
         }
         pub func isModal(_: AskBox)=> bool
@@ -56,9 +56,9 @@ namespace JEEditor::GUI::Forms
         {
             return option::value <|
                 Shortcut::begin()
-                    -> shortCut([ImGuiKey::ImGuiKey_Enter], \= self->onEnter;)
-                    -> shortCut([ImGuiKey::ImGuiKey_Escape], \= self.m_close = true;)
-                    -> shortCut([ImGuiKey::ImGuiKey_Backspace], \= self.m_close = true;)
+                    -> shortCut([ImGuiKey::ENTER], \= self->onEnter;)
+                    -> shortCut([ImGuiKey::ESCAPE], \= self.m_close = true;)
+                    -> shortCut([ImGuiKey::BACKSPACE], \= self.m_close = true;)
                     -> finish
                     ;
         }
@@ -86,7 +86,7 @@ namespace JEEditor::GUI::Forms
             Widgets::drawMessageBoxText(self.m_text);
 
             Spacing();
-            PushStyleColor(ImGuiCol::ImGuiCol_Separator, Theme::SEPARATOR);
+            PushStyleColor(ImGuiCol::SEPARATOR, Theme::SEPARATOR);
             Separator();
             PopStyleColor(1);
 

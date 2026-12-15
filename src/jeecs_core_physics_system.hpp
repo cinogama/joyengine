@@ -117,7 +117,7 @@ namespace jeecs::physics
                 std::vector<b2ShapeId> mesh_shapes;
 
                 // Diff cache: decides whether the fixture must be rebuilt.
-                enum class ShapeKind : uint8_t { None, Box, Circle, Capsule, Mesh };
+                enum class ShapeKind : uint8_t { NONE, BOX, CIRCLE, CAPSULE, MESH };
                 ShapeKind       cached_kind;
                 math::vec2      cached_box_size;
                 float           cached_circle_r;
@@ -134,7 +134,7 @@ namespace jeecs::physics
                 BodyRecord()
                     : body()
                     , shape()
-                    , cached_kind(ShapeKind::None)
+                    , cached_kind(ShapeKind::NONE)
                     , cached_box_size()
                     , cached_circle_r(0.f)
                     , cached_capsule_r(0.f)
