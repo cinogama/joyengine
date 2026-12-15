@@ -332,7 +332,7 @@ extern "C"
 }
 #endif
 
-void je_extern_lib_module_init_impl(vector<woort_Dylib*>* out_lib_handles)
+void je_extern_lib_module_init_impl(std::vector<woort_Dylib*>* out_lib_handles)
 {
     assert(out_lib_handles != nullptr && out_lib_handles->empty());
 #if JE4_STATIC_LINK_MODULE_AND_PKGS
@@ -352,7 +352,7 @@ void je_extern_lib_module_init_impl(vector<woort_Dylib*>* out_lib_handles)
 #endif
 }
 
-void je_extern_lib_module_finish_impl(vector<woort_Dylib*>* inout_lib_handles)
+void je_extern_lib_module_finish_impl(std::vector<woort_Dylib*>* inout_lib_handles)
 {
     assert(inout_lib_handles != nullptr);
     for (auto* lib : *inout_lib_handles)
@@ -424,7 +424,7 @@ func generate_je_3rd_pkg_decls(skip_process_and_socket: bool)=> result<void, str
     result += @"
 #endif
 
-void je_extern_lib_3rd_pkgs_init_impl(vector<woort_Dylib*>* out_lib_handles)
+void je_extern_lib_3rd_pkgs_init_impl(std::vector<woort_Dylib*>* out_lib_handles)
 {
     assert(out_lib_handles != nullptr && out_lib_handles->empty()); 
 
@@ -446,7 +446,7 @@ void je_extern_lib_3rd_pkgs_init_impl(vector<woort_Dylib*>* out_lib_handles)
 #endif    
 }
 
-void je_extern_lib_3rd_pkgs_finish_impl(vector<woort_Dylib*>* inout_lib_handles)
+void je_extern_lib_3rd_pkgs_finish_impl(std::vector<woort_Dylib*>* inout_lib_handles)
 {
 "@;
     result += @"
