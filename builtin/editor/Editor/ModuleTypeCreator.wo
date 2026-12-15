@@ -30,7 +30,7 @@ namespace JEEditor::Editor
     // 组件成员设计器中的一行：成员名 + 选择的类型下标
     // （对应 ModuleTypeCreator 的 MEMBER_TYPE_NAMES / MEMBER_TYPE_CPPDECLS）
     // + 可选的 C++ 字面量初始值（空串 = 使用默认构造）
-    using MemberRow = struct{
+    pub type MemberRow: struct{
         m_name: mut string,
         m_type: mut int,
         m_default: mut string,
@@ -61,7 +61,7 @@ namespace JEEditor::Editor
     // 重载，新类型自动注册）；“仅创建文件”只落盘，便于连续添加多个类型
     // 后统一编译。loader.hpp 与 CMakeLists 均按目录内容重新生成，因此新
     // 增文件无需任何工程配置改动。
-    using ModuleTypeCreator = struct{
+    pub type ModuleTypeCreator: struct{
         // 目标模块：目录路径；名称 = purename = C++ 命名空间 = CMake 工程名
         m_module_path: fsys::path_t,
         m_module_name: string,
@@ -88,7 +88,7 @@ namespace JEEditor::Editor
         m_close: mut bool,
     }
     {
-        enum TypeKind
+        pub enum TypeKind
         {
             pub COMPONENT,
             pub SYSTEM,

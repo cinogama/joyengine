@@ -12,14 +12,14 @@ using je::gui;
 
 namespace JEEditor::GUI
 {
-    union MenuOrItem
+    pub union MenuOrItem
     {
         Menu(Menu),
         Item(MenuItem),
         Separator,
     }
     
-    using MenuItem = struct{
+    pub type MenuItem: struct{
         m_parent: Menu,
         
         m_name: string,
@@ -77,7 +77,7 @@ namespace JEEditor::GUI
         }
     }
     
-    using Menu = struct{
+    pub type Menu: struct{
         m_parent: mut option<Menu>,
         
         m_name: string,
@@ -201,7 +201,7 @@ namespace JEEditor::GUI
         {
             if (s_main_menu_instance->is_none)
             {
-                Windows::internal::appendWindowsProcess(mainMenuLoop());
+                Windows::impl::appendWindowsProcess(mainMenuLoop());
             }
             s_main_menu_instance = option::value(menu);
         }

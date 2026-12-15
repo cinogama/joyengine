@@ -39,10 +39,10 @@ import je::towoo::components;
 let w = je::world::create(current_universe);
 do w->add_system(je::typeinfo::load("Graphic::UnlitGraphicPipelineSystem")->unwrap);  // 渲染系统
 do w->add_entity([
-    Transform::Translation::type::typeinfo, Transform::LocalToWorld::type::typeinfo,
-    Transform::LocalPosition::type::typeinfo, Transform::LocalRotation::type::typeinfo,
-    Camera::Projection::type::typeinfo, Camera::OrthoProjection::type::typeinfo,
-    Camera::Clear::type::typeinfo,
+    Transform::Translation::meta::typeinfo, Transform::LocalToWorld::meta::typeinfo,
+    Transform::LocalPosition::meta::typeinfo, Transform::LocalRotation::meta::typeinfo,
+    Camera::Projection::meta::typeinfo, Camera::OrthoProjection::meta::typeinfo,
+    Camera::Clear::meta::typeinfo,
 ]);
 w->set_enable(true);
 ```

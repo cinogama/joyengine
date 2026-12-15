@@ -8,7 +8,7 @@ import je::input;
 
 namespace je
 {
-    namespace world::internal
+    namespace world::impl
     {
         extern("libjoyecs", "wojeapi_world_get_all_entities")
             pub func get_all_entities(self: world)=> array<entity>;
@@ -16,9 +16,9 @@ namespace je
         extern("libjoyecs", "wojeapi_world_get_all_systems")
             pub func get_all_systems(self: world)=> array<typeinfo>;
     }
-    namespace entity::internal
+    namespace entity::impl
     {
-        pub using euid_t = handle;
+        pub type euid_t: pub handle;
         
         namespace unsafe
         {
@@ -65,7 +65,7 @@ namespace je
         extern("libjoyecs", "wojeapi_is_child_of_entity")
             pub func is_child_of(self: entity, parent: entity)=> bool;
     }
-    namespace internal
+    namespace impl
     {
         extern("libjoyecs", "wojeapi_editor_register_panic_hook")
             pub func register_panic_hook(f: (string, int, string, int, string, string)=> void)=> void;
@@ -94,7 +94,7 @@ namespace je
         extern("libjoyecs", "wojeapi_input_update_window_title")
             pub func set_window_title(title: string)=> void;
             
-        pub using fimg_writer = handle
+        pub type fimg_writer: pub handle
         {
             extern("libjoyecs", "wojeapi_fimg_writer_create")
                 pub func create(root: string, shard_size: int,
@@ -144,7 +144,7 @@ namespace je
         extern("libjoyecs", "wojeapi_crc64_string")
             pub func crc64str(file_path: string)=> int;
             
-        pub enum loglevel
+        pub enum pub loglevel
         {
             NORMAL = 0,
             INFO,
@@ -164,7 +164,7 @@ namespace je
         extern("libjoyecs", "wojeapi_get_all_logs")
             pub func getlogs(i: handle)=> array<(loglevel, string)>;
     }
-    namespace input::internal
+    namespace input::impl
     {
         extern("libjoyecs", "wojeapi_input_update_mouse_state")
             pub func update_mouse_state(group: int, key: mousecode, down: bool)=> void;

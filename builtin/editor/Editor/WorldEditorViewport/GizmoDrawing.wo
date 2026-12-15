@@ -17,7 +17,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 
 import je::towoo;
 import je::towoo::types;
@@ -308,7 +308,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                             e->towoo::get_component:<Transform::Translation>();
                         try! cam_proj =
                             e->towoo::get_component:<Camera::Projection>();
-                        try! euid = e->internal::get_entity_uid;
+                        try! euid = e->impl::get_entity_uid;
                         
                         let pos = cam_trans->get_global_pos;
                         let rot = cam_trans->get_global_rot;
@@ -431,7 +431,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     do try!{
                         try! trans =
                             e->towoo::get_component:<Transform::Translation>();
-                        try! euid = e->internal::get_entity_uid;
+                        try! euid = e->impl::get_entity_uid;
                         try! icon_instance = icon;
                         
                         let pos = trans->get_global_pos;
@@ -508,7 +508,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                             e->towoo::get_component:<Transform::Translation>();
                         try! emitter =
                             e->towoo::get_component:<Particle::Emitter>();
-                        try! euid = e->internal::get_entity_uid;
+                        try! euid = e->impl::get_entity_uid;
                         try! icon_instance = icon;
                         
                         let pos = trans->get_global_pos;
@@ -723,7 +723,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 for (let e : self.m_physics2d_body_entity_selector)
                 {
                     do try!{
-                        try! euid = e->internal::get_entity_uid;
+                        try! euid = e->impl::get_entity_uid;
                         try! outline = getColliderOutline(e);
                         
                         let mut is_selected = false;

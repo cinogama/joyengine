@@ -28,12 +28,12 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 撤销/重做（命令模式）
     // ======================================================================
-    using UndoCommand = struct{
+    pub type UndoCommand: struct{
         m_apply: ()=>void,
         m_undo: ()=>void,
         m_desc: string,
     };
-    pub using UndoStack = struct{
+    pub type UndoStack: pub struct{
         internal m_past: vec<UndoCommand>,
         internal m_future: vec<UndoCommand>,
     }
@@ -74,7 +74,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 编辑器状态
     // ======================================================================
-    pub using EditorState = struct{
+    pub type EditorState: pub struct{
         internal m_context: AnimationContext,
         internal m_universe: option<universe>,
 

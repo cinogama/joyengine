@@ -132,8 +132,8 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 调试摄像机被重建后天然回到关闭状态。
     internal func isDebugCameraLight2DEnabled(camera: entity)=> bool
     {
-        return camera->get_component(Light2D::CameraPostPass::type::typeinfo)->is_value
-            && camera->get_component(Renderer::Shaders::type::typeinfo)->is_value;
+        return camera->get_component(Light2D::CameraPostPass::meta::typeinfo)->is_value
+            && camera->get_component(Renderer::Shaders::meta::typeinfo)->is_value;
     }
     
     // 切换调试游走摄像机的 2D 光照模式：
@@ -145,7 +145,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 实体级 set_shaders 读的是已生效组件，同帧调用会静默失效。
     internal func setDebugCameraLight2DEnabled(camera: entity, enabled: bool)=> void
     {
-        let post_pass_type = Light2D::CameraPostPass::type::typeinfo;
+        let post_pass_type = Light2D::CameraPostPass::meta::typeinfo;
         
         if (enabled)
         {
@@ -162,7 +162,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     {
                         // 默认着色器加载失败：回滚本帧挂上的组件
                         //（命令缓冲同帧 add+remove 时 remove 生效），保持关闭
-                        do camera->remove_component(Renderer::Shaders::type::typeinfo);
+                        do camera->remove_component(Renderer::Shaders::meta::typeinfo);
                         do camera->remove_component(post_pass_type);
                         MsgBox::err("2D 光照模式", "无法加载相机默认着色器");
                     }

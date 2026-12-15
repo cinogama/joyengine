@@ -34,7 +34,7 @@ namespace JEEditor::Editor::TilemapEditor
         return a->unwrap() == b->unwrap();
     }
 
-    pub using TilemapContext = struct{
+    pub type TilemapContext: pub struct{
         // .je4tilemap 文件路径（未保存的新地图为空串）
         internal m_path: mut fsys::path_t,
         // 地图文档句柄（构造起恒有效）

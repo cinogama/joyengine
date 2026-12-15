@@ -16,7 +16,7 @@ CULL    (NONE);
 // 同 sub_topdown：位置 3 为 bottom（块底边局部 Y），normal 仅占位；
 // uv.z 为数组纹理层号（瓦片地图分片图集）
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex: float3,
         uv: float3,
         normal: float3,
@@ -24,18 +24,18 @@ WOSHADER_VERTEX_IN!
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos: float4,
         uv: float3,
         cover: float,
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         shadow_factor: float4,
     };
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     let wb = (JE_M * vec4!(v.vertex->x, v.bottom, v.vertex->z, 1.))->y;
 
@@ -60,7 +60,7 @@ let nearest_clamp = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP);
 WOSHADER_UNIFORM!
     let Main = texture2darray::uniform(0, nearest_clamp);
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let final_shadow = alphatest(vec4!(vf.cover, vf.cover, vf.cover, tex2darray(Main, vf.uv)->w));
 

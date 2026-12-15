@@ -19,12 +19,12 @@ namespace jeapi
 {
     namespace statements
     {
-        using RuntimeDebugger = struct{
+        pub type RuntimeDebugger: struct{
             graph: GraphContext,
             entered_nodes: map<guid::GUID, int>,
         }
         {
-            using DebuggerCollection = struct{
+            pub type DebuggerCollection: struct{
                 global_entered_nodes: map<guid::GUID, int>,
             }
             {
@@ -94,7 +94,7 @@ namespace jeapi
             }
         }
         
-        using Runtime = struct{
+        pub type Runtime: struct{
             dispatcher: (string, string, ...)=> option<async<void>>,
             workflow_path: string,
         }

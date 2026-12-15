@@ -13,7 +13,7 @@ using je;
 
 namespace JEEditor::Editor::Action
 {
-    using DestroyEntity = CreateEntity
+    pub type DestroyEntity: CreateEntity
     {
         pub func try_create(e: entity)=> option<DestroyEntity>
             where require!(DestroyEntity: IAction);

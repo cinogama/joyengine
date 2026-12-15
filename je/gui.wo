@@ -5,10 +5,10 @@ import je::graphic;
 
 namespace je::gui
 {
-    pub alias ImVec2 = (real, real);
-    pub alias Color32RGBA = (int, int, int, int);
+    pub alias ImVec2: (real, real);
+    pub alias Color32RGBA: (int, int, int, int);
     
-    pub enum WindowsAttribute
+    pub enum pub WindowsAttribute
     {
         ImGuiWindowFlags_None                   = 0,
         ImGuiWindowFlags_NoTitleBar             = 0x00000001,   // Disable title-bar
@@ -38,7 +38,7 @@ namespace je::gui
     //ImGuiWindowFlags_NoInputs               = ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus,
     }
     
-    pub enum TreeNodeAttribute
+    pub enum pub TreeNodeAttribute
     {
         ImGuiTreeNodeFlags_None                 = 0,
         ImGuiTreeNodeFlags_Selected             = 0x0000'0001,   // Draw as selected
@@ -59,7 +59,7 @@ namespace je::gui
         ImGuiTreeNodeFlags_CollapsingHeader     = ImGuiTreeNodeFlags_Framed + ImGuiTreeNodeFlags_NoTreePushOnOpen + ImGuiTreeNodeFlags_NoAutoOpenOnLog,
     };
     
-    pub enum ImGuiMouseButton
+    pub enum pub ImGuiMouseButton
     {
         ImGuiMouseButton_Left = 0,
         ImGuiMouseButton_Right = 1,
@@ -67,7 +67,7 @@ namespace je::gui
         ImGuiMouseButton_COUNT = 5
         };
 
-    pub enum Direction  // ImGuiDir
+    pub enum pub Direction  // ImGuiDir
     {
         ImGuiDir_None    = -1,
         ImGuiDir_Left    = 0,
@@ -128,7 +128,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_begin_child_size_flags")
         pub func BeginChildSizeFlags(title:string, sizex: real, sizey: real, attr: WindowsAttribute)=> bool;
         
-    pub enum FocusedFlags
+    pub enum pub FocusedFlags
     {
         ImGuiFocusedFlags_None                          = 0x0000,
         ImGuiFocusedFlags_ChildWindows                  = 0x0001,   // Return true if any children of the window is focused
@@ -274,7 +274,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_is_mouse_released")
         pub func IsMouseReleased(attr: ImGuiMouseButton)=> bool;
         
-    pub enum ImGuiKey
+    pub enum pub ImGuiKey
     {
         // Keyboard
         ImGuiKey_None = 0,
@@ -396,7 +396,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_beginpopup_contextwindow")
         pub func BeginPopupContextWindow()=>bool;
         
-    pub enum TabBarAttribute
+    pub enum pub TabBarAttribute
     {
         ImGuiTabBarFlags_None                           = 0,
         ImGuiTabBarFlags_Reorderable                    = 1,   // Allow manually dragging tabs to re-order them + New tabs are appended at the end of list
@@ -411,7 +411,7 @@ namespace je::gui
         ImGuiTabBarFlags_FittingPolicyDefault_          = ImGuiTabBarFlags_FittingPolicyResizeDown,
     }
     
-    pub enum TabItemAttribute
+    pub enum pub TabItemAttribute
     {
         ImGuiTabItemFlags_None                          = 0,
         ImGuiTabItemFlags_UnsavedDocument               = 1,   // Display a dot next to the title + tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
@@ -450,7 +450,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_endtabitem")
         pub func EndTabItem()=> void;
         
-    pub enum PopupAttribute
+    pub enum pub PopupAttribute
     {
         NONE
         }
@@ -513,7 +513,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_colorbutton")
         pub func ColorButton(label:string, color: (real, real, real, real))=> bool;
         
-    pub enum ImGuiInputTextFlags
+    pub enum pub ImGuiInputTextFlags
     {
         ImGuiInputTextFlags_None                = 0,
         ImGuiInputTextFlags_CharsDecimal        = 0x00000001,   // Allow 0123456789.+-*/
@@ -647,7 +647,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_pop_clip_rect")
         pub func PopClipRect()=> void;
         
-    pub enum ImGuiCol
+    pub enum pub ImGuiCol
     {
         ImGuiCol_Text,
         ImGuiCol_TextDisabled,
@@ -713,7 +713,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_pop_style_color")
         pub func PopStyleColor(n: int)=> void;
         
-    using DrawListT = handle
+    pub type DrawListT: handle
     {
         extern("libjoyecs", "je_gui_draw_list_add_text")
             pub func AddText(self: DrawListT, pos: ImVec2, color: Color32RGBA, text: string)=> void;
@@ -780,7 +780,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_set_next_window_pos")
         pub func SetNextWindowPos(pos: ImVec2)=> void;
         
-    pub enum DragAttribute
+    pub enum pub DragAttribute
     {
         ImGuiDragDropFlags_None                         = 0,
         // BeginDragDropSource() flags
@@ -802,14 +802,14 @@ namespace je::gui
     extern("libjoyecs", "je_gui_begin_drag_drop_source_attr")
         pub func BeginDragDropSourceAttr(attrib: DragAttribute)=> bool;
     extern("libjoyecs", "je_gui_set_drag_drop_payload")
-        pub func SetDragDropPayload(type: string, data: string)=> bool;
+        pub func SetDragDropPayload(type_name: string, data: string)=> bool;
     extern("libjoyecs", "je_gui_end_drag_drop_source")
         pub func EndDragDropSource()=> void;
             
     extern("libjoyecs", "je_gui_begin_drag_drop_target")
         pub func BeginDragDropTarget()=> bool;
     extern("libjoyecs", "je_gui_accept_drag_drop_payload")
-        pub func AcceptDragDropPayload(type: string)=> option<string>;
+        pub func AcceptDragDropPayload(type_name: string)=> option<string>;
     extern("libjoyecs", "je_gui_end_accept_drop_source")
         pub func EndDragDropTarget()=> void;
         
@@ -818,7 +818,7 @@ namespace je::gui
         if (BeginDragDropTarget())
         {
             let drag_result = types
-                ->> \type = (type, AcceptDragDropPayload(type));
+                ->> \type_name = (type_name, AcceptDragDropPayload(type_name));
                 ->  forall(\accept_type_result = accept_result->is_value
                         where (_, accept_result) = accept_type_result;)
                     ->  get(0)
@@ -862,7 +862,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_style_set_config_color_light")
         pub func SetStyleColorLight()=>void;
         
-    pub enum DockNodeFlags
+    pub enum pub DockNodeFlags
     {
         ImGuiDockNodeFlags_None                         = 0,
         ImGuiDockNodeFlags_KeepAliveOnly                = 0x00000001,   //       // Don't display the dockspace node but keep it alive. Windows docked into this dockspace node won't be undocked.
@@ -881,7 +881,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_dock_space_over_viewport")
         pub func DockSpaceOverViewport()=> void;
         
-    pub enum StyleVar
+    pub enum pub StyleVar
     {
         // Enum name --------------------- // Member in ImGuiStyle structure (see ImGuiStyle for descriptions)
         ImGuiStyleVar_Alpha,               // float     Alpha
@@ -1008,7 +1008,7 @@ namespace je::gui
         pub func VSliderFloat(label: string, size: ImVec2, value: real, min: real, max: real)=> option<real>;
         
     // ---- Tables ----
-    pub enum TableFlags
+    pub enum pub TableFlags
     {
         ImGuiTableFlags_None                               = 0,
         ImGuiTableFlags_Resizable                          = 1,
@@ -1046,12 +1046,12 @@ namespace je::gui
         ImGuiTableFlags_SortMulti                          = 67108864,
         ImGuiTableFlags_SortTristate                       = 134217728,
     }
-    pub enum TableRowFlags
+    pub enum pub TableRowFlags
     {
         ImGuiTableRowFlags_None    = 0,
         ImGuiTableRowFlags_Headers = 1,
     }
-    pub enum TableColumnFlags
+    pub enum pub TableColumnFlags
     {
         ImGuiTableColumnFlags_None                  = 0,
         ImGuiTableColumnFlags_Disabled              = 1,
@@ -1118,9 +1118,9 @@ namespace je::gui
     extern("libjoyecs", "je_gui_close_current_popup")
         pub func CloseCurrentPopup()=> void;
         
-    using CodeEditorContext = gchandle
+    pub type CodeEditorContext: gchandle
     {
-        pub enum PaletteIndex
+        pub enum pub PaletteIndex
         {
             Default,
             Keyword,
@@ -1146,7 +1146,7 @@ namespace je::gui
             CurrentLineEdge,
             Max,
         };
-        using LanguageDefinition = gchandle
+        pub type LanguageDefinition: gchandle
         {
             extern("libjoyecs", "je_gui_code_editor_language_definition_create")
                 pub func create(name: string)=> LanguageDefinition;
@@ -1235,7 +1235,7 @@ namespace je::gui
         
     namespace node_editor
     {
-        using EditorContext = gchandle
+        pub type EditorContext: gchandle
         {
             pub func close(self: EditorContext)
             {
@@ -1243,9 +1243,9 @@ namespace je::gui
             }
         }
         
-        pub using NodeId = int;
-        pub using PinId = int;
-        pub using LinkId = int;
+        pub type NodeId: pub int;
+        pub type PinId: pub int;
+        pub type LinkId: pub int;
         
         extern("libjoyecs", "je_gui_node_editor_context_create")
             pub func CreateContext()=> EditorContext;
@@ -1319,7 +1319,7 @@ namespace je::gui
         extern("libjoyecs", "je_gui_node_editor_query_deleted_link")
             pub func QueryDeletedLink()=> option<LinkId>;
             
-        pub enum StyleColor
+        pub enum pub StyleColor
         {
             StyleColor_Bg,
             StyleColor_Grid,

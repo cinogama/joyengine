@@ -61,12 +61,12 @@ namespace JEEditor::Editor::WorldEditorViewport
     pub func ensureDebugCamera(w: world)=> void
     {
         let debug_camera_selector = w->create_selector([
-                requirement::contains(Editor::Invisible::type::typeinfo),
-                requirement::contains(Camera::RendToFramebuffer::type::typeinfo),
-                requirement::contains(Camera::Projection::type::typeinfo),
-                requirement::contains(Transform::LocalPosition::type::typeinfo),
-                requirement::contains(Transform::LocalRotation::type::typeinfo),
-                requirement::contains(Transform::Translation::type::typeinfo),
+                requirement::contains(Editor::Invisible::meta::typeinfo),
+                requirement::contains(Camera::RendToFramebuffer::meta::typeinfo),
+                requirement::contains(Camera::Projection::meta::typeinfo),
+                requirement::contains(Transform::LocalPosition::meta::typeinfo),
+                requirement::contains(Transform::LocalRotation::meta::typeinfo),
+                requirement::contains(Transform::Translation::meta::typeinfo),
             ]);
             
         if ((debug_camera_selector->iter |> collect->get(0))->is_value)
@@ -74,15 +74,15 @@ namespace JEEditor::Editor::WorldEditorViewport
             
         // Create editor camera.
         do w->add_entity([
-                Transform::Translation::type::typeinfo,
-                Transform::LocalPosition::type::typeinfo,
-                Transform::LocalRotation::type::typeinfo,
-                Transform::LocalToWorld::type::typeinfo,
-                Camera::Projection::type::typeinfo,
-                Camera::PerspectiveProjection::type::typeinfo,
-                Camera::RendToFramebuffer::type::typeinfo,
-                Camera::Clear::type::typeinfo,
-                Editor::Invisible::type::typeinfo,
+                Transform::Translation::meta::typeinfo,
+                Transform::LocalPosition::meta::typeinfo,
+                Transform::LocalRotation::meta::typeinfo,
+                Transform::LocalToWorld::meta::typeinfo,
+                Camera::Projection::meta::typeinfo,
+                Camera::PerspectiveProjection::meta::typeinfo,
+                Camera::RendToFramebuffer::meta::typeinfo,
+                Camera::Clear::meta::typeinfo,
+                Editor::Invisible::meta::typeinfo,
             ]);
     }
     

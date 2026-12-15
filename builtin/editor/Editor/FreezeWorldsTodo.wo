@@ -17,7 +17,7 @@ using JEEditor::GUI::Widgets;
 
 namespace JEEditor::Editor
 {
-    using FreezeWorldsTodo = struct{
+    pub type FreezeWorldsTodo: struct{
         m_msg: string,
         m_job: ()=> void,
         // 窗口创建时刻（GetTime），仅 UI 协程访问，用于状态行显示已耗时

@@ -21,7 +21,7 @@ namespace jeapi
 {
     namespace statements
     {
-        using GraphEditor = struct{
+        pub type GraphEditor: struct{
             graph_context: GraphContext,
             node_context: node_editor::EditorContext,
             
@@ -71,11 +71,11 @@ namespace jeapi
                 return result;
             }
             
-            using NodeTree = struct{
+            pub type NodeTree: struct{
                 tree: map<string, NodeTreeNode>,
             }
             {
-                union NodeTreeNode
+                pub union NodeTreeNode
                 {
                     Node(string),
                     SubTree(NodeTree),
@@ -176,7 +176,7 @@ namespace jeapi
                 self.mouse_on_canvas_pos_when_context_menu_before_opened = self.mouse_on_canvas_pos;
             }
             
-            using NodeEditState = struct{
+            pub type NodeEditState: struct{
                 _resync_position_to_editor: mut bool,
                 position: mut (real, real),
                 id: node_editor::NodeId,
@@ -315,7 +315,7 @@ namespace jeapi
             }
             func draw_pin(self: GraphEditor, iostate: node_editor::Graph::IOState)
             {
-                let mut shown_image = option::none as option<je::graphic::texture2d>;
+                let mut shown_image = option::none: option<je::graphic::texture2d>;
                 if (iostate.kind == node_editor::Graph::IOState::IOKind::Input)
                     shown_image = self.input_pin_image;
                 else if (iostate.kind == node_editor::Graph::IOState::IOKind::Output)
@@ -660,7 +660,7 @@ namespace jeapi
                     return option::none;
                 }
                 
-                let mut result = option::none as option<guid::GUID>;
+                let mut result = option::none: option<guid::GUID>;
                 let mut is_first_node = false;
                 for (let (name, node) :
                     nodes.tree->unmapping

@@ -12,7 +12,7 @@ using std;
 
 namespace JEEditor::Editor::Project
 {
-    using NativeModuleCollection = struct{
+    pub type NativeModuleCollection: struct{
         m_loaded_native_modules: map<string, NativeModule>,
     }
     {

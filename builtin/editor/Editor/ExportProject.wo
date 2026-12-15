@@ -32,7 +32,7 @@ import pkg::worst;
 import je;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::cache;
 
 import builtin::editor::GUI::Windows;
@@ -61,7 +61,7 @@ namespace JEEditor::Editor
 {
     // 导出设置会通过 Singleton 保存到项目的 .temp/export_settings.toml，
     // 下次打开导出向导时恢复。
-    using ExportSettings = struct{
+    pub type ExportSettings: struct{
         m_compression_enabled: mut bool,
         m_compression_level: mut int,
         m_min_compress_size_kb: mut int,
@@ -76,7 +76,7 @@ namespace JEEditor::Editor
             let mut enabled = true;
             let mut level = 6;
             let mut min_kb = 1;
-            let mut skip = je::internal::fimg_writer::default_skip_extensions();
+            let mut skip = je::impl::fimg_writer::default_skip_extensions();
 
             match (content)
             {
@@ -160,7 +160,7 @@ namespace JEEditor::Editor
         }
     }
 
-    using ExportProject = struct{
+    pub type ExportProject: struct{
         m_step: mut int,
         // (打包键, 是否作为启动世界)；打包键形如 @/resource/worlds/x.je4world
         m_worlds: vec<(string, mutable<bool>)>,
@@ -194,7 +194,7 @@ namespace JEEditor::Editor
         // 导出任务的输入快照。打包在后台线程进行，不能再去读编辑器里的
         // Project/ToWoo 集合（它们可能被编辑操作并发修改），因此在这里
         // 一次性取出全部信息。
-        using Settings = struct{
+        pub type Settings: struct{
             m_project_name: string,
             m_working_path: path_t,
             m_start_up_worlds: array<string>,
@@ -1000,7 +1000,7 @@ namespace JEEditor::Editor
             try! _ = mkdir(export_path)
                 -> or_map(\e = F"创建导出目录失败（{e}）";);
                 
-            let packer = je::internal::fimg_writer::create(
+            let packer = je::impl::fimg_writer::create(
                 export_path->to_string,
                 settings.m_image_size_mb * 1024 * 1024,
                 (settings.m_compress_enabled ? settings.m_compression_level | 0),
@@ -1040,7 +1040,7 @@ namespace JEEditor::Editor
         //     CPU 侧的 Woolang 编译 + HLSL/SPIR-V/GLSL/MSL 生成 + 缓存写盘；
         //   * 磁盘缓存按源码 CRC 校验，源码有改动会自动重编译，保证打包的
         //     .je4cache 与当前源码一致。
-        func packShaders(prepare: ModulePrepare, packer: je::internal::fimg_writer,
+        func packShaders(prepare: ModulePrepare, packer: je::impl::fimg_writer,
             working_path: path_t)
         {
             // 1. 引擎内部着色器：C++ 侧以 !/builtin/shader/internal/... 加载，
@@ -1113,7 +1113,7 @@ namespace JEEditor::Editor
         // 引擎运行时的资源路径（!/... 或 @/...）：运行时按该键查找
         // pack_key + ".je4cache"，源文件缺失时跳过 CRC 校验，因此导出后
         // 不再需要着色器源码。
-        func packOneShader(prepare: ModulePrepare, packer: je::internal::fimg_writer,
+        func packOneShader(prepare: ModulePrepare, packer: je::impl::fimg_writer,
             source_path: path_t, pack_key: string)
         {
             match (shader::load(option::none, pack_key))
@@ -1302,7 +1302,7 @@ namespace JEEditor::Editor
         //     的缓存由 packScriptCaches 生成，此处跳过源文件、按原路径打包缓存。
         // 运行时按源路径查找 <源>.je4cache，源文件缺失时跳过 CRC 校验。
         func packProjectFiles(prepare: ModulePrepare,
-            packer: je::internal::fimg_writer,
+            packer: je::impl::fimg_writer,
             working_path: path_t, export_path: path_t)
         {
             prepare->postMessage("正在整理项目文件……");
@@ -1490,7 +1490,7 @@ namespace JEEditor::Editor
         }
         
         func packBootScript(prepare: ModulePrepare,
-            packer: je::internal::fimg_writer, settings: Settings)
+            packer: je::impl::fimg_writer, settings: Settings)
         {
             prepare->postMessage("正在生成启动脚本……");
             
@@ -1509,9 +1509,9 @@ namespace JEEditor::Editor
                 ->replace("$$LOAD_TYPE_LOADER$$",
                     generateTypeLoader(settings.m_has_types_script))
                 ->replace("$$APPLY_RESOLUTION$$",
-                    F"    je::internal::set_window_size({settings.m_resolution.0}, {settings.m_resolution.1});")
+                    F"    je::impl::set_window_size({settings.m_resolution.0}, {settings.m_resolution.1});")
                 ->replace("$$APPLY_TITLE$$",
-                    F"    je::internal::set_window_title({settings.m_project_name->enstring});")
+                    F"    je::impl::set_window_title({settings.m_project_name->enstring});")
                 ->replace("$$LOAD_WORLD_INSTANCE$$",
                     generateWorldLoads(settings.m_start_up_worlds));
                 
@@ -1628,7 +1628,7 @@ namespace JEEditor::Editor
                     {
                         ok(status)?
                         {
-                            if (status != 0 as process::status_t)
+                            if (status as int != 0)
                                 logwarn(F"rcedit 设置程序图标失败，退出码：{status}");
                         }
                         err(code)?

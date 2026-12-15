@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 
 import pkg::interface;
 
@@ -14,14 +14,14 @@ using je;
 
 namespace JEEditor::Editor::Action
 {
-    internal using RenameEntity = struct{
-        m_eid: entity::internal::euid_t,
+    pub type RenameEntity: internal struct{
+        m_eid: entity::impl::euid_t,
         m_old_name: string,
         m_new_name: string,
     }
     {
         pub func create(
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             old_name: string,
             new_name: string)=> RenameEntity
             where require!(RenameEntity: IAction);
@@ -35,18 +35,18 @@ namespace JEEditor::Editor::Action
 
         func renameEntity(
             w: WorldEditorViewport,
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             name: string)=> bool
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?
                         if (ueid == eid)
                         {
-                            e->internal::set_name(name);
+                            e->impl::set_name(name);
                             return true;
                         }
                 }

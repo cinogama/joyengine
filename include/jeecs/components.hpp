@@ -1169,7 +1169,7 @@ namespace jeecs
                         return
                             "namespace Physics2D\n"
                             "{\n"
-                            "    public using vertex_list = array<vec2>;\n"
+                            "    pub type vertex_list: pub array<vec2>;\n"
                             "}";
                     }
                     void JEParseFromScriptType(woort_value v)
@@ -1375,10 +1375,10 @@ namespace jeecs
                     return
                         "namespace Light2D::Range\n"
                         "{\n"
-                        "    public using light_shape = struct{\n"
-                        "        public m_point_count: int,\n"
-                        "        public m_strength: array<float>,\n"
-                        "        public m_positions: array<vec2>,\n"
+                        "    pub type light_shape: pub struct{\n"
+                        "        pub m_point_count: int,\n"
+                        "        pub m_strength: array<float>,\n"
+                        "        pub m_positions: array<vec2>,\n"
                         "    };\n"
                         "}";
                 }
@@ -1588,7 +1588,7 @@ namespace jeecs
                     return
                         "namespace Light2D::BlockShadow\n"
                         "{\n"
-                        "    public using block_mesh = array<vec2>;\n"
+                        "    pub type block_mesh: pub array<vec2>;\n"
                         "}";
                 }
                 void JEParseFromScriptType(woort_value v)
@@ -1810,9 +1810,9 @@ namespace jeecs
                     return
                         "namespace Animation::Animator\n"
                         "{\n"
-                        "    public using animation_binding = struct{\n"
-                        "        public m_path: string,\n"
-                        "        public m_action: option<string>,\n"
+                        "    pub type animation_binding: pub struct{\n"
+                        "        pub m_path: string,\n"
+                        "        pub m_action: option<string>,\n"
                         "    };\n"
                         "}";
                 }
@@ -2047,9 +2047,9 @@ namespace jeecs
                     return
                         "namespace Particle\n"
                         "{\n"
-                        "    public using color_gradient = struct{\n"
-                        "        public m_times: array<float>,\n"
-                        "        public m_colors: array<color>,\n"
+                        "    pub type color_gradient: pub struct{\n"
+                        "        pub m_times: array<float>,\n"
+                        "        pub m_colors: array<color>,\n"
                         "    };\n"
                         "}";
                 }
@@ -2174,8 +2174,8 @@ namespace jeecs
                     return
                         "namespace Particle\n"
                         "{\n"
-                        "    public using scalar_curve = struct{\n"
-                        "        public m_keys: array<vec2>,\n"
+                        "    pub type scalar_curve: pub struct{\n"
+                        "        pub m_keys: array<vec2>,\n"
                         "    };\n"
                         "}";
                 }

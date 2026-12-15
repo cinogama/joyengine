@@ -20,7 +20,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -67,10 +67,10 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 形状局部坐标 -> 世界坐标（local_scale 乘入各分量）
     internal func lightShapeToWorld(
-        center: vec3, rotation: quat, scale: vec2, local: vec2)=> vec3
+        center: vec3, rotation: quat, scale: vec2, local_pos: vec2)=> vec3
     {
         return center + rotation * (
-            (local[0] * scale[0], local[1] * scale[1], 0.) as vec3);
+            (local_pos[0] * scale[0], local_pos[1] * scale[1], 0.) as vec3);
     }
 
     // 世界坐标（形状平面内）-> 组件局部坐标（除回 local_scale），
@@ -78,14 +78,14 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func lightWorldToLocal(
         center: vec3, rotation: quat, scale: vec2, world: vec3)=> vec2
     {
-        let local = rotation->inverse * (world - center);
+        let local_pos = rotation->inverse * (world - center);
         let mut sx = scale[0];
         if (mathf::abs(sx) < 0.0001)
             sx = (sx < 0.) ? -0.0001 | 0.0001;
         let mut sy = scale[1];
         if (mathf::abs(sy) < 0.0001)
             sy = (sy < 0.) ? -0.0001 | 0.0001;
-        return (local[0] / sx, local[1] / sy) as vec2;
+        return (local_pos[0] / sx, local_pos[1] / sy) as vec2;
     }
 
     // 两点是否重合（判定遮挡环“首尾重复同一点”的显式闭合约定）
@@ -354,7 +354,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginLightDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
-        selected_euid: entity::internal::euid_t,
+        selected_euid: entity::impl::euid_t,
         kind: LightShapeKind,
         handle: int)=> void
     {
@@ -424,9 +424,9 @@ namespace JEEditor::Editor::WorldEditorViewport
                     selected_entity->towoo::get_component:<Light2D::ShadowOffset>();
                 try! trans =
                     selected_entity->towoo::get_component:<Transform::Translation>();
-                let local = trans->get_global_rot->inverse
+                let local_pos = trans->get_global_rot->inverse
                     * (hit - trans->get_global_pos);
-                off.offset->set(local);
+                off.offset->set(local_pos);
                 return_value!;
             }
 

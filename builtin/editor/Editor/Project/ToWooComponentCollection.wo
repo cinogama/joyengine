@@ -21,6 +21,5 @@ namespace JEEditor::Editor::Project
 
     using ToWooComponentCollection;
 
-    internal alias ToWooComponentCollection =
-        ToWooCollectionTemplate<{SUFFIX}, {update_component}>;
+    internal alias ToWooComponentCollection:         ToWooCollectionTemplate<{SUFFIX}, {update_component}>;
 }

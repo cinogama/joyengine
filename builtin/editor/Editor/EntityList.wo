@@ -1,7 +1,7 @@
 import pkg::std;
 
 import je;
-import je::internal;
+import je::impl;
 import je::ecs;
 import je::gui;
 import je::typeinfo;
@@ -36,7 +36,7 @@ using JEEditor::Editor::EntityClipboard;
 
 namespace JEEditor::Editor
 {
-    using EntityList = struct{
+    pub type EntityList: struct{
         m_close: mut bool,
     }
     {
@@ -128,10 +128,10 @@ namespace JEEditor::Editor
         // showEntitiesInWorld 兜底平铺显示）。
         func drawEntityNode(
             world_view: WorldEditorViewport,
-            entity_entry: (entity, option<entity::internal::euid_t>),
-            children_map: map<entity::internal::euid_t,
-                vec<mut (entity, option<entity::internal::euid_t>)>>,
-            rendering: map<entity::internal::euid_t, bool>)=> bool
+            entity_entry: (entity, option<entity::impl::euid_t>),
+            children_map: map<entity::impl::euid_t,
+                vec<mut (entity, option<entity::impl::euid_t>)>>,
+            rendering: map<entity::impl::euid_t, bool>)=> bool
         {
             let (e, euid) = entity_entry;
             let mut any_hovered = false;
@@ -152,7 +152,7 @@ namespace JEEditor::Editor
             let children = euid =>> \eid = children_map->get(eid);;
             let has_children = children->is_value && children->unwrap->len > 0;
 
-            let raw_name = e->internal::name;
+            let raw_name = e->impl::name;
             let mut entity_name = raw_name;
             if (entity_name == "")
                 entity_name = "<匿名实体>";
@@ -164,7 +164,7 @@ namespace JEEditor::Editor
 
             // 派生自预设体的实体以蓝色显示，直观区分挂有预设体文件的
             // 实体（Editor::Prefab 组件的 path 非空即视为有效挂载）
-            let prefab_path = e->internal::get_prefab_path();
+            let prefab_path = e->impl::get_prefab_path();
             let is_prefab_instance = prefab_path->is_value
                 && prefab_path->unwrap->len > 0;
 
@@ -304,10 +304,10 @@ namespace JEEditor::Editor
         // 环防御与 drawEntityNode 一致：已标记的实体不再进入，
         // 父链成环时安全终止
         func markCollapsedDescendants(
-            children_map: map<entity::internal::euid_t,
-                vec<mut (entity, option<entity::internal::euid_t>)>>,
-            rendering: map<entity::internal::euid_t, bool>,
-            children: vec<mut (entity, option<entity::internal::euid_t>)>)=> void
+            children_map: map<entity::impl::euid_t,
+                vec<mut (entity, option<entity::impl::euid_t>)>>,
+            rendering: map<entity::impl::euid_t, bool>,
+            children: vec<mut (entity, option<entity::impl::euid_t>)>)=> void
         {
             for (let (_, child_euid) : children)
             {
@@ -350,22 +350,22 @@ namespace JEEditor::Editor
 
             let entities = entity_selector->iter
                 |> filter(\e = e->towoo::get_component:<Editor::Invisible>->is_none;)
-                |> map(\e = (e, e->internal::get_entity_uid);)
+                |> map(\e = (e, e->impl::get_entity_uid);)
                 |> collect_as_mut
                 ;
 
             std::sort_in_place(
                 entities,
                 \(_, lid), (_, rid) = lid->or(ZERO) < rid->or(ZERO)
-                    where ZERO = 0h as entity::internal::euid_t
+                    where ZERO = 0h as entity::impl::euid_t
                     ;);
 
             // 锚点 uid → euid（仅可见实体）：子的 parent_uid 据此认父
             let anchor_to_euid =
-                map::create:<string, entity::internal::euid_t>(0);
+                map::create:<string, entity::impl::euid_t>(0);
             for (let (e, euid) : entities)
             {
-                match (e->internal::get_anchor_uid)
+                match (e->impl::get_anchor_uid)
                 {
                     none?;
                     value(anchor_uid)?
@@ -378,15 +378,15 @@ namespace JEEditor::Editor
             }
 
             // 分组：根列表 + 各父实体的子列表（组内顺序继承整体排序）
-            let children_map = map::create:<entity::internal::euid_t,
-                vec<mut (entity, option<entity::internal::euid_t>)>>(0);
+            let children_map = map::create:<entity::impl::euid_t,
+                vec<mut (entity, option<entity::impl::euid_t>)>>(0);
             let roots = []mut:
-                vec<mut (entity, option<entity::internal::euid_t>)>;
+                vec<mut (entity, option<entity::impl::euid_t>)>;
             for (let (e, euid) : entities)
             {
                 // 父锚点可反查到可见实体才认父（=>> 链：无 LocalToParent
                 // 或父不在可见范围得 none，按根显示）
-                let parent_eid = e->internal::get_parent_anchor_uid
+                let parent_eid = e->impl::get_parent_anchor_uid
                     =>> \parent_uid = anchor_to_euid->get(parent_uid);
                     ;
 
@@ -401,7 +401,7 @@ namespace JEEditor::Editor
                             none?
                             {
                                 let child_list = []mut:
-                                    vec<mut (entity, option<entity::internal::euid_t>)>;
+                                    vec<mut (entity, option<entity::impl::euid_t>)>;
                                 child_list->add(mut (e, euid));
                                 children_map->set(peid, child_list);
                             }
@@ -413,7 +413,7 @@ namespace JEEditor::Editor
 
             // 渲染：从各根递归展开
             s_item_serial = 0;
-            let rendering = map::create:<entity::internal::euid_t, bool>(0);
+            let rendering = map::create:<entity::impl::euid_t, bool>(0);
             for (let (root_e, root_euid) : roots)
             {
                 if (drawEntityNode(

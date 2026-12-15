@@ -22,14 +22,14 @@ ZWRITE  (ENABLE);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
         uv      : float3,
         normal  : float3,
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         vpos    : float3,
         vtangent_x  : float3,
@@ -39,7 +39,7 @@ WOSHADER_VERTEX_TO_FRAGMENT!
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         // 漫反射颜色，在光照处理中用于计算颜色
         albedo              : float4,
         // 自发光颜色，最终混合颜色公式中将叠加此颜色
@@ -59,7 +59,7 @@ WOSHADER_FUNCTION!
         return normalize(vec3x3!(JE_MV) * normal / abs(JE_LOCAL_SCALE));
     }
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     let vpos = JE_MV * vec4!(v.vertex, 1.);
 
@@ -103,7 +103,7 @@ func transed_normal_tangent_map(vertex_info : v2f)
                 vertex_info.vtangent_z * normal_from_map->z);
 }
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     return fout{
         albedo = alphatest(JE_COLOR * tex2darray(Main, vf.uv)),

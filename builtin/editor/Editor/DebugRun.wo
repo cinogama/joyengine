@@ -244,7 +244,7 @@ namespace JEEditor::Editor::DebugRun
     // 默认位置在窗口左上角、主菜单栏下方：不占用主视口底部（避免与
     // 状态栏 Statebar 抢占同一停靠位），也避开被融合模式（如 Parallels）
     // 下 OS 菜单栏遮挡的屏幕最顶端。
-    using DebugRunToolbar = struct
+    pub type DebugRunToolbar: struct
     {
         m_close: mut bool,
     }

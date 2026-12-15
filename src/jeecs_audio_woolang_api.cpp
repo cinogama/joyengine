@@ -91,10 +91,10 @@ WOORT_API woort_api wojeapi_audio_cache_payload_write(void)
 
 /*
 extern("libjoyecs", "wojeapi_audio_filter_create")
-    public func create()=> filter;
+    pub func create()=> filter;
 
 extern("libjoyecs", "wojeapi_audio_filter_info")
-    public func info(self: filter)=> filter_data_t;
+    pub func info(self: filter)=> filter_data_t;
 
 extern("libjoyecs", "wojeapi_audio_filter_update")
     func _update(self: filter, info: filter_data_t)=> void;

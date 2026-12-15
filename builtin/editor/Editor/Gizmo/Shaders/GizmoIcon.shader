@@ -17,23 +17,23 @@ BLEND   (ADD, SRC_ALPHA, ONE);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
         uv      : float2,
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         uv      : float2,
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // 裁剪空间 z 钳制回 [0, w]（同 GizmoSolid）：绕过 GPU 固定功能的
     // 视锥体裁剪，摄像机实体位于游走摄像机 zfar 之外时图标仍作为
@@ -50,7 +50,7 @@ let NearestSampler  = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP)
 WOSHADER_UNIFORM!
     let Main        = texture2d::uniform(0, NearestSampler);
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let texcolor = tex2d(Main, vf.uv);
     return fout{

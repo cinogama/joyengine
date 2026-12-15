@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import pkg::interface;
@@ -16,8 +16,8 @@ using je;
 
 namespace JEEditor::Editor::Action
 {
-    internal using ModifyComponentMember = struct{
-        m_eid: entity::internal::euid_t,
+    pub type ModifyComponentMember: internal struct{
+        m_eid: entity::impl::euid_t,
         // 只保存组件类型名，redo/undo 执行时再通过 typeinfo::load 加载，
         // 避免 typeinfo 句柄在类型热重载等情况下失效。
         m_component_type_name: string,
@@ -28,7 +28,7 @@ namespace JEEditor::Editor::Action
     }
     {
         pub func create(
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             component_type_name: string,
             member_name: string,
             old_value: string,
@@ -46,7 +46,7 @@ namespace JEEditor::Editor::Action
         
         func restoreMemberValue(
             w: WorldEditorViewport,
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             component_type_name: string,
             member_name: string,
             dat: string)=> bool
@@ -54,7 +54,7 @@ namespace JEEditor::Editor::Action
             return or(false) <| try!{
                 for (let e : w->getEntitySelector())
                 {
-                    match (e->internal::get_entity_uid)
+                    match (e->impl::get_entity_uid)
                     {
                         none?;
                         value(ueid)?

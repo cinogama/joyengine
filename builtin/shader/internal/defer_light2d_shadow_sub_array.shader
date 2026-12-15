@@ -17,24 +17,24 @@ ZWRITE  (ENABLE);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex: float3,
         // 瓦片地图分片顶点：uv.z 为数组纹理层号
         uv: float3,
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos: float4,
         uv: float3,
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         shadow_factor: float4,
     };
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // 接收面 key：CPU 已按“实体/图层 key - 半层偏移”处理
     let shadow_depth = clamp(
@@ -51,7 +51,7 @@ let nearest_clamp = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP);
 WOSHADER_UNIFORM!
     let Main = texture2darray::uniform(0, nearest_clamp);
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let final_shadow = alphatest(vec4!(JE_COLOR->xyz, tex2darray(Main, vf.uv)->w));
 

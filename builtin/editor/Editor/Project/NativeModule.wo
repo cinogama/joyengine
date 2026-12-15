@@ -15,7 +15,7 @@ using iterator;
 
 namespace JEEditor::Editor::Project
 {
-    using NativeModule = struct{
+    pub type NativeModule: struct{
         m_name: string,
         m_path: path_t,
         m_loaded_module_handle: mut option<handle>,

@@ -15,7 +15,7 @@ using je::gui;
 
 namespace JEEditor::GUI::Forms
 {
-    using InputBox = struct{
+    pub type InputBox: struct{
         m_title: string,
         m_text: string,
         m_default: string,

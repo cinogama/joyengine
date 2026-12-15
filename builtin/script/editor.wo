@@ -35,7 +35,7 @@ using JEEditor::Editor;
 
 namespace bool
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: bool, tag: string)=> option<bool>
         {
@@ -45,7 +45,7 @@ namespace bool
 }
 namespace uint8
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: uint8, tag: string)=> option<uint8>
         {
@@ -55,7 +55,7 @@ namespace uint8
 }
 namespace uint16
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: uint16, tag: string)=> option<uint16>
         {
@@ -65,7 +65,7 @@ namespace uint16
 }
 namespace uint32
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: uint32, tag: string)=> option<uint32>
         {
@@ -75,7 +75,7 @@ namespace uint32
 }
 namespace uint64
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: uint64, tag: string)=> option<uint64>
         {
@@ -85,7 +85,7 @@ namespace uint64
 }
 namespace int8
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: int8, tag: string)=> option<int8>
         {
@@ -95,7 +95,7 @@ namespace int8
 }
 namespace int16
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: int16, tag: string)=> option<int16>
         {
@@ -105,7 +105,7 @@ namespace int16
 }
 namespace int32
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: int32, tag: string)=> option<int32>
         {
@@ -115,7 +115,7 @@ namespace int32
 }
 namespace int64
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: int64, tag: string)=> option<int64>
         {
@@ -125,7 +125,7 @@ namespace int64
 }
 namespace float
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: float, tag: string)=> option<float>
         {
@@ -135,7 +135,7 @@ namespace float
 }
 namespace real
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: real, tag: string)=> option<real>
         {
@@ -145,7 +145,7 @@ namespace real
 }
 namespace ivec2
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: ivec2, tag: string)=> option<ivec2>
         {
@@ -155,7 +155,7 @@ namespace ivec2
 }
 namespace vec2
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: vec2, tag: string)=> option<vec2>
         {
@@ -165,7 +165,7 @@ namespace vec2
 }
 namespace vec3
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: vec3, tag: string)=> option<vec3>
         {
@@ -175,7 +175,7 @@ namespace vec3
 }
 namespace vec4
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: vec4, tag: string)=> option<vec4>
         {
@@ -187,7 +187,7 @@ namespace vec4
 // 写回时再转换回线性颜色。
 namespace color
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: color, tag: string)=> option<color>
         {
@@ -199,7 +199,7 @@ namespace color
 }
 namespace quat
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: quat, tag: string)=> option<quat>
         {
@@ -211,7 +211,7 @@ namespace quat
 // Physics2D::vertex_list：Collider::Mesh 的多边形顶点环。
 namespace Physics2D::vertex_list
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Physics2D::vertex_list, tag: string)=> option<Physics2D::vertex_list>
         {
@@ -232,7 +232,7 @@ namespace Physics2D::vertex_list
 // Light2D::BlockShadow::block_mesh：遮挡光的闭合多边形环（实体局部坐标）。
 namespace Light2D::BlockShadow::block_mesh
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Light2D::BlockShadow::block_mesh, tag: string)=> option<Light2D::BlockShadow::block_mesh>
         {
@@ -254,7 +254,7 @@ namespace Light2D::BlockShadow::block_mesh
 // positions 为 [ilayer * m_point_count + ipoint]，strengths 每环一项）。
 namespace Light2D::Range::light_shape
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Light2D::Range::light_shape, tag: string)=> option<Light2D::Range::light_shape>
         {
@@ -411,7 +411,7 @@ namespace Particle::color_gradient
         return updated;
     }
 
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Particle::color_gradient, tag: string)=> option<Particle::color_gradient>
         {
@@ -530,7 +530,7 @@ namespace Particle::scalar_curve
         return updated;
     }
 
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Particle::scalar_curve, tag: string)=> option<Particle::scalar_curve>
         {
@@ -687,7 +687,7 @@ namespace Animation::Animator::animation_binding
         return names;
     }
 
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Animation::Animator::animation_binding, tag: string)=> option<Animation::Animator::animation_binding>
         {
@@ -768,7 +768,7 @@ namespace Animation::Animator::animation_binding
 }
 namespace file_resource
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: file_resource, tag: string)=> option<file_resource>
         {
@@ -787,7 +787,7 @@ namespace file_resource
 }
 namespace uuid
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: uuid, tag: string)=> option<uuid>
         {
@@ -797,7 +797,7 @@ namespace uuid
 }
 namespace string
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: string, tag: string)=> option<string>
         {
@@ -808,7 +808,7 @@ namespace string
 
 namespace UserInterface::Element::alignment
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: UserInterface::Element::alignment, tag: string)=> option<UserInterface::Element::alignment>
         {
@@ -847,7 +847,7 @@ namespace UserInterface::Element::alignment
 
 namespace UserInterface::Element::ratio_unit
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: UserInterface::Element::ratio_unit, tag: string)=> option<UserInterface::Element::ratio_unit>
         {
@@ -869,7 +869,7 @@ namespace UserInterface::Element::ratio_unit
 
 namespace UserInterface::Text::wrap_mode
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: UserInterface::Text::wrap_mode, tag: string)=> option<UserInterface::Text::wrap_mode>
         {
@@ -890,7 +890,7 @@ namespace UserInterface::Text::wrap_mode
 
 namespace Particle::Emitter::shape_type
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Particle::Emitter::shape_type, tag: string)=> option<Particle::Emitter::shape_type>
         {
@@ -910,7 +910,7 @@ namespace Particle::Emitter::shape_type
 
 namespace Particle::Emitter::simulation_space_type
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Particle::Emitter::simulation_space_type, tag: string)=> option<Particle::Emitter::simulation_space_type>
         {
@@ -930,7 +930,7 @@ namespace Particle::Emitter::simulation_space_type
 
 namespace Audio::Listener::distance_model
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Audio::Listener::distance_model, tag: string)=> option<Audio::Listener::distance_model>
         {
@@ -950,7 +950,7 @@ namespace Audio::Listener::distance_model
 
 namespace Audio::Source::bus
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Audio::Source::bus, tag: string)=> option<Audio::Source::bus>
         {
@@ -970,7 +970,7 @@ namespace Audio::Source::bus
 
 namespace Audio::ReverbZone::preset
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func edit(val: Audio::ReverbZone::preset, tag: string)=> option<Audio::ReverbZone::preset>
         {

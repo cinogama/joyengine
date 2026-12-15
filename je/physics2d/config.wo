@@ -21,7 +21,7 @@ namespace je::physics2d::config
     // gravity uses the (real, real) tuple directly (vec2 is a `using`
     // alias of it, hence a distinct type — see woolang rule: `using`
     // creates a new type); the C++ loader reads it as a 2-float tuple.
-    using LayerInfo = struct{
+    pub type LayerInfo: struct{
         m_layerid: int,
         m_gravity: (real, real),
         m_solver_substeps: int,
@@ -50,14 +50,14 @@ namespace je::physics2d::config
         }
     }
     
-    using CollideGroupInfo = struct{
+    pub type CollideGroupInfo: struct{
         m_filter_components: vec<(je::typeinfo, CollideGroupInfo::Requirement)>,
         m_collide_mask: mut int,
         
         m_self_gid: int,
     }
     {
-        pub enum Requirement
+        pub enum pub Requirement
         {
             CONTAINS,        // Must have spcify component
             MAYNOT,         // May have or not have
@@ -93,7 +93,7 @@ namespace je::physics2d::config
     //   field 0 = layers, field 1 = collide_groups.
     // Constructed via build() so the macro never touches the private
     // fields directly.
-    pub using SceneConfig = struct{
+    pub type SceneConfig: pub struct{
         layers: vec<LayerInfo>,
         collide_groups: vec<CollideGroupInfo>,
     }
@@ -287,7 +287,7 @@ namespace je::physics2d::config
     for (let (typename, mode) : types)
     {
         result += F"{group_name}->add_filter_components({
-            typename}::type::typeinfo, je::physics2d::config::CollideGroupInfo::Requirement::{mode});";
+            typename}::meta::typeinfo, je::physics2d::config::CollideGroupInfo::Requirement::{mode});";
     }
     return result;
 }

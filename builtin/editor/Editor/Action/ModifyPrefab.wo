@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::components;
@@ -22,14 +22,14 @@ namespace JEEditor::Editor::Action
     // 的资源路径（@/ 相对形式），none 表示该侧不挂预设体：保存/变更预设
     // 体为 before→after（此前未挂时 before 为 none），解除预设为 路径→none。
     // redo/undo 把实体的 Editor::Prefab 组件调整到对应侧的状态。
-    internal using ModifyPrefab = struct{
-        m_eid: entity::internal::euid_t,
+    pub type ModifyPrefab: internal struct{
+        m_eid: entity::impl::euid_t,
         m_before: option<string>,
         m_after: option<string>,
     }
     {
         pub func create(
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             before: option<string>,
             after: option<string>)=> ModifyPrefab
             where require!(ModifyPrefab: IAction);
@@ -65,12 +65,12 @@ namespace JEEditor::Editor::Action
         // 静默失败；同类型的重复添加在落实时替换旧实例，无需先移除。
         func applyPrefabState(
             w: WorldEditorViewport,
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             path: option<string>)=> bool
         {
             for (let e : w->getEntitySelector())
             {
-                if (e->internal::get_entity_uid->> \ueid = ueid == eid;->or(false))
+                if (e->impl::get_entity_uid->> \ueid = ueid == eid;->or(false))
                 {
                     match (path)
                     {

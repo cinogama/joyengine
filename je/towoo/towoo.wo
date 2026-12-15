@@ -11,12 +11,12 @@ namespace je
 {
     namespace towoo
     {
-        using member<T, TInfo> = handle
+        pub type member<T, TInfo>: handle
         {
             pub func get<T, TInfo>(self: member<T, TInfo>)=> T
             {
                 extern("libjoyecs", "wojeapi_towoo_member_get")
-                    func member_get_impl<T, TInfo>(type: je::typeinfo, self: member<T, TInfo>)=> T;
+                    func member_get_impl<T, TInfo>(tid: je::typeinfo, self: member<T, TInfo>)=> T;
                     
                 return member_get_impl(typeof:<TInfo>::typeinfo, self);
             }
@@ -24,7 +24,7 @@ namespace je
             pub func set<T, TInfo>(self: member<T, TInfo>, val: T)=> void
             {
                 extern("libjoyecs", "wojeapi_towoo_member_set")
-                    func member_set_impl<T, TInfo>(type: je::typeinfo, self: member<T, TInfo>, val: T)=> void;
+                    func member_set_impl<T, TInfo>(tid: je::typeinfo, self: member<T, TInfo>, val: T)=> void;
                     
                 member_set_impl(typeof:<TInfo>::typeinfo, self, val);
             }
@@ -40,19 +40,19 @@ namespace je
             func _remove_component<T>(self: entity, tid: je::typeinfo)=> void;
             
         pub func add_component<T>(self: entity)=> T
-            where typeof:<T>::type::typeinfo is je::typeinfo;
+            where typeof:<T>::meta::typeinfo is je::typeinfo;
         {
-            return _add_component:<T>(self, typeof:<T>::type::typeinfo);
+            return _add_component:<T>(self, typeof:<T>::meta::typeinfo);
         }
         pub func get_component<T>(self: entity)=> option<T>
-            where typeof:<T>::type::typeinfo is je::typeinfo;
+            where typeof:<T>::meta::typeinfo is je::typeinfo;
         {
-            return _get_component:<T>(self, typeof:<T>::type::typeinfo);
+            return _get_component:<T>(self, typeof:<T>::meta::typeinfo);
         }
         pub func remove_component<T>(self: entity)=> void
-            where typeof:<T>::type::typeinfo is je::typeinfo;
+            where typeof:<T>::meta::typeinfo is je::typeinfo;
         {
-            _remove_component:<T>(self, typeof:<T>::type::typeinfo);
+            _remove_component:<T>(self, typeof:<T>::meta::typeinfo);
         }
     }
     namespace mathf
@@ -120,7 +120,7 @@ namespace je
     }
 }
 
-using mat4 = (
+pub type mat4: (
     /* mat[x][y] ------> y */
     real, real, real, real,
     real, real, real, real,
@@ -440,7 +440,7 @@ namespace quat
 }
 namespace je::towoo
 {
-    using ray = gchandle
+    pub type ray: gchandle
     {
         extern("libjoyecs", "wojeapi_towoo_ray_create")
             pub func create(ori: vec3, dir: vec3)=> ray;
@@ -544,7 +544,7 @@ namespace Physics2D
 {
     namespace Rigidbody
     {
-        using Id = handle;
+        pub type Id: handle;
         
         extern("libjoyecs", "wojeapi_towoo_physics2d_rigidbody_get_body_id")
             pub func get_id(self: Rigidbody)=> option<Id>;
@@ -556,7 +556,7 @@ namespace Physics2D
         // direction from self to the other body. Both come straight from
         // Box2D's manifold data.
         // 成员必须标 pub（Woolang 结构成员默认私有，否则脚本侧无法访问）。
-        using collide_result = struct
+        pub type collide_result: struct
         {
             pub position: vec2,
             pub normalize: vec2,

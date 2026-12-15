@@ -97,7 +97,7 @@ namespace JEEditor::GUI::Statebar
     
     pub func start()
     {
-        Windows::internal::appendWindowsProcess(stateBarLoop());
+        Windows::impl::appendWindowsProcess(stateBarLoop());
     }
     pub func showState(job: ()=> void, keep_time_at_least: real)
     {

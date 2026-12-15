@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::internal;
+import je::impl;
 
 import pkg::interface;
 
@@ -19,14 +19,14 @@ namespace JEEditor::Editor::Action
     // 修改实体的着色器列表（新增/移除/移动着色器 pass）。
     // 以旧/新两个完整列表保存快照，redo/undo 时整体写回；
     // 列表中的着色器句柄由引擎资源系统持有，被 Action 引用期间不会失效。
-    internal using ModifyEntityShaders = struct{
-        m_eid: entity::internal::euid_t,
+    pub type ModifyEntityShaders: internal struct{
+        m_eid: entity::impl::euid_t,
         m_old_shaders: array<shader>,
         m_new_shaders: array<shader>,
     }
     {
         pub func create(
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             old_shaders: array<shader>,
             new_shaders: array<shader>)=> ModifyEntityShaders
             where require!(ModifyEntityShaders: IAction);
@@ -40,12 +40,12 @@ namespace JEEditor::Editor::Action
 
         func applyShaders(
             w: WorldEditorViewport,
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             shaders: array<shader>)=> bool
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

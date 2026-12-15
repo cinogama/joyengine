@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::towoo::components;
 
 import pkg::toml;
@@ -22,8 +22,8 @@ namespace JEEditor::Editor::Action
     // 单个实例的同步记录：m_before/m_after 为同步前后的完整数据快照
     //（save_full + name 的形态，含贴图/着色器/模型）；PrefabSync 模块
     // 跨模块构造，类型与字段均需 pub
-    pub using PrefabSyncRecord = struct{
-        pub m_euid: entity::internal::euid_t,
+    pub type PrefabSyncRecord: pub struct{
+        pub m_euid: entity::impl::euid_t,
         pub m_before: Toml,
         pub m_after: Toml,
     };
@@ -34,7 +34,7 @@ namespace JEEditor::Editor::Action
     // 文件的当前状态——撤销只回滚实例数据（组件/成员值/贴图/着色器/
     // 模型/名称），预设体文件保持更新后的内容；重做再套回新数据。
     // 记录各自入所在视口的编辑历史（Practice），撤销粒度即视口粒度。
-    internal using SyncPrefabInstances = struct{
+    pub type SyncPrefabInstances: internal struct{
         m_records: array<PrefabSyncRecord>,
     }
     {
@@ -57,11 +57,11 @@ namespace JEEditor::Editor::Action
             to_after: bool)=> bool
         {
             let selector = w->getWorld()->create_selector(
-                [requirement::contains(Editor::Prefab::type::typeinfo)]);
+                [requirement::contains(Editor::Prefab::meta::typeinfo)]);
 
             for (let e : selector)
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(euid)?

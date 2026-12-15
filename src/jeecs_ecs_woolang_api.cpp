@@ -211,7 +211,7 @@ WOORT_API woort_api wojeapi_world_get_all_systems(void)
 {
     /*
     extern("libjoyecs", "wojeapi_world_get_all_systems")
-    private func _get_systems_from_world(self: world, out_result: array<typeinfo>)=> array<typeinfo>;
+    local func _get_systems_from_world(self: world, out_result: array<typeinfo>)=> array<typeinfo>;
     */
     const auto types =
         debug::get_all_attached_systems(

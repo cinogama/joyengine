@@ -20,7 +20,7 @@ namespace JEEditor::Editor::Action
     // 先记录当前世界状态（含该系统运行期间对实体组件的修改）；
     // redo 移除系统，undo 重新添加系统并按 AddWorldSystem 的 redo 逻辑
     // 刷新快照后再启用，后续再次 redo（移除）时即还原到该状态。
-    using RemoveWorldSystem = AddWorldSystem
+    pub type RemoveWorldSystem: AddWorldSystem
     {
         pub func create(systype: typeinfo, w: world)=> RemoveWorldSystem
             where require!(RemoveWorldSystem: IAction);

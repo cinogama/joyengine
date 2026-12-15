@@ -15,7 +15,7 @@ using je::gui;
 
 namespace JEEditor::GUI::Forms
 {
-    using AskBox = struct{
+    pub type AskBox: struct{
         m_title: string,
         m_text: string,
         

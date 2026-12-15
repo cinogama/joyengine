@@ -14,7 +14,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -75,17 +75,17 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 形状局部坐标 -> 世界坐标
     internal func colliderShapeToWorld(
-        center: vec3, rotation: quat, local: vec2)=> vec3
+        center: vec3, rotation: quat, local_pos: vec2)=> vec3
     {
-        return center + rotation * ((local[0], local[1], 0.) as vec3);
+        return center + rotation * ((local_pos[0], local_pos[1], 0.) as vec3);
     }
 
     // 世界坐标（碰撞体平面内）-> 组件局部坐标，供拖拽写回组件值使用
     internal func colliderWorldToLocal(
         center: vec3, rotation: quat, world: vec3)=> vec2
     {
-        let local = rotation->inverse * (world - center);
-        return (local[0], local[1]) as vec2;
+        let local_pos = rotation->inverse * (world - center);
+        return (local_pos[0], local_pos[1]) as vec2;
     }
 
     // 盒的四角形状局部坐标（±size/2，与物理系统同口径）
@@ -477,7 +477,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginColliderDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
-        selected_euid: entity::internal::euid_t,
+        selected_euid: entity::impl::euid_t,
         kind: ColliderKind,
         handle: int,
         ray_origin: vec3,
@@ -585,8 +585,8 @@ namespace JEEditor::Editor::WorldEditorViewport
                     selected_entity->towoo::get_component:<Transform::Translation>();
                 // 命中点位于实体位置 + 框架旋转 * 偏移 上，逆变换回
                 // 偏移值（与 colliderFrame/物理系统 compute_body_pose 互逆）
-                let local = frame.1->inverse * (hit - trans->get_global_pos);
-                opos.value->set((local[0], local[1]) as vec2);
+                let local_pos = frame.1->inverse * (hit - trans->get_global_pos);
+                opos.value->set((local_pos[0], local_pos[1]) as vec2);
                 return_value!;
             }
             else if (handle == COLLIDER_HANDLE_OFFSET_ROTATION)

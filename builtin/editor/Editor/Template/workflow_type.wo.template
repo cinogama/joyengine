@@ -17,9 +17,9 @@ using je::gui;
 // void/bool/int/real/vec2 等基础类型已由 builtin::statements::types 内置，无需声明。
 namespace workflow::types
 {
-    public using $TYPE_NAME$ = struct{
-        // 在此声明类型成员（跨模块使用的成员需 public）……
-        public value: real,
+    pub type $TYPE_NAME$: pub struct{
+        // 在此声明类型成员（跨模块使用的成员需 pub）……
+        pub value: real,
     }
     {
     }
@@ -28,20 +28,20 @@ namespace workflow::types
     {
         namespace node_editor
         {
-            public let name = "$TYPE_NAME$";
-            public let color = 0xFFCC88FF;  // RRGGBBAA
+            pub let name = "$TYPE_NAME$";
+            pub let color = 0xFFCC88FF;  // RRGGBBAA
 
-            public func edit(self: $TYPE_NAME$, uid: guid::GUID)=> option<$TYPE_NAME$>
+            pub func edit(self: $TYPE_NAME$, uid: guid::GUID)=> option<$TYPE_NAME$>
             {
                 SetNextItemWidth(175.);
                 return InputFloat(F"##{uid as string}", self.value)
                     ->> \v = $TYPE_NAME${ value = v };;
             }
-            public func save(self: $TYPE_NAME$)=> string
+            pub func save(self: $TYPE_NAME$)=> string
             {
                 return [self.value]->serialize->unwrap;
             }
-            public func restore(str: string)=> $TYPE_NAME$
+            pub func restore(str: string)=> $TYPE_NAME$
             {
                 return $TYPE_NAME${
                     value = array::deserialize(str)

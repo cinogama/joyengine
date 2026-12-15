@@ -76,11 +76,11 @@ UPDATE!
 
 ```woolang
 let selector = w->create_selector([
-    requirement::contains(Transform::Translation::type::typeinfo),
-    requirement::except(Editor::Invisible::type::typeinfo),
+    requirement::contains(Transform::Translation::meta::typeinfo),
+    requirement::except(Editor::Invisible::meta::typeinfo),
     requirement::anyof([
-        Renderer::Shape::type::typeinfo,
-        UserInterface::Text::type::typeinfo,
+        Renderer::Shape::meta::typeinfo,
+        UserInterface::Text::meta::typeinfo,
     ]),
 ]);
 

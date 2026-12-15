@@ -18,7 +18,7 @@ import pkg::crashhandler;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 
 // 不要在这里 import je::towoo —— towwo.wo 会导入 je::towoo::components，
 // 而 components.wo 的顶层 `typeinfo = load(...)->unwrap` 在 import 阶段执行，
@@ -68,7 +68,7 @@ $$APPLY_TITLE$$
 
     // 引擎的图形宿主默认跳过所有绘制（je_graphic_uhost_t::m_skip_all_draw），
     // 这里开启该宇宙的图形管线。函数名中的 editor 是历史遗留，导出游戏同样需要调用。
-    internal::init_graphic_pipeline_for_editor(u);
+    impl::init_graphic_pipeline_for_editor(u);
 
 $$LOAD_WORLD_INSTANCE$$
 

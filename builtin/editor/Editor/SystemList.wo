@@ -1,6 +1,6 @@
 import pkg::std;
 
-import je::internal;
+import je::impl;
 import je::ecs;
 import je::gui;
 import je::typeinfo;
@@ -41,7 +41,7 @@ namespace JEEditor::Editor
     // 含义通过悬浮分组标题的气泡提示展示。增删与两组之间的转换均通过
     // doAction 发布，支持撤销/重做并参与未保存判定；向“运行时”添加、
     // 以及从“运行时”移除会先弹窗确认。
-    using SystemList = struct{
+    pub type SystemList: struct{
         m_close: mut bool,
     }
     {
@@ -411,7 +411,7 @@ namespace JEEditor::Editor
         {
             showSystemGroup(
                 wctx,
-                wctx->getWorld->internal::get_all_systems,
+                wctx->getWorld->impl::get_all_systems,
                 "world",
                 true,
                 "运行时",

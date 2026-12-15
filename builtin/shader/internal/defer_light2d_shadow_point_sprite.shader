@@ -23,12 +23,12 @@ CULL    (NONE);
 // 单位四边形 [-1,1]²：顶点着色器把它映射到
 // 「椭圆 + 背光切线锥」的视空间包围盒
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex: float3,
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct{
+    pub type v2f: struct{
         pos: float4,
         // s（沿背光方向）、t（垂直背光方向）的视空间坐标
         st: float2,
@@ -41,11 +41,11 @@ WOSHADER_VERTEX_TO_FRAGMENT!
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct{
+    pub type fout: struct{
         shadow_factor: float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // JE_LOCAL_SCALE.yz：CPU 预计算的世界空间背光方向（xy）
     let dir_raw = JE_LOCAL_SCALE->yz;
@@ -147,7 +147,7 @@ public func vert(v: vin)
     };
 }
     
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let s = vf.st->x;
     let t = vf.st->y;

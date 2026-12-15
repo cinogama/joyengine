@@ -55,7 +55,7 @@ namespace JEEditor::Editor
     */
 
     // 一个被打开的 .je4workflow 图文件及其编辑状态。
-    using WorkflowEditTarget = struct{
+    pub type WorkflowEditTarget: struct{
         m_workflow_path: fsys::path_t,
         m_graph: jeapi::statements::GraphContext,
         m_graph_editor: jeapi::statements::GraphEditor,
@@ -120,7 +120,7 @@ namespace JEEditor::Editor
     // （jeapi::statements::gui::Edit，基于 pkg::node_editor）。
     // 由 Workflow 集目录下的 editor.wo 启动脚本（经 dumpling 加载）调用
     // Workflow::openEditor 打开——节点类型注册在加载它的那个程序实例中。
-    using WorkflowEditor = struct{
+    pub type WorkflowEditor: struct{
         m_location_path: fsys::path_t,
         m_workflows: map<string, WorkflowEditTarget>,
 

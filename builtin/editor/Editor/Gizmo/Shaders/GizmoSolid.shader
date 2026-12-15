@@ -16,21 +16,21 @@ BLEND   (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // 关闭深度测试只解决遮挡，图元仍会被 GPU 固定功能的视锥体裁剪：
     // 超出摄像机 znear/zfar 的部分将被硬裁。这里把裁剪空间 z 钳制回
@@ -47,7 +47,7 @@ public func vert(v: vin)
     };
 }
 
-public func frag(_: v2f)
+pub func frag(_: v2f)
 {
     return fout{
         color = JE_COLOR,

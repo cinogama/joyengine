@@ -11,7 +11,7 @@ using std;
 using je;
 using je::towoo;
 
-using Context = struct{
+pub type Context: struct{
 };
 
 extern func create(_: je::world)=> Context

@@ -10,7 +10,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -189,15 +189,15 @@ namespace JEEditor::Editor::WorldEditorViewport
         let axis = handle / 2;
         let sign = (handle % 2 == 0) ? 1. | -1.;
 
-        let mut local = (0., 0., 0.);
+        let mut local_pos = (0., 0., 0.);
         if (axis == 0)
-            local = (sign * half[0], 0., 0.);
+            local_pos = (sign * half[0], 0., 0.);
         else if (axis == 1)
-            local = (0., sign * half[1], 0.);
+            local_pos = (0., sign * half[1], 0.);
         else
-            local = (0., 0., sign * half[2]);
+            local_pos = (0., 0., sign * half[2]);
 
-        return center + rotation * (local as vec3);
+        return center + rotation * (local_pos as vec3);
     }
 
     internal func audioSourceDirectionWorld(
@@ -347,7 +347,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginAudioDrag(
         self: WorldEditorViewport,
         e: entity,
-        euid: entity::internal::euid_t,
+        euid: entity::impl::euid_t,
         handle: int,
         frame: (vec3, quat, vec3),
         camera_trans: Transform::Translation)=> void
@@ -1045,7 +1045,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     do try!{
                         try! trans =
                             e->towoo::get_component:<Transform::Translation>();
-                        try! euid = e->internal::get_entity_uid;
+                        try! euid = e->impl::get_entity_uid;
 
                         let pos = trans->get_global_pos;
                         if ((pos - cam_pos)->dot(cam_forward) <= 0.)

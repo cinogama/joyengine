@@ -5,7 +5,7 @@ namespace je
 {
     pub let MAX_MOUSE_GROUP_COUNT = 16;
     
-    pub enum mousecode
+    pub enum pub mousecode
     {
         LEFT,
         MID,
@@ -22,7 +22,7 @@ namespace je
         CUSTOM_8,
     };
     
-    pub enum keycode
+    pub enum pub keycode
     {
         UNKNOWN = 0,
         
@@ -80,7 +80,7 @@ namespace je
         CUSTOM_7,
         CUSTOM_8,
     };
-    pub enum gamepadcode
+    pub enum pub gamepadcode
     {
         UP,
         DOWN,
@@ -105,7 +105,7 @@ namespace je
         
         _COUNT, //
     };
-    pub enum joystickcode
+    pub enum pub joystickcode
     {
         L,
         R,
@@ -144,7 +144,7 @@ namespace je
         extern("libjoyecs", "wojeapi_input_get_lock_mouse")
             pub func get_lock_mouse()=> bool;
             
-        pub using gamepad = gchandle
+        pub type gamepad: pub gchandle
         {
             extern("libjoyecs", "wojeapi_input_gamepad_button")
                 pub func button(self: gamepad, kcode: gamepadcode)=> bool;

@@ -5,7 +5,7 @@ import je::graphic;
 
 namespace je
 {
-    pub using universe = handle;
+    pub type universe: pub handle;
     namespace universe
     {
         extern("libjoyecs", "wojeapi_create_universe")
@@ -45,7 +45,7 @@ namespace je
             pub func get_all_worlds(self: universe)=> array<world>;
     }
     
-    pub using world = handle;
+    pub type world: pub handle;
     namespace world
     {
         extern("libjoyecs", "wojeapi_create_world_in_universe")
@@ -78,7 +78,7 @@ namespace je
         extern("libjoyecs", "wojeapi_get_system_from_world")
             pub func get_system(self: world, systype: typeinfo)=> option<handle>;
     }
-    pub using entity = gchandle;
+    pub type entity: pub gchandle;
     namespace entity
     {
         pub func operator == (a: entity, b: entity)
@@ -96,30 +96,30 @@ namespace je
         extern("libjoyecs", "wojeapi_get_world_from_entity")
             pub func get_world(self: entity)=> world;
             
-        pub func get_component(self: entity, type: typeinfo)=> option<component>
+        pub func get_component(self: entity, tid: typeinfo)=> option<component>
         {
             extern("libjoyecs", "wojeapi_get_component_from_entity")
-                func _get_component(self: entity, type: typeinfo)=> option<handle>;
+                func _get_component(self: entity, tid: typeinfo)=> option<handle>;
                 
-            return _get_component(self, type)
+            return _get_component(self, tid)
                 ->> \addr = component{
                         addr = addr,
-                        type = type,
+                        tid = tid,
                     }
                     ;
                 ;
         };
         
-        pub func add_component(self: entity, type: typeinfo)=> component
+        pub func add_component(self: entity, tid: typeinfo)=> component
         {
             extern("libjoyecs", "wojeapi_add_component_to_entity")
-                func _add_component(self: entity, type: typeinfo)=> handle;
+                func _add_component(self: entity, tid: typeinfo)=> handle;
                 
-            return component{addr = _add_component(self, type), type = type,};
+            return component{addr = _add_component(self, tid), tid = tid,};
         };
         
         extern("libjoyecs", "wojeapi_remove_component_from_entity")
-            pub func remove_component(self: entity, type: typeinfo)=> void;
+            pub func remove_component(self: entity, tid: typeinfo)=> void;
             
         extern("libjoyecs", "wojeapi_get_entity_chunk_info")
             pub func chunkinfo(self: entity)=> string;
@@ -144,7 +144,7 @@ namespace je
             
     } // end of namespace entity
     
-    using component = struct{addr: handle, type: typeinfo}
+    pub type component: struct{addr: handle, tid: typeinfo}
     {
         extern("libjoyecs", "wojeapi_get_components_member")
             pub func get_member(self: component, name: string)=> option<(typeinfo, handle)>;
@@ -153,7 +153,7 @@ namespace je
             pub func get_members(self: component)=> array<(string, typeinfo, handle)>;
     }
 
-    pub union requirement
+    pub union pub requirement
     {
         contains(typeinfo),
         except(typeinfo),
@@ -164,10 +164,10 @@ namespace je
     // je_requirement_collection_t. It is iterable: iter() returns an
     // entity_selector_iter. The cached arch info is refreshed in native code
     // when the iterator is created (only if the world's arch-type set changed).
-    pub using entity_selector = gchandle;
+    pub type entity_selector: pub gchandle;
 
     // Iterator over an entity_selector. Advanced via next() in a `for` loop.
-    pub using entity_selector_iter = gchandle;
+    pub type entity_selector_iter: pub gchandle;
 
     namespace entity_selector
     {

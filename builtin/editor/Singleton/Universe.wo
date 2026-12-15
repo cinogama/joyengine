@@ -12,7 +12,7 @@ using toml;
 
 namespace JEEditor::Singleton
 {
-    using Universe = struct{
+    pub type Universe: struct{
         m_universe: universe,
     }
     {

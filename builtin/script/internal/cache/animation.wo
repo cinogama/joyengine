@@ -268,7 +268,7 @@ func real_at_array(values: array<real>, index: int)=> real
     return values->get_or(index, 0.);
 }
 
-using KeySource = struct{
+pub type KeySource: struct{
     pub time: real,
     pub interp: int,
     pub tangent: int,

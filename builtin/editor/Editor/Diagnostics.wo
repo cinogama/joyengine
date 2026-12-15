@@ -5,7 +5,7 @@ import pkg::std;
 
 import je;
 import je::gui;
-import je::internal;
+import je::impl;
 
 import pkg::fsys;
 import pkg::platform;
@@ -60,9 +60,9 @@ namespace JEEditor::Editor::Diagnostics
     {
         let mut info = "";
         info += "===== JoyEngine Diagnostics =====\n";
-        info += F"Engine: {internal::build_version()} ({internal::build_commit()})\n";
-        info += F"Build: {internal::build_version_info()}\n";
-        info += F"Woolang: {internal::woolang_version()} / WooRT: {internal::woort_version()}\n";
+        info += F"Engine: {impl::build_version()} ({impl::build_commit()})\n";
+        info += F"Build: {impl::build_version_info()}\n";
+        info += F"Woolang: {impl::woolang_version()} / WooRT: {impl::woort_version()}\n";
         info += F"Platform: {osName()} ({archName()}, {platform::bit_width}-bit, {buildTypeName()})\n";
         info += F"Project: {workpath()->to_string}\n";
 

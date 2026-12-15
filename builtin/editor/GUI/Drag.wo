@@ -7,11 +7,11 @@ using je::gui;
 
 namespace JEEditor::GUI::Drag
 {
-    interface! IDragPayload
+    pub interface! IDragPayload
     {
         require(
             concept!{
-                typeof<Self>::type: string;
+                typeof<Self>::payload_type: string;
                 typeof<Self>::restore: (string)=> option<Self>;
             });
         pub func dump(self)=> string;
@@ -24,7 +24,7 @@ namespace JEEditor::GUI::Drag
         if (BeginDragDropSourceAttr(DragAttribute::ImGuiDragDropFlags_SourceAllowNullID))
         {
             defer EndDragDropSource();
-            do SetDragDropPayload(typeof<T>::type, payload->dump);
+            do SetDragDropPayload(typeof<T>::payload_type, payload->dump);
             
             Text(payload->tips());
         }
@@ -35,7 +35,7 @@ namespace JEEditor::GUI::Drag
         if(BeginDragDropTarget())
         {
             defer EndDragDropTarget();
-            match (AcceptDragDropPayload(typeof<T>::type))
+            match (AcceptDragDropPayload(typeof<T>::payload_type))
             {
                 none?;
                 value(payload)?

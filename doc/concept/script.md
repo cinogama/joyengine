@@ -27,7 +27,7 @@
 | `je::typeinfo` / `je::ecs` | 类型信息查询；宇宙、世界、实体、组件与实体选择器 |
 | `je::graphic` / `je::shader` | 纹理、网格、着色器等图形资源；编写 `.shader` 着色器所用的声明式接口 |
 | `je::audio` / `je::input` / `je::animation` / `je::tilemap` | 音频、输入、动画播放、瓦片地图 |
-| `je::gui` / `je::internal` / `je::cache` | 即时模式界面（[GUI](gui.md)）；编辑器向的内部接口；缓存生成用的二进制写入器 |
+| `je::gui` / `je::impl` / `je::cache` | 即时模式界面（[GUI](gui.md)）；编辑器向的内部接口；缓存生成用的二进制写入器 |
 | `je::physics2d::config` | 物理场景配置脚本的声明宏 |
 | `je::towoo` 及其子模块 | 组件成员访问、数学类型运算、`component!` / `system!` / `work!` 宏 |
 
@@ -72,7 +72,7 @@ import je::towoo::system;
 using je;
 using je::towoo;
 
-using Context = struct{
+pub type Context: struct{
     m_frame_count: mut int,
 };
 
@@ -139,7 +139,7 @@ UPDATE!
 | `je::towoo::update_api()` | 按当前类型注册表重新生成 `je::towoo::types` / `je::towoo::components` |
 | `je::towoo::update_system(name, path)` | 编译并注册（或替换同名的）ToWoo 系统，返回 `option<typeinfo>` |
 | `e->towoo::add_component:<T>()` / `get_component:<T>()` / `remove_component:<T>()` | 强类型地增、查、删实体上的组件（增删属于结构变更，下一帧生效，见[世界](world.md#结构变更的生效时机)） |
-| `T::type::typeinfo` / `je::typeinfo::load(name)` | 取组件的类型信息 / 按名字取任意类型（含系统）的类型信息 |
+| `T::meta::typeinfo` / `je::typeinfo::load(name)` | 取组件的类型信息 / 按名字取任意类型（含系统）的类型信息 |
 
 #### C++（`jeecs::typing`，头文件 `jeecs/typing.hpp`、`jeecs/entry.hpp`）
 
@@ -211,8 +211,8 @@ WOORT_API woort_api wojeapi_load_module(void)
 
 `je_towoo_api_update()` 遍历类型注册表：
 
-* `types.wo`：每个带脚本解析器的类型输出其 Woolang 声明，外加 `namespace 类型名 { using type = void { public let typeinfo = je::typeinfo::load("类型名")->unwrap; } }`；
-* `components.wo`：每个组件按类型名拆出命名空间，生成 `using 组件名 = struct{ public __addr: handle, public 成员: je::towoo::member<值类型, 成员类型::type>, ... }`，同样附带 `type::typeinfo`。
+* `types.wo`：每个带脚本解析器的类型输出其 Woolang 声明，外加 `namespace 类型名 { pub type meta: void { pub let typeinfo = je::typeinfo::load("类型名")->unwrap; } }`；
+* `components.wo`：每个组件按类型名拆出命名空间，生成 `pub type 组件名: struct{ pub __addr: handle, pub 成员: je::towoo::member<值类型, 成员类型::meta>, ... }`，同样附带 `meta::typeinfo`。
 
 两个文件以 `woort_vfs_create` 写入 Woolang 的**虚拟文件系统**；Debug 构建在桌面平台上还会把它们写回源码树的 `je/towoo/` 供 IDE 补全（因此它们被 `.gitignore` 忽略）。触发时机有两个：`jeecs::entry::module_entry` 的末尾（引擎启动、模块入口），以及脚本调用 `je::towoo::update_api()`。
 

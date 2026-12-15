@@ -23,7 +23,7 @@ namespace JEEditor::Editor::TilemapEditor
 {
     // 绘制工具。铅笔与图章已合并：画笔始终按调色板的框选起效，
     // 单选一格即 1×1 图章，框选 N×M 即整块绘制。
-    pub enum tool
+    pub enum pub tool
     {
         PENCIL,     // 铅笔：按下/拖动绘制（单格或框选的 N×M 块）
         RECT,       // 矩形：拖拽框选批量填充
@@ -47,12 +47,12 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 一条可撤销命令：闭包捕获地图句柄与受影响格子
-    using UndoCommand = struct{
+    pub type UndoCommand: struct{
         m_apply: ()=>void,
         m_undo: ()=>void,
         m_desc: string,
     };
-    pub using UndoStack = struct{
+    pub type UndoStack: pub struct{
         internal m_past: vec<UndoCommand>,
         internal m_future: vec<UndoCommand>,
     }
@@ -75,7 +75,7 @@ namespace JEEditor::Editor::TilemapEditor
         }
     }
 
-    pub using EditorState = struct{
+    pub type EditorState: pub struct{
         // 地图编辑模式的文档上下文（none = 图集模式，无地图文档）
         internal m_context: option<TilemapContext>,
         // 图集编辑模式的文档句柄（none = 地图模式）；与 m_context 恒互补

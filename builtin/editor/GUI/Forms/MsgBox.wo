@@ -17,7 +17,7 @@ using je::graphic;
 
 namespace JEEditor::GUI::Forms
 {
-    using MsgBox = struct{
+    pub type MsgBox: struct{
         m_title: string,
         m_text: string,
         m_icon: option<texture2d>,

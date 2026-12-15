@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::towoo::components;
 
 import pkg::toml;
@@ -23,7 +23,7 @@ namespace JEEditor::Editor::PrefabSync
     //（@/ 运行时形式）；m_old_expanded 记录写盘前各命中直属预设体
     // 按变体链展开后的完整数据（键为直属路径的小写形式），供
     // commitSync 计算实例改写补丁
-    using PrefabSyncContext = struct{
+    pub type PrefabSyncContext: struct{
         m_updated_path: string,
         m_old_expanded: map<string, Toml>,
     };
@@ -74,10 +74,10 @@ namespace JEEditor::Editor::PrefabSync
         {
             let result = []mut: vec<(entity, string)>;
             let selector = vp->getWorld()->create_selector(
-                [requirement::contains(Editor::Prefab::type::typeinfo)]);
+                [requirement::contains(Editor::Prefab::meta::typeinfo)]);
             for (let e : selector)
             {
-                let prefab_path = e->internal::get_prefab_path->or("");
+                let prefab_path = e->impl::get_prefab_path->or("");
                 if (prefab_path->len == 0)
                     continue;
                 result->add((e, prefab_path));
@@ -179,11 +179,11 @@ namespace JEEditor::Editor::PrefabSync
                                     JEGaming::Saving::Entity::apply(
                                         after, patch);
 
-                                    match (e->internal::get_entity_uid)
+                                    match (e->impl::get_entity_uid)
                                     {
                                         // 没有 EUID 的实体无法支持撤销，跳过
                                         none?
-                                            logerr(F"同步预设体实例：实体 \"{e->internal::name}\" 没有 EUID，不参与本次同步");
+                                            logerr(F"同步预设体实例：实体 \"{e->impl::name}\" 没有 EUID，不参与本次同步");
                                         value(euid)?
                                             records->add(
                                                 PrefabSyncRecord{

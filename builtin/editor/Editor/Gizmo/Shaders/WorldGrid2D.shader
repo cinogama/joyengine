@@ -22,37 +22,37 @@ BLEND   (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,   // NDC 坐标（z 不使用）
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         ndc     : float2,   // 片元对应的 NDC 坐标（+y 为屏幕上方）
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
 
 // 摄像机世界空间位姿
 WOSHADER_UNIFORM!
-    public let JE_GRID_CAM_POS     = vec3!(0., 0., 0.);
+    pub let JE_GRID_CAM_POS     = vec3!(0., 0., 0.);
 WOSHADER_UNIFORM!
-    public let JE_GRID_CAM_RIGHT   = vec3!(1., 0., 0.);
+    pub let JE_GRID_CAM_RIGHT   = vec3!(1., 0., 0.);
 WOSHADER_UNIFORM!
-    public let JE_GRID_CAM_UP      = vec3!(0., 1., 0.);
+    pub let JE_GRID_CAM_UP      = vec3!(0., 1., 0.);
 WOSHADER_UNIFORM!
-    public let JE_GRID_CAM_FORWARD = vec3!(0., 0., 1.);
+    pub let JE_GRID_CAM_FORWARD = vec3!(0., 0., 1.);
 // Camera::Projection 的逆投影矩阵与正交标记（视线重建与 ray::from 一致）
 WOSHADER_UNIFORM!
-    public let JE_GRID_INV_PROJ    = float4x4::unit;
+    pub let JE_GRID_INV_PROJ    = float4x4::unit;
 WOSHADER_UNIFORM!
-    public let JE_GRID_IS_ORTHO    = vec1!(0.);
+    pub let JE_GRID_IS_ORTHO    = vec1!(0.);
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     return v2f{
         pos = vec4!(v.vertex, 1.),
@@ -116,7 +116,7 @@ WOSHADER_FUNCTION!
         return 1. - clamp(d * width, 0., 1.);
     }
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     // 重建像素视线（与 ray::from 一致）：
     // 逆投影矩阵把 NDC 反变换回眼空间（w 除法），再经摄像机位姿转到世界空间

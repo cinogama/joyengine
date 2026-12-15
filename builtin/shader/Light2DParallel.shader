@@ -15,22 +15,22 @@ BLEND   (ADD, ONE, ONE);
 CULL    (BACK);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos         : float4,
         light_vdir  : float3,
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     return v2f{
         pos = vec4!(v.vertex, 0.5) * 2.,
@@ -85,7 +85,7 @@ let Shadow          = JE_LIGHT2D_Shadow;
 WOSHADER_UNIFORM!
     let normal_z_offset = vec1!(1.);
     
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let uv = (vf.pos->xy / vf.pos->w + vec2!(1., 1.)) /2.;
     let shadow_factor = 1. - multi_sampling_for_bias_shadow(Shadow, uv);

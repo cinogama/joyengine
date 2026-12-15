@@ -15,20 +15,20 @@ namespace workflow::nodes
 {
     using node_editor;
 
-    using $NODE_NAME$ = struct{
+    pub type $NODE_NAME$: struct{
     }
     {
-        public let name = "Flow/$NODE_NAME$";
-        public let color = 0xFF88AA55;
-        public let description = "";
+        pub let name = "Flow/$NODE_NAME$";
+        pub let color = 0xFF88AA55;
+        pub let description = "";
 
-        public func create(_: node_editor::Graph::FlowNodeIOCreator)=> $NODE_NAME$
+        pub func create(_: node_editor::Graph::FlowNodeIOCreator)=> $NODE_NAME$
             where require!($NODE_NAME$: node_editor::IFlowNode);
         {
             return $NODE_NAME${
             };
         }
-        async! public func forward(self: $NODE_NAME$)=> OutputFlow::NextFlow
+        async! pub func forward(self: $NODE_NAME$)=> OutputFlow::NextFlow
         {
             return or(OutputFlow::NextFlow::Stop) <|
                 try!

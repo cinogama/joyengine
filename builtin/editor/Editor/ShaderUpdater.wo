@@ -7,7 +7,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::tilemap;
 import je::towoo::components;
 
@@ -140,11 +140,11 @@ namespace JEEditor::Editor::ShaderUpdater
         
         let univ = Singleton::Universe::getUniverse();
         
-        do univ->internal::mark_shared_glresource_outdated(runtime_path);
+        do univ->impl::mark_shared_glresource_outdated(runtime_path);
         for (let w : univ->get_all_worlds)
         {
             let selector = w->create_selector(
-                [requirement::contains(Renderer::Shaders::type::typeinfo)]);
+                [requirement::contains(Renderer::Shaders::meta::typeinfo)]);
             for (let e : selector)
             {
                 let mut rebuilt = []: array<shader>;

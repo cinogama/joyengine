@@ -24,14 +24,14 @@ using JEEditor::Singleton;
 
 namespace JEEditor::GUI::Windows
 {
-    pub union SizeConstraints
+    pub union pub SizeConstraints
     {
         Unlimited,
         AutoSize,
         Limited((ImVec2, ImVec2)),
     }
     
-    interface! IWindows
+    pub interface! IWindows
     {
         pub func getTitle(self)=> string;
         pub func getAttrib(self)=> WindowsAttribute
@@ -99,7 +99,7 @@ namespace JEEditor::GUI::Windows
         pub func run(self)=> bool;
     };
     
-    using GlobalWindowsContextSingleton = struct{
+    pub type GlobalWindowsContextSingleton: struct{
         s_unique_window_record: map<string, IWindows>,
         s_windows_states: map<IWindows, WindowsState>,
         
@@ -137,7 +137,7 @@ namespace JEEditor::GUI::Windows
         }
     }
     
-    using WindowsState = struct{
+    pub type WindowsState: struct{
         m_is_unique: bool,
         m_is_modal: bool,
         m_title: string,
@@ -515,7 +515,7 @@ namespace JEEditor::GUI::Windows
                 i->onDestroy();
             value(window_state)?
             {
-                internal::appendWindowsProcess(i->_show(window_state));
+                impl::appendWindowsProcess(i->_show(window_state));
                 return option::value(i);
             }
         }
@@ -528,14 +528,14 @@ namespace JEEditor::GUI::Windows
             Theme::ensureApplied();
             for (;;)
             {
-                for (let job: internal::getAndDupPreWindowsJob())
+                for (let job: impl::getAndDupPreWindowsJob())
                     job();
 
-                for (let w: internal::pickAllWindowsProcess())
+                for (let w: impl::pickAllWindowsProcess())
                 {
                     if (w->dispatch->is_none)
                         // Still in process.
-                        internal::appendWindowsProcess(w);
+                        impl::appendWindowsProcess(w);
                 }
                 yield();
             }
@@ -544,7 +544,7 @@ namespace JEEditor::GUI::Windows
     }
     
     // 仅限特殊情况使用：
-    namespace internal
+    namespace impl
     {
         func pickAllWindowsProcess()
         {

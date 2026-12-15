@@ -24,7 +24,7 @@ BLEND   (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,    // 粒子中心（发射器局部坐标）
         color   : float4,    // 粒子颜色 RGBA（初始随机色 × 生命周期渐变）
         corner  : float2,    // 已自转、已缩放的角点偏移
@@ -33,7 +33,7 @@ WOSHADER_VERTEX_IN!
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         vpos    : float3,
         uv      : float2,
@@ -41,7 +41,7 @@ WOSHADER_VERTEX_TO_FRAGMENT!
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         // 漫反射颜色，在光照处理中用于计算颜色
         albedo              : float4,
         // 自发光颜色，最终混合颜色公式中将叠加此颜色
@@ -55,7 +55,7 @@ WOSHADER_FRAGMENT_OUT!
         vspace_normalize    : float4,
     };
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // JE_V 的行向量即世界空间摄像机 right/up（列主序存储，col(n)
     // 生成 HLSL 的 JE_V[n]，取第 n 行）
@@ -82,7 +82,7 @@ WOSHADER_UNIFORM!
 WOSHADER_UNIFORM!
     let SelfGlowing = vec1!(1.);
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     // 完全透明的纹素直接丢弃，避免它们参与 G-buffer 混合；
     // JE_COLOR 为发射器实体的整体着色（缺省为白色）

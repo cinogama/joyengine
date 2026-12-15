@@ -121,7 +121,7 @@ jeecs::typing::register_type<MyGame::Health>(guard, "MyGame::Health");
 
 | 接口 | 说明 |
 | --- | --- |
-| `T::type::typeinfo` | 生成的组件声明中，每个组件类型附带的类型信息常量 |
+| `T::meta::typeinfo` | 生成的组件声明中，每个组件类型附带的类型信息常量 |
 | `typeinfo::load(name)` | 按名字查找类型信息 |
 | `typeinfo::get_all_components_types()` | 列出全部已注册的组件类型 |
 | `comp.member->get` / `comp.member->set(v)` | 读 / 写 towoo 组件成员 |
@@ -189,8 +189,8 @@ C++ 侧的类型哈希是 `typeid(T).hash_code()`（`basic::type_hash<T>()`）�
 
 `je_towoo_api_update` 在每次 `entry::module_entry` 末尾执行，编辑器在注册/更新脚本组件后也会经 `towoo::update_api()` 调用它。它遍历全部已注册类型，生成两个文件并写入 Woolang 虚拟文件系统：
 
-* `je/towoo/types.wo`——每个带脚本解析器的类型（按脚本类型名去重）输出其类型声明，以及 `namespace X { using type = void { public let typeinfo = ...; } }`；
-* `je/towoo/components.wo`——每个 `JE_COMPONENT` 类型按名字最后一个 `::` 拆出命名空间，输出 `struct{ __addr: handle, 成员: je::towoo::member<值类型, 解析类型::type>, ... }` 及其 `type::typeinfo`。
+* `je/towoo/types.wo`——每个带脚本解析器的类型（按脚本类型名去重）输出其类型声明，以及 `namespace X { pub type meta: void { pub let typeinfo = ...; } }`；
+* `je/towoo/components.wo`——每个 `JE_COMPONENT` 类型按名字最后一个 `::` 拆出命名空间，输出 `pub type 组件名: struct{ pub __addr: handle, pub 成员: je::towoo::member<值类型, 解析类型::meta>, ... }` 及其 `meta::typeinfo`。
 
 桌面平台的 Debug 构建还会把两个文件落盘到源码树的 `je/towoo/` 下，供 IDE 补全；它们已被 `je/towoo/.gitignore` 忽略，不纳入版本管理，也不应手工修改。
 

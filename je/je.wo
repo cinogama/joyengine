@@ -4,7 +4,7 @@ import je::typeinfo;
 
 namespace je
 {
-    pub enum platform
+    pub enum pub platform
     {
         WINDOWS = 1,
         LINUX = 2,
@@ -48,13 +48,13 @@ namespace je
                     pub func clear()=> void;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_save")
-                    pub func save(type: typeinfo, val: handle)=> option<string>;
+                    pub func save(tid: typeinfo, val: handle)=> option<string>;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_restore")
-                    pub func restore(type: je::typeinfo, val: handle, dat: string)=> bool;
+                    pub func restore(tid: je::typeinfo, val: handle, dat: string)=> bool;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_edit")
-                    pub func edit(type: je::typeinfo, val: handle, tag: string)=> option<bool>;
+                    pub func edit(tid: je::typeinfo, val: handle, tag: string)=> option<bool>;
             }
         }
     }

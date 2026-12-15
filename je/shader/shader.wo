@@ -47,7 +47,7 @@ namespace je::shader
     pub let FRONT = CullConfig::FRONT;
     pub let BACK = CullConfig::BACK;
     
-    enum ZConfig
+    pub enum ZConfig
     {
         NEVER = 0,
         LESS,       /* DEFAULT */
@@ -58,12 +58,12 @@ namespace je::shader
         GREATER_EQUAL,
         ALWAYS,
     }
-    enum GConfig
+    pub enum GConfig
     {
         DISABLE = 0,
         ENABLE,
     }
-    enum BlendEquation
+    pub enum BlendEquation
     {
         DISABLED = 0, /* DEFAULT */
         ADD,
@@ -72,7 +72,7 @@ namespace je::shader
         MIN,
         MAX,
     }
-    enum BlendConfig
+    pub enum BlendConfig
     {
         ZERO = 0,       /* DEFAULT SRC = ONE, DST = ZERO */
         ONE,
@@ -89,14 +89,14 @@ namespace je::shader
         ONE_MINUS_DST_ALPHA,
         ONE_MINUS_DST_COLOR,
     }
-    enum CullConfig
+    pub enum CullConfig
     {
         NONE = 0,       /* DEFAULT */
         FRONT,
         BACK,
     }
     
-    using ShaderConfig = struct{
+    pub type ShaderConfig: struct{
         shared    : mut bool,
         ztest     : mut ZConfig,
         zwrite    : mut GConfig,
@@ -142,26 +142,26 @@ namespace je::shader
     // Pack uniform variables by alignment rank so the HLSL cbuffer layout
     // matches the canonical std140 layout computed by the engine. Mixing
     // scalar/vec2 before vec3/vec4 can make HLSL and std140 disagree.
-    func uniform_pack_rank(type: woshader::Type) => int
+    func uniform_pack_rank(type_: woshader::Type) => int
     {
-        if (type == woshader::Type::Float4x4
-            || type == woshader::Type::Float3x3
-            || type == woshader::Type::Float4
-            || type == woshader::Type::Color
-            || type == woshader::Type::Integer4)
+        if (type_ == woshader::Type::Float4x4
+            || type_ == woshader::Type::Float3x3
+            || type_ == woshader::Type::Float4
+            || type_ == woshader::Type::Color
+            || type_ == woshader::Type::Integer4)
             return 4;
-        else if (type == woshader::Type::Float3
-            || type == woshader::Type::Integer3)
+        else if (type_ == woshader::Type::Float3
+            || type_ == woshader::Type::Integer3)
             return 3;
-        else if (type == woshader::Type::Float2
-            || type == woshader::Type::Integer2
-            || type == woshader::Type::Float2x2)
+        else if (type_ == woshader::Type::Float2
+            || type_ == woshader::Type::Integer2
+            || type_ == woshader::Type::Float2x2)
             return 2;
         else
             return 1;
     }
 
-    using HLSLForGlslang = struct{
+    pub type HLSLForGlslang: struct{
         generated_vertex_src: mut option<string>,
         generated_fragment_src: mut option<string>,
         
@@ -220,43 +220,43 @@ namespace je::shader
             c->append_line(F"    [[{attrib}]]");
             c->append_line("#endif");
         }
-        func get_type_name_with_type(type: Type)
+        func get_type_name_with_type(type_: Type)
         {
-            if (type == Type::Float)
+            if (type_ == Type::Float)
                 return "float";
-            else if (type == Type::Float2)
+            else if (type_ == Type::Float2)
                 return "float2";
-            else if (type == Type::Float3)
+            else if (type_ == Type::Float3)
                 return "float3";
-            else if (type == Type::Float4)
+            else if (type_ == Type::Float4)
                 return "float4";
-            else if (type == Type::Color)
+            else if (type_ == Type::Color)
                 return "float4";
-            else if (type == Type::Float2x2)
+            else if (type_ == Type::Float2x2)
                 return "float2x2";
-            else if (type == Type::Float3x3)
+            else if (type_ == Type::Float3x3)
                 return "float3x3";
-            else if (type == Type::Float4x4)
+            else if (type_ == Type::Float4x4)
                 return "float4x4";
-            else if (type == Type::Integer)
+            else if (type_ == Type::Integer)
                 return "int";
-            else if (type == Type::Integer2)
+            else if (type_ == Type::Integer2)
                 return "int2";
-            else if (type == Type::Integer3)
+            else if (type_ == Type::Integer3)
                 return "int3";
-            else if (type == Type::Integer4)
+            else if (type_ == Type::Integer4)
                 return "int4";
-            else if (type == Type::Texture2D)
+            else if (type_ == Type::Texture2D)
                 return "Texture2D";
-            else if (type == Type::Texture2DArray)
+            else if (type_ == Type::Texture2DArray)
                 return "Texture2DArray";
-            else if (type == Type::Texture3D)
+            else if (type_ == Type::Texture3D)
                 return "Texture3D";
-            else if (type == Type::TextureCube)
+            else if (type_ == Type::TextureCube)
                 return "TextureCube";
-            else if (type == Type::Texture2DMS)
+            else if (type_ == Type::Texture2DMS)
                 return "Texture2DMS";
-            else if (type == Type::Structure)
+            else if (type_ == Type::Structure)
                 return "struct";
             else
                 return std::panic("unsupported type");
@@ -268,7 +268,7 @@ namespace je::shader
             c->append_line(F"struct {struct_decl.name} \{");
             for (let (field_name, field) : struct_decl->get_ordered_fields)
             {
-                let mut hlsl_type_name = get_type_name_with_type(field.type);
+                let mut hlsl_type_name = get_type_name_with_type(field.type_);
                 if (hlsl_type_name == "struct")
                     hlsl_type_name = field.struct_type->unwrap.name;
                     
@@ -303,12 +303,12 @@ namespace je::shader
                 -> unmapping |> std::sort(
                     func((_, a), (_, b))
                     {
-                        if (a.type == b.type)
+                        if (a.type_ == b.type_)
                             return a.index < b.index;
-                        return a.type < b.type;
+                        return a.type_ < b.type_;
                     }))
             {
-                if (uniform_var.type == Type::Texture2D)
+                if (uniform_var.type_ == Type::Texture2D)
                 {
                     match (uniform_var.default_value)
                     {
@@ -318,7 +318,7 @@ namespace je::shader
                             std::panic("Texture2D uniform must have default value.");
                     }
                 }
-                else if (uniform_var.type == Type::Texture2DArray)
+                else if (uniform_var.type_ == Type::Texture2DArray)
                 {
                     match (uniform_var.default_value)
                     {
@@ -328,7 +328,7 @@ namespace je::shader
                             std::panic("Texture2DArray uniform must have default value.");
                     }
                 }
-                else if (uniform_var.type == Type::Texture3D)
+                else if (uniform_var.type_ == Type::Texture3D)
                 {
                     match (uniform_var.default_value)
                     {
@@ -338,7 +338,7 @@ namespace je::shader
                             std::panic("Texture3D uniform must have default value.");
                     }
                 }
-                else if (uniform_var.type == Type::TextureCube)
+                else if (uniform_var.type_ == Type::TextureCube)
                 {
                     match (uniform_var.default_value)
                     {
@@ -348,7 +348,7 @@ namespace je::shader
                             std::panic("TextureCube uniform must have default value.");
                     }
                 }
-                else if (uniform_var.type == Type::Texture2DMS)
+                else if (uniform_var.type_ == Type::Texture2DMS)
                 {
                     match (uniform_var.default_value)
                     {
@@ -360,14 +360,14 @@ namespace je::shader
                 }
                 else
                 {
-                    let mut hlsl_type_name = get_type_name_with_type(uniform_var.type);
+                    let mut hlsl_type_name = get_type_name_with_type(uniform_var.type_);
                     assert_message(
                         hlsl_type_name != "struct",
                         F"Uniform variable `{name}` has unsupported type.");
 
                     // c->append_line(F"    {hlsl_type_name} {name};");
                     self.uniform_variables->add(
-                        mut (name, uniform_var.type, uniform_var.default_value, F"{hlsl_type_name} {name};"));
+                        mut (name, uniform_var.type_, uniform_var.default_value, F"{hlsl_type_name} {name};"));
                 }
             }
             // c->append_line("};");
@@ -392,7 +392,7 @@ namespace je::shader
             c->append_line(F"cbuffer {uniform_block_name}: register(b{uniform_block.binding + 1}) \{");
             for (let (_, field) : uniform_block->get_sorted_fields)
             {
-                let mut hlsl_type_name = get_type_name_with_type(field.type);
+                let mut hlsl_type_name = get_type_name_with_type(field.type_);
                 if (hlsl_type_name == "struct")
                     hlsl_type_name = field.struct_type->unwrap.name;
                     
@@ -402,7 +402,7 @@ namespace je::shader
             c->append_line("};");
             self.uniform_blocks->add((uniform_block_name, uniform_block.binding));
         }
-        enum function_type
+        pub enum function_type
         {
             NORMAL,
             VERTEX,
@@ -1165,9 +1165,9 @@ namespace je::shader
             generator.texture_passes->unsafe::asarray,
             generator.uniform_variables->iter
                 |> iterator::filter_map(
-                    \(name, type, imm, _) =
+                    \(name, type_, imm, _) =
                         generator.marked_used_uniform->contains(name)
-                            ? option::value((name, type, imm))
+                            ? option::value((name, type_, imm))
                             | option::none
                         ;)
                 |> iterator::collect,

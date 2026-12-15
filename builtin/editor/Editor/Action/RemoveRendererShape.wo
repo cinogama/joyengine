@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::internal;
+import je::impl;
 
 import je::towoo;
 import je::towoo::types;
@@ -26,8 +26,8 @@ namespace JEEditor::Editor::Action
     // 空实例；因此移除前通过强类型接口做快照（引擎资源系统持有，Action
     // 引用期间不失效），undo 时用 towoo::add_component 重加——它返回当帧
     // 即可写入的暂存实例——再经强类型方法整体恢复，无需等待命令缓冲刷新。
-    internal using RemoveRendererShape = struct{
-        m_eid: entity::internal::euid_t,
+    pub type RemoveRendererShape: internal struct{
+        m_eid: entity::impl::euid_t,
         m_saved_vertex: option<vertex>,
     }
     {
@@ -35,7 +35,7 @@ namespace JEEditor::Editor::Action
             where require!(RemoveRendererShape: IAction);
         {
             return try!{
-                try! eid = e->internal::get_entity_uid;
+                try! eid = e->impl::get_entity_uid;
                 try! cinst = e->towoo::get_component:<Renderer::Shape>;
                 
                 return_value! RemoveRendererShape{
@@ -64,7 +64,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?
@@ -84,7 +84,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

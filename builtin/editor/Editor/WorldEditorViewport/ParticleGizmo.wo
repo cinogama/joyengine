@@ -29,7 +29,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -74,10 +74,10 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 发射形状局部坐标 -> 世界坐标（local_scale 逐分量乘入）
     internal func particleShapeToWorld(
-        center: vec3, rotation: quat, scale: vec3, local: vec3)=> vec3
+        center: vec3, rotation: quat, scale: vec3, local_pos: vec3)=> vec3
     {
         return center + rotation * (
-            (local[0] * scale[0], local[1] * scale[1], local[2] * scale[2]) as vec3);
+            (local_pos[0] * scale[0], local_pos[1] * scale[1], local_pos[2] * scale[2]) as vec3);
     }
 
     // 除数保护：scale 分量过小时按符号保留极小值避免除零
@@ -93,11 +93,11 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func particleWorldToLocal(
         center: vec3, rotation: quat, scale: vec3, world: vec3)=> vec3
     {
-        let local = rotation->inverse * (world - center);
+        let local_pos = rotation->inverse * (world - center);
         return (
-            local[0] / particleSafeScaleDiv(scale[0]),
-            local[1] / particleSafeScaleDiv(scale[1]),
-            local[2] / particleSafeScaleDiv(scale[2])) as vec3;
+            local_pos[0] / particleSafeScaleDiv(scale[0]),
+            local_pos[1] / particleSafeScaleDiv(scale[1]),
+            local_pos[2] / particleSafeScaleDiv(scale[2])) as vec3;
     }
 
     // 向量按轴取分量（0/1/2；避免对 vec3 动态索引的辅助）
@@ -551,7 +551,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginParticleDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
-        selected_euid: entity::internal::euid_t,
+        selected_euid: entity::impl::euid_t,
         kind: ParticleShapeKind,
         handle: int,
         camera_trans: Transform::Translation,
@@ -690,9 +690,9 @@ namespace JEEditor::Editor::WorldEditorViewport
                     ray_origin, ray_dir,
                     self.m_particle_drag_plane_normal,
                     self.m_particle_drag_plane_point);
-                let local = particleWorldToLocal(
+                let local_pos = particleWorldToLocal(
                     frame.0, frame.1, frame.2, hit);
-                let r = ((local[0], local[1]) as vec2)->length;
+                let r = ((local_pos[0], local_pos[1]) as vec2)->length;
                 emitter.shape_radius->set(
                     (r < PARTICLE_MIN_SHAPE_SIZE) ? PARTICLE_MIN_SHAPE_SIZE | r);
             }

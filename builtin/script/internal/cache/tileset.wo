@@ -42,14 +42,14 @@ using toml;
 // 生成器脚本不导入 je::tilemap（单文件检查时无法解析其内部命名空间）。
 func property_type_from_toml_name(name: string)=> option<int>
 {
-    let type = name->lower;
-    if (type == "bool") return option::value(0);
-    if (type == "string") return option::value(1);
-    if (type == "int") return option::value(2);
-    if (type == "float") return option::value(3);
-    if (type == "vec2") return option::value(4);
-    if (type == "vec3") return option::value(5);
-    if (type == "vec4") return option::value(6);
+    let type_name = name->lower;
+    if (type_name == "bool") return option::value(0);
+    if (type_name == "string") return option::value(1);
+    if (type_name == "int") return option::value(2);
+    if (type_name == "float") return option::value(3);
+    if (type_name == "vec2") return option::value(4);
+    if (type_name == "vec3") return option::value(5);
+    if (type_name == "vec4") return option::value(6);
     return option::none;
 }
 

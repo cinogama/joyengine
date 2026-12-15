@@ -4,7 +4,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::types;
@@ -55,7 +55,7 @@ namespace JEEditor::Editor
     // Renderer::Shaders 未注册任何成员，Renderer::Textures2D 也只反射了
     // tiling/offset），无法走检视面板的通用成员编辑与撤销管线，
     // 这里通过 entity 的模型/着色器/纹理 API 就地修改。
-    using Material = struct{
+    pub type Material: struct{
         m_close: mut bool,
     }
     {
@@ -123,11 +123,11 @@ namespace JEEditor::Editor
         
         func findSelectedEntity(
             wctx: WorldEditorViewport,
-            selected_entity_id: entity::internal::euid_t)=> option<entity>
+            selected_entity_id: entity::impl::euid_t)=> option<entity>
         {
             for (let e : wctx->getEntitySelector)
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(eeuid)?
@@ -171,7 +171,7 @@ namespace JEEditor::Editor
         func applyShadersChange(
             wctx: WorldEditorViewport, e: entity, new_shaders: array<shader>)=> void
         {
-            match (e->internal::get_entity_uid)
+            match (e->impl::get_entity_uid)
             {
                 none?
                     e->set_shaders(new_shaders);
@@ -186,7 +186,7 @@ namespace JEEditor::Editor
             wctx: WorldEditorViewport, e: entity,
             pass: int, new_texture: option<texture2d>)=> void
         {
-            match (e->internal::get_entity_uid)
+            match (e->impl::get_entity_uid)
             {
                 none?
                     do e->bind_texture(pass, new_texture);
@@ -202,7 +202,7 @@ namespace JEEditor::Editor
             wctx: WorldEditorViewport, e: entity,
             new_shape: option<vertex>)=> void
         {
-            match (e->internal::get_entity_uid)
+            match (e->impl::get_entity_uid)
             {
                 none?
                     do e->set_shape(new_shape);
@@ -223,7 +223,7 @@ namespace JEEditor::Editor
         // uvar 为本帧编辑前的值，手势首帧的它将被留档为撤销点。
         func trackUniformEdit(
             wctx: WorldEditorViewport,
-            eid: option<entity::internal::euid_t>,
+            eid: option<entity::impl::euid_t>,
             shader_index: int,
             uname: string,
             tag: string,
@@ -245,7 +245,7 @@ namespace JEEditor::Editor
         // uniform 名字即其在着色器内的名字，不可编辑。
         func showUniformEdit(
             wctx: WorldEditorViewport,
-            eid: option<entity::internal::euid_t>,
+            eid: option<entity::impl::euid_t>,
             sinst: shader,
             uname: string,
             uvar: shader::uniform_variable,
@@ -391,7 +391,7 @@ namespace JEEditor::Editor
         
         func showShaderUniformsEdit(
             wctx: WorldEditorViewport,
-            eid: option<entity::internal::euid_t>,
+            eid: option<entity::impl::euid_t>,
             sinst: shader, shader_index: int)=> void
         {
             let uniforms = sinst->get_uniforms;
@@ -663,7 +663,7 @@ namespace JEEditor::Editor
             if (opened)
             {
                 // set_shape 只在组件存在时生效，缺少组件时先引导添加
-                if (!ensureComponentEditor(wctx, e, Renderer::Shape::type::typeinfo))
+                if (!ensureComponentEditor(wctx, e, Renderer::Shape::meta::typeinfo))
                     return;
 
                 let univ = option::value(wctx->getWorld->get_universe);
@@ -745,12 +745,12 @@ namespace JEEditor::Editor
             popSectionHeaderStyle();
             if (opened)
             {
-                if (!ensureComponentEditor(wctx, e, Renderer::Shaders::type::typeinfo))
+                if (!ensureComponentEditor(wctx, e, Renderer::Shaders::meta::typeinfo))
                     return;
 
                 let shaders = e->get_shaders();
                 let univ = option::value(wctx->getWorld->get_universe);
-                let eid = e->internal::get_entity_uid;
+                let eid = e->impl::get_entity_uid;
 
                 Indent(8.);
                 defer Unindent(8.);
@@ -1007,14 +1007,14 @@ namespace JEEditor::Editor
             popSectionHeaderStyle();
             if (opened)
             {
-                if (!ensureComponentEditor(wctx, e, Renderer::Textures2D::type::typeinfo))
+                if (!ensureComponentEditor(wctx, e, Renderer::Textures2D::meta::typeinfo))
                     return;
 
                 // tiling/offset 是反射成员，沿用与检视面板一致的通用值编辑器
-                let eid = e->internal::get_entity_uid;
+                let eid = e->impl::get_entity_uid;
 
                 let textures_component =
-                    e->get_component(Renderer::Textures2D::type::typeinfo)->unwrap;
+                    e->get_component(Renderer::Textures2D::meta::typeinfo)->unwrap;
 
                 Indent(8.);
                 defer Unindent(8.);
@@ -1056,7 +1056,7 @@ namespace JEEditor::Editor
                                             value(before)?
                                                 EditSession::trackMember(
                                                     member_tag, PANEL_OWNER, wctx, eidv,
-                                                    Renderer::Textures2D::type::typeinfo->name, mname,
+                                                    Renderer::Textures2D::meta::typeinfo->name, mname,
                                                     before,
                                                     unsafe::dynamic_parser::save(mtype, mhandle)
                                                         ->or(before));
@@ -1105,7 +1105,7 @@ namespace JEEditor::Editor
                         {
                             do beginMemberRow("名称",
                                 option::value(Theme::ACCENT_TEXT), 0.);
-                            Text(e->internal::name);
+                            Text(e->impl::name);
 
                             showShapeEdit(wctx, e);
                             showShadersEdit(wctx, e);

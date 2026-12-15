@@ -10,7 +10,7 @@ import pkg::worst;
 import je;
 import je::ecs;
 import je::gui;
-import je::internal;
+import je::impl;
 
 import builtin::editor::Singleton;
 import builtin::editor::Singleton::Universe;
@@ -55,7 +55,7 @@ using JEEditor::Singleton;
 
 namespace JEEditor::Editor
 {
-    using Project = struct{
+    pub type Project: struct{
         m_working_path: path_t,
         m_shutdown_tombs: mut option<Tombs>,
         
@@ -76,7 +76,7 @@ namespace JEEditor::Editor
         此时，Project 会记录下当前编辑器的状态（例如还有哪些 World 处于打开状态）
         到正式退出时，Tomb 会按照单例的 temp 保存流程落盘
         */
-        using Tombs = struct{
+        pub type Tombs: struct{
             // 世界文件路径 -> 该世界的编辑器状态（调试摄像机位姿 / 视口
             // 编辑模式等，由 WorldEditorViewport 编码为不透明 Toml）。
             // 键的出现本身即表示“下次启动需要打开这个世界”；
@@ -152,7 +152,7 @@ namespace JEEditor::Editor
             
             let runtime_path = fsys::workpath();
             
-            internal::set_runtime_path(fsys::workpath()->to_string);
+            impl::set_runtime_path(fsys::workpath()->to_string);
             
             // 展示第一条信息
             Statebar::showState(3.) <| func(){

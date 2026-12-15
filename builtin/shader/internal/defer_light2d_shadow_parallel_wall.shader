@@ -13,7 +13,7 @@ BLEND   (MAX, ONE, ONE);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex: float3,
         uv: float2,
         factor: float,
@@ -22,17 +22,17 @@ WOSHADER_VERTEX_IN!
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos: float4,
         uv: float2,
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         shadow_factor: float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     let light2d_vdir = (JE_V * vec4!(JE_COLOR->xyz, 1.))->xyz - movement(JE_V);
     let shadow_scale_factor = JE_COLOR->w;
@@ -61,7 +61,7 @@ let linear_clamp = Sampler2D::create(LINEAR, LINEAR, LINEAR, CLAMP, CLAMP);
 WOSHADER_UNIFORM!
     let Main = texture2d::uniform(0, linear_clamp);
     
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let final_shadow = alphatest(
         vec4!(

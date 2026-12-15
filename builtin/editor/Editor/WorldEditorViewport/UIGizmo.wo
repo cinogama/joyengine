@@ -43,7 +43,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -466,7 +466,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             try! euid = self.m_selected_entity_id;
             for (let e : self.m_ui_element_entity_selector)
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(entity_uid)? if (entity_uid == euid)
@@ -480,12 +480,12 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 按调试 EUID 在 UI 元素选择器范围内反查实体（拖拽期间重取实体用）
     internal func uiFindEntityByEuidInSelector(
         self: WorldEditorViewport,
-        euid: entity::internal::euid_t)=> option<entity>
+        euid: entity::impl::euid_t)=> option<entity>
     {
         return or(option::none: option<entity>) <| try!{
             for (let e : self.m_ui_element_entity_selector)
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(entity_uid)? if (entity_uid == euid)
@@ -609,9 +609,9 @@ namespace JEEditor::Editor::WorldEditorViewport
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2,
-        display_range: vec2)=> vec<mut (int, entity::internal::euid_t)>
+        display_range: vec2)=> vec<mut (int, entity::impl::euid_t)>
     {
-        let mut hits = []mut: vec<mut (int, entity::internal::euid_t)>;
+        let mut hits = []mut: vec<mut (int, entity::impl::euid_t)>;
         let mouse_disp =
             uiScreenToDisplay(GetMousePos() as vec2, rmin, rsize, display_range);
         let tol = uiHitTolerance(rsize, display_range);
@@ -624,12 +624,12 @@ namespace JEEditor::Editor::WorldEditorViewport
                 value(info)?
                 {
                     let total = info.m_angle_acc + info.m_own_angle;
-                    let local =
+                    let local_pos =
                         uiRotateVec2(-total, mouse_disp - info.m_center);
-                    if (mathf::abs(local[0]) <= info.m_size[0] * 0.5 + tol[0]
-                        && mathf::abs(local[1]) <= info.m_size[1] * 0.5 + tol[1])
+                    if (mathf::abs(local_pos[0]) <= info.m_size[0] * 0.5 + tol[0]
+                        && mathf::abs(local_pos[1]) <= info.m_size[1] * 0.5 + tol[1])
                     {
-                        match (e->internal::get_entity_uid)
+                        match (e->impl::get_entity_uid)
                         {
                             none?;
                             value(entity_uid)? hits->add(mut (info.m_depth, entity_uid));
@@ -649,16 +649,16 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func selectUIElementAt(
         self: WorldEditorViewport,
         rmin: vec2,
-        rsize: vec2)=> option<entity::internal::euid_t>
+        rsize: vec2)=> option<entity::impl::euid_t>
     {
-        return or(option::none: option<entity::internal::euid_t>) <| try!{
+        return or(option::none: option<entity::impl::euid_t>) <| try!{
             try! display_range = self->uiGetDisplayRange();
             // 视口缩放折叠（zoom==1 时即原值；rmin/rsize 为真实视口矩形）
             let (vrmin, vrsize) =
                 self->uiViewScreenRect(rmin, rsize, display_range);
             let hits = self->pickUIElementsAt(vrmin, vrsize, display_range);
             if (hits->empty)
-                return_value! option::none: option<entity::internal::euid_t>;
+                return_value! option::none: option<entity::impl::euid_t>;
 
             let mut next_index = 0;
             match (self.m_selected_entity_id)
@@ -688,16 +688,16 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func pickUIElementForContextMenu(
         self: WorldEditorViewport,
         rmin: vec2,
-        rsize: vec2)=> option<entity::internal::euid_t>
+        rsize: vec2)=> option<entity::impl::euid_t>
     {
-        return or(option::none: option<entity::internal::euid_t>) <| try!{
+        return or(option::none: option<entity::impl::euid_t>) <| try!{
             try! display_range = self->uiGetDisplayRange();
             // 视口缩放折叠（zoom==1 时即原值；rmin/rsize 为真实视口矩形）
             let (vrmin, vrsize) =
                 self->uiViewScreenRect(rmin, rsize, display_range);
             let hits = self->pickUIElementsAt(vrmin, vrsize, display_range);
             if (hits->empty)
-                return_value! option::none: option<entity::internal::euid_t>;
+                return_value! option::none: option<entity::impl::euid_t>;
 
             // 已选实体在命中列表中：菜单作用于它。
             match (self.m_selected_entity_id)
@@ -748,7 +748,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 鼠标在元素本地坐标系（相对中心，随元素旋转）与显示容差，
         // 缩放/移动判定共用
-        let local = uiRotateVec2(
+        let local_pos = uiRotateVec2(
             -total,
             uiScreenToDisplay(mouse, rmin, rsize, display_range) - main_center);
         let half = main_size * 0.5;
@@ -771,8 +771,8 @@ namespace JEEditor::Editor::WorldEditorViewport
         // 边界带判定：位于按容差收缩后的矩形之内（离四边均超过
         // UI_HIT_PX）的点击不判缩放手柄；小元素收缩矩形为空，
         // 自然退化为全域可抓手柄
-        let near_border = !(mathf::abs(local[0]) <= half[0] - tol[0]
-            && mathf::abs(local[1]) <= half[1] - tol[1]);
+        let near_border = !(mathf::abs(local_pos[0]) <= half[0] - tol[0]
+            && mathf::abs(local_pos[1]) <= half[1] - tol[1]);
         // 元素的屏幕尺寸（换算到屏幕像素，判定与视口缩放无关）
         let elem_scr = (main_size[0] * rsize[0] / display_range[0],
             main_size[1] * rsize[1] / display_range[1]) as vec2;
@@ -806,8 +806,8 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // 矩形内部（含退化尺寸的点击容差）→ 移动
         //（按有效矩形判定，与编辑层无关）
-        if (mathf::abs(local[0]) <= half[0] + tol[0]
-            && mathf::abs(local[1]) <= half[1] + tol[1])
+        if (mathf::abs(local_pos[0]) <= half[0] + tol[0]
+            && mathf::abs(local_pos[1]) <= half[1] + tol[1])
             return UI_HANDLE_MOVE;
 
         return UI_HANDLE_NONE;
@@ -990,7 +990,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     {
         self.m_ui_drag_handle = handle;
         self.m_ui_drag_euid =
-            selected_entity->internal::get_entity_uid->or(0h as entity::internal::euid_t);
+            selected_entity->impl::get_entity_uid->or(0h as entity::impl::euid_t);
         self.m_ui_drag_start_mouse = uiScreenToDisplay(mouse, rmin, rsize, display_range);
         // 按下时的屏幕坐标与激活标记：位移超过 UI_DRAG_ACTIVATE_PX
         //（屏幕像素）前不写值（ARMED），避免点击抖动误改组件

@@ -44,7 +44,7 @@ namespace je
     namespace tilemap
     {
         // ==================== 地图文档 ====================
-        pub using Tilemap = gchandle
+        pub type Tilemap: pub gchandle
         {
             // 文档同一性（载荷即文档实例指针，同一文档按路径共享唯一实例）
             extern("libjoyecs", "wojeapi_tilemap_map_same")
@@ -467,7 +467,7 @@ namespace je
         };
 
         // ==================== 图集文档 ====================
-        pub using Tileset = gchandle
+        pub type Tileset: pub gchandle
         {
             // 文档同一性（载荷即文档实例指针，同一文档按路径共享唯一实例）
             extern("libjoyecs", "wojeapi_tilemap_tileset_same")
@@ -795,7 +795,7 @@ namespace je
         // ==================== 瓦片自动拼接类型 ====================
         // 与引擎侧 je_tile_kind_t 一一对应。自动拼接是瓦片自身的属性：
         // "地形"不是独立实体，而是 kind 非 PLAIN 的瓦片。
-        pub enum tile_kind
+        pub enum pub tile_kind
         {
             PLAIN = 0,      // 普通瓦片：整块绘制，不参与邻接解析
             RPGMAKER = 1,   // RPGMaker XP 式四象限：锚点起 2x3 格条带
@@ -813,7 +813,7 @@ namespace je
         // 的阴影保留。TopDown 下每个格子以格顶（bottom + 1）作为逐像素
         // 排序键，自阴影按 MAX 合并（只加深阴影），参与与实体 SelfShadow
         // / 遮挡阴影的前后关系仲裁。
-        pub enum self_shadow
+        pub enum pub self_shadow
         {
             OFF = 0,    // 禁用：该层分片不挂 SelfShadow 组件，图块正常
                         // 接收其它图层遮挡体投下的阴影
@@ -833,7 +833,7 @@ namespace je
         // 格子严格相邻（8 邻域）的其它开启 BlockShadow 图层墙段。贴合的
         // 跨层上下墙段因此共享较低基座，不会在上段 Y 更高时被实体
         // SelfShadow 清除；隔开 2 格以上的墙不会把 key 拉低。
-        pub enum block_shadow
+        pub enum pub block_shadow
         {
             OFF = 0,    // 禁用：该层分片不挂 BlockShadow 组件，瓦片
                         // 不遮挡光线（不投阴影体）
@@ -848,7 +848,7 @@ namespace je
         //   BOOL→bool  STRING→string  INT→int  FLOAT→real
         //   VEC2→(real, real)  VEC3→(real, real, real)  VEC4→(real, real, real, real)
         // 属性接口按类型拆为对应后缀的函数（如 get_property_int）。
-        pub enum property_type
+        pub enum pub property_type
         {
             BOOL = 0,
             STRING = 1,
@@ -895,26 +895,26 @@ namespace je
             return option::none;
         }
 
-        pub func property_type_toml_name(type: int)=> string
+        pub func property_type_toml_name(ptype: int)=> string
         {
-            if (type == property_type::STRING as int) return "string";
-            if (type == property_type::INT as int) return "int";
-            if (type == property_type::FLOAT as int) return "float";
-            if (type == property_type::VEC2 as int) return "vec2";
-            if (type == property_type::VEC3 as int) return "vec3";
-            if (type == property_type::VEC4 as int) return "vec4";
+            if (ptype == property_type::STRING as int) return "string";
+            if (ptype == property_type::INT as int) return "int";
+            if (ptype == property_type::FLOAT as int) return "float";
+            if (ptype == property_type::VEC2 as int) return "vec2";
+            if (ptype == property_type::VEC3 as int) return "vec3";
+            if (ptype == property_type::VEC4 as int) return "vec4";
             return "bool";
         }
         pub func property_type_from_toml_name(name: string)=> option<int>
         {
-            let type = name->lower;
-            if (type == "bool") return option::value(property_type::BOOL as int);
-            if (type == "string") return option::value(property_type::STRING as int);
-            if (type == "int") return option::value(property_type::INT as int);
-            if (type == "float") return option::value(property_type::FLOAT as int);
-            if (type == "vec2") return option::value(property_type::VEC2 as int);
-            if (type == "vec3") return option::value(property_type::VEC3 as int);
-            if (type == "vec4") return option::value(property_type::VEC4 as int);
+            let ptype = name->lower;
+            if (ptype == "bool") return option::value(property_type::BOOL as int);
+            if (ptype == "string") return option::value(property_type::STRING as int);
+            if (ptype == "int") return option::value(property_type::INT as int);
+            if (ptype == "float") return option::value(property_type::FLOAT as int);
+            if (ptype == "vec2") return option::value(property_type::VEC2 as int);
+            if (ptype == "vec3") return option::value(property_type::VEC3 as int);
+            if (ptype == "vec4") return option::value(property_type::VEC4 as int);
             return option::none;
         }
 
@@ -938,8 +938,8 @@ namespace je
                 return option::none;
             let a = v < 0 ? -v | v;
             let idx = a / TILE_ID_BASE - 1;
-            let local = a % TILE_ID_BASE;
-            return option::value((idx, local, v < 0));
+            let local_idx = a % TILE_ID_BASE;
+            return option::value((idx, local_idx, v < 0));
         }
     }
 }

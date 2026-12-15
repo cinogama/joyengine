@@ -12,17 +12,17 @@ namespace je
         // 图片纹理颜色空间：sRGB（默认，颜色贴图）或 Linear（法线/遮罩等
         // 非颜色数据）。属性保存在 <图片路径>.je4texture（TOML）中，引擎
         // 把它与解码后的像素一同写入图片纹理缓存 <图片路径>.je4cache。
-        pub enum texture_color_space
+        pub enum pub texture_color_space
         {
             SRGB = 0,
             LINEAR = 1,
         }
 
-        pub using command_buffer = handle;
+        pub type command_buffer: pub handle;
 
-        pub using vertex = gchandle
+        pub type vertex: pub gchandle
         {
-            pub enum type
+            pub enum pub vertex_type
             {
                 LINESTRIP = 0,
                 TRIANGLES,
@@ -33,7 +33,7 @@ namespace je
                 pub func load(univ: option<universe>, path: string)=> option<vertex>;
                 
             extern("libjoyecs", "wojeapi_vertex_create")
-                pub func create(vtype: type, vertices: array<real>, indices: array<int>, formats: array<int>)=> option<vertex>;
+                pub func create(vtype: vertex_type, vertices: array<real>, indices: array<int>, formats: array<int>)=> option<vertex>;
                 
             extern("libjoyecs", "wojeapi_vertex_path")
                 pub func path(self: vertex)=> option<string>;
@@ -53,7 +53,7 @@ namespace je
                 pub func aabb(self: vertex)=> (real, real, real, real, real, real);
         }
         
-        pub using texture2d = gchandle
+        pub type texture2d: pub gchandle
         {
             extern("libjoyecs", "wojeapi_texture2d_open")
                 pub func load(univ: option<universe>, path: string)=> option<texture2d>;
@@ -77,13 +77,13 @@ namespace je
                 pub func size(self: texture2d)=> (int, int);
         }
 
-        pub using texture3d = gchandle
+        pub type texture3d: pub gchandle
         {
             extern("libjoyecs", "wojeapi_texture3d_create")
                 pub func create(width: int, height: int, depth: int)=> texture3d;
         }
 
-        pub using texture_array = gchandle
+        pub type texture_array: pub gchandle
         {
             extern("libjoyecs", "wojeapi_texturearray_create")
                 pub func create(width: int, height: int, layers: int)=> texture_array;
@@ -92,19 +92,19 @@ namespace je
                 pub func layers(self: texture_array)=> int;
         }
 
-        pub using texture_cube = gchandle
+        pub type texture_cube: pub gchandle
         {
             extern("libjoyecs", "wojeapi_texturecube_create")
                 pub func create(width: int, height: int)=> texture_cube;
         }
 
-        pub using texture_msaa = gchandle
+        pub type texture_msaa: pub gchandle
         {
             extern("libjoyecs", "wojeapi_texturemsaa_create")
                 pub func create(width: int, height: int, samples: int)=> texture_msaa;
         }
 
-        pub using character = struct{
+        pub type character: pub struct{
             m_character: char,
             m_width: int,
             m_height: int,
@@ -114,7 +114,7 @@ namespace je
             m_baseline_offset_y: int,
         };
         
-        pub using font = gchandle
+        pub type font: pub gchandle
         {
             extern("libjoyecs", "wojeapi_font_open")
                 pub func load(path: string)=> option<font>;
@@ -123,7 +123,7 @@ namespace je
                 pub func load_char(self: font, size: int, ch: char)=> character;
         }
         
-        pub using shader = gchandle
+        pub type shader: pub gchandle
         {
             extern("libjoyecs", "wojeapi_shader_open")
                 pub func load(univ: option<universe>, path: string)=> option<shader>;
@@ -135,7 +135,7 @@ namespace je
                 pub func path(self: shader)=> option<string>;
                 
             // 顺序必须与 jeecs.hpp 的 je_gl_shader_script_uniform_variant_t 一致。
-            pub union uniform_variable
+            pub union pub uniform_variable
             {
                 integer(int),
                 integer2((int, int)),
@@ -151,7 +151,7 @@ namespace je
                 others,
             }
             
-            pub using uniform_value_data = struct {
+            pub type uniform_value_data: pub struct {
                 n : int,
                 x : real,
                 y : real,
@@ -220,9 +220,9 @@ namespace je
             }
         }
         
-        pub using framebuffer = gchandle
+        pub type framebuffer: pub gchandle
         {
-            pub enum color_format
+            pub enum pub color_format
             {
                 MONO = 1,
                 RGBA = 4,
@@ -243,7 +243,7 @@ namespace je
                 pub func size(self: framebuffer)=> (int, int);
         }
         
-        pub using uniformbuffer = gchandle
+        pub type uniformbuffer: pub gchandle
         {
             extern("libjoyecs", "wojeapi_uniformbuffer_create")
                 pub func create(binding_place: int, buffer_size: int)=> option<uniformbuffer>;
@@ -280,7 +280,7 @@ namespace je
 
         // bind_shader 绑定 shader+vertex 并返回句柄；先在句柄上设置
         // 本次绘制的 uniform，最后显式调用 draw 录制绘制命令。
-        pub using bound_shader = handle;
+        pub type bound_shader: pub handle;
         namespace bound_shader
         {
             extern("libjoyecs", "wojeapi_bound_shader_draw")
@@ -381,9 +381,9 @@ namespace je
             }
         }
         
-        pub using glcontext = handle;
+        pub type glcontext: pub handle;
         
-        pub using graphic_uhost = handle;
+        pub type graphic_uhost: pub handle;
         namespace graphic_uhost
         {
             extern("libjoyecs", "wojeapi_uhost_get_or_create_for_universe")
@@ -402,7 +402,7 @@ namespace je
                 pub func free_branch(self: graphic_uhost, br: render_branch)=> void;
         }
         
-        pub using render_branch = handle;
+        pub type render_branch: pub handle;
         namespace render_branch
         {
             extern("libjoyecs", "wojeapi_branch_new_frame")

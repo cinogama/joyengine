@@ -15,18 +15,18 @@ using JEEditor::GUI::Forms;
 
 namespace JEEditor::Editor::Project
 {
-    using ToWooCollectionTemplate<SUFFIX: string, UPDATER: ToWooUpdaterFuncT> = struct{
+    pub type ToWooCollectionTemplate<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>: struct{
         m_registered: map<string, ToWooItemInfo>,
     }
     {
-        alias ToWooUpdaterFuncT = (string, string)=> option<typeinfo>;
+        alias ToWooUpdaterFuncT: (string, string)=> option<typeinfo>;
         
-        using ToWooItemInfo = struct{
+        pub type ToWooItemInfo: struct{
             pub m_path: path_t,
             m_update_time: mut option<unix1970_time_t>,
         };
         
-        union UpdateResult
+        pub union UpdateResult
         {
             Ok(typeinfo),
             AlreadyExist(ToWooItemInfo),

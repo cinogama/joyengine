@@ -9,7 +9,7 @@ namespace je::cache
     // 文档内容；失败时返回 false。半成品缓存文件不会被删除——文件头的
     // 主版本号保持无效占位值，使其永远通不过 je_cache_file_load 的校验，
     // 下次生成时会直接覆盖重写。
-    pub using binary_writer = handle
+    pub type binary_writer: pub handle
     {
         extern("libjoyecs", "wojeapi_cache_binary_append_document")
             pub func append_document(self: binary_writer)=> bool;

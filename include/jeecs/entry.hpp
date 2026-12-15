@@ -138,21 +138,21 @@ namespace jeecs
                     *v = (typename std::remove_reference<decltype(*v)>::type)woort_int(value);
                 };
             typing::register_script_parser<int8_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "int8", "public alias int8 = int;");
+                "int8", "pub alias int8: int;");
             typing::register_script_parser<int16_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "int16", "public alias int16 = int;");
+                "int16", "pub alias int16: int;");
             typing::register_script_parser<int32_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "int32", "public alias int32 = int;");
+                "int32", "pub alias int32: int;");
             typing::register_script_parser<int64_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "int64", "public alias int64 = int;");
+                "int64", "pub alias int64: int;");
             typing::register_script_parser<uint8_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "uint8", "public alias uint8 = int;");
+                "uint8", "pub alias uint8: int;");
             typing::register_script_parser<uint16_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "uint16", "public alias uint16 = int;");
+                "uint16", "pub alias uint16: int;");
             typing::register_script_parser<uint32_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "uint32", "public alias uint32 = int;");
+                "uint32", "pub alias uint32: int;");
             typing::register_script_parser<uint64_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                "uint64", "public alias uint64 = int;");
+                "uint64", "pub alias uint64: int;");
 
             if constexpr (!std::is_same_v<size_t, uint32_t> && !std::is_same_v<size_t, uint64_t>)
             {
@@ -161,12 +161,12 @@ namespace jeecs
                 if constexpr (sizeof(size_t) == sizeof(uint32_t))
                 {
                     typing::register_script_parser<size_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                        "uint32", "public alias uint32 = int;");
+                        "uint32", "pub alias uint32: int;");
                 }
                 else if constexpr (sizeof(size_t) == sizeof(uint64_t))
                 {
                     typing::register_script_parser<size_t>(guard, integer_uniform_parser_c2w, integer_uniform_parser_w2c,
-                        "uint64", "public alias uint64 = int;");
+                        "uint64", "pub alias uint64: int;");
                 }
                 else
                 {
@@ -186,7 +186,7 @@ namespace jeecs
                 {
                     *v = woort_float(value);
                 },
-                "float", "public alias float = real;");
+                "float", "pub alias float: real;");
             typing::register_script_parser<double>(
                 guard,
                 [](const double* v, woort_value value)
@@ -236,7 +236,7 @@ namespace jeecs
                 "UserInterface::Element::alignment",
                 "namespace UserInterface::Element\n"
                 "{\n"
-                "    public enum alignment\n"
+                "    pub enum pub alignment\n"
                 "    {\n"
                 "        center  = 0,\n"
                 "\n"
@@ -260,7 +260,7 @@ namespace jeecs
                 "UserInterface::Element::ratio_unit",
                 "namespace UserInterface::Element\n"
                 "{\n"
-                "    public enum ratio_unit\n"
+                "    pub enum pub ratio_unit\n"
                 "    {\n"
                 "        height_unit = 0,\n"
                 "\n"
@@ -282,7 +282,7 @@ namespace jeecs
                 "UserInterface::Text::wrap_mode",
                 "namespace UserInterface::Text\n"
                 "{\n"
-                "    public enum wrap_mode\n"
+                "    pub enum pub wrap_mode\n"
                 "    {\n"
                 "        none = 0,\n"
                 "        word = 1,\n"
@@ -302,7 +302,7 @@ namespace jeecs
                 "Particle::Emitter::shape_type",
                 "namespace Particle::Emitter\n"
                 "{\n"
-                "    public enum shape_type\n"
+                "    pub enum pub shape_type\n"
                 "    {\n"
                 "        point   = 0,\n"
                 "\n"
@@ -325,7 +325,7 @@ namespace jeecs
                 "Particle::Emitter::simulation_space_type",
                 "namespace Particle::Emitter\n"
                 "{\n"
-                "    public enum simulation_space_type\n"
+                "    pub enum pub simulation_space_type\n"
                 "    {\n"
                 "        world   = 0,\n"
                 "        local   = 1,\n"
@@ -345,7 +345,7 @@ namespace jeecs
                 "Audio::Listener::distance_model",
                 "namespace Audio::Listener\n"
                 "{\n"
-                "    public enum distance_model\n"
+                "    pub enum pub distance_model\n"
                 "    {\n"
                 "        none              = 0,\n"
                 "        inverse           = 1,\n"
@@ -370,7 +370,7 @@ namespace jeecs
                 "Audio::Source::bus",
                 "namespace Audio::Source\n"
                 "{\n"
-                "    public enum bus\n"
+                "    pub enum pub bus\n"
                 "    {\n"
                 "        none      = 0,\n"
                 "        bgm       = 1,\n"
@@ -398,7 +398,7 @@ namespace jeecs
                 "Audio::ReverbZone::preset",
                 "namespace Audio::ReverbZone\n"
                 "{\n"
-                "    public enum preset\n"
+                "    pub enum pub preset\n"
                 "    {\n"
                 "        custom            = 0,\n"
                 "        generic           = 1,\n"

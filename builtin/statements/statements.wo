@@ -9,7 +9,7 @@ namespace jeapi
 {
     namespace statements
     {
-        pub alias GraphContext = node_editor::Graph;
+        pub alias GraphContext: node_editor::Graph;
         
         let _node_types = node_editor::Graph::NodeTypes::create();
         

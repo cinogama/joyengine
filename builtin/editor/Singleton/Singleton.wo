@@ -24,7 +24,7 @@ namespace JEEditor::Singleton
         typeof<T>::createAndLoad(content): T;
     };
     
-    interface! ISingleton
+    pub interface! ISingleton
     {
         require (singleton_loader_concept:<Self>);
         pub func save(self)=> option<Toml>

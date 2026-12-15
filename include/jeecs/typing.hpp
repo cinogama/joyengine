@@ -341,7 +341,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using uuid = string;";
+                return "pub type uuid: pub string;";
             }
             void JEParseFromScriptType(woort_value v)
             {

@@ -23,7 +23,7 @@ namespace JEEditor::Editor
     //     后续输入追加到缓冲后整体求值（对齐 wo_driver 的 buffer 累积模型）
     //   - 命令历史（Alt+上/下方向键浏览）
     //   - 输出着色、自动滚动、缓冲上限裁剪
-    using ReplConsole = struct{
+    pub type ReplConsole: struct{
         m_close: mut bool,
         
         // dumpling REPL 句柄
@@ -94,7 +94,7 @@ namespace JEEditor::Editor
                 "export", "extern", "false", "for", "func", "if", "immut", "import",
                 "is", "let", "match", "mut", "namespace", "nil", "operator",
                 "local", "internal", "pub", "return", "static", "struct",
-                "true", "typeid", "typeof", "union", "using", "where", "while"
+                "true", "type", "typeid", "typeof", "union", "using", "where", "while"
                 ];
             for (let kw : keywords)
                 ldef->AddKeyword(kw);

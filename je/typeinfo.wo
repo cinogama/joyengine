@@ -3,7 +3,7 @@ import pkg::std;
 
 namespace je
 {
-    pub using typeinfo = handle
+    pub type typeinfo: pub handle
     {
         pub func operator == (self: typeinfo, another: typeinfo)
         {
@@ -26,13 +26,13 @@ namespace je
         pub func get_all_components_types()
         {
             return get_all_registed_types()
-                ->forall(\type: typeinfo = type->is_component(););
+                ->forall(\tid: typeinfo = tid->is_component(););
         }
         
         pub func get_all_systems_types()
         {
             return get_all_registed_types()
-                ->forall(\type: typeinfo = type->is_system(););
+                ->forall(\tid: typeinfo = tid->is_system(););
         }
         
         extern("libjoyecs", "wojeapi_type_of_name")
@@ -50,7 +50,7 @@ namespace je
         extern("libjoyecs", "wojeapi_script_type_name")
             pub func script_name(self: typeinfo)=> option<::string>;
             
-        enum basic_type
+        pub enum basic_type
         {
             INT, INT2, BOOL, FLOAT, FLOAT2, FLOAT3, FLOAT4, STRING, QUAT,
         }

@@ -253,7 +253,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // ===== 地图编辑器窗口（唯一实例） =====
-    using TilemapEditorWindow = struct{
+    pub type TilemapEditorWindow: struct{
         m_close: mut bool,
         m_state: mut EditorState,
     }
@@ -370,7 +370,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // ===== 图集编辑器窗口（唯一实例，独立于地图编辑器窗口） =====
-    using TilesetEditorWindow = struct{
+    pub type TilesetEditorWindow: struct{
         m_close: mut bool,
         m_state: mut EditorState,
     }

@@ -13,28 +13,28 @@ ZWRITE  (ENABLE);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     return v2f{
         pos = JE_MVP * vec4!(v.vertex, 1.),
     };
 }
 
-public func frag(_: v2f)
+pub func frag(_: v2f)
 {
     return fout{
         color = JE_COLOR,

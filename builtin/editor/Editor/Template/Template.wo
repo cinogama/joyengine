@@ -10,7 +10,7 @@ using filestream;
 
 namespace JEEditor::Editor::Template
 {
-    enum Type
+    pub enum Type
     {
         pub NATIVE_MODULE_CMAKELISTS,
         pub NATIVE_MODULE_GITIGNORE,
@@ -33,7 +33,7 @@ namespace JEEditor::Editor::Template
         pub RUNTIME_MAIN,
     }
 
-    pub func load(type: Type)=> option<string>
+    pub func load(template_type: Type)=> option<string>
     {
         static let type_to_filename = {
             [Type::NATIVE_MODULE_CMAKELISTS] = "CMakeLists.txt",
@@ -57,7 +57,7 @@ namespace JEEditor::Editor::Template
             [Type::RUNTIME_MAIN] = "runtime_main.wo",
         };
         
-        try! template_filename = type_to_filename->get(type);
+        try! template_filename = type_to_filename->get(template_type);
         try! fstream = open(
             parent(normalize(__FILE__!)) / F"{template_filename}.template",
             mode::read);

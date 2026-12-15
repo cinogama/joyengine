@@ -34,37 +34,37 @@ namespace JEEditor::Editor::TilemapEditor
     // 三类来源（schema 默认 / 瓦片默认 / 逐格覆盖）的 getter 不同，
     // 分别提供一组 set_*；值直接写进目标 table（Toml 无法单独表示标量）。
     func set_schema_default(
-        ts: Tileset, table: Toml, name: string, type: int)=> result<void, string>
+        ts: Tileset, table: Toml, name: string, ptype: int)=> result<void, string>
     {
-        if (type == property_type::BOOL as int)
+        if (ptype == property_type::BOOL as int)
         {
             try! value = ts->property_default_bool(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
             table->set("default", value);
             return_ok!;
         }
-        if (type == property_type::STRING as int)
+        if (ptype == property_type::STRING as int)
         {
             try! value = ts->property_default_string(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
             table->set("default", value);
             return_ok!;
         }
-        if (type == property_type::INT as int)
+        if (ptype == property_type::INT as int)
         {
             try! value = ts->property_default_int(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
             table->set("default", value);
             return_ok!;
         }
-        if (type == property_type::FLOAT as int)
+        if (ptype == property_type::FLOAT as int)
         {
             try! value = ts->property_default_real(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
             table->set("default", value);
             return_ok!;
         }
-        if (type == property_type::VEC2 as int)
+        if (ptype == property_type::VEC2 as int)
         {
             try! value = ts->property_default_vec2(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
@@ -74,7 +74,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set("default", array);
             return_ok!;
         }
-        if (type == property_type::VEC3 as int)
+        if (ptype == property_type::VEC3 as int)
         {
             try! value = ts->property_default_vec3(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
@@ -85,7 +85,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set("default", array);
             return_ok!;
         }
-        if (type == property_type::VEC4 as int)
+        if (ptype == property_type::VEC4 as int)
         {
             try! value = ts->property_default_vec4(name)
                 -> ok_or(F"图集属性 '{name}' 的默认值读取失败");
@@ -97,41 +97,41 @@ namespace JEEditor::Editor::TilemapEditor
             table->set("default", array);
             return_ok!;
         }
-        throw! F"图集属性 '{name}' 的类型 {type} 无法识别";
+        throw! F"图集属性 '{name}' 的类型 {ptype} 无法识别";
     }
 
     func set_tile_property(ts: Tileset, tile_id: int,
-        table: Toml, name: string, type: int)=> result<void, string>
+        table: Toml, name: string, ptype: int)=> result<void, string>
     {
-        if (type == property_type::BOOL as int)
+        if (ptype == property_type::BOOL as int)
         {
             try! value = ts->get_tile_property_bool(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::STRING as int)
+        if (ptype == property_type::STRING as int)
         {
             try! value = ts->get_tile_property_string(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::INT as int)
+        if (ptype == property_type::INT as int)
         {
             try! value = ts->get_tile_property_int(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::FLOAT as int)
+        if (ptype == property_type::FLOAT as int)
         {
             try! value = ts->get_tile_property_real(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::VEC2 as int)
+        if (ptype == property_type::VEC2 as int)
         {
             try! value = ts->get_tile_property_vec2(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
@@ -141,7 +141,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set(name, array);
             return_ok!;
         }
-        if (type == property_type::VEC3 as int)
+        if (ptype == property_type::VEC3 as int)
         {
             try! value = ts->get_tile_property_vec3(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
@@ -152,7 +152,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set(name, array);
             return_ok!;
         }
-        if (type == property_type::VEC4 as int)
+        if (ptype == property_type::VEC4 as int)
         {
             try! value = ts->get_tile_property_vec4(tile_id, name)
                 -> ok_or(F"瓦片 {tile_id} 属性 '{name}' 读取失败");
@@ -164,41 +164,41 @@ namespace JEEditor::Editor::TilemapEditor
             table->set(name, array);
             return_ok!;
         }
-        throw! F"瓦片 {tile_id} 属性 '{name}' 的类型 {type} 无法识别";
+        throw! F"瓦片 {tile_id} 属性 '{name}' 的类型 {ptype} 无法识别";
     }
 
     func set_cell_property(map: Tilemap, layer: int, x: int, y: int,
-        table: Toml, name: string, type: int)=> result<void, string>
+        table: Toml, name: string, ptype: int)=> result<void, string>
     {
-        if (type == property_type::BOOL as int)
+        if (ptype == property_type::BOOL as int)
         {
             try! value = map->get_cell_property_bool(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::STRING as int)
+        if (ptype == property_type::STRING as int)
         {
             try! value = map->get_cell_property_string(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::INT as int)
+        if (ptype == property_type::INT as int)
         {
             try! value = map->get_cell_property_int(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::FLOAT as int)
+        if (ptype == property_type::FLOAT as int)
         {
             try! value = map->get_cell_property_real(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
             table->set(name, value);
             return_ok!;
         }
-        if (type == property_type::VEC2 as int)
+        if (ptype == property_type::VEC2 as int)
         {
             try! value = map->get_cell_property_vec2(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
@@ -208,7 +208,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set(name, array);
             return_ok!;
         }
-        if (type == property_type::VEC3 as int)
+        if (ptype == property_type::VEC3 as int)
         {
             try! value = map->get_cell_property_vec3(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
@@ -219,7 +219,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set(name, array);
             return_ok!;
         }
-        if (type == property_type::VEC4 as int)
+        if (ptype == property_type::VEC4 as int)
         {
             try! value = map->get_cell_property_vec4(layer, x, y, name)
                 -> ok_or(F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 读取失败");
@@ -231,7 +231,7 @@ namespace JEEditor::Editor::TilemapEditor
             table->set(name, array);
             return_ok!;
         }
-        throw! F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 的类型 {type} 无法识别";
+        throw! F"格子 ({x},{y}) 图层 {layer} 属性 '{name}' 的类型 {ptype} 无法识别";
     }
 
     // ==================== uniform 值写入 ====================
@@ -368,11 +368,11 @@ namespace JEEditor::Editor::TilemapEditor
         let properties = toml::new_array();
         for (let mut i = 0; i < ts->property_count(); i += 1)
         {
-            let (name, type) = ts->property_info(i);
+            let (name, ptype) = ts->property_info(i);
             let property = toml::new_table();
             property->set("name", name);
-            property->set("type", property_type_toml_name(type));
-            try! _ = set_schema_default(ts, property, name, type);
+            property->set("type", property_type_toml_name(ptype));
+            try! _ = set_schema_default(ts, property, name, ptype);
             properties->push(property);
         }
         root->set("properties", properties);
@@ -424,11 +424,11 @@ namespace JEEditor::Editor::TilemapEditor
                 let tile_properties = toml::new_table();
                 for (let mut k = 0; k < property_count; k += 1)
                 {
-                    try! (name, type) =
+                    try! (name, ptype) =
                         ts->tile_def_property_info(tile_id, k)
                             -> ok_or(F"瓦片 {tile_id} 的属性表读取失败");
                     try! _ = set_tile_property(
-                        ts, tile_id, tile_properties, name, type);
+                        ts, tile_id, tile_properties, name, ptype);
                 }
                 tile->set("properties", tile_properties);
             }
@@ -574,12 +574,12 @@ namespace JEEditor::Editor::TilemapEditor
             let properties = toml::new_table();
             for (let mut k = 0; k < property_count; k += 1)
             {
-                try! (name, type) =
+                try! (name, ptype) =
                     map->cell_property_entry_property_info(
                         layer, x, y, k)
                         -> ok_or(F"格子 ({x},{y}) 图层 {layer} 的属性表读取失败");
                 try! _ = set_cell_property(
-                    map, layer, x, y, properties, name, type);
+                    map, layer, x, y, properties, name, ptype);
             }
             if (properties->len > 0)
                 cell->set("properties", properties);

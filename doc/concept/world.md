@@ -135,7 +135,7 @@ import je;
 import je::ecs;
 
 let w = je::world::create(current_universe);
-w->add_system(typeof:<MyGameSystem>::type::typeinfo);
+w->add_system(typeof:<MyGameSystem>::meta::typeinfo);
 // ... 按需 add_entity / add_prefab ...
 w->set_enable(true);   // 一切就绪后再启用
 ```

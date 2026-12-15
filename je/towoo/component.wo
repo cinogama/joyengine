@@ -58,7 +58,7 @@ extern func _init_towoo_component(name: string)
             lexer->error("Unexpected token, here should be ':'.");
             return "";
         }
-        let mut type = "";
+        let mut type_name = "";
         let mut is_woolang_val = false;
         
         if (lexer->peek == "woolang")
@@ -80,7 +80,7 @@ extern func _init_towoo_component(name: string)
                 
             if (depth <= 0 && (ty == "," || ty == "}" || ty == "=" || ty == ""))
                 break;
-            type += lexer->next + " ";
+            type_name += lexer->next + " ";
         }
         
         let mut woolang_val_init = "";
@@ -107,17 +107,17 @@ extern func _init_towoo_component(name: string)
             }
         }
         
-        decls->add((name, type, is_woolang_val ? option::value(woolang_val_init) | option::none));
+        decls->add((name, type_name, is_woolang_val ? option::value(woolang_val_init) | option::none));
     }
     let mut result = ";";
-    for (let (name, type, wooval) : decls)
+    for (let (name, type_name, wooval) : decls)
     {
         match (wooval)
         {
             value(val_init_expr)?
-                result += F"je::towoo::component::register_member:<dynamic::type>({name->enstring}, option::value(({type->enstring}, {val_init_expr} as {type}: dynamic)));";
+                result += F"je::towoo::component::register_member:<dynamic::meta>({name->enstring}, option::value(({type_name->enstring}, {val_init_expr} as {type_name}: dynamic)));";
             none?
-                result += F"je::towoo::component::register_member:<{type}::type>({name->enstring}, option::none);";
+                result += F"je::towoo::component::register_member:<{type_name}::meta>({name->enstring}, option::none);";
         }
     }
     return result;

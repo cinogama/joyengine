@@ -222,9 +222,9 @@ Woolang 的 `mat4` 是 16 个 `real` 的元组，第 i 个元素与 C++ 展平�
 
 ### C++ 与 Woolang 的类型桥接
 
-每个数学类型都遵循同一组约定接口：静态函数 `JEScriptTypeName()`（如 `"vec3"`）与 `JEScriptTypeDeclare()`（如 `"public using vec3 = (real, real, real);"`），以及逐分量读写脚本结构体的成员函数 `JEParseFromScriptType` / `JEParseToScriptType`。`typing::register_type` 通过概念 `has_JEScriptTypeInterface` 检测到它们后，调用 `je_typing_script_parser_register` 登记转换函数与 Woolang 声明。
+每个数学类型都遵循同一组约定接口：静态函数 `JEScriptTypeName()`（如 `"vec3"`）与 `JEScriptTypeDeclare()`（如 `"pub type vec3: pub (real, real, real);"`），以及逐分量读写脚本结构体的成员函数 `JEParseFromScriptType` / `JEParseToScriptType`。`typing::register_type` 通过概念 `has_JEScriptTypeInterface` 检测到它们后，调用 `je_typing_script_parser_register` 登记转换函数与 Woolang 声明。
 
-`je_towoo_api_update`（脚本侧 `je::towoo::update_api`）遍历所有已登记的类型，把这些声明写成自动生成的 `je/towoo/types.wo`，并把组件成员生成为 `je/towoo/components.wo` 中的 `je::towoo::member<vec3, vec3::type>` 等字段。因此 Woolang 中的 `vec3` 等就是 C++ 声明出来的元组类型；基础运算以纯 Woolang 实现在 `towoo.wo` 中，`slerp`、矩阵运算与 sRGB 转换则经 extern 调用 C++，保证两侧数值一致。
+`je_towoo_api_update`（脚本侧 `je::towoo::update_api`）遍历所有已登记的类型，把这些声明写成自动生成的 `je/towoo/types.wo`，并把组件成员生成为 `je/towoo/components.wo` 中的 `je::towoo::member<vec3, vec3::meta>` 等字段。因此 Woolang 中的 `vec3` 等就是 C++ 声明出来的元组类型；基础运算以纯 Woolang 实现在 `towoo.wo` 中，`slerp`、矩阵运算与 sRGB 转换则经 extern 调用 C++，保证两侧数值一致。
 
 ### 关键源码位置
 

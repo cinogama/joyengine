@@ -41,7 +41,7 @@ namespace JEEditor::Editor
     //              32位浮点，无损）或压缩档（ADPCM / Vorbis，有损；
     //              Vorbis 可调质量）。源音频先解码再转换，任何编码的
     //              WAV 都能落成 OpenAL 可用的缓存。
-    using AudioProperties = struct{
+    pub type AudioProperties: struct{
         m_path: path_t,
         m_runtime_path: string,
         m_streaming: mut bool,

@@ -45,7 +45,7 @@ namespace JEEditor::Editor
     // UI 协程每帧在 run 中加锁排空 m_msg_list 并显示，同时同步 m_finished/m_error。
     // m_module_state_mx 保护全部跨线程可变状态（m_msg_list / m_finished / m_error）。
     // 子进程（CMake）的 stdout/stderr 由独立读线程经管道转发为 postMessage（见 startProcessAndWait）。
-    using ModulePrepare = struct{
+    pub type ModulePrepare: struct{
         // 窗口标题；导出流程复用它作为打包进度窗口，标题由调用方指定。
         m_title: string,
         
@@ -226,7 +226,7 @@ namespace JEEditor::Editor
         }
         
         /* -------------------------------------- */
-        enum BuildConfig
+        pub enum BuildConfig
         {
             pub DEBUG,
             pub RELEASE,
@@ -408,7 +408,7 @@ namespace JEEditor::Editor
                             do thread::wait(stdout_relay);
                             do thread::wait(stderr_relay);
                             
-                            if (status != 0 as process::status_t)
+                            if (status as int != 0)
                                 throw! failmsg;
                         }
                     }
@@ -706,10 +706,10 @@ namespace JEEditor::Editor
             try! _ = create_source_dir("sources");
             
             /* Create files */
-            func create_file_with_content(fname: string, type: Template::Type)
+            func create_file_with_content(fname: string, template_type: Template::Type)
             {
                 try! template_content =
-                    Template::load(type)
+                    Template::load(template_type)
                         -> ok_or(F"读取模板文件失败 {fname}");
                         
                 try! f = open(path / fname, mode::write)

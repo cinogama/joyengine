@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::internal;
+import je::impl;
 
 import WorldEditorViewport;
 
@@ -33,7 +33,7 @@ EditSession：编辑器各面板（检视、材质等）共用的编辑手势管
 namespace JEEditor::Editor::EditSession
 {
     // 手势待提交的编辑内容；手势结束时会被汇总为对应的 Action
-    pub union PendingEdit
+    pub union pub PendingEdit
     {
         // 实体重命名：(旧名, 新名)
         Rename((string, string)),
@@ -43,11 +43,11 @@ namespace JEEditor::Editor::EditSession
         Uniform((int, string, shader::uniform_variable, shader::uniform_variable)),
     }
 
-    pub using Session = struct{
+    pub type Session: pub struct{
         m_tag: string,                     // 触发本次手势的控件标签
         m_owner: string,                   // 手势所属的面板，用于焦点判定
         m_world_view: WorldEditorViewport, // 提交 Action 的目标视口
-        m_eid: entity::internal::euid_t,   // 被编辑的实体
+        m_eid: entity::impl::euid_t,   // 被编辑的实体
         m_pending: PendingEdit,
         m_last_active_time: real,          // 最近一次改动发生的时间
     };
@@ -56,7 +56,7 @@ namespace JEEditor::Editor::EditSession
     let SESSION_TIMEOUT = 2.;
 
     // 用于与“没有选中实体”比较的哨兵值
-    let ZERO_EUID = 0h as entity::internal::euid_t;
+    let ZERO_EUID = 0h as entity::impl::euid_t;
 
     let mut s_active = option::none: option<Session>;
 
@@ -99,7 +99,7 @@ namespace JEEditor::Editor::EditSession
     pub func update(
         owner: string,
         focused: bool,
-        selected_entity_id: option<entity::internal::euid_t>)=> void
+        selected_entity_id: option<entity::impl::euid_t>)=> void
     {
         match (s_active)
         {
@@ -117,7 +117,7 @@ namespace JEEditor::Editor::EditSession
         tag: string,
         owner: string,
         wctx: WorldEditorViewport,
-        eid: entity::internal::euid_t,
+        eid: entity::impl::euid_t,
         old_name: string,
         new_name: string)=> void
     {
@@ -160,7 +160,7 @@ namespace JEEditor::Editor::EditSession
         tag: string,
         owner: string,
         wctx: WorldEditorViewport,
-        eid: entity::internal::euid_t,
+        eid: entity::impl::euid_t,
         component_type_name: string,
         member_name: string,
         old_value: string,
@@ -205,7 +205,7 @@ namespace JEEditor::Editor::EditSession
         tag: string,
         owner: string,
         wctx: WorldEditorViewport,
-        eid: entity::internal::euid_t,
+        eid: entity::impl::euid_t,
         shader_index: int,
         uniform_name: string,
         old_value: shader::uniform_variable,

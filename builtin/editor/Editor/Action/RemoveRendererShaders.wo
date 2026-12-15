@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::internal;
+import je::impl;
 
 import je::towoo;
 import je::towoo::types;
@@ -27,8 +27,8 @@ namespace JEEditor::Editor::Action
     // Action 引用期间不失效），undo 时用 towoo::add_component 重加——
     // 它返回当帧即可写入的暂存实例——再经强类型方法整体恢复，无需等待
     // 命令缓冲刷新。
-    internal using RemoveRendererShaders = struct{
-        m_eid: entity::internal::euid_t,
+    pub type RemoveRendererShaders: internal struct{
+        m_eid: entity::impl::euid_t,
         m_saved_shaders: array<shader>,
     }
     {
@@ -36,7 +36,7 @@ namespace JEEditor::Editor::Action
             where require!(RemoveRendererShaders: IAction);
         {
             return try!{
-                try! eid = e->internal::get_entity_uid;
+                try! eid = e->impl::get_entity_uid;
                 try! cinst = e->towoo::get_component:<Renderer::Shaders>;
 
                 return_value! RemoveRendererShaders{
@@ -65,7 +65,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?
@@ -85,7 +85,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

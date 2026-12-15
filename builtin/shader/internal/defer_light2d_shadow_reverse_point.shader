@@ -12,7 +12,7 @@ BLEND   (MAX, ONE, ONE);
 CULL    (FRONT);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex: float3,
         factor: float,
         // 局部墙底 Y：本段最低边及 8 邻域内贴合跨层墙段的较低基座
@@ -20,16 +20,16 @@ WOSHADER_VERTEX_IN!
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos: float4,
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         shadow_factor: float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // ATTENTION: We will using JE_COLOR: float4 to pass lwpos.
     let light_vpos = JE_V * JE_COLOR;
@@ -55,7 +55,7 @@ public func vert(v: vin)
     };
 }
 
-public func frag(_: v2f)
+pub func frag(_: v2f)
 {
     // NOTE: JE_LOCAL_SCALE->x is shadow factor here.
     let shadow_factor = JE_LOCAL_SCALE->x;

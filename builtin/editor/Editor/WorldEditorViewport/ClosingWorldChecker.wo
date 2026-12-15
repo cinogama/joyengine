@@ -17,7 +17,7 @@
 import pkg::std;
 
 import je;
-import je::internal;
+import je::impl;
 import je::ecs;
 
 import builtin::editor::Singleton::Universe;
@@ -126,7 +126,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
         
         for (let iw : s_runtime_edit_windows)
-            do internal::tryGetWindowState(iw)
+            do impl::tryGetWindowState(iw)
                 ->> \state = state->requestToClose();
                 ;
                 
@@ -137,7 +137,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 注册“世界视口意外关闭检查 + 运行期临时视口补给”前置任务
     pub func registerClosingCheckJob()
     {
-        internal::registerPreWindowsJob(
+        impl::registerPreWindowsJob(
             func(){
                 let alive_worlds = getUniverse()->get_all_worlds();
                 

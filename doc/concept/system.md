@@ -73,7 +73,7 @@ using std;
 using je;
 using je::towoo;
 
-using Context = struct{
+pub type Context: struct{
     m_speed: real,
 };
 

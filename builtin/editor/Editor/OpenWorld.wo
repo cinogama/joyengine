@@ -34,14 +34,14 @@ namespace JEEditor::Editor
     // 扫描结果的一条记录。列表每帧重绘，显示路径/过滤键/身份键都必须在
     // 扫描时算好：fsys::relative 与 path_t 的 == 都会访问文件系统，不能
     // 放在逐帧的绘制循环里。
-    using WorldFileEntry = struct{
+    pub type WorldFileEntry: struct{
         pub m_path: path_t,          // 实际路径（打开时使用）
         pub m_display: string,       // 相对工作目录的显示路径
         pub m_display_lower: string, // 过滤比较用
         pub m_key: string,           // 规范化且小写的完整路径（判定“已打开”）
     };
     
-    using OpenWorld = struct{
+    pub type OpenWorld: struct{
         m_filter: mut string,               // 路径过滤关键字
         m_selected: mut option<path_t>,     // 当前选中的世界文件
         m_files: mut array<WorldFileEntry>, // 扫描到的全部世界文件（按显示路径排序）

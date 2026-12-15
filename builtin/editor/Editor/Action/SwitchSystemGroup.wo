@@ -21,7 +21,7 @@ namespace JEEditor::Editor::Action
     //     undo=移除系统并按快照还原世界（与 RemoveWorldSystem 相同的范式）；
     //   调试运行时侧 —— AddRuntimeSystem：redo=加入调试列表，undo=移出调试列表。
     // 转换在操作历史中作为单个动作出现，撤销/重做一次即可整组还原。
-    internal using SwitchSystemGroup = struct{
+    pub type SwitchSystemGroup: internal struct{
         m_system_type_name: string,
         // 转换目标分组：true=立即启用，false=调试运行时启用
         m_to_immediate: bool,

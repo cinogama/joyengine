@@ -4,7 +4,7 @@ import je;
 import je::gui;
 import je::graphic;
 import je::ecs;
-import je::internal;
+import je::impl;
 
 import pkg::fsys;
 import pkg::interface;
@@ -35,7 +35,7 @@ using std;
 using je;
 using je::gui;
 using je::graphic;
-using je::internal;
+using je::impl;
 using fsys;
 using filestream;
 
@@ -49,7 +49,7 @@ namespace JEEditor::Editor
     // fsys::setworkpath 切换进程 cwd，并把该目录记入最近打开列表。
     // 引擎没有原生的文件夹选择对话框，这里以内置的迷你浏览器
     // （盘符 + 上级目录 + 路径输入 + 子目录列表 + 历史列表）完成选择。
-    using ProjectOpen = struct{
+    pub type ProjectOpen: struct{
         m_current: mut path_t,          // 当前浏览目录，即待打开的工作目录
         m_current_input: mut string,    // 路径输入框内容，跳转成功时与 m_current 同步
         m_path_invalid: mut bool,       // 输入的路径跳转失败时的提示
@@ -59,7 +59,7 @@ namespace JEEditor::Editor
         m_close_way: mut CloseWay,
     }
     {
-        enum CloseWay
+        pub enum CloseWay
         {
             UNCLOSED,
             CANCELED,
@@ -73,7 +73,7 @@ namespace JEEditor::Editor
         // "history" 即对应用户数据目录下的 history.je4cache。
         func historyFileBase()=> string
         {
-            return (normalize(internal::get_user_path()) / "history")->to_string;
+            return (normalize(impl::get_user_path()) / "history")->to_string;
         }
         
         // 历史记录格式：每行一个绝对路径（路径中不可能包含换行符），

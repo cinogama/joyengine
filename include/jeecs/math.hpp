@@ -325,7 +325,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using vec2 = (real, real);";
+                return "pub type vec2: pub (real, real);";
             }
             void JEParseFromScriptType(woort_value v)
             {
@@ -450,7 +450,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using ivec2 = (int, int);";
+                return "pub type ivec2: pub (int, int);";
             }
 
             inline int max() const noexcept
@@ -637,7 +637,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using vec3 = (real, real, real);";
+                return "pub type vec3: pub (real, real, real);";
             }
             void JEParseFromScriptType(woort_value v)
             {
@@ -818,7 +818,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using vec4 = (real, real, real, real);";
+                return "pub type vec4: pub (real, real, real, real);";
             }
             void JEParseFromScriptType(woort_value v)
             {
@@ -942,7 +942,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using color = (real, real, real, real);";
+                return "pub type color: pub (real, real, real, real);";
             }
             void JEParseFromScriptType(woort_value v)
             {
@@ -1226,7 +1226,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using quat = (real, real, real, real);";
+                return "pub type quat: pub (real, real, real, real);";
             }
             void JEParseFromScriptType(woort_value v)
             {

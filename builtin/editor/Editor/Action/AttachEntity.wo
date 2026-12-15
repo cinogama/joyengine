@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::towoo;
 import je::towoo::types;
 import je::towoo::components;
@@ -19,7 +19,7 @@ using je;
 namespace JEEditor::Editor::Action
 {
     // 挂接实体（建立父子关系）：把子实体挂到父实体之下。组件变更由原生
-    // internal::set_parent(force=true) 一次完成——为子补 LocalToParent 并
+    // impl::set_parent(force=true) 一次完成——为子补 LocalToParent 并
     // 写入父的 Anchor.uid、为父补 Anchor、移除子身上与 LocalToParent 互斥
     // 的 LocalToWorld（两个组件同时存在时变换系统不再更新该实体，见
     // jeecs_core_translation_system.hpp 的两个互斥查询）。
@@ -30,11 +30,11 @@ namespace JEEditor::Editor::Action
     // 撤销对称恢复：写回原父锚点 uid / 回根（移除 LocalToParent、按
     // 记录补回 LocalToWorld），同样按快照保持世界位置；本次挂接给父
     // 新挂的 Anchor 在没有其他实体引用时摘除。
-    using AttachEntity = struct{
+    pub type AttachEntity: struct{
         // 跨帧只持调试 EUID，落实（redo/undo）时反查实体
         //（entity 句柄不允许跨帧持有）
-        m_child_eid: entity::internal::euid_t,
-        m_parent_eid: entity::internal::euid_t,
+        m_child_eid: entity::impl::euid_t,
+        m_parent_eid: entity::impl::euid_t,
         // 实体名快照（describe 用，字符串不怕失效）
         m_child_name: string,
         m_parent_name: string,
@@ -59,22 +59,22 @@ namespace JEEditor::Editor::Action
             where require!(AttachEntity: IAction);
         {
             return or(option::none: option<AttachEntity>) <| try!{
-                try! child_eid = child->internal::get_entity_uid;
-                try! parent_eid = parent->internal::get_entity_uid;
+                try! child_eid = child->impl::get_entity_uid;
+                try! parent_eid = parent->impl::get_entity_uid;
 
                 // 实体同一性按调试 EUID 判定（entity 句柄是 GC 包装
                 // 单元，不同来源的句柄不可用 is_same 比较）
                 if (child_eid == parent_eid
-                    || child->internal::is_child_of(parent)
+                    || child->impl::is_child_of(parent)
                     || w->isAncestorOf(child_eid, parent))
                     return_value! option::none: option<AttachEntity>;
 
                 return_value! option::value(AttachEntity{
                     m_child_eid = child_eid,
                     m_parent_eid = parent_eid,
-                    m_child_name = child->internal::name,
-                    m_parent_name = parent->internal::name,
-                    m_old_parent_uid = child->internal::get_parent_anchor_uid,
+                    m_child_name = child->impl::name,
+                    m_parent_name = parent->impl::name,
+                    m_old_parent_uid = child->impl::get_parent_anchor_uid,
                     m_had_local_to_world =
                         child->towoo::get_component:<Transform::LocalToWorld>
                             ->is_value,
@@ -116,7 +116,7 @@ namespace JEEditor::Editor::Action
 
                 // set_parent 失败（组件补不上等）让 redo 返回 false，
                 // Practice 会推迟一帧重试
-                try! _ = child->internal::set_parent(parent, true)
+                try! _ = child->impl::set_parent(parent, true)
                     ? option::value(true)
                     | option::none: option<bool>;
 
@@ -150,15 +150,15 @@ namespace JEEditor::Editor::Action
                     match (self.m_old_parent_uid)
                     {
                         value(old_uid)?
-                            restored = child->internal::set_parent_with_uid(
+                            restored = child->impl::set_parent_with_uid(
                                 old_uid, false);
                         none?
                         {
                             do child->remove_component(
-                                Transform::LocalToParent::type::typeinfo);
+                                Transform::LocalToParent::meta::typeinfo);
                             if (self.m_had_local_to_world)
                                 do child->add_component(
-                                    Transform::LocalToWorld::type::typeinfo);
+                                    Transform::LocalToWorld::meta::typeinfo);
                             restored = true;
                         }
                     }
@@ -205,7 +205,7 @@ namespace JEEditor::Editor::Action
                             // 父实体已不在：无事可做
                             none?;
                             value(parent)?
-                                match (parent->internal::get_anchor_uid)
+                                match (parent->impl::get_anchor_uid)
                                 {
                                     // 仍在命令缓冲中未落实 → 推迟重试
                                     none?
@@ -224,7 +224,7 @@ namespace JEEditor::Editor::Action
                                             // parent_uid 仍指向该锚点，
                                             // 必须跳过
                                             let mut is_related_entity = false;
-                                            match (other->internal::get_entity_uid)
+                                            match (other->impl::get_entity_uid)
                                             {
                                                 none?;
                                                 value(other_eid)?
@@ -234,7 +234,7 @@ namespace JEEditor::Editor::Action
                                             }
                                             if (is_related_entity)
                                                 continue;
-                                            match (other->internal::get_parent_anchor_uid)
+                                            match (other->impl::get_parent_anchor_uid)
                                             {
                                                 none?;
                                                 value(other_parent_uid)?
@@ -246,7 +246,7 @@ namespace JEEditor::Editor::Action
                                         }
                                         if (!anchor_still_used)
                                             do parent->remove_component(
-                                                Transform::Anchor::type::typeinfo);
+                                                Transform::Anchor::meta::typeinfo);
                                     }
                                 }
                         }

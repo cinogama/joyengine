@@ -63,7 +63,7 @@ namespace JEEditor::Editor::Project
         return generateVFS();
     }
     
-    using ToWooCollection = struct{
+    pub type ToWooCollection: struct{
         m_component_collection: ToWooComponentCollection,
         m_system_collection: ToWooSystemCollection,
     }

@@ -178,7 +178,7 @@ GLFW 后端为每个物理手柄创建一个虚拟手柄实例（以设备名与
 
 ### Woolang 绑定
 
-`je/input.wo` 暴露枚举（`keycode` / `mousecode` / `gamepadcode` / `joystickcode`）与查询函数；`je/internal.wo` 另有 `input::internal::update_*` 系列供平台胶水层写状态。`gamepad` 是 gchandle，包装 C++ 的 `input::gamepad` 实例，GC 回收时随之析构（句柄类不持有手柄所有权，关闭手柄由创建方负责）。
+`je/input.wo` 暴露枚举（`keycode` / `mousecode` / `gamepadcode` / `joystickcode`）与查询函数；`je/impl.wo` 另有 `input::impl::update_*` 系列供平台胶水层写状态。`gamepad` 是 gchandle，包装 C++ 的 `input::gamepad` 实例，GC 回收时随之析构（句柄类不持有手柄所有权，关闭手柄由创建方负责）。
 
 ### 关键源码位置
 
@@ -191,4 +191,4 @@ GLFW 后端为每个物理手柄创建一个虚拟手柄实例（以设备名与
 | C++ 查询辅助、gamepad 类、边沿检测宏 | `include/jeecs/input.hpp` |
 | 键鼠事件接入（GLFW） | `src/jeecs_graphic_api_interface_glfw.hpp` |
 | 触摸/其它平台接入 | `webgl/main.cpp`、`android/app/src/main/cpp/main.cpp` |
-| Woolang 绑定 | `je/input.wo`、`je/internal.wo`、`src/jeecs_input_woolang_api.cpp` |
+| Woolang 绑定 | `je/input.wo`、`je/impl.wo`、`src/jeecs_input_woolang_api.cpp` |

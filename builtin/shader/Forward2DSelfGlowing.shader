@@ -12,14 +12,14 @@ ZWRITE  (ENABLE);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
         uv      : float2,
         normal  : float3,
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         vpos    : float3,
         vnorm   : float3,
@@ -27,7 +27,7 @@ WOSHADER_VERTEX_TO_FRAGMENT!
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         // 漫反射颜色，在光照处理中用于计算颜色
         albedo              : float4,
         // 自发光颜色，最终混合颜色公式中将叠加此颜色
@@ -41,7 +41,7 @@ WOSHADER_FRAGMENT_OUT!
         vspace_normalize    : float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     let vpos = JE_MV * vec4!(v.vertex, 1.);
     let vnorm = normalize(vec3x3!(JE_MV) * v.normal);
@@ -59,7 +59,7 @@ WOSHADER_UNIFORM!
 WOSHADER_UNIFORM!
     let SelfGlowing     = vec1!(1.);
     
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let albedo_color = JE_COLOR * tex2d(Albedo, vf.uv);
     return fout{

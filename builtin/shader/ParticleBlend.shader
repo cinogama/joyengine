@@ -19,7 +19,7 @@ BLEND   (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,    // 粒子中心（发射器局部坐标）
         color   : float4,    // 粒子颜色 RGBA（初始随机色 × 生命周期渐变）
         corner  : float2,    // 已自转、已缩放的角点偏移
@@ -28,18 +28,18 @@ WOSHADER_VERTEX_IN!
     };
 
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         uv      : float2,
         color   : float4,
     };
 
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
 
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     // JE_V 的行向量即世界空间摄像机 right/up（列主序存储，col(n)
     // 生成 HLSL 的 JE_V[n]，取第 n 行）
@@ -61,7 +61,7 @@ let NearestSampler  = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP)
 WOSHADER_UNIFORM!
     let Main        = texture2d::uniform(0, NearestSampler);
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     return fout{
         color = tex2d(Main, vf.uv) * vf.color,

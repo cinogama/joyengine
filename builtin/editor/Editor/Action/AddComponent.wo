@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import pkg::interface;
@@ -19,8 +19,8 @@ namespace JEEditor::Editor::Action
     // 为实体添加组件；undo 时移除该组件。
     // 只保存组件类型名，redo/undo 执行时再通过 typeinfo::load 加载，
     // 避免 typeinfo 句柄在类型热重载等情况下失效。
-    internal using AddComponent = struct{
-        m_eid: entity::internal::euid_t,
+    pub type AddComponent: internal struct{
+        m_eid: entity::impl::euid_t,
         m_component_type_name: string,
     }
     {
@@ -28,7 +28,7 @@ namespace JEEditor::Editor::Action
             where require!(AddComponent: IAction);
         {
             return try!{
-                try! eid = e->internal::get_entity_uid;
+                try! eid = e->impl::get_entity_uid;
                 return_value! AddComponent{
                     m_eid = eid,
                     m_component_type_name = ctype->name,
@@ -43,7 +43,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?
@@ -70,7 +70,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

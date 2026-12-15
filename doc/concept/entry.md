@@ -56,7 +56,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 
 using je;
 
@@ -76,7 +76,7 @@ func main()
     // 2. 创建宇宙并开启图形管线
     let u = universe::create();
     defer u->close();
-    je::internal::init_graphic_pipeline_for_editor(u);
+    je::impl::init_graphic_pipeline_for_editor(u);
 
     // 3. 创建世界：先装系统，再启用
     let w = world::create(u);
@@ -119,15 +119,15 @@ main();
 
 ### API 速览
 
-#### Woolang（`je`、`je::ecs`、`je::internal`）
+#### Woolang（`je`、`je::ecs`、`je::impl`）
 
 | 函数 | 说明 |
 | --- | --- |
 | `je::load_module(name, path)` / `je::unload_module(h)` | 装载 / 卸载原生模块，失败返回 `none` |
 | `je::towoo::update_component` / `update_api` / `update_system` | 注册 ToWoo 组件、刷新声明、注册 ToWoo 系统 |
 | `je::universe::create()` / `u->wait()` / `u->close()` | 创建宇宙 / 阻塞直到宇宙退出 / 关闭宇宙 |
-| `je::internal::init_graphic_pipeline_for_editor(u)` | 为宇宙开启图形管线 |
-| `je::internal::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸与标题 |
+| `je::impl::init_graphic_pipeline_for_editor(u)` | 为宇宙开启图形管线 |
+| `je::impl::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸与标题 |
 | `std::cmdlines()` | 读取命令行参数 |
 
 #### C++（`jeecs::game_engine_context`，头文件 `jeecs/engine.hpp`）

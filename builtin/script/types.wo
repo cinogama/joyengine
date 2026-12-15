@@ -16,7 +16,7 @@ using je;
 
 namespace bool
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: bool)=> string
         {
@@ -30,7 +30,7 @@ namespace bool
 }
 namespace uint8
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: uint8)=> string
         {
@@ -44,7 +44,7 @@ namespace uint8
 }
 namespace uint16
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: uint16)=> string
         {
@@ -58,7 +58,7 @@ namespace uint16
 }
 namespace uint32
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: uint32)=> string
         {
@@ -72,7 +72,7 @@ namespace uint32
 }
 namespace uint64
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: uint64)=> string
         {
@@ -86,7 +86,7 @@ namespace uint64
 }
 namespace int8
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: int8)=> string
         {
@@ -100,7 +100,7 @@ namespace int8
 }
 namespace int16
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: int16)=> string
         {
@@ -114,7 +114,7 @@ namespace int16
 }
 namespace int32
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: int32)=> string
         {
@@ -128,7 +128,7 @@ namespace int32
 }
 namespace int64
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: int64)=> string
         {
@@ -142,7 +142,7 @@ namespace int64
 }
 namespace float
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: float)=> string
         {
@@ -156,7 +156,7 @@ namespace float
 }
 namespace real
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: real)=> string
         {
@@ -170,7 +170,7 @@ namespace real
 }
 namespace ivec2
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: ivec2)=> string
         {
@@ -185,7 +185,7 @@ namespace ivec2
 }
 namespace vec2
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: vec2)=> string
         {
@@ -200,7 +200,7 @@ namespace vec2
 }
 namespace vec3
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: vec3)=> string
         {
@@ -215,7 +215,7 @@ namespace vec3
 }
 namespace vec4
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: vec4)=> string
         {
@@ -232,7 +232,7 @@ namespace vec4
 // 缺失通道按黑色 / 不透明处理。
 namespace color
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: color)=> string
         {
@@ -247,7 +247,7 @@ namespace color
 }
 namespace quat
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: quat)=> string
         {
@@ -264,7 +264,7 @@ namespace quat
 // 序列化为扁平数组 [x0,y0,x1,y1,...]，避开嵌套数组的 dynamic 语义。
 namespace Physics2D::vertex_list
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Physics2D::vertex_list)=> string
         {
@@ -290,7 +290,7 @@ namespace Physics2D::vertex_list
 // 序列化为扁平数组 [x0,y0,x1,y1,...]，与 vertex_list 同构。
 namespace Light2D::BlockShadow::block_mesh
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Light2D::BlockShadow::block_mesh)=> string
         {
@@ -318,7 +318,7 @@ namespace Light2D::BlockShadow::block_mesh
 // 数组的 dynamic 语义。
 namespace Light2D::Range::light_shape
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Light2D::Range::light_shape)=> string
         {
@@ -363,7 +363,7 @@ namespace Light2D::Range::light_shape
 // 序列化为字符串二元组 [path, action]，action 用空串表示 option::none。
 namespace Animation::Animator::animation_binding
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Animation::Animator::animation_binding)=> string
         {
@@ -391,7 +391,7 @@ namespace Animation::Animator::animation_binding
 // [count, t0, r0,g0,b0,a0, t1, ...]，避开嵌套数组的 dynamic 语义。
 namespace Particle::color_gradient
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Particle::color_gradient)=> string
         {
@@ -440,7 +440,7 @@ namespace Particle::color_gradient
 // (时间, 数值) 关键帧曲线。序列化为扁平数组 [count, t0, v0, t1, v1, ...]。
 namespace Particle::scalar_curve
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Particle::scalar_curve)=> string
         {
@@ -478,7 +478,7 @@ namespace Particle::scalar_curve
 // 序列化为整数值，与旧的 int 存档数据兼容
 namespace Particle::Emitter::shape_type
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Particle::Emitter::shape_type)=> string
         {
@@ -494,7 +494,7 @@ namespace Particle::Emitter::shape_type
 // 序列化为整数值，与旧的 int 存档数据兼容
 namespace Particle::Emitter::simulation_space_type
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Particle::Emitter::simulation_space_type)=> string
         {
@@ -510,7 +510,7 @@ namespace Particle::Emitter::simulation_space_type
 // 序列化为整数值；与 OpenAL 的距离模型取值一一对应
 namespace Audio::Listener::distance_model
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Audio::Listener::distance_model)=> string
         {
@@ -526,7 +526,7 @@ namespace Audio::Listener::distance_model
 // 序列化为整数值；与 je_audio_bus_t 的取值一一对应
 namespace Audio::Source::bus
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Audio::Source::bus)=> string
         {
@@ -542,7 +542,7 @@ namespace Audio::Source::bus
 // 序列化为整数值；与 je_audio_effect_eax_reverb_preset_t 的取值一一对应
 namespace Audio::ReverbZone::preset
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: Audio::ReverbZone::preset)=> string
         {
@@ -556,7 +556,7 @@ namespace Audio::ReverbZone::preset
 }
 namespace file_resource
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: file_resource)=> string
         {
@@ -573,7 +573,7 @@ namespace file_resource
 }
 namespace uuid
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: uuid)=> string
         {
@@ -587,7 +587,7 @@ namespace uuid
 }
 namespace string
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: string)=> string
         {
@@ -602,7 +602,7 @@ namespace string
 
 namespace UserInterface::Element::alignment
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: UserInterface::Element::alignment)=> string
         {
@@ -617,7 +617,7 @@ namespace UserInterface::Element::alignment
 
 namespace UserInterface::Element::ratio_unit
 {
-    using parser = void
+    pub type parser: void
     {
         pub extern func saving(val: UserInterface::Element::ratio_unit)=> string
         {

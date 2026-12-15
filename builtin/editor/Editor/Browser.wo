@@ -4,7 +4,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::components;
@@ -68,11 +68,11 @@ using JEEditor::Editor::Action;
 
 namespace JEEditor::Editor
 {
-    using FilePayload = struct{
+    pub type FilePayload: struct{
         m_path: fsys::path_t,
     }
     {
-        pub let type = "JE_EDITOR_BROWSER_FILE_PATH";
+        pub let payload_type = "JE_EDITOR_BROWSER_FILE_PATH";
         
         pub func create(p: fsys::path_t)=> FilePayload
             where require!(FilePayload : Drag::IDragPayload);
@@ -104,11 +104,11 @@ namespace JEEditor::Editor
     // “保存世界”拖拽载荷：携带发起保存的世界视口。
     // ImGui 拖拽载荷只能以字符串传递，dump 时序列化为视口窗口标题
     // （标题对唯一窗口而言是唯一的），restore 时再反查回视口实例。
-    using SavingRequestPayload = struct{
+    pub type SavingRequestPayload: struct{
         m_viewport: WorldEditorViewport,
     }
     {
-        pub let type = "JE_EDITOR_BROWSER_SAVING_REQUEST";
+        pub let payload_type = "JE_EDITOR_BROWSER_SAVING_REQUEST";
         
         pub func create(viewport: WorldEditorViewport)=> SavingRequestPayload
             where require!(SavingRequestPayload : Drag::IDragPayload);
@@ -146,21 +146,21 @@ namespace JEEditor::Editor
     // DragPayload 每帧会对列表里每个实体项调用 create，而 dump 只在
     // 真正成为拖拽源的项上被调用；restore 时 dump 视口标题反查回视口
     // 实例并取回暂存内容。
-    using EntitySavingRequestPayload = struct{
+    pub type EntitySavingRequestPayload: struct{
         m_viewport: WorldEditorViewport,
-        m_euid: entity::internal::euid_t,
+        m_euid: entity::impl::euid_t,
         m_entity_name: string,
     }
     {
         // ImGui 载荷类型名上限 32 字符（ImGuiPayload::DataType 为 char[33]）
-        pub let type = "JE_EDITOR_ENTITY_SAVING_REQUEST";
+        pub let payload_type = "JE_EDITOR_ENTITY_SAVING_REQUEST";
         
         let mut s_pending_dragging =
-            option::none: option<(entity::internal::euid_t, string)>;
+            option::none: option<(entity::impl::euid_t, string)>;
             
         pub func create(
             viewport: WorldEditorViewport,
-            euid: entity::internal::euid_t,
+            euid: entity::impl::euid_t,
             entity_name: string)=> EntitySavingRequestPayload
             where require!(EntitySavingRequestPayload : Drag::IDragPayload);
         {
@@ -193,7 +193,7 @@ namespace JEEditor::Editor
         }
         
         // 被拖拽实体的调试 EUID（字段私有，供实体列表等接收方读取）
-        pub func dragged_euid(self: EntitySavingRequestPayload)=> entity::internal::euid_t
+        pub func dragged_euid(self: EntitySavingRequestPayload)=> entity::impl::euid_t
         {
             return self.m_euid;
         }
@@ -210,7 +210,7 @@ namespace JEEditor::Editor
         }
     }
     
-    using Browser = struct{
+    pub type Browser: struct{
         m_close: mut bool,
         
         m_root: fsys::path_t,
@@ -2325,7 +2325,7 @@ namespace JEEditor::Editor
                 ok(_)?
                 {
                     // 文件创建成功：实体自此成为预设体
-                    match (e->internal::get_entity_uid)
+                    match (e->impl::get_entity_uid)
                     {
                         none?
                         {
@@ -2336,14 +2336,14 @@ namespace JEEditor::Editor
                         }
                         value(eid)?
                             wctx->doAction(ModifyPrefab::create(
-                                    eid, e->internal::get_prefab_path,
+                                    eid, e->impl::get_prefab_path,
                                     option::value(runtime_path)));
                     }
                     
                     dirty->set(true);
                     
                     // 闭包按创建时的值捕获文本，之后每帧由 Statebar 调用绘制
-                    let name = e->internal::name;
+                    let name = e->impl::name;
                     let path_str = dst->to_string();
                     Statebar::showState(3.) <| func(){
                         Text(F"预设体 \"{name}\" 已保存到 \"{path_str}\"");

@@ -28,7 +28,7 @@
 let u = universe::create();          // 创建宇宙，它的更新线程随即开始运行
 defer u->close();                    // 离开作用域时（wait 返回之后）销毁宇宙
 
-je::internal::init_graphic_pipeline_for_editor(u);   // 为该宇宙开启图形管线
+je::impl::init_graphic_pipeline_for_editor(u);   // 为该宇宙开启图形管线
 
 // ……创建世界、加载场景（见 world.md）……
 

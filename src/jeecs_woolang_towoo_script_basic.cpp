@@ -601,8 +601,8 @@ import je::typeinfo;
                     + script_parser_info->m_woolang_typedecl + "\n"
                     "namespace "
                     + script_parser_info->m_woolang_typename + "\n{\n"
-                    "    using type = void\n    {\n"
-                    "        public let typeinfo = je::typeinfo::load(\""
+                    "    pub type meta: void\n    {\n"
+                    "        pub let typeinfo = je::typeinfo::load(\""
                     + script_parser_info->m_woolang_typename + "\")->unwrap;\n"
                     "    }\n}\n\n";
             }
@@ -655,7 +655,7 @@ import je::towoo::types;
                 if (tnamespace)
                     component_decl += "namespace " + tnamespace.value() + "{\n";
 
-                component_decl += "using " + tname + " = struct{\n    public __addr: handle,\n";
+                component_decl += "pub type " + tname + ": struct{\n    pub __addr: handle,\n";
 
                 if (typeinfo->m_member_types != nullptr)
                 {
@@ -671,9 +671,9 @@ import je::towoo::types;
                                 : registed_member->m_woovalue_type_may_null;
 
                             component_decl +=
-                                string("    public ") + registed_member->m_member_name
+                                string("    pub ") + registed_member->m_member_name
                                 + ": je::towoo::member<" + real_type_name + ", "
-                                + parser->m_woolang_typename + "::type" + ">,\n";
+                                + parser->m_woolang_typename + "::meta" + ">,\n";
                         }
                         registed_member = registed_member->m_next_member;
                     }
@@ -681,9 +681,9 @@ import je::towoo::types;
                 component_decl += "}\n{\n";
 
                 component_decl += string(
-                    "    using type = void\n"
+                    "    pub type meta: void\n"
                     "    {\n"
-                    "        public let typeinfo = je::typeinfo::load(\"")
+                    "        pub let typeinfo = je::typeinfo::load(\"")
                     + typeinfo->m_typename + "\")->unwrap;\n"
                     "    }\n";
 

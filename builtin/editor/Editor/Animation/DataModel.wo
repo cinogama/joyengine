@@ -42,7 +42,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 数据值（与运行时 je_animation_value_t 对应；quat4 保存欧拉角）
     // ======================================================================
-    pub enum DataValueType
+    pub enum pub DataValueType
     {
         pub INT,
         pub FLOAT,
@@ -51,7 +51,7 @@ namespace JEEditor::Editor::Animation
         pub VEC4,
         pub QUAT4,
     }
-    pub union DataValue
+    pub union pub DataValue
     {
         INT(int),
         FLOAT(real),
@@ -268,7 +268,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 轨道 / 事件 / 动作
     // ======================================================================
-    pub enum InterpMode
+    pub enum pub InterpMode
     {
         pub CONSTANT,
         pub LINEAR,
@@ -301,7 +301,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub enum TangentMode
+    pub enum pub TangentMode
     {
         pub AUTO,
         pub LINEAR,
@@ -323,7 +323,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub enum LoopMode
+    pub enum pub LoopMode
     {
         pub NONE,
         pub REPEAT,
@@ -347,7 +347,7 @@ namespace JEEditor::Editor::Animation
 
     // 关键帧。切线只对 FREE 模式有意义；AUTO/LINEAR 在采样时即时计算
     //（与缓存生成器的烘焙规则一致，见 je::animation::curve）。
-    pub using Keyframe = struct{
+    pub type Keyframe: pub struct{
         internal m_time: mut real,
         internal m_value: mut DataValue,
         internal m_interp: mut InterpMode,
@@ -369,7 +369,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub union TrackTarget
+    pub union pub TrackTarget
     {
         Member((string, string)),  // (组件类型名, 成员名)
         Uniform(string),
@@ -386,7 +386,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub using Track = struct{
+    pub type Track: pub struct{
         internal m_target: TrackTarget,
         internal m_additive: mut bool,
         internal m_keys: vec<Keyframe>,
@@ -533,7 +533,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub using AnimationEvent = struct{
+    pub type AnimationEvent: pub struct{
         internal m_time: mut real,
         internal m_name: mut string,
     }
@@ -547,7 +547,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub using ActionData = struct{
+    pub type ActionData: pub struct{
         internal m_loop_mode: mut LoopMode,
         internal m_duration: mut real,   // <=0 表示取内容最大时间
         internal m_tracks: vec<Track>,
@@ -595,7 +595,7 @@ namespace JEEditor::Editor::Animation
             return DataValue::VEC2((0., 0.));
         else if (t == je::typeinfo::float3)
             return DataValue::VEC3((0., 0., 0.));
-        else if (t == je::typeinfo::float4 || t == color::type::typeinfo)
+        else if (t == je::typeinfo::float4 || t == color::meta::typeinfo)
             return DataValue::VEC4((0., 0., 0., 0.));
         else if (t == je::typeinfo::quat)
             return DataValue::QUAT4((0., 0., 0.));
@@ -608,12 +608,12 @@ namespace JEEditor::Editor::Animation
             || t == je::typeinfo::float2
             || t == je::typeinfo::float3
             || t == je::typeinfo::float4
-            || t == color::type::typeinfo
+            || t == color::meta::typeinfo
             || t == je::typeinfo::quat;
     }
     pub func type_is_color(t: je::typeinfo)=> bool
     {
-        return t == color::type::typeinfo;
+        return t == color::meta::typeinfo;
     }
 
     // 组件成员是否为 color 类型。动画文件只存 VEC4 数值，编辑器据此决定
@@ -638,7 +638,7 @@ namespace JEEditor::Editor::Animation
                 {
                     if (name == member_name)
                     {
-                        is_color = mtype == color::type::typeinfo;
+                        is_color = mtype == color::meta::typeinfo;
                         break;
                     }
                 }
@@ -857,7 +857,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // AnimationContext
     // ======================================================================
-    pub using AnimationContext = struct{
+    pub type AnimationContext: pub struct{
         internal m_actions: map<string, ActionData>,
         internal m_path: fsys::path_t,
         // 当前编辑的动作名（编辑期选择状态）

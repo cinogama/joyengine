@@ -7,9 +7,9 @@ namespace je
 {
     namespace audio
     {
-        using effect<EffectT> = gchandle
+        pub type effect<EffectT>: gchandle
         {
-            using reverb = struct{
+            pub type reverb: struct{
                 pub density: mut real,
                 pub diffusion: mut real,
                 pub gain: mut real,
@@ -24,7 +24,7 @@ namespace je
                 pub room_rolloff_factor: mut real,
                 pub decay_hf_limit: mut bool,
             };
-            using chorus = struct{
+            pub type chorus: struct{
                 pub waveform: mut waveform,
                 pub phase: mut int,
                 pub rate: mut real,
@@ -33,27 +33,27 @@ namespace je
                 pub delay: mut real,
             }
             {
-                pub enum waveform
+                pub enum pub waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
                 }
             }
-            using distortion = struct{
+            pub type distortion: struct{
                 pub edge: mut real,
                 pub gain: mut real,
                 pub lowpass_cutoff: mut real,
                 pub equalizer_center_freq: mut real,
                 pub equalizer_bandwidth: mut real,
             };
-            using echo = struct{
+            pub type echo: struct{
                 pub delay: mut real,
                 pub lr_delay: mut real,
                 pub damping: mut real,
                 pub feedback: mut real,
                 pub spread: mut real,
             };
-            using flanger = struct{
+            pub type flanger: struct{
                 pub waveform: mut waveform,
                 pub phase: mut int,
                 pub rate: mut real,
@@ -62,26 +62,26 @@ namespace je
                 pub delay: mut real,
             }
             {
-                pub enum waveform
+                pub enum pub waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
                 }
             }
-            using frequency_shifter = struct{
+            pub type frequency_shifter: struct{
                 pub frequency: mut real,
                 pub left_direction: mut direction,
                 pub right_direction: mut direction,
             }
             {
-                pub enum direction
+                pub enum pub direction
                 {
                     DOWN = 0,
                     UP = 1,
                     OFF = 2,
                 }
             }
-            using vocal_morpher = struct{
+            pub type vocal_morpher: struct{
                 pub phoneme_a: mut phoneme,
                 pub phoneme_a_coarse_tuning: mut int,
                 pub phoneme_b: mut phoneme,
@@ -90,7 +90,7 @@ namespace je
                 pub rate: mut real,
             }
             {
-                pub enum phoneme
+                pub enum pub phoneme
                 {
                     A = 0, E, I, O, U,
                     AA, AE, AH, AO,
@@ -98,40 +98,40 @@ namespace je
                     UH, UW,
                     B, D, F, G, J, K, L, M, N, P, R, S, T, V, Z,
                 }
-                pub enum waveform
+                pub enum pub waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
                     SAWTOOTH = 2,
                 }
             }
-            using pitch_shifter = struct{
+            pub type pitch_shifter: struct{
                 pub coarse_tune: mut int,
                 pub fine_tune: mut int,
             };
-            using ring_modulator = struct{
+            pub type ring_modulator: struct{
                 pub frequency: mut real,
                 pub highpass_cutoff: mut real,
                 pub waveform: mut waveform,
             }
             {
-                pub enum waveform
+                pub enum pub waveform
                 {
                     SINUSOID = 0,
                     SAWTOOTH = 1,
                     SQUARE = 2,
                 }
             }
-            using autowah = struct{
+            pub type autowah: struct{
                 pub attack_time: mut real,
                 pub release_time: mut real,
                 pub resonance: mut real,
                 pub peak_gain: mut real,
             };
-            using compressor = struct{
+            pub type compressor: struct{
                 enable: mut bool,
             };
-            using equalizer = struct{
+            pub type equalizer: struct{
                 pub low_gain: mut real,
                 pub low_cutoff: mut real,
                 pub mid1_gain: mut real,
@@ -143,7 +143,7 @@ namespace je
                 pub high_gain: mut real,
                 pub high_cutoff: mut real,
             };
-            using eaxreverb = struct{
+            pub type eaxreverb: struct{
                 pub density: mut real,
                 pub diffusion: mut real,
                 pub gain: mut real,
@@ -169,7 +169,7 @@ namespace je
                 pub decay_hf_limit: mut bool,
             };
             
-            enum effect_kind
+            pub enum effect_kind
             {
                 REVERB,
                 CHORUS,
@@ -234,9 +234,9 @@ namespace je
             }
         }
         
-        using effect_slot = gchandle
+        pub type effect_slot: gchandle
         {
-            using effect_slot_data_t = struct{
+            pub type effect_slot_data_t: struct{
                 pub gain: real,
             };
             
@@ -270,9 +270,9 @@ namespace je
             }
         }
         
-        using buffer = gchandle
+        pub type buffer: gchandle
         {
-            pub enum format
+            pub enum pub format
             {
                 MONO8,
                 MONO16,
@@ -285,14 +285,14 @@ namespace je
             // 缓存载荷区的压缩编码（m_size / m_data 始终是解码后的 PCM）：
             // PCM 无压缩（无损档）/ ADPCM 有损约 4:1（解码为 16 位整数）/
             // VORBIS 有损约 8-12:1（解码为 32 位浮点，质量可配置）
-            pub enum codec
+            pub enum pub codec
             {
                 PCM,
                 ADPCM,
                 VORBIS,
             }
 
-            using buffer_data_t = struct{
+            pub type buffer_data_t: struct{
                 pub size: int,
                 pub sample_rate: int,
                 pub sample_size: int,
@@ -317,17 +317,17 @@ namespace je
                 pub func info(self: buffer)=> buffer_data_t;
         }
 
-        using filter = gchandle
+        pub type filter: gchandle
         {
-            pub enum type
+            pub enum pub filter_type
             {
                 LOWPASS,
                 HIGHPASS,
                 BANDPASS,
             }
             
-            using filter_data_t = struct{
-                pub type: mut type,
+            pub type filter_data_t: struct{
+                pub type_: mut filter_type,
                 pub gain: mut real,
                 pub gain_lf: mut real,
                 pub gain_hf: mut real,
@@ -355,15 +355,15 @@ namespace je
             }
         }
         
-        using source = gchandle
+        pub type source: gchandle
         {
-            pub enum state
+            pub enum pub state
             {
                 STOPPED,
                 PLAYING,
                 PAUSED,
             }
-            using source_data_t = struct{
+            pub type source_data_t: struct{
                 pub loop: mut bool,
                 pub gain: mut real,
                 pub pitch: mut real,
@@ -444,7 +444,7 @@ namespace je
         }
         namespace listener
         {
-            pub enum distance_model
+            pub enum pub distance_model
             {
                 NONE = 0,
                 INVERSE,
@@ -455,7 +455,7 @@ namespace je
                 EXPONENT_CLAMPED,
             }
 
-            using listener_data_t = struct{
+            pub type listener_data_t: struct{
                 pub gain: mut real,
                 pub global_gain: mut real,
                 pub location: mut (real, real, real),
@@ -483,7 +483,7 @@ namespace je
         // ==================== 音量总线 ====================
         // 预设分组统一调音量；声源的最终增益为
         // 声源增益 × 总线增益 × 监听者增益。NONE 不经过总线（增益恒为 1.0）。
-        pub enum bus
+        pub enum pub bus
         {
             NONE = 0,
             BGM,
@@ -509,7 +509,7 @@ namespace je
         // ==================== 一次性播放 ====================
         // 适合脚步、金币、弹壳等事件音：不需要实体或声源句柄，播放结束
         // 后由引擎回收（同时最多 32 个，超出时回收最早的）。
-        using oneshot_desc_t = struct{
+        pub type oneshot_desc_t: struct{
             pub spatial: mut bool,
             pub location: mut(real, real, real),
             pub gain: mut real,

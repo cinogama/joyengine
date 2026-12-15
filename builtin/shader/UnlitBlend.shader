@@ -14,23 +14,23 @@ BLEND   (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
 CULL    (NONE);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
         uv      : float2,
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos     : float4,
         uv      : float2,
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     return v2f{
         pos = JE_MVP * vec4!(v.vertex, 1.),
@@ -42,7 +42,7 @@ let NearestSampler  = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP)
 WOSHADER_UNIFORM!
     let Main        = texture2d::uniform(0, NearestSampler);
     
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     return fout{
         color = alphatest(JE_COLOR * tex2d(Main, vf.uv)),

@@ -34,7 +34,7 @@ namespace JEEditor::Editor
 {
     // 一条总线在面板与配置文件中的信息。m_key 是单例 TOML 的键名，
     // 与枚举值的顺序解耦，方便手工查看 .temp/audio_bus_settings.toml。
-    using AudioBusRow = struct{
+    pub type AudioBusRow: struct{
         m_bus: je::audio::bus,
         m_key: string,
         m_name: string,
@@ -98,7 +98,7 @@ namespace JEEditor::Editor
         },
     ];
 
-    using AudioBusSettings = struct{
+    pub type AudioBusSettings: struct{
         // 各总线增益，下标与 s_audio_bus_rows 一一对应（NONE 不参与）
         m_gains: mut vec<real>,
     }
@@ -178,7 +178,7 @@ namespace JEEditor::Editor
         }
     }
 
-    using AudioBuses = struct{
+    pub type AudioBuses: struct{
         m_close: mut bool,
     }
     {

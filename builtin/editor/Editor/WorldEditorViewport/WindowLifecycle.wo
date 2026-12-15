@@ -9,7 +9,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::input;
 import je::typeinfo;
 
@@ -85,7 +85,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 {
     // 视口挂在世界实例上的全部实体选择器，随视口在 create 时于所属世界
     // 上创建（冻结/调试运行的恢复会重建世界并新建视口，见 FreezeWorlds）。
-    internal using WorldSelectors = struct{
+    pub type WorldSelectors: internal struct{
         m_debug_camera_selector: entity_selector,
         m_selectable_entity_selector: entity_selector,
         m_all_entity_selector: entity_selector,
@@ -104,81 +104,81 @@ namespace JEEditor::Editor::WorldEditorViewport
         {
             return WorldSelectors{
                 m_debug_camera_selector = w->create_selector([
-                        requirement::contains(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Camera::RendToFramebuffer::type::typeinfo),
-                        requirement::contains(Camera::Projection::type::typeinfo),
-                        requirement::contains(Transform::LocalPosition::type::typeinfo),
-                        requirement::contains(Transform::LocalRotation::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
+                        requirement::contains(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Camera::RendToFramebuffer::meta::typeinfo),
+                        requirement::contains(Camera::Projection::meta::typeinfo),
+                        requirement::contains(Transform::LocalPosition::meta::typeinfo),
+                        requirement::contains(Transform::LocalRotation::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
                     ]),
                     
                 m_selectable_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
                     ]),
                 m_all_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
                     ]),
                     
                 m_camera_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Camera::Projection::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Camera::Projection::meta::typeinfo),
                     ]),
                     
                 m_point_light2d_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Light2D::Point::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Light2D::Point::meta::typeinfo),
                     ]),
                 m_range_light2d_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Light2D::Range::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Light2D::Range::meta::typeinfo),
                     ]),
                 m_parallel_light2d_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Light2D::Parallel::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Light2D::Parallel::meta::typeinfo),
                     ]),
                     
                 // 锚点父实体（Translation+Anchor）：按子的 LocalToParent.
                 // parent_uid 反查父实体用（不加 except Invisible，与变换
                 // 系统的锚点解析范围一致）
                 m_anchor_parent_entity_selector = w->create_selector([
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Transform::Anchor::type::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Transform::Anchor::meta::typeinfo),
                     ]),
                     
                 // 2D 物理碰撞体实体（Translation+Rigidbody 且不带 Invisible）：
                 // 碰撞体线框 gizmo 与“编辑碰撞体”手柄以它为准
                 m_physics2d_body_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Physics2D::Rigidbody::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Physics2D::Rigidbody::meta::typeinfo),
                     ]),
 
                 // 粒子发射器实体（Translation+Particle::Emitter 且不带
                 // Invisible）：发射器图标 gizmo 与发射形状/方向/散布编辑
                 // 手柄以它为准（发射器仍是常规渲染实体，也参与射线拾取）
                 m_particle_emitter_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
-                        requirement::contains(Particle::Emitter::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
+                        requirement::contains(Particle::Emitter::meta::typeinfo),
                     ]),
 
                 // 音频实体（Translation + 任一 Audio 组件且不带 Invisible）：
                 // 音频图标 gizmo 与编辑手柄以它为准；图标命中保证纯音频
                 // 实体（没有渲染形状）也能在视口内点击选中
                 m_audio_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(Transform::Translation::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(Transform::Translation::meta::typeinfo),
                         requirement::anyof([
-                            Audio::Source::type::typeinfo,
-                            Audio::Listener::type::typeinfo,
-                            Audio::Occluder::type::typeinfo,
-                            Audio::ReverbZone::type::typeinfo,
-                            Audio::Portal::type::typeinfo,
+                            Audio::Source::meta::typeinfo,
+                            Audio::Listener::meta::typeinfo,
+                            Audio::Occluder::meta::typeinfo,
+                            Audio::ReverbZone::meta::typeinfo,
+                            Audio::Portal::meta::typeinfo,
                         ]),
                     ]),
 
@@ -186,8 +186,8 @@ namespace JEEditor::Editor::WorldEditorViewport
                 // UI 矩形 gizmo 与视口内 UI 空间点击拾取以它为准
                 //（UI 布局不读 Translation，故不要求 Translation）
                 m_ui_element_entity_selector = w->create_selector([
-                        requirement::except(Editor::Invisible::type::typeinfo),
-                        requirement::contains(UserInterface::Element::type::typeinfo),
+                        requirement::except(Editor::Invisible::meta::typeinfo),
+                        requirement::contains(UserInterface::Element::meta::typeinfo),
                     ]),
             };
         }
@@ -273,7 +273,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_gizmo_drag_handle = mut GIZMO_HANDLE_NONE,
             m_gizmo_dragging = mut false,
             
-            m_gizmo_drag_euid = mut (0h as entity::internal::euid_t),
+            m_gizmo_drag_euid = mut (0h as entity::impl::euid_t),
             m_gizmo_drag_origin = mut ((0., 0., 0.) as vec3),
             m_gizmo_drag_rotation = mut quat::ident,
             m_gizmo_drag_axis = mut ((1., 0., 0.) as vec3),
@@ -296,13 +296,13 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_gizmo_draw_size = mut 1.,
             m_gizmo_draw_center_size = mut 0.1,
             
-            m_icon_gizmo_rects = []mut: vec<mut (entity::internal::euid_t, vec2, real)>,
+            m_icon_gizmo_rects = []mut: vec<mut (entity::impl::euid_t, vec2, real)>,
             m_icon_gizmo_hover = mut option::none,
             
             m_collider_hover_handle = mut GIZMO_HANDLE_NONE,
             m_collider_dragging = mut false,
             m_collider_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_collider_drag_euid = mut (0h as entity::internal::euid_t),
+            m_collider_drag_euid = mut (0h as entity::impl::euid_t),
             m_collider_drag_kind = mut ColliderKind::BOX,
             m_collider_drag_center = mut ((0., 0., 0.) as vec3),
             m_collider_drag_normal = mut ((0., 0., 1.) as vec3),
@@ -315,7 +315,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_light_hover_handle = mut GIZMO_HANDLE_NONE,
             m_light_dragging = mut false,
             m_light_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_light_drag_euid = mut (0h as entity::internal::euid_t),
+            m_light_drag_euid = mut (0h as entity::impl::euid_t),
             m_light_drag_kind = mut LightShapeKind::RANGE,
             m_light_drag_center = mut ((0., 0., 0.) as vec3),
             m_light_drag_normal = mut ((0., 0., 1.) as vec3),
@@ -326,7 +326,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_particle_hover_handle = mut GIZMO_HANDLE_NONE,
             m_particle_dragging = mut false,
             m_particle_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_particle_drag_euid = mut (0h as entity::internal::euid_t),
+            m_particle_drag_euid = mut (0h as entity::impl::euid_t),
             m_particle_drag_kind = mut ParticleShapeKind::POINT,
             m_particle_drag_center = mut ((0., 0., 0.) as vec3),
             m_particle_drag_axis = mut ((1., 0., 0.) as vec3),
@@ -340,7 +340,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_audio_hover_handle = mut GIZMO_HANDLE_NONE,
             m_audio_dragging = mut false,
             m_audio_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_audio_drag_euid = mut (0h as entity::internal::euid_t),
+            m_audio_drag_euid = mut (0h as entity::impl::euid_t),
             m_audio_drag_component = mut "",
             m_audio_drag_member = mut "",
             m_audio_drag_old_value = mut "",
@@ -353,7 +353,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_ui_hover_handle = mut UI_HANDLE_NONE,
             m_ui_dragging = mut false,
             m_ui_drag_handle = mut UI_HANDLE_NONE,
-            m_ui_drag_euid = mut (0h as entity::internal::euid_t),
+            m_ui_drag_euid = mut (0h as entity::impl::euid_t),
             m_ui_drag_start_mouse = mut (0., 0.) as vec2,
             m_ui_drag_press_screen = mut (0., 0.) as vec2,
             m_ui_drag_active = mut false,

@@ -1,7 +1,7 @@
 import pkg::std;
 
 import je::gui;
-import je::internal;
+import je::impl;
 
 import builtin::editor::GUI::Icons;
 
@@ -15,7 +15,7 @@ namespace JEEditor::Editor
 {
     // Woolang Panic 提示窗口
     //
-    // 当引擎通过 je::internal::register_panic_hook 注册的回调被触发时，
+    // 当引擎通过 je::impl::register_panic_hook 注册的回调被触发时，
     // 调用 PanicBox::show 即可为这条 panic 启动一个裸 ImGui 协程，
     // 直接 Begin/End 绘制窗口展示 panic 原因、发生位置与调用栈。
     // 不走 IWindows 流程：panic 发生时窗口单例/协程调度等机制可能已
@@ -23,7 +23,7 @@ namespace JEEditor::Editor
     //
     // 回调签名 (string, int, string, int, string, string) 对应:
     //   src_file, lineno, functionname, rterrcode, reason, trace
-    using PanicBox = struct{
+    pub type PanicBox: struct{
         m_file: string,
         m_line: int,
         m_func: string,
@@ -131,7 +131,7 @@ namespace JEEditor::Editor
         
         pub func register()
         {
-            internal::register_panic_hook(
+            impl::register_panic_hook(
                 \file, line, funcname, errcode, reason, trace =
                     PanicBox::show(file, line, funcname, errcode, reason, trace););
         }

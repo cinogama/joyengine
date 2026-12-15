@@ -2,7 +2,7 @@
 // struct 尾部的语法糖块（= namespace JEEditor::Editor::WorldEditorViewport）
 // 在此保留，存放各部分文件共享的枚举、常量与静态量；其余方法按功能
 // 拆分在兄弟文件中，声明于同一命名空间下（命名空间跨文件开放合并）。
-// 字段/常量标 internal：private 仅限同文件，internal 允许同命名空间
+// 字段/常量标 internal：local 仅限同文件，internal 允许同命名空间
 //（含嵌套）的兄弟文件访问。
 
 import pkg::std;
@@ -12,7 +12,7 @@ import je::ecs;
 import je::graphic;
 import je::gui;
 import je::typeinfo;
-import je::internal;
+import je::impl;
 
 import je::towoo;
 import je::towoo::types;
@@ -36,7 +36,7 @@ using JEEditor::Editor::Action;
 
 namespace JEEditor::Editor
 {
-    internal using WorldEditorViewport = struct{
+    pub type WorldEditorViewport: internal struct{
         internal m_close: mut CloseRequest,
 
         internal m_world_instance: mut world,
@@ -67,7 +67,7 @@ namespace JEEditor::Editor
         internal m_fb_pending_size: mut ImVec2,
         internal m_fb_settle_counter: mut int,
         
-        internal m_selected_entity_id: mut option<entity::internal::euid_t>,
+        internal m_selected_entity_id: mut option<entity::impl::euid_t>,
         
         // 右键按下起点与“按下发生在视口内”标记：环视以起点为基准延迟到
         // 位移超过阈值后才激活；松开时用于区分“点击实体弹菜单”与“拖拽环视”。
@@ -148,7 +148,7 @@ namespace JEEditor::Editor
         internal m_gizmo_dragging: mut bool,
         
         // 拖拽开始时捕获的快照（世界空间）：
-        internal m_gizmo_drag_euid: mut entity::internal::euid_t,
+        internal m_gizmo_drag_euid: mut entity::impl::euid_t,
         internal m_gizmo_drag_origin: mut vec3,
         internal m_gizmo_drag_rotation: mut quat,
         internal m_gizmo_drag_axis: mut vec3,
@@ -175,8 +175,8 @@ namespace JEEditor::Editor
         
         // 实体图标 gizmo（摄像机/2D 光源）的屏幕命中矩形（EUID、屏幕中心、
         // 命中半径px）与当前悬停的实体，每帧由 updateIconGizmos 重建
-        internal m_icon_gizmo_rects: vec<mut (entity::internal::euid_t, vec2, real)>,
-        internal m_icon_gizmo_hover: mut option<entity::internal::euid_t>,
+        internal m_icon_gizmo_rects: vec<mut (entity::impl::euid_t, vec2, real)>,
+        internal m_icon_gizmo_hover: mut option<entity::impl::euid_t>,
         
         // ---- 碰撞体 gizmo（编辑手柄）状态 ----
         // 选中带碰撞体的实体即显示手柄、可直接拖拽（无需模式开关）
@@ -186,7 +186,7 @@ namespace JEEditor::Editor
         // 拖拽开始时捕获的快照：碰撞体平面（过 drag_center、法线为
         // 实体 Z 轴世界方向，拖拽期间冻结）与撤销记录所需的组件成员旧值；
         // 旋转偏移把手另捕获起始角（冻结平面内，弧度）与起始 degree 值
-        internal m_collider_drag_euid: mut entity::internal::euid_t,
+        internal m_collider_drag_euid: mut entity::impl::euid_t,
         internal m_collider_drag_kind: mut ColliderKind,
         internal m_collider_drag_center: mut vec3,
         internal m_collider_drag_normal: mut vec3,
@@ -204,7 +204,7 @@ namespace JEEditor::Editor
         internal m_light_drag_handle: mut int,
         // 拖拽开始时捕获的快照：形状所在平面（过 drag_center、法线为
         // 实体 Z 轴世界方向，拖拽期间冻结）与撤销记录所需的组件成员旧值
-        internal m_light_drag_euid: mut entity::internal::euid_t,
+        internal m_light_drag_euid: mut entity::impl::euid_t,
         internal m_light_drag_kind: mut LightShapeKind,
         internal m_light_drag_center: mut vec3,
         internal m_light_drag_normal: mut vec3,
@@ -221,7 +221,7 @@ namespace JEEditor::Editor
         // 拖拽开始时捕获的快照：发射器中心与轴手柄的世界轴（冻结）、
         // 平面手柄（圆半径/方向/散布）的拖拽平面（法线与过点，冻结）、
         // 散布环拖拽的基准箭头长（冻结）与撤销记录所需的组件成员旧值
-        internal m_particle_drag_euid: mut entity::internal::euid_t,
+        internal m_particle_drag_euid: mut entity::impl::euid_t,
         internal m_particle_drag_kind: mut ParticleShapeKind,
         internal m_particle_drag_center: mut vec3,
         internal m_particle_drag_axis: mut vec3,
@@ -239,7 +239,7 @@ namespace JEEditor::Editor
         internal m_audio_hover_handle: mut int,
         internal m_audio_dragging: mut bool,
         internal m_audio_drag_handle: mut int,
-        internal m_audio_drag_euid: mut entity::internal::euid_t,
+        internal m_audio_drag_euid: mut entity::impl::euid_t,
         internal m_audio_drag_component: mut string,
         internal m_audio_drag_member: mut string,
         internal m_audio_drag_old_value: mut string,
@@ -271,7 +271,7 @@ namespace JEEditor::Editor
         // 尺寸、单位一、祖先累计角与祖先未旋转帧的中心、Rotation 起始
         // 角与起始鼠标方位角）、拖拽是否已激活（ARMED → ACTIVE）与
         // 撤销记录所需的组件成员旧值序列
-        internal m_ui_drag_euid: mut entity::internal::euid_t,
+        internal m_ui_drag_euid: mut entity::impl::euid_t,
         internal m_ui_drag_start_mouse: mut vec2,
         internal m_ui_drag_press_screen: mut vec2,
         internal m_ui_drag_active: mut bool,
@@ -354,11 +354,11 @@ namespace JEEditor::Editor
         // 编辑器状态（摄像机位姿/编辑模式）经 m_pending_editor_state 在
         // 重建视口的首帧应用；编辑历史与选中态依赖快照带 eid（euid 延续），
         // 重建后直接迁移即依然有效。
-        internal using EditorContext = struct{
+        pub type EditorContext: pub struct{
             internal m_editor_state: Toml,
             internal m_saving_path: option<path_t>,
             internal m_action_history: Practice,
-            internal m_selected_entity_id: option<entity::internal::euid_t>,
+            internal m_selected_entity_id: option<entity::impl::euid_t>,
         };
 
         // 世界视口的“已保存世界上下文”：世界快照（带 eid，保实体调试 EUID
@@ -367,7 +367,7 @@ namespace JEEditor::Editor
         // SavedEditorWorldContext 单例的 m_frozen_saved / m_play_saved 槽位，
         // 互不覆盖——调试运行期间模块/ToWoo 依然会经冻结机制更新世界，
         // 两份快照不可共用同一组条目。
-        internal using WorldSavedContext = struct{
+        pub type WorldSavedContext: pub struct{
             internal m_world_data: Toml,
             // 有编辑器上下文 ⇔ 采集时该世界有对应的 WorldEditorViewport：
             // 恢复时除重建世界外，还按其中保存的状态重建视口窗口
@@ -395,7 +395,7 @@ namespace JEEditor::Editor
 
         // 编辑层枚举：ALL 同时显示全部手柄，其余为单层模式。跨文件使用，
         // 须为 pub。ALL 保持 0 值，兼容旧存档里的 AUTO(0)。
-        pub enum GizmoLayer
+        pub enum pub GizmoLayer
         {
             ALL,
             TRANSFORM,
@@ -555,7 +555,7 @@ namespace JEEditor::Editor
         // 由 UIGizmo.wo 的 uiResolveDisplay 经引擎布局阶段已复合的
         // WorldLayout 仿射系数像素化得到（父子层级与祖先旋转链已在
         // TranslationUpdatingSystem 展开，见 Element::get_display_layout）
-        internal using UIRectInfo = struct{
+        pub type UIRectInfo: pub struct{
             // 绘制四边形的中心（已含祖先旋转链与自身旋转的合成偏移）
             internal m_center: vec2,
             // 解析后有效尺寸（绝对 + 比例通道合成，显示像素）
@@ -599,14 +599,14 @@ namespace JEEditor::Editor
         
         // 枚举成员的可见性继承枚举声明且挂在枚举自身的类型命名空间下，
         // internal 无法被兄弟文件访问，跨文件使用的枚举须为 pub。
-        pub enum GizmoMode
+        pub enum pub GizmoMode
         {
             TRANSLATE,
             ROTATE,
             SCALE,
         }
         // 平移/旋转支持 Local/Global 两种参考系；缩放仅支持 Local
-        pub enum GizmoSpace
+        pub enum pub GizmoSpace
         {
             LOCAL,
             GLOBAL,
@@ -614,7 +614,7 @@ namespace JEEditor::Editor
         
         // 碰撞体种类（与 Physics2D::Collider 的四个互斥组件对应；
         // 枚举成员可见性继承声明，跨文件使用的枚举须为 pub）
-        pub enum ColliderKind
+        pub enum pub ColliderKind
         {
             BOX,
             CIRCLE,
@@ -625,7 +625,7 @@ namespace JEEditor::Editor
         // 可编辑形状的 2D 光源组件种类（Light2D::Range / Light2D::BlockShadow
         // 两个互斥的形状编辑目标；枚举成员可见性继承声明，跨文件使用的枚举
         // 须为 pub）
-        pub enum LightShapeKind
+        pub enum pub LightShapeKind
         {
             RANGE,
             BLOCK_SHADOW,
@@ -634,7 +634,7 @@ namespace JEEditor::Editor
         // 粒子发射器的发射形状种类（与 Particle::Emitter 的 shape 对应：
         // 0=点 1=球 2=圆(2D) 3=盒；枚举成员可见性继承声明，跨文件使用的
         // 枚举须为 pub）
-        pub enum ParticleShapeKind
+        pub enum pub ParticleShapeKind
         {
             POINT,
             SPHERE,
@@ -642,7 +642,7 @@ namespace JEEditor::Editor
             BOX,
         }
         
-        pub enum CloseRequest
+        pub enum pub CloseRequest
         {
             NORMALLY,
             CLOSE_AND_DESTROY_WORLD,    // 确认关闭后销毁 world（用户主动关闭）
@@ -750,7 +750,7 @@ namespace JEEditor::Editor
         // 选中实体是否为指定 EUID（图标绘制/命中缩放等无 selected 快照的
         // 循环使用）
         internal func euidIsSelected(
-            self: WorldEditorViewport, euid: entity::internal::euid_t)=> bool
+            self: WorldEditorViewport, euid: entity::impl::euid_t)=> bool
         {
             match (self.m_selected_entity_id)
             {

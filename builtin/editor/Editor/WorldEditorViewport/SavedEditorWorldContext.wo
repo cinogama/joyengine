@@ -22,7 +22,7 @@ using JEEditor::Singleton;
 
 namespace JEEditor::Editor::WorldEditorViewport
 {
-    using SavedEditorWorldContext = struct{
+    pub type SavedEditorWorldContext: struct{
         internal m_frozen_saved: mut option<array<WorldSavedContext>>,
         internal m_play_saved: mut option<array<WorldSavedContext>>,
     }

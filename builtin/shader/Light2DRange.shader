@@ -15,13 +15,13 @@ BLEND   (ADD, ONE, ONE);
 CULL    (BACK);
 
 WOSHADER_VERTEX_IN!
-    using vin = struct {
+    pub type vin: struct {
         vertex  : float3,
         strength: float,
     };
     
 WOSHADER_VERTEX_TO_FRAGMENT!
-    using v2f = struct {
+    pub type v2f: struct {
         pos         : float4,
         vpos        : float4,
         light_vpos  : float3,
@@ -29,11 +29,11 @@ WOSHADER_VERTEX_TO_FRAGMENT!
     };
     
 WOSHADER_FRAGMENT_OUT!
-    using fout = struct {
+    pub type fout: struct {
         color   : float4,
     };
     
-public func vert(v: vin)
+pub func vert(v: vin)
 {
     let vpos = JE_MV * vec4!(v.vertex, 1.);
     return v2f{
@@ -85,7 +85,7 @@ let VPosition       = JE_LIGHT2D_VSpacePosition;
 let VNormalize      = JE_LIGHT2D_VSpaceNormalize;
 let Shadow          = JE_LIGHT2D_Shadow;
 
-public func frag(vf: v2f)
+pub func frag(vf: v2f)
 {
     let uv = (vf.pos->xy / vf.pos->w + vec2!(1., 1.)) /2.;
     

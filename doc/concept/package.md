@@ -77,10 +77,10 @@ main();
 // guid.wo
 namespace guid
 {
-    public using GUID = string
+    pub type GUID: pub string
     {
         extern("libguid", "generate_guid")
-            public func gen()=> GUID;
+            pub func gen()=> GUID;
     }
 }
 ```

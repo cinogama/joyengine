@@ -4,7 +4,7 @@ import builtin::editor::Editor::WorldEditorViewport;
 
 namespace JEEditor::Editor::Action
 {
-    interface! IAction
+    pub interface! IAction
     {
         pub func redo(self, w: WorldEditorViewport)=> bool;
         pub func undo(self, w: WorldEditorViewport)=> bool;

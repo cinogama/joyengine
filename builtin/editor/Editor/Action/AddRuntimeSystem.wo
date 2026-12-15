@@ -20,7 +20,7 @@ namespace JEEditor::Editor::Action
     // 才加入世界；undo 时从列表移除。
     // 只保存系统类型名，redo/undo 执行时再通过 typeinfo::load 加载，
     // 避免 typeinfo 句柄在类型热重载等情况下失效。
-    internal using AddRuntimeSystem = struct{
+    pub type AddRuntimeSystem: pub struct{
         m_system_type_name: string,
     }
     {

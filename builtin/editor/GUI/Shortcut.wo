@@ -9,11 +9,11 @@ using je::gui;
 
 namespace JEEditor::GUI
 {
-    using Shortcut = struct{
+    pub type Shortcut: struct{
         m_shortcut_records: array<(array<ImGuiKey>, ()=> void, mutable<bool>)>,
     }
     {
-        using CreatingShortcuts = vec<(array<ImGuiKey>, ()=> void)>
+        pub type CreatingShortcuts: vec<(array<ImGuiKey>, ()=> void)>
         {
             pub func shortCut(
                 self: CreatingShortcuts, keys: array<ImGuiKey>, action: ()=> void)=> CreatingShortcuts

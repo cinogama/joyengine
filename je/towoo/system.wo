@@ -8,13 +8,13 @@ import je::towoo::components;
 
 namespace je::towoo::system
 {
-    pub enum job_type
+    pub enum pub job_type
     {
         PRE_UPDATE,
         UPDATE,
         LATE_UPDATE,
     };
-    pub enum require_type
+    pub enum pub require_type
     {
         CONTAINS,        // Must have spcify component
         MAYNOT,         // May have or not have
@@ -41,7 +41,7 @@ namespace je::towoo::system
         }
     }
     
-    using ToWooSystemFuncJob = struct
+    pub type ToWooSystemFuncJob: struct
     {
         m_function: dynamic,
         m_job_type: job_type,
@@ -64,7 +64,7 @@ namespace je::towoo::system
         }
         pub func contains<CompT>(self: ToWooSystemFuncJob, is_arg: bool)
         {
-            self.m_requirement->add((require_type::CONTAINS, self.m_require_group, typeof:<CompT>::type::typeinfo));
+            self.m_requirement->add((require_type::CONTAINS, self.m_require_group, typeof:<CompT>::meta::typeinfo));
             self.m_require_group += 1;
             if (is_arg)
                 self.m_argument_count += 1;
@@ -72,14 +72,14 @@ namespace je::towoo::system
         }
         pub func maynot<CompT>(self: ToWooSystemFuncJob)
         {
-            self.m_requirement->add((require_type::MAYNOT, self.m_require_group, typeof:<CompT>::type::typeinfo));
+            self.m_requirement->add((require_type::MAYNOT, self.m_require_group, typeof:<CompT>::meta::typeinfo));
             self.m_require_group += 1;
             self.m_argument_count += 1;
             return self;
         }
         pub func except<CompT>(self: ToWooSystemFuncJob)
         {
-            self.m_requirement->add((require_type::EXCEPT, self.m_require_group, typeof:<CompT>::type::typeinfo));
+            self.m_requirement->add((require_type::EXCEPT, self.m_require_group, typeof:<CompT>::meta::typeinfo));
             self.m_require_group += 1;
             return self;
         }
@@ -241,8 +241,8 @@ extern func _init_towoo_system(registering_system_type: je::typeinfo)
             lexer->error("Unexpected token, here should be ':'.");
             return "";
         }
-        let type = read_component_type();
-        if (type == "")
+        let type_name = read_component_type();
+        if (type_name == "")
         {
             lexer->error("Missing 'type' here.");
             return "";
@@ -251,7 +251,7 @@ extern func _init_towoo_system(registering_system_type: je::typeinfo)
         let maynot = lexer->peek == "?";
         if (maynot)
             do lexer->next;
-        arguments->add((name, type, maynot));
+        arguments->add((name, type_name, maynot));
     }
     
     // Read contains, except, anyof
@@ -308,31 +308,31 @@ extern func _init_towoo_system(registering_system_type: je::typeinfo)
     
     // OK Generate!
     let mut result = F"do je::towoo::system::register_job_function({job_func_name}\x29";
-    for (let (_, type, maynot) : arguments)
+    for (let (_, type_name, maynot) : arguments)
     {
         if (maynot)
-            result += F"->maynot:<{type}>(\x29";
+            result += F"->maynot:<{type_name}>(\x29";
         else
-            result += F"->contains:<{type}>(true\x29";
+            result += F"->contains:<{type_name}>(true\x29";
     }
-    for (let type : requirements.contains)
-        result += F"->contains:<{type}>(false\x29";
-    for (let type : requirements.except)
-        result += F"->except:<{type}>(\x29";
+    for (let type_name : requirements.contains)
+        result += F"->contains:<{type_name}>(false\x29";
+    for (let type_name : requirements.except)
+        result += F"->except:<{type_name}>(\x29";
     for (let req : requirements.anyof)
     {
         result += F"->anyof([";
         for (let t : req)
-            result += F"{t}::type::typeinfo,";
+            result += F"{t}::meta::typeinfo,";
         result += "]\x29";
     }
     result += F";\nfunc {job_func_name}(context: typeof(create(std::declval:<je::world>())), e: je::entity";
-    for (let (argname, type, maynot) : arguments)
+    for (let (argname, type_name, maynot) : arguments)
     {
         if (maynot)
-            result += F", {argname}: option<{type}>";
+            result += F", {argname}: option<{type_name}>";
         else
-            result += F", {argname}: {type}";
+            result += F", {argname}: {type_name}";
     }
     result += "){do e; do context;\n";
     return result;

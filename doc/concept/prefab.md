@@ -27,9 +27,9 @@
 
 ```woolang
 let prefab = w->add_prefab([
-    Transform::LocalPosition::type::typeinfo,
-    Transform::Translation::type::typeinfo,
-    Health::type::typeinfo,
+    Transform::LocalPosition::meta::typeinfo,
+    Transform::Translation::meta::typeinfo,
+    Health::meta::typeinfo,
 ])->unwrap;
 
 match (prefab->towoo::get_component:<Health>())

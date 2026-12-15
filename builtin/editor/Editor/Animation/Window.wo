@@ -69,7 +69,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    using AnimationEditor = struct{
+    pub type AnimationEditor: struct{
         m_close: mut bool,
         m_state: mut EditorState,
     }

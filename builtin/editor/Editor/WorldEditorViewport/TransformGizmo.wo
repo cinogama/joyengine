@@ -7,7 +7,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -299,7 +299,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginGizmoDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
-        selected_euid: entity::internal::euid_t,
+        selected_euid: entity::impl::euid_t,
         trans: Transform::Translation,
         lpos: option<Transform::LocalPosition>,
         lrot: option<Transform::LocalRotation>,

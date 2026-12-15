@@ -19,7 +19,7 @@
 
 ### 图元类型
 
-| 类型（Woolang `vertex::type`） | 含义 |
+| 类型（Woolang `vertex::vertex_type`） | 含义 |
 | --- | --- |
 | `LINESTRIP` | 折线：相邻索引两两相连 |
 | `TRIANGLES` | 三角形列表：每 3 个索引构成一个三角形 |
@@ -105,7 +105,7 @@ func setup_mesh(e: entity, univ: universe)
 {
     // 每个顶点 = 位置(3) + UV(2)
     let quad = vertex::create(
-        vertex::type::TRIANGLESTRIP,
+        vertex::vertex_type::TRIANGLESTRIP,
         [
             -0.5,  0.5, 0.,  0., 1.,
             -0.5, -0.5, 0.,  0., 0.,

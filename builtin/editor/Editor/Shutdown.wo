@@ -16,7 +16,7 @@ using JEEditor::GUI::Windows;
 
 namespace JEEditor::Editor
 {
-    using Shutdown = struct{
+    pub type Shutdown: struct{
         m_closing_universe: universe,
     }
     {
@@ -51,12 +51,12 @@ namespace JEEditor::Editor
                             /* 通知 Project 保存当前状态到 Tombs，准备入土 */
                             Project::dumpTombs();
                             
-                            for (let iw : internal::getAllWindows())
+                            for (let iw : impl::getAllWindows())
                             {
                                 if (is_same(iw, shutdownWindow))
                                     continue;
                                     
-                                do internal::tryGetWindowState(iw)
+                                do impl::tryGetWindowState(iw)
                                     ->> \state = state->requestToClose();
                                     ;
                             }
@@ -96,11 +96,11 @@ namespace JEEditor::Editor
             
             let mut alive_window_count = 0;
             
-            for (let iw : internal::getAllWindows())
+            for (let iw : impl::getAllWindows())
             {
                 alive_window_count += 1;
                 
-                let window_state = internal::tryGetWindowState(iw);
+                let window_state = impl::tryGetWindowState(iw);
                 match (window_state)
                 {
                     none?;

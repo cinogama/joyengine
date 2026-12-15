@@ -48,7 +48,7 @@ namespace JEEditor::Editor::EntityClipboard
     
     // 快速创建预设：菜单显示文本、创建时的实体名、组件类型名列表与
     // 创建后自动挂载的默认着色器路径（可选）
-    pub using EntityPreset = struct{
+    pub type EntityPreset: pub struct{
         pub menu_label: string,
         pub entity_name: string,
         pub components: array<string>,
@@ -57,7 +57,7 @@ namespace JEEditor::Editor::EntityClipboard
     
     // 预设分组：组标题按实体用途分类（基础实体/UI/动画与特效/光照/摄像机/
     // 物理/音频与房间），菜单里以 SeparatorText 呈现
-    pub using EntityPresetGroup = struct{
+    pub type EntityPresetGroup: pub struct{
         pub title: string,
         pub presets: array<EntityPreset>,
     };

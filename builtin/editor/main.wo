@@ -4,7 +4,7 @@ import je;
 import je::gui;
 import je::ecs;
 import je::graphic;
-import je::internal;
+import je::impl;
 
 import pkg::singleton;
 import pkg::interface;
@@ -30,7 +30,7 @@ import Singleton::Universe;
 
 using std;
 using je;
-using je::internal;
+using je::impl;
 using JEEditor;
 using JEEditor::Editor;
 
@@ -64,7 +64,7 @@ func main()
     }
     
     // 编辑器，直接初始化图形处理流程。
-    internal::init_graphic_pipeline_for_editor(u);
+    impl::init_graphic_pipeline_for_editor(u);
     
     // 注册 Woolang Panic 回调：当脚本运行时发生 panic 时，
     // 弹出 PanicBox 展示错误原因、位置与调用栈。

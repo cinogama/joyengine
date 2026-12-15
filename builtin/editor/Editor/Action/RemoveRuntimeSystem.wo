@@ -18,7 +18,7 @@ namespace JEEditor::Editor::Action
     // 从 WorldEditorViewport 的调试系统列表（m_runtime_systems）中移除系统。
     // 与 DestroyEntity 相同的范式：作为 AddRuntimeSystem 的反操作实现，
     // redo/undo 交换。
-    using RemoveRuntimeSystem = AddRuntimeSystem
+    pub type RemoveRuntimeSystem: AddRuntimeSystem
     {
         pub func create(systype: typeinfo)=> RemoveRuntimeSystem
             where require!(RemoveRuntimeSystem: IAction);

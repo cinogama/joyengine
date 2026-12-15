@@ -3,7 +3,7 @@ import pkg::try;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 import je::towoo::components;
 
@@ -31,11 +31,11 @@ namespace JEEditor::Saving::Entity
     {
         let toml = JEGaming::Saving::Entity::save(e);
 
-        toml->set("name", e->internal::name);
+        toml->set("name", e->impl::name);
 
         if (save_eid)
         {
-            match (e->internal::get_entity_uid)
+            match (e->impl::get_entity_uid)
             {
                 none?;
                 value(eid)?
@@ -57,7 +57,7 @@ namespace JEEditor::Saving::Entity
     {
         let toml = JEGaming::Saving::Entity::save_full(e);
 
-        toml->set("name", e->internal::name);
+        toml->set("name", e->impl::name);
 
         match (toml->get("components"))
         {
@@ -90,7 +90,7 @@ namespace JEEditor::Saving::Entity
         // 地比对：dst 与源文件相同（覆盖本体）时若仍写成变体，文件会
         // 指向自身，load 的递归展开将无限循环，此时退回完整数据更新
         // 预设体本体；误判为相同仅损失变体关系，代价可接受。
-        match (e->internal::get_prefab_path())
+        match (e->impl::get_prefab_path())
         {
             none?;
             value(prefab_path)?
@@ -134,7 +134,7 @@ namespace JEEditor::Saving::Entity
     // 体时返回 none，由调用方报错。
     pub func update_prefab(e: entity)=> option<Toml>
     {
-        let prefab_path = e->internal::get_prefab_path()->or("");
+        let prefab_path = e->impl::get_prefab_path()->or("");
         if (prefab_path->len == 0)
             return option::none;
 
@@ -225,7 +225,7 @@ namespace JEEditor::Saving::Entity
     // none。
     pub func update_prefab_data(e: entity)=> option<Toml>
     {
-        let prefab_path = e->internal::get_prefab_path()->or("");
+        let prefab_path = e->impl::get_prefab_path()->or("");
         if (prefab_path->len == 0)
         {
             logerr("更新数据到预设：实体未挂预设体");
@@ -327,7 +327,7 @@ namespace JEEditor::Saving::Entity
                         {
                             value(components_dat)?
                                 components_dat->set(
-                                    Editor::Prefab::type::typeinfo->name,
+                                    Editor::Prefab::meta::typeinfo->name,
                                     new_table());
                             none?
                                 logerr("还原实体：实体数据缺少 components 表");
@@ -355,13 +355,13 @@ namespace JEEditor::Saving::Entity
                 {
                     value(components_dat)?
                         components_dat->set(
-                            Editor::EntityId::type::typeinfo->name,
+                            Editor::EntityId::meta::typeinfo->name,
                             new_table());
                     none?
                     {
                         let components_dat = new_table();
                         components_dat->set(
-                            Editor::EntityId::type::typeinfo->name,
+                            Editor::EntityId::meta::typeinfo->name,
                             new_table());
                         restore_dat->set("components", components_dat);
                     }
@@ -377,18 +377,18 @@ namespace JEEditor::Saving::Entity
         {
             none?;
             value(eid)?
-                e->internal::unsafe::set_entity_uid(
-                    eid as handle as entity::internal::euid_t);
+                e->impl::unsafe::set_entity_uid(
+                    eid as handle as entity::impl::euid_t);
         }
 
         if (prefab_path->is_value)
-            e->internal::set_prefab_path(prefab_path->unwrap);
+            e->impl::set_prefab_path(prefab_path->unwrap);
 
         match (edat->get("name")=>> \v = v->as_string;)
         {
             none?;
             value(name)?
-                e->internal::set_name(name);
+                e->impl::set_name(name);
         }
 
         return_value! e;

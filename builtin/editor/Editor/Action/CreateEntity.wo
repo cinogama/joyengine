@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::types;
@@ -23,17 +23,17 @@ using JEEditor::Saving;
 
 namespace JEEditor::Editor::Action
 {
-    using FullEntityContent = struct{
+    pub type FullEntityContent: struct{
         m_eid: mut option<EuidT>,
         m_entity_content: Toml,
     }
     {
-        alias EuidT = entity::internal::euid_t;
+        alias EuidT: entity::impl::euid_t;
         
         // 从活的实体做全量快照（销毁实体等需要完整还原内容的场合）
         func try_create(e: entity)
         {
-            try! eid = e->internal::get_entity_uid;
+            try! eid = e->impl::get_entity_uid;
             return_value! FullEntityContent{
                 m_eid = mut option::value(eid),
                 m_entity_content = Entity::save(e, false),
@@ -52,7 +52,7 @@ namespace JEEditor::Editor::Action
             // 组件 get 不到，而 get_entity_uid 依赖 get component；放进起始
             // 集合后，原生侧构造该组件时即分配有效的调试 EUID
             components_dat->set(
-                Editor::EntityId::type::typeinfo->name, new_table());
+                Editor::EntityId::meta::typeinfo->name, new_table());
                 
             let entity_dat = new_table();
             entity_dat->set("components", components_dat);
@@ -76,7 +76,7 @@ namespace JEEditor::Editor::Action
             {
                 value(components_dat)?
                     components_dat->set(
-                        Editor::EntityId::type::typeinfo->name,
+                        Editor::EntityId::meta::typeinfo->name,
                         new_table());
                 none?
                 {
@@ -87,7 +87,7 @@ namespace JEEditor::Editor::Action
                     // 的调试 EUID
                     let components_dat = new_table();
                     components_dat->set(
-                        Editor::EntityId::type::typeinfo->name,
+                        Editor::EntityId::meta::typeinfo->name,
                         new_table());
                     content->set("components", components_dat);
                 }
@@ -106,7 +106,7 @@ namespace JEEditor::Editor::Action
         }
     }
     
-    internal using CreateEntity = struct{
+    pub type CreateEntity: pub struct{
         m_content: FullEntityContent,
         // 生成点（世界坐标）：落实（redo）时写入新实体
         // Transform::LocalPosition 的 pos；none = 不干预位置
@@ -196,7 +196,7 @@ namespace JEEditor::Editor::Action
                 // 与后续重做复用
                 none?
                 {
-                    match (e->internal::get_entity_uid)
+                    match (e->impl::get_entity_uid)
                     {
                         none?
                         {
@@ -214,7 +214,7 @@ namespace JEEditor::Editor::Action
                 }
                 // 撤销后的重做：以记录的 EUID 还原，保持实体标识稳定
                 value(eid)?
-                    e->internal::unsafe::set_entity_uid(eid);
+                    e->impl::unsafe::set_entity_uid(eid);
             }
             
             // 生成点（世界坐标）：换算为局部坐标后写入新实体的
@@ -258,7 +258,7 @@ namespace JEEditor::Editor::Action
                 {
                     for (let e : w->getEntitySelector())
                     {
-                        match (e->internal::get_entity_uid)
+                        match (e->impl::get_entity_uid)
                         {
                             none?;
                             value(eid)?

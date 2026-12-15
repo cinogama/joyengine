@@ -289,7 +289,7 @@ WOORT_API woort_api wojeapi_font_load_char(void)
             static_cast<woort_Char>(woort_int(2)));
 
     /*
-    public using character = struct{
+    pub type character: struct{
             m_character: char,
             m_width: int,
             m_height: int,
@@ -1534,7 +1534,7 @@ WOORT_API woort_api jeecs_shader_wrap_result_pack(void)
                 uniform_variables: array<(string, woshader::Type, woshader::ShaderValueImm)>,
                 uniform_blocks: array<(string, int)>,
                 config: ShaderConfig)=> gchandle;
-    using ShaderConfig = struct{
+    type ShaderConfig: struct{
         shared    : mut bool,
         ztest     : mut ZConfig,
         zwrite    : mut GConfig,

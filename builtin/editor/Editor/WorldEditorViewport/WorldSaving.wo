@@ -8,7 +8,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::internal;
+import je::impl;
 import je::typeinfo;
 
 import je::towoo;
@@ -61,7 +61,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 以类型名比较，避免类型热重载后 typeinfo 句柄不一致。
     pub func hasWorldSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
-        for (let added : self.m_world_instance->internal::get_all_systems)
+        for (let added : self.m_world_instance->impl::get_all_systems)
         {
             if (added->name == systype->name)
                 return true;

@@ -1485,7 +1485,7 @@ namespace jeecs
             }
             static const char* JEScriptTypeDeclare()
             {
-                return "public using file_resource = struct{public path: option<string>};";
+                return "pub type file_resource: pub struct{pub path: option<string>};";
             }
             void JEParseFromScriptType(woort_value v)
             {

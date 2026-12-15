@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::internal;
+import je::impl;
 
 import pkg::interface;
 
@@ -19,15 +19,15 @@ namespace JEEditor::Editor::Action
     // 修改实体某个纹理通道绑定的纹理（绑定/替换/解绑）。
     // 以旧/新纹理快照保存；纹理句柄由引擎资源系统持有，
     // 被 Action 引用期间不会失效，撤销时可直接恢复绑定。
-    internal using ModifyEntityTexture = struct{
-        m_eid: entity::internal::euid_t,
+    pub type ModifyEntityTexture: internal struct{
+        m_eid: entity::impl::euid_t,
         m_pass: int,
         m_old_texture: option<texture2d>,
         m_new_texture: option<texture2d>,
     }
     {
         pub func create(
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             pass: int,
             old_texture: option<texture2d>,
             new_texture: option<texture2d>)=> ModifyEntityTexture
@@ -43,13 +43,13 @@ namespace JEEditor::Editor::Action
 
         func applyTexture(
             w: WorldEditorViewport,
-            eid: entity::internal::euid_t,
+            eid: entity::impl::euid_t,
             pass: int,
             tex: option<texture2d>)=> bool
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->internal::get_entity_uid)
+                match (e->impl::get_entity_uid)
                 {
                     none?;
                     value(ueid)?
