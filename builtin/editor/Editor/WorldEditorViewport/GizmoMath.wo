@@ -20,7 +20,7 @@ using je;
 
 namespace JEEditor::Editor::WorldEditorViewport
 {
-    protected func gizmoUnitAxis(axis: int)=> vec3
+    internal func gizmoUnitAxis(axis: int)=> vec3
     {
         if (axis == GIZMO_HANDLE_Y)
             return (0., 1., 0.) as vec3;
@@ -33,7 +33,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 该轴上的手柄投影成一点、拖拽的轴线最近点参数亦无解（轴线与鼠标
     // 射线平行），绘制与悬停检测应一并跳过，避免在屏幕中心互相遮挡。
     // world_axis 须为单位向量
-    protected func gizmoAxisHiddenIn2D(world_axis: vec3)=> bool
+    internal func gizmoAxisHiddenIn2D(world_axis: vec3)=> bool
     {
         return mathf::abs(world_axis[2]) > 0.99;
     }
@@ -41,12 +41,12 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 2D（正交）模式下旋转环是否侧视成线段（环轴垂直视线，6 度内）：
     // 环投影为过环心的一条线段，与场景内其他 gizmo 互相穿插且难以分辨，
     // 绘制与悬停检测应一并跳过。ring_normal 须为单位向量
-    protected func gizmoRingEdgeOnIn2D(ring_normal: vec3)=> bool
+    internal func gizmoRingEdgeOnIn2D(ring_normal: vec3)=> bool
     {
         return mathf::abs(ring_normal[2]) < 0.1;
     }
 
-    protected func gizmoMat4MulPoint(m: mat4, p: vec3)=> vec3
+    internal func gizmoMat4MulPoint(m: mat4, p: vec3)=> vec3
     {
         let h = m * ((p[0], p[1], p[2], 1.) as vec4);
         if (h[3] == 0.)
@@ -55,7 +55,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 世界坐标 -> 视口像素坐标（rect 为显示区域）
-    protected func gizmoWorldToScreen(
+    internal func gizmoWorldToScreen(
         view_proj: mat4, p: vec3, rect_min: vec2, rect_size: vec2)=> vec2
     {
         let ndc = gizmoMat4MulPoint(view_proj, p);
@@ -66,7 +66,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 射线与平面求交（平面过 plane_point、法线 normal）
-    protected func gizmoRayPlaneHit(
+    internal func gizmoRayPlaneHit(
         ray_origin: vec3, ray_dir: vec3, normal: vec3, plane_point: vec3)=> option<vec3>
     {
         let denom = ray_dir->dot(normal);
@@ -79,7 +79,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 过 o、方向 d 的轴线与鼠标射线最近点处的轴线参数（d 需为单位向量）
-    protected func gizmoClosestAxisParam(
+    internal func gizmoClosestAxisParam(
         o: vec3, d: vec3, ray_origin: vec3, ray_dir: vec3)=> option<real>
     {
         let w0 = o - ray_origin;
@@ -92,7 +92,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return option::value((b * e - dd) / denom);
     }
 
-    protected func gizmoScreenDistToSegment(p: vec2, a: vec2, b: vec2)=> real
+    internal func gizmoScreenDistToSegment(p: vec2, a: vec2, b: vec2)=> real
     {
         let ab = b - a;
         let len2 = ab->dot(ab);
@@ -103,7 +103,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 与法线 n 正交的正交基（用于旋转平面内的角度计算）
-    protected func gizmoPlaneBasis(n: vec3)=> (vec3, vec3)
+    internal func gizmoPlaneBasis(n: vec3)=> (vec3, vec3)
     {
         let t = (mathf::abs(n[1]) < 0.9)
             ? ((0., 1., 0.) as vec3)
@@ -116,7 +116,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 摄像机实体 gizmo：用该摄像机自身的逆投影矩阵把 NDC 角点反变换到
     // 世界空间（近/远平面分别对应 z=0/z=1；眼空间 +x/+y/+z 即该摄像机
     // 的右/上/前方向，与 ray::from 的重建方式一致）
-    protected func gizmoCameraUnprojectPoint(
+    internal func gizmoCameraUnprojectPoint(
         inv_proj: mat4,
         cam_pos: vec3,
         cam_rot: quat,
@@ -135,7 +135,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 超出 zfar 的部分交由 GizmoSolid 顶点着色器钳制 z 绘制。把线段
     // 裁进屏幕边界之内，是为了避免两端都远超视口的线段被 GPU 按保护带
     //（guardband）整段剔除——那会让穿越屏幕的视锥体棱线整条消失。
-    protected func gizmoClipEyeSegmentToScreen(
+    internal func gizmoClipEyeSegmentToScreen(
         a: vec3, b: vec3,
         znear: real, sx: real, sy: real, is_persp: bool)=> option<(vec3, vec3)>
     {
@@ -190,7 +190,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 把单位 X 轴线段旋转到 dir 方向的四元数（用于绘制视锥体棱）：
     // dir 与 -X 反向平行时叉积退化，需特殊处理
-    protected func gizmoEdgeRotation(dir: vec3)=> quat
+    internal func gizmoEdgeRotation(dir: vec3)=> quat
     {
         let d = dir->unit;
         if (d[0] < -0.99999)
@@ -211,7 +211,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     //（摄像机右/上张成的平面）换算而来，使图样箭头始终指向光源的
     // 实际照射方向；方向正对/背对摄像机时投影退化，atan2(0, 0) = 0，
     // 退回默认朝下。
-    protected func gizmoDirectionalIconSpin(
+    internal func gizmoDirectionalIconSpin(
         entity_rot: quat,
         billboard_rot: quat)=> quat
     {
@@ -227,7 +227,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 估算“每像素对应的世界单位数”，让游标保持近似恒定的屏幕尺寸
-    protected func gizmoWorldPerPixel(
+    internal func gizmoWorldPerPixel(
         camera_entity: entity,
         camera_trans: Transform::Translation,
         view_proj: mat4,

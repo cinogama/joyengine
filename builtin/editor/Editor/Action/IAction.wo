@@ -6,8 +6,8 @@ namespace JEEditor::Editor::Action
 {
     interface! IAction
     {
-        public func redo(self, w: WorldEditorViewport)=> bool;
-        public func undo(self, w: WorldEditorViewport)=> bool;
-        public func describe(self)=> string;
+        pub func redo(self, w: WorldEditorViewport)=> bool;
+        pub func undo(self, w: WorldEditorViewport)=> bool;
+        pub func describe(self)=> string;
     }
 }

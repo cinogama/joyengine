@@ -78,7 +78,7 @@ namespace JEEditor::Editor::MainMenu
                 });
     }
 
-    public func registerMainMenu()
+    pub func registerMainMenu()
     {
         let engineMainMenu = Menu::create("")
             -> subMenu("JoyEngine")

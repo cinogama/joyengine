@@ -65,15 +65,15 @@ namespace JEEditor::Editor
         
         let mut s_repl_singleton = option::none: option<ReplConsole>;
         
-        public func isReplConsoleExist()
+        pub func isReplConsoleExist()
         {
             return s_repl_singleton->is_value;
         }
-        public func showReplConsole()
+        pub func showReplConsole()
         {
             do show(create());
         }
-        public func closeReplConsole()
+        pub func closeReplConsole()
         {
             match (s_repl_singleton)
             {
@@ -93,7 +93,7 @@ namespace JEEditor::Editor
                 "alias", "as", "break", "continue", "defer", "do", "else", "enum",
                 "export", "extern", "false", "for", "func", "if", "immut", "import",
                 "is", "let", "match", "mut", "namespace", "nil", "operator",
-                "private", "protected", "public", "return", "static", "struct",
+                "local", "internal", "pub", "return", "static", "struct",
                 "true", "typeid", "typeof", "union", "using", "where", "while"
                 ];
             for (let kw : keywords)
@@ -115,7 +115,7 @@ namespace JEEditor::Editor
             return ctx;
         }
         
-        public func create()=> ReplConsole
+        pub func create()=> ReplConsole
             where require!(ReplConsole: IWindows);
         {
             return ReplConsole{
@@ -136,15 +136,15 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func getTitle(_: ReplConsole)=> string
+        pub func getTitle(_: ReplConsole)=> string
         {
             return "Woolang REPL";
         }
-        public func getSizeConstraints(_: ReplConsole)=> SizeConstraints
+        pub func getSizeConstraints(_: ReplConsole)=> SizeConstraints
         {
             return SizeConstraints::Limited(((420., 200.), (4096., 4096.)));
         }
-        public func getShortcut(self: ReplConsole)=> option<JEEditor::GUI::Shortcut>
+        pub func getShortcut(self: ReplConsole)=> option<JEEditor::GUI::Shortcut>
         {
             return option::value <|
                 JEEditor::GUI::Shortcut::begin()
@@ -154,12 +154,12 @@ namespace JEEditor::Editor
                     -> finish
                     ;
         }
-        public func onCreate(self: ReplConsole)=> void
+        pub func onCreate(self: ReplConsole)=> void
         {
             s_repl_singleton = option::value(self);
             self->appendLine(KIND_INFO, "Woolang REPL 已就绪。输入 Woolang 代码并按 Ctrl+Enter 执行。");
         }
-        public func onClose(self: ReplConsole)=> void
+        pub func onClose(self: ReplConsole)=> void
         {
             s_repl_singleton = option::none;
             do self.m_repl->close();
@@ -339,7 +339,7 @@ namespace JEEditor::Editor
             CodeEditorSize(self.m_editor, "##ReplEditor", (avail.0, editorHeight()), true);
         }
         
-        public func run(self: ReplConsole)=> bool
+        pub func run(self: ReplConsole)=> bool
         {
             if (Button("清除"))
                 self->clearScreen();

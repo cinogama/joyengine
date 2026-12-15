@@ -9,68 +9,68 @@ namespace je::cache
     // 文档内容；失败时返回 false。半成品缓存文件不会被删除——文件头的
     // 主版本号保持无效占位值，使其永远通不过 je_cache_file_load 的校验，
     // 下次生成时会直接覆盖重写。
-    public using binary_writer = handle
+    pub using binary_writer = handle
     {
         extern("libjoyecs", "wojeapi_cache_binary_append_document")
-            public func append_document(self: binary_writer)=> bool;
+            pub func append_document(self: binary_writer)=> bool;
 
         extern("libjoyecs", "wojeapi_cache_binary_append_list")
-            public func append_list(self: binary_writer)=> bool;
+            pub func append_list(self: binary_writer)=> bool;
 
         extern("libjoyecs", "wojeapi_cache_binary_append_end")
-            public func append_end(self: binary_writer)=> bool;
+            pub func append_end(self: binary_writer)=> bool;
 
         extern("libjoyecs", "wojeapi_cache_binary_append_string")
-            public func append_string(self: binary_writer, value: string)=> bool;
+            pub func append_string(self: binary_writer, value: string)=> bool;
 
         extern("libjoyecs", "wojeapi_cache_binary_append_bool")
-            public func append_bool(self: binary_writer, value: bool)=> bool;
+            pub func append_bool(self: binary_writer, value: bool)=> bool;
 
         extern("libjoyecs", "wojeapi_cache_binary_append_int32")
-            public func append_int32(self: binary_writer, value: int)=> bool;
+            pub func append_int32(self: binary_writer, value: int)=> bool;
 
         // 整段 int32 数组按 BUFFER 写入（瓦片网格/格 id 等大批量数据）。
         // 读取侧用 je_cache_binary_buffer_read 一次性取出，避免逐元素
         // LIST 读取的重复扫描。
         extern("libjoyecs", "wojeapi_cache_binary_append_int32_buffer")
-            public func append_int32_buffer(self: binary_writer,
+            pub func append_int32_buffer(self: binary_writer,
                 values: array<int>)=> bool;
 
         extern("libjoyecs", "wojeapi_cache_binary_append_float32")
-            public func append_float32(self: binary_writer, value: real)=> bool;
+            pub func append_float32(self: binary_writer, value: real)=> bool;
 
         // 任意字节缓冲按 BUFFER 写入（图片像素等大批量数据）。读取侧用
         // je_cache_binary_buffer_read 一次性取出，避免逐元素 LIST 读取的
         // 重复扫描。
         extern("libjoyecs", "wojeapi_cache_binary_append_buffer")
-            public func append_buffer(self: binary_writer, buf: buffer)=> bool;
+            pub func append_buffer(self: binary_writer, buf: buffer)=> bool;
 
         // 裸字节直写（C 侧 je_cache_file_write 直通），不经 je_cache_binary_*
         // 的文档标记；用于文档之外的裸数据区（如音频 PCM 及其 uint64 长度
         // 前缀），只能写在 append_document 之前。
         extern("libjoyecs", "wojeapi_cache_file_write")
-            public func write(self: binary_writer, buf: buffer)=> bool;
+            pub func write(self: binary_writer, buf: buffer)=> bool;
     }
 
     // 确保 path 指向的 .je4animation TOML 已有可用的 .je4cache；缺失或
     // 失效时调用 builtin/script/internal/cache/animation.wo 生成。
     // 引擎加载动画时会自动走同一流程，这里提供给导出流程预生成缓存。
     extern("libjoyecs", "wojeapi_animation_cache_ensure")
-        public func generate_animation_cache(path: string)=> bool;
+        pub func generate_animation_cache(path: string)=> bool;
 
     // 同上，对应 .je4tileset / .je4tilemap 与 internal/cache 下的生成器。
     extern("libjoyecs", "wojeapi_tileset_cache_ensure")
-        public func generate_tileset_cache(path: string)=> bool;
+        pub func generate_tileset_cache(path: string)=> bool;
 
     extern("libjoyecs", "wojeapi_tilemap_cache_ensure")
-        public func generate_map_cache(path: string)=> bool;
+        pub func generate_map_cache(path: string)=> bool;
 
     // 确保 path 指向的图片已有可用的纹理缓存 <path>.je4cache（颜色空间 +
     // 解码后的像素）；缓存按图片与可选的 <path>.je4texture 属性源文件
     // 校验，缺失或失效时调用 builtin/script/internal/cache/texture.wo 生成。
     // 引擎加载纹理时走同一流程，这里提供给导出流程预生成缓存。
     extern("libjoyecs", "wojeapi_image_texture_cache_ensure")
-        public func generate_texture_cache(path: string)=> bool;
+        pub func generate_texture_cache(path: string)=> bool;
 
     // 确保 path 指向的音频已有可用的缓存 <path>.je4cache（载荷区 +
     // 解码信息文档 + 可选的 <path>.je4audio 流式播放/压缩配置）；缓存按
@@ -78,7 +78,7 @@ namespace je::cache
     // builtin/script/internal/cache/audio.wo 生成。
     // 引擎加载音频时走同一流程，这里提供给导出流程预生成缓存。
     extern("libjoyecs", "wojeapi_audio_cache_ensure")
-        public func generate_audio_cache(path: string)=> bool;
+        pub func generate_audio_cache(path: string)=> bool;
 
     // 音频缓存载荷区写入（C 侧 audio::codec::audio_cache_payload_write）：把已按目标
     // 位深转换的整段 PCM 编码后写入载荷区（PCM 透传 / ADPCM / Vorbis，
@@ -86,7 +86,7 @@ namespace je::cache
     // 0.0~1.0）。只能写在 append_document 之前，由
     // builtin/script/internal/cache/audio.wo 调用。
     extern("libjoyecs", "wojeapi_audio_cache_payload_write")
-        public func write_audio_payload(writer: binary_writer, pcm: buffer,
+        pub func write_audio_payload(writer: binary_writer, pcm: buffer,
             channels: int, samplerate: int, bits: int, is_float: bool,
             codec: int, quality: real)=> bool;
 }

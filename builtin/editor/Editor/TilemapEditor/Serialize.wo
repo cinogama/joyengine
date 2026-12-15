@@ -308,7 +308,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // ==================== 图集 ====================
-    public func tileset_to_toml(ts: Tileset)=> result<Toml, string>
+    pub func tileset_to_toml(ts: Tileset)=> result<Toml, string>
     {
         let root = toml::new_table();
         root->set("name", ts->name());
@@ -441,7 +441,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // ==================== 地图 ====================
-    public func map_to_toml(map: Tilemap)=> result<Toml, string>
+    pub func map_to_toml(map: Tilemap)=> result<Toml, string>
     {
         let (width, height, tile_px, layer_count) = map->size();
 
@@ -596,7 +596,7 @@ namespace JEEditor::Editor::TilemapEditor
     // 编辑器负责写盘：序列化为 TOML 后写入实际路径，再经 bind_path 把
     // 文档登记到引擎路径。缓存不在这里重建，下次加载时按源文件 CRC
     // 自然失效并重建。
-    public func save_map_document(map: Tilemap, path: string)=> bool
+    pub func save_map_document(map: Tilemap, path: string)=> bool
     {
         let mut root_opt = option::none: option<Toml>;
         match (map_to_toml(map))
@@ -626,7 +626,7 @@ namespace JEEditor::Editor::TilemapEditor
         return true;
     }
 
-    public func save_tileset_document(ts: Tileset, path: string)=> bool
+    pub func save_tileset_document(ts: Tileset, path: string)=> bool
     {
         let mut root_opt = option::none: option<Toml>;
         match (tileset_to_toml(ts))

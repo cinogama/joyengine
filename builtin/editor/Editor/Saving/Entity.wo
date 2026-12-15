@@ -27,7 +27,7 @@ namespace JEEditor::Saving::Entity
     // 落盘一律传 false（同一会话打开多个世界时，各文件各自的 eid 会
     // 撞号），仅冻结快照（FreezeWorlds）传 true，以便恢复后选中态与
     // 引用 euid 的撤销历史依然有效。
-    public func save(e: entity, save_eid: bool)=> Toml
+    pub func save(e: entity, save_eid: bool)=> Toml
     {
         let toml = JEGaming::Saving::Entity::save(e);
 
@@ -82,7 +82,7 @@ namespace JEEditor::Saving::Entity
     // 已挂预设体且 dst 不是该预设体源文件时，输出相对该预设体的变体
     //（差异 + "prefab" 键，与普通实体的差异保存同构）；覆盖预设体
     // 源文件本体时仍输出完整数据。
-    public func save_prefab(e: entity, dst: path_t)=> Toml
+    pub func save_prefab(e: entity, dst: path_t)=> Toml
     {
         let toml = _prefab_full(e);
 
@@ -132,7 +132,7 @@ namespace JEEditor::Saving::Entity
     // 完整数据。判定变体必须解析直属文件的原始内容——load 会递归
     // 展开变体链并抹掉 "prefab" 键。返回待落盘的数据；实体未挂预设
     // 体时返回 none，由调用方报错。
-    public func update_prefab(e: entity)=> option<Toml>
+    pub func update_prefab(e: entity)=> option<Toml>
     {
         let prefab_path = e->internal::get_prefab_path()->or("");
         if (prefab_path->len == 0)
@@ -223,7 +223,7 @@ namespace JEEditor::Saving::Entity
     // 不修改父预设体。基底不可读（直属文件无法解析或父预设体无法
     // 读取）时弹窗报错并返回 none；实体未挂预设体时 logerr 并返回
     // none。
-    public func update_prefab_data(e: entity)=> option<Toml>
+    pub func update_prefab_data(e: entity)=> option<Toml>
     {
         let prefab_path = e->internal::get_prefab_path()->or("");
         if (prefab_path->len == 0)
@@ -291,7 +291,7 @@ namespace JEEditor::Saving::Entity
         return option::value(diff_dat);
     }
 
-    public func restore(w: world, edat: Toml)=> option<entity>
+    pub func restore(w: world, edat: Toml)=> option<entity>
     {
         // 挂预设体的实体保存为相对预设体的差异数据（带 "prefab" 键）：
         // 还原前加载预设体并应用差异，展开为完整数据，并把重建出的

@@ -23,7 +23,7 @@ namespace JEEditor::Editor::TilemapEditor
 {
     // 绘制工具。铅笔与图章已合并：画笔始终按调色板的框选起效，
     // 单选一格即 1×1 图章，框选 N×M 即整块绘制。
-    public enum tool
+    pub enum tool
     {
         PENCIL,     // 铅笔：按下/拖动绘制（单格或框选的 N×M 块）
         RECT,       // 矩形：拖拽框选批量填充
@@ -32,7 +32,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
     namespace tool
     {
-        public func name(self: tool)=> string
+        pub func name(self: tool)=> string
         {
             if (self == tool::PENCIL)
                 return "铅笔";
@@ -52,127 +52,127 @@ namespace JEEditor::Editor::TilemapEditor
         m_undo: ()=>void,
         m_desc: string,
     };
-    public using UndoStack = struct{
-        protected m_past: vec<UndoCommand>,
-        protected m_future: vec<UndoCommand>,
+    pub using UndoStack = struct{
+        internal m_past: vec<UndoCommand>,
+        internal m_future: vec<UndoCommand>,
     }
     {
-        public func create() => UndoStack
+        pub func create() => UndoStack
         {
             return UndoStack{ m_past = []mut, m_future = []mut };
         }
-        public func can_undo(self: UndoStack) => bool { return self.m_past->len > 0; }
-        public func can_redo(self: UndoStack) => bool { return self.m_future->len > 0; }
-        public func clear(self: UndoStack)
+        pub func can_undo(self: UndoStack) => bool { return self.m_past->len > 0; }
+        pub func can_redo(self: UndoStack) => bool { return self.m_future->len > 0; }
+        pub func clear(self: UndoStack)
         {
             self.m_past->clear();
             self.m_future->clear();
         }
-        public func push(self: UndoStack, cmd: UndoCommand)
+        pub func push(self: UndoStack, cmd: UndoCommand)
         {
             self.m_future->clear();
             self.m_past->add(cmd);
         }
     }
 
-    public using EditorState = struct{
+    pub using EditorState = struct{
         // 地图编辑模式的文档上下文（none = 图集模式，无地图文档）
-        protected m_context: option<TilemapContext>,
+        internal m_context: option<TilemapContext>,
         // 图集编辑模式的文档句柄（none = 地图模式）；与 m_context 恒互补
-        protected m_tileset_only: mut option<tilemap::Tileset>,
+        internal m_tileset_only: mut option<tilemap::Tileset>,
 
         // ===== 工具与画笔 =====
-        protected m_tool: mut tool,
+        internal m_tool: mut tool,
         // 当前画笔瓦片值（tile_value/auto_value/0=空；右键清除时恒写 0）
-        protected m_paint: mut int,
+        internal m_paint: mut int,
         // 矩形工具的按下锚点（屏幕世界格子坐标；none=未按下）
-        protected m_rect_anchor: mut option<(int, int)>,
+        internal m_rect_anchor: mut option<(int, int)>,
 
         // ===== 调色板选择 =====
-        protected m_palette_tileset: mut int,    // 地图图集下标
-        protected m_palette_source: mut int,     // 图集内源纹理下标
-        protected m_palette_cell: mut option<(int, int)>,  // 选中的源纹理网格
-        protected m_palette_tile: mut int,       // 选中的瓦片 id（0 = 未选中）
+        internal m_palette_tileset: mut int,    // 地图图集下标
+        internal m_palette_source: mut int,     // 图集内源纹理下标
+        internal m_palette_cell: mut option<(int, int)>,  // 选中的源纹理网格
+        internal m_palette_tile: mut int,       // 选中的瓦片 id（0 = 未选中）
         // 选中瓦片所属图集文档句柄（切换图集页签/文档后用于判定选择
         // 是否仍然有效；none = 未选中）
-        protected m_palette_tile_ts: mut option<tilemap::Tileset>,
-        protected m_palette_auto: mut bool,      // 画笔按自动拼接类型绘制
+        internal m_palette_tile_ts: mut option<tilemap::Tileset>,
+        internal m_palette_auto: mut bool,      // 画笔按自动拼接类型绘制
         // 调色板视图模式：0 = 瓦片网格；1 = 自动图块列表（地图编辑器）
-        protected m_palette_mode: mut int,
+        internal m_palette_mode: mut int,
 
         // ===== 画笔块（调色板内框选 N×M 图集格，铅笔一次整块绘制；
         // 单格选择即普通铅笔） =====
         // 框选锚点（图集源纹理格坐标；none = 未在拖动框选中）
-        protected m_stamp_anchor: mut option<(int, int)>,
+        internal m_stamp_anchor: mut option<(int, int)>,
         // 画笔块区域：左上角与尺寸（单位图集格；1×1 = 单格）
-        protected m_stamp_left: mut int,
-        protected m_stamp_top: mut int,
-        protected m_stamp_w: mut int,
-        protected m_stamp_h: mut int,
+        internal m_stamp_left: mut int,
+        internal m_stamp_top: mut int,
+        internal m_stamp_w: mut int,
+        internal m_stamp_h: mut int,
         // 画笔块内容：行优先的编码瓦片值，长度恒 = 宽 × 高（空 = 未框选）
-        protected m_stamp_values: vec<int>,
+        internal m_stamp_values: vec<int>,
         // 画笔块所属图集文档与源纹理（预览用；切换页签/源后清空）
-        protected m_stamp_ts: mut option<tilemap::Tileset>,
-        protected m_stamp_source: mut int,
+        internal m_stamp_ts: mut option<tilemap::Tileset>,
+        internal m_stamp_source: mut int,
         // 拖动画布时上一次落笔的格子（同一格不重复整块写入）
-        protected m_stamp_last: mut option<(int, int)>,
+        internal m_stamp_last: mut option<(int, int)>,
         // 地图编辑器内修改过的图集文档（保存地图时一并保存；保存用
         // 文档自身的当前路径，另存后也不会写错文件）
-        protected m_tileset_dirty: vec<tilemap::Tileset>,
+        internal m_tileset_dirty: vec<tilemap::Tileset>,
         // 添加源纹理弹窗
-        protected m_new_source_path: mut string,
-        protected m_new_source_tilepx: mut int,
+        internal m_new_source_path: mut string,
+        internal m_new_source_tilepx: mut int,
         // 添加层级纹理输入（按源下标保存：路径 / 通道号）
-        protected m_new_extra_path: map<int, string>,
-        protected m_new_extra_pass: map<int, int>,
+        internal m_new_extra_path: map<int, string>,
+        internal m_new_extra_pass: map<int, int>,
         // 调色板预览层级（0 = 主纹理；n = 第 n 条附加层级）
-        protected m_palette_layer: mut int,
+        internal m_palette_layer: mut int,
         // 引用图集弹窗：手动路径输入 + 扫描到的图集缓存（@/ 运行时路径）
-        protected m_add_ref_path: mut string,
-        protected m_found_tilesets: vec<string>,
+        internal m_add_ref_path: mut string,
+        internal m_found_tilesets: vec<string>,
         // 新建属性弹窗
-        protected m_new_prop_name: mut string,
-        protected m_new_prop_type: mut int,
-        protected m_new_prop_default: mut string,
+        internal m_new_prop_name: mut string,
+        internal m_new_prop_type: mut int,
+        internal m_new_prop_default: mut string,
         // 调整地图尺寸弹窗（打开时初始化为当前尺寸）
-        protected m_resize_w: mut int,
-        protected m_resize_h: mut int,
+        internal m_resize_w: mut int,
+        internal m_resize_h: mut int,
 
         // ===== 视图 =====
-        protected m_zoom: mut real,          // 每瓦片屏幕像素 = tilepx * zoom
-        protected m_pan: mut (real, real),   // 格(0,0)左上角相对画布左上角的屏幕偏移
-        protected m_hover_cell: mut option<(int, int)>,
+        internal m_zoom: mut real,          // 每瓦片屏幕像素 = tilepx * zoom
+        internal m_pan: mut (real, real),   // 格(0,0)左上角相对画布左上角的屏幕偏移
+        internal m_hover_cell: mut option<(int, int)>,
 
         // ===== 图层 =====
-        protected m_layer: mut int,          // 活动图层下标
+        internal m_layer: mut int,          // 活动图层下标
         // 突出选中层：开启时画布上其余图层半透明绘制
-        protected m_dim_other_layers: mut bool,
+        internal m_dim_other_layers: mut bool,
 
         // ===== 撤销与脏标记 =====
-        protected m_undo: UndoStack,
-        protected m_dirty: mut bool,
+        internal m_undo: UndoStack,
+        internal m_dirty: mut bool,
         // 进行中的笔划：所在图层（none = 无进行中的笔划）
-        protected m_stroke_layer: mut option<int>,
+        internal m_stroke_layer: mut option<int>,
         // 笔划快照：cellkey -> 修改前值（cellkey = x + y*width）
-        protected m_stroke_cells: map<int, int>,
-        protected m_stroke_desc: mut string,
+        internal m_stroke_cells: map<int, int>,
+        internal m_stroke_desc: mut string,
 
         // ===== 图集纹理显示缓存（(路径, 纹理) / 失败路径；线性扫描） =====
-        protected m_textures: vec<(string, texture2d)>,
-        protected m_textures_failed: vec<string>,
+        internal m_textures: vec<(string, texture2d)>,
+        internal m_textures_failed: vec<string>,
 
         // ===== 自动图块连接预览（每个自动图块一张隐藏 3x3 预览地图） =====
         // 键 = "图集路径#瓦片id"，值 = 预览地图句柄（不可用时为 none）
-        protected m_preview_maps: vec<(string, option<tilemap::Tilemap>)>,
+        internal m_preview_maps: vec<(string, option<tilemap::Tilemap>)>,
     }
     {
         // 地图编辑模式（编辑 context 指向的地图文档）
-        public func create(context: TilemapContext)=> EditorState
+        pub func create(context: TilemapContext)=> EditorState
         {
             return EditorState::create_internal(option::value(context), option::none);
         }
         // 图集编辑模式（直接编辑单个图集文档，无画布/图层/地图上下文）
-        public func create_tileset_only(tileset_doc: tilemap::Tileset)=> EditorState
+        pub func create_tileset_only(tileset_doc: tilemap::Tileset)=> EditorState
         {
             return EditorState::create_internal(option::none, option::value(tileset_doc));
         }
@@ -238,12 +238,12 @@ namespace JEEditor::Editor::TilemapEditor
             };
         }
 
-        public func mark_dirty(self: EditorState)=> void { self.m_dirty = true; }
+        pub func mark_dirty(self: EditorState)=> void { self.m_dirty = true; }
 
         // 记录"该图集文档被地图编辑器修改过"：保存地图时一并保存这些
         // 图集（图集是独立文档，但两者共享同一实例，编辑实时生效）。
         // 保存时用文档自身的当前路径（另存后不会写回旧文件）。
-        public func mark_tileset_dirty(self: EditorState, ts: tilemap::Tileset)=> void
+        pub func mark_tileset_dirty(self: EditorState, ts: tilemap::Tileset)=> void
         {
             for (let p : self.m_tileset_dirty)
             {
@@ -254,19 +254,19 @@ namespace JEEditor::Editor::TilemapEditor
         }
 
         // 是否有未保存的修改（地图或图集）
-        public func has_unsaved(self: EditorState)=> bool
+        pub func has_unsaved(self: EditorState)=> bool
         {
             return self.m_dirty || self.m_tileset_dirty->len > 0;
         }
 
         // 图集保存成功后的清理
-        public func clear_tileset_dirty(self: EditorState)=> void
+        pub func clear_tileset_dirty(self: EditorState)=> void
         {
             self.m_tileset_dirty->clear();
         }
 
         // 按路径取图集显示纹理（带缓存；失败记录避免重复加载）
-        public func atlas_texture(self: EditorState, path: string)=> option<texture2d>
+        pub func atlas_texture(self: EditorState, path: string)=> option<texture2d>
         {
             for (let (cached_path, tex): self.m_textures)
             {
@@ -296,7 +296,7 @@ namespace JEEditor::Editor::TilemapEditor
         // ===== 画笔块（图集矩形框选） =====
 
         // 清空画笔框选（切换图集页签/源纹理或移除引用后失效）
-        public func clear_stamp(self: EditorState)=> void
+        pub func clear_stamp(self: EditorState)=> void
         {
             self.m_stamp_anchor = option::none;
             self.m_stamp_values->clear();
@@ -312,7 +312,7 @@ namespace JEEditor::Editor::TilemapEditor
         // 以图集格矩形（(left,top) 起 w×h）重建画笔块内容。值按原样绘制
         //（正值）：按原样复制图集格的排布，不按自动拼接类型解析邻接，
         // 需要自动拼接时请用「自动图块」视图的单格画笔。
-        public func set_stamp_region(self: EditorState,
+        pub func set_stamp_region(self: EditorState,
             ts_id: tilemap::Tileset, source: int,
             left: int, top: int, w: int, h: int, tileset_index: int)=> void
         {
@@ -335,20 +335,20 @@ namespace JEEditor::Editor::TilemapEditor
         }
 
         // 画笔块内容是否可落笔（有框选且缓存长度与尺寸一致）
-        public func stamp_ready(self: EditorState)=> bool
+        pub func stamp_ready(self: EditorState)=> bool
         {
             return self.m_stamp_values->len > 0
                 && self.m_stamp_values->len == self.m_stamp_w * self.m_stamp_h;
         }
 
         // 是否为多格画笔块（1×1 与普通铅笔等价，不显示预览与状态）
-        public func stamp_is_block(self: EditorState)=> bool
+        pub func stamp_is_block(self: EditorState)=> bool
         {
             return self->stamp_ready() && self.m_stamp_w * self.m_stamp_h > 1;
         }
 
         // ===== 笔划（一次按下到抬起的连续编辑 -> 一条撤销命令） =====
-        public func begin_stroke(self: EditorState, layer: int, desc: string)=> void
+        pub func begin_stroke(self: EditorState, layer: int, desc: string)=> void
         {
             self.m_stroke_layer = option::value(layer);
             self.m_stroke_desc = desc;
@@ -357,7 +357,7 @@ namespace JEEditor::Editor::TilemapEditor
         // 记录格子修改前值（首次触碰时快照）并写值
         //（仅地图模式经画布工具调用：touch 必在 begin 之后，unwrap 不会
         // 触达 none）
-        public func touch_cell(self: EditorState, x: int, y: int, value: int)=> void
+        pub func touch_cell(self: EditorState, x: int, y: int, value: int)=> void
         {
             let map = self.m_context->unwrap().m_map;
             let layer = self.m_stroke_layer->unwrap();
@@ -370,7 +370,7 @@ namespace JEEditor::Editor::TilemapEditor
             }
             do map->set_tile(layer, x, y, value);
         }
-        public func end_stroke(self: EditorState)=> void
+        pub func end_stroke(self: EditorState)=> void
         {
             if (self.m_stroke_cells->empty)
             {
@@ -405,7 +405,7 @@ namespace JEEditor::Editor::TilemapEditor
             self.m_dirty = true;
         }
 
-        public func undo(self: EditorState)=> void
+        pub func undo(self: EditorState)=> void
         {
             match (self.m_undo.m_past->pop())
             {
@@ -418,7 +418,7 @@ namespace JEEditor::Editor::TilemapEditor
                 none?;
             }
         }
-        public func redo(self: EditorState)=> void
+        pub func redo(self: EditorState)=> void
         {
             match (self.m_undo.m_future->pop())
             {

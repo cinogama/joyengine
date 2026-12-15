@@ -8,13 +8,13 @@ import je::towoo::components;
 
 namespace je::towoo::system
 {
-    public enum job_type
+    pub enum job_type
     {
         PRE_UPDATE,
         UPDATE,
         LATE_UPDATE,
     };
-    public enum require_type
+    pub enum require_type
     {
         CONTAINS,        // Must have spcify component
         MAYNOT,         // May have or not have
@@ -25,7 +25,7 @@ namespace je::towoo::system
     }
     
     let mut _current_job_type = job_type::PRE_UPDATE;
-    public func _set_current_job_type(t: job_type)
+    pub func _set_current_job_type(t: job_type)
     {
         if (t >= _current_job_type)
             _current_job_type = t;
@@ -62,7 +62,7 @@ namespace je::towoo::system
                 m_is_single_work = iswork,
             };
         }
-        public func contains<CompT>(self: ToWooSystemFuncJob, is_arg: bool)
+        pub func contains<CompT>(self: ToWooSystemFuncJob, is_arg: bool)
         {
             self.m_requirement->add((require_type::CONTAINS, self.m_require_group, typeof:<CompT>::type::typeinfo));
             self.m_require_group += 1;
@@ -70,20 +70,20 @@ namespace je::towoo::system
                 self.m_argument_count += 1;
             return self;
         }
-        public func maynot<CompT>(self: ToWooSystemFuncJob)
+        pub func maynot<CompT>(self: ToWooSystemFuncJob)
         {
             self.m_requirement->add((require_type::MAYNOT, self.m_require_group, typeof:<CompT>::type::typeinfo));
             self.m_require_group += 1;
             self.m_argument_count += 1;
             return self;
         }
-        public func except<CompT>(self: ToWooSystemFuncJob)
+        pub func except<CompT>(self: ToWooSystemFuncJob)
         {
             self.m_requirement->add((require_type::EXCEPT, self.m_require_group, typeof:<CompT>::type::typeinfo));
             self.m_require_group += 1;
             return self;
         }
-        public func anyof(self: ToWooSystemFuncJob, ts: array<je::typeinfo>)
+        pub func anyof(self: ToWooSystemFuncJob, ts: array<je::typeinfo>)
         {
             for (let t: ts)
                 self.m_requirement->add((require_type::ANYOF, self.m_require_group, t));
@@ -94,14 +94,14 @@ namespace je::towoo::system
     
     let regitered_works = []mut: vec<ToWooSystemFuncJob>;
     
-    public func register_job_function<FT>(jobfunc: FT)
+    pub func register_job_function<FT>(jobfunc: FT)
         where std::declval:<nothing>() is typeof(jobfunc([]...));
     {
         let j = ToWooSystemFuncJob::create(jobfunc as dynamic, false);
         regitered_works->add(j);
         return j;
     }
-    public func register_work_function<FT>(jobfunc: FT)
+    pub func register_work_function<FT>(jobfunc: FT)
         where std::declval:<nothing>() is typeof(jobfunc([]...));
     {
         let j = ToWooSystemFuncJob::create(jobfunc as dynamic, true);

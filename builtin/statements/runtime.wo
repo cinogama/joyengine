@@ -34,7 +34,7 @@ namespace jeapi
                     \= DebuggerCollection{global_entered_nodes = {}mut};);
             }
             
-            public func hook(graph: GraphContext)
+            pub func hook(graph: GraphContext)
                 where require!(RuntimeDebugger: node_editor::IGraphDebugger);
             {
                 let debugger = RuntimeDebugger{
@@ -45,7 +45,7 @@ namespace jeapi
                 graph->register_debugger(debugger);
                 return debugger;
             }
-            public func unhook(self: RuntimeDebugger)
+            pub func unhook(self: RuntimeDebugger)
             {
                 DebuggerCollection::instance->apply(
                     func(c: DebuggerCollection)
@@ -60,7 +60,7 @@ namespace jeapi
                 self.graph->unregister_debugger();
             }
             
-            public func enter_node(self: RuntimeDebugger, nuid: guid::GUID)
+            pub func enter_node(self: RuntimeDebugger, nuid: guid::GUID)
             {
                 self.entered_nodes->set(
                     nuid, self.entered_nodes->get_or(nuid, 0) + 1);
@@ -71,7 +71,7 @@ namespace jeapi
                             nuid, c.global_entered_nodes->get_or(nuid, 0) + 1);
                     });
             }
-            public func leave_node(self: RuntimeDebugger, nuid: guid::GUID)
+            pub func leave_node(self: RuntimeDebugger, nuid: guid::GUID)
             {
                 self.entered_nodes->set(
                     nuid, self.entered_nodes->get_or(nuid, 1) - 1);
@@ -83,7 +83,7 @@ namespace jeapi
                     });
             }
             
-            public func check_node_active(nuid: guid::GUID)=> bool
+            pub func check_node_active(nuid: guid::GUID)=> bool
             {
                 let is_active = DebuggerCollection::instance->apply(
                     func(c: DebuggerCollection)
@@ -99,7 +99,7 @@ namespace jeapi
             workflow_path: string,
         }
         {
-            public func create(workflow_path: string)
+            pub func create(workflow_path: string)
             {
                 let rumtime_path = workflow_path + "/runtime.wo";
                 // 在编辑器环境下，使用 @/ 目录会导致相对路径导入出现一些问题
@@ -131,7 +131,7 @@ namespace jeapi
                 };
             }
 
-            public func launch(self: Runtime, entry_name: string, graph_name: string, ...)
+            pub func launch(self: Runtime, entry_name: string, graph_name: string, ...)
             {
                 let graph_path = self.workflow_path + F"/{graph_name}.je4workflow";
                 
@@ -150,7 +150,7 @@ namespace jeapi
         }
         
         static let registered_dispathchers = {}mut as map<string, (GraphContext, ...)=> async<void>>;
-        public func register_dispatcher(f: (GraphContext, ...)=> async<void>, name: string)
+        pub func register_dispatcher(f: (GraphContext, ...)=> async<void>, name: string)
         {
             if (registered_dispathchers->contains(name))
                 std::panic(F"Dispatcher 名称 {name} 已被注册");

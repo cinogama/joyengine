@@ -43,27 +43,27 @@ namespace JEEditor::Editor::WorldEditorViewport
 {
     // 手柄编号：0..5 = 盒子的 ±X/±Y/±Z 面（axis = handle/2）；
     // 其余为特殊手柄（避开 GIZMO_HANDLE_NONE = -1）
-    protected let AUDIO_HANDLE_FACE_BASE = 0;
-    protected let AUDIO_HANDLE_REVERB_FADE = 6;
-    protected let AUDIO_HANDLE_PORTAL_NORMAL = 7;
-    protected let AUDIO_HANDLE_SOURCE_MAX = 8;
-    protected let AUDIO_HANDLE_SOURCE_REF = 9;
-    protected let AUDIO_HANDLE_LISTENER_FACE = 10;
+    internal let AUDIO_HANDLE_FACE_BASE = 0;
+    internal let AUDIO_HANDLE_REVERB_FADE = 6;
+    internal let AUDIO_HANDLE_PORTAL_NORMAL = 7;
+    internal let AUDIO_HANDLE_SOURCE_MAX = 8;
+    internal let AUDIO_HANDLE_SOURCE_REF = 9;
+    internal let AUDIO_HANDLE_LISTENER_FACE = 10;
 
     // 音频 gizmo 配色（ImGui Color32RGBA，屏幕空间绘制直接用）
-    protected let AUDIO_SOURCE_COLOR = (219, 134, 63, 220);
-    protected let AUDIO_REF_RANGE_COLOR = (255, 210, 140, 235); // 参考距离手柄/范围圈
-    protected let AUDIO_LISTENER_COLOR = (100, 160, 230, 220);
-    protected let AUDIO_OCCLUDER_COLOR = (150, 152, 158, 220);
-    protected let AUDIO_REVERB_COLOR = (178, 128, 255, 210);
-    protected let AUDIO_PORTAL_COLOR = (255, 158, 64, 220);
-    protected let AUDIO_HOVER_COLOR = (255, 255, 64, 255);
-    protected let AUDIO_BG_COLOR = (18, 19, 23, 190);
-    protected let AUDIO_DIM_ALPHA = 90;
-    protected let AUDIO_WIRE_ALPHA = 225;
+    internal let AUDIO_SOURCE_COLOR = (219, 134, 63, 220);
+    internal let AUDIO_REF_RANGE_COLOR = (255, 210, 140, 235); // 参考距离手柄/范围圈
+    internal let AUDIO_LISTENER_COLOR = (100, 160, 230, 220);
+    internal let AUDIO_OCCLUDER_COLOR = (150, 152, 158, 220);
+    internal let AUDIO_REVERB_COLOR = (178, 128, 255, 210);
+    internal let AUDIO_PORTAL_COLOR = (255, 158, 64, 220);
+    internal let AUDIO_HOVER_COLOR = (255, 255, 64, 255);
+    internal let AUDIO_BG_COLOR = (18, 19, 23, 190);
+    internal let AUDIO_DIM_ALPHA = 90;
+    internal let AUDIO_WIRE_ALPHA = 225;
 
     // 音频实体世界变换（位置/旋转/局部缩放）
-    protected func audioFrame(e: entity)=> option<(vec3, quat, vec3)>
+    internal func audioFrame(e: entity)=> option<(vec3, quat, vec3)>
     {
         return or(option::none: option<(vec3, quat, vec3)>) <| try!{
             try! trans = e->towoo::get_component:<Transform::Translation>();
@@ -75,7 +75,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 组件 size（全尺寸）乘局部缩放后的半尺寸
-    protected func audioHalfExtent(size: vec3, scale: vec3)=> vec3
+    internal func audioHalfExtent(size: vec3, scale: vec3)=> vec3
     {
         return (
             mathf::abs(size[0] * scale[0]) * 0.5,
@@ -84,14 +84,14 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 屏幕空间绘制用圆角取整
-    protected func audioRoundTo(v: real, step: real)=> real
+    internal func audioRoundTo(v: real, step: real)=> real
     {
         let i = (v / step + 0.5) as int;
         return i as real * step;
     }
 
     // 组件徽标对应的图标纹理（builtin/icon，经 GUI::Icons 统一加载）
-    protected func audioKindIcon(kind: int)=> option<texture2d>
+    internal func audioKindIcon(kind: int)=> option<texture2d>
     {
         if (kind == 0)
             return Icons::GIZMO_AUDIO_SOURCE;
@@ -106,7 +106,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 音频组件种类：0 音源 / 1 听者 / 2 遮挡 / 3 混响 / 4 门洞
-    protected func audioComponentKinds(e: entity)=> array<int>
+    internal func audioComponentKinds(e: entity)=> array<int>
     {
         let kinds = []mut: vec<int>;
 
@@ -125,7 +125,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 手柄归属的组件：混响 > 遮挡 > 门洞 > 音源 > 听者
-    protected func audioPrimaryKind(e: entity)=> int
+    internal func audioPrimaryKind(e: entity)=> int
     {
         if (e->towoo::get_component:<Audio::ReverbZone>->is_value)
             return 3;
@@ -140,7 +140,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return -1;
     }
 
-    protected func audioKindColor(kind: int)=> Color32RGBA
+    internal func audioKindColor(kind: int)=> Color32RGBA
     {
         if (kind == 0)
             return AUDIO_SOURCE_COLOR;
@@ -153,7 +153,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return AUDIO_PORTAL_COLOR;
     }
 
-    protected func audioKindName(kind: int)=> string
+    internal func audioKindName(kind: int)=> string
     {
         if (kind == 0)
             return "音源";
@@ -166,7 +166,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return "门洞";
     }
 
-    protected func audioBoxCorners(
+    internal func audioBoxCorners(
         center: vec3, rotation: quat, half: vec3)=> array<vec3>
     {
         let signs = [
@@ -183,7 +183,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return corners->to_array;
     }
 
-    protected func audioFacePoint(
+    internal func audioFacePoint(
         center: vec3, rotation: quat, half: vec3, handle: int)=> vec3
     {
         let axis = handle / 2;
@@ -200,7 +200,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return center + rotation * (local as vec3);
     }
 
-    protected func audioSourceDirectionWorld(
+    internal func audioSourceDirectionWorld(
         rotation: quat, spatial: Audio::Spatial)=> vec3
     {
         let d = rotation * spatial.direction->get;
@@ -209,7 +209,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return d->unit;
     }
 
-    protected func audioListenerFaceWorld(
+    internal func audioListenerFaceWorld(
         rotation: quat, listener: Audio::Listener)=> vec3
     {
         let d = rotation * listener.face->get;
@@ -218,7 +218,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return d->unit;
     }
 
-    protected func audioPortalNormalWorld(
+    internal func audioPortalNormalWorld(
         rotation: quat, portal: Audio::Portal)=> vec3
     {
         let d = rotation * portal.normal->get;
@@ -228,7 +228,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 选中实体当前可拖拽的手柄点（世界坐标）
-    protected func audioHandlePoints(e: entity)=> array<(int, vec3)>
+    internal func audioHandlePoints(e: entity)=> array<(int, vec3)>
     {
         let points = []mut: vec<(int, vec3)>;
 
@@ -305,7 +305,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return points->to_array;
     }
 
-    protected func audioHandleLabel(handle: int)=> string
+    internal func audioHandleLabel(handle: int)=> string
     {
         if (handle >= AUDIO_HANDLE_FACE_BASE && handle < 6)
         {
@@ -326,7 +326,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return "";
     }
 
-    protected func audioHandleColor(e: entity, handle: int)=> Color32RGBA
+    internal func audioHandleColor(e: entity, handle: int)=> Color32RGBA
     {
         if (handle == AUDIO_HANDLE_REVERB_FADE)
             return (178, 128, 255, 235);
@@ -344,7 +344,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 开始拖拽：按手柄找到要写的组件/成员并捕获旧值
-    protected func beginAudioDrag(
+    internal func beginAudioDrag(
         self: WorldEditorViewport,
         e: entity,
         euid: entity::internal::euid_t,
@@ -420,7 +420,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 拖拽进行中：按手柄含义写回组件成员（帧内直接改值，松开时发布动作）
-    protected func applyAudioDrag(
+    internal func applyAudioDrag(
         self: WorldEditorViewport,
         e: entity,
         ray_origin: vec3,
@@ -548,7 +548,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 结束拖拽：值有变化时发布一条可撤销动作
-    protected func finishAudioDrag(self: WorldEditorViewport)=> void
+    internal func finishAudioDrag(self: WorldEditorViewport)=> void
     {
         if (!self.m_audio_dragging || self.m_audio_drag_old_value == "")
             return;
@@ -573,7 +573,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 音频手柄交互：选中音频实体后悬停/拖拽尺寸、淡出、距离与朝向手柄
-    protected func updateAudioGizmo(
+    internal func updateAudioGizmo(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         hovered: bool,
@@ -678,7 +678,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 程序化音频徽标：深色底盘 + 对应组件的小图标
-    protected func drawAudioBadge(
+    internal func drawAudioBadge(
         dl: DrawListT,
         c: (real, real),
         kind: int,
@@ -720,7 +720,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 浮点标签值：四舍五入到百分位后拼字符串。WooLang 的 real 转字符串
     // 使用 %.17g，直接插值会把二进制误差原样带出来（如 0.99999999999999989），
     // 这里按整数定点拼并去掉尾随零。
-    protected func audioNumber(value: real)=> string
+    internal func audioNumber(value: real)=> string
     {
         let scaled = math::round(value * 100.);
         let mut n = scaled;
@@ -744,7 +744,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 选中/悬停实体的组件状态标签
-    protected func audioLabelText(e: entity, kind: int)=> string
+    internal func audioLabelText(e: entity, kind: int)=> string
     {
         if (kind == 0)
         {
@@ -821,7 +821,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 选中/悬停实体的组件摘要（多行一块背景），固定在世界视口左下角，
     // 不再跟随徽标/游标，避免遮挡实体附近的手柄。左下角只有未保存
     // 标记的小圆点（drawUnsavedMark），摘要块排在它上方。
-    protected func drawAudioLabels(
+    internal func drawAudioLabels(
         dl: DrawListT, rmin: vec2, rsize: vec2,
         labels: array<string>)=> void
     {
@@ -860,7 +860,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 音频图标/线框/手柄绘制（屏幕空间，在 3D gizmo 之后提交）
-    protected func drawAudioGizmos(
+    internal func drawAudioGizmos(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         viewport_rect: option<(ImVec2, ImVec2)>)=> void

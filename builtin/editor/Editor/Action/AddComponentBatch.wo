@@ -21,12 +21,12 @@ namespace JEEditor::Editor::Action
     // 一次为实体添加一组组件（如“常用组合”整组添加），undo 时一并移除。
     // 只保存组件类型名，redo/undo 执行时再通过 typeinfo::load 加载，
     // 避免 typeinfo 句柄在类型热重载等情况下失效（同 AddComponent）。
-    protected using AddComponentBatch = struct{
+    internal using AddComponentBatch = struct{
         m_eid: entity::internal::euid_t,
         m_component_type_names: array<string>,
     }
     {
-        public func try_create(e: entity, ctypes: array<typeinfo>)=> option<AddComponentBatch>
+        pub func try_create(e: entity, ctypes: array<typeinfo>)=> option<AddComponentBatch>
             where require!(AddComponentBatch: IAction);
         {
             return try!{
@@ -45,7 +45,7 @@ namespace JEEditor::Editor::Action
 
         // 组件已存在时视为成功（幂等），避免撤销/重做交错时重复添加；
         // 任一类型名失效则视为失败（该步无法完整落实）
-        public func redo(self: AddComponentBatch, w: WorldEditorViewport)=> bool
+        pub func redo(self: AddComponentBatch, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -73,7 +73,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已不存在时视为成功（幂等）
-        public func undo(self: AddComponentBatch, w: WorldEditorViewport)=> bool
+        pub func undo(self: AddComponentBatch, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -100,7 +100,7 @@ namespace JEEditor::Editor::Action
             return false;
         }
 
-        public func describe(self: AddComponentBatch)=> string
+        pub func describe(self: AddComponentBatch)=> string
         {
             return F"添加组件组合（{self.m_component_type_names->len} 个组件）";
         }

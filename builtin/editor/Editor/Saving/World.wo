@@ -25,7 +25,7 @@ namespace JEEditor::Saving::World
     // Entity::save）。世界文件落盘一律传 false（同一会话打开多个世界
     // 时各自的 eid 会撞号），仅冻结快照（FreezeWorlds）传 true，使
     // 恢复后选中态与引用 euid 的撤销历史依旧有效。
-    public func save(
+    pub func save(
         w: world, name: string, runtime_systems: array<typeinfo>, save_eid: bool)
     {
         let wdat = World::saveWithCustomEntitySaver(
@@ -42,7 +42,7 @@ namespace JEEditor::Saving::World
     // 编辑器侧恢复：只把 "systems"（立即启用）中的系统 add_system 到新世界；
     // "running_systems"（调试执行/导出时才启用）中的系统不加入世界，
     // 以类型名返回，由调用方保存到 WorldEditorViewport 的 m_runtime_systems。
-    public func restore(u: universe, wdat: Toml)=> (world, array<string>)
+    pub func restore(u: universe, wdat: Toml)=> (world, array<string>)
     {
         let w = world::create(u);
 
@@ -82,7 +82,7 @@ namespace JEEditor::Saving::World
     }
 
     // 读取保存在文件中的世界名；旧版本文件未保存名字时返回 none。
-    public func getName(wdat: Toml)=> option<string>
+    pub func getName(wdat: Toml)=> option<string>
     {
         return wdat->get("name")=>> \v = v->as_string;;
     }

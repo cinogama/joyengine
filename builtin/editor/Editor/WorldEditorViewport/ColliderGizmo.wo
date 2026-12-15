@@ -45,7 +45,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 碰撞体框架：形状局部坐标 -> 世界坐标的变换。center/rotation 已含
     // Offset::Position/Offset::Rotation 的合成（与物理系统 compute_body_pose
     // 同口径：偏移位置按合成角旋转，即 center = entity_pos + rotation * 偏移）。
-    protected func colliderFrame(e: entity)=> option<(vec3, quat)>
+    internal func colliderFrame(e: entity)=> option<(vec3, quat)>
     {
         return or(option::none: option<(vec3, quat)>) <| try!{
             try! trans = e->towoo::get_component:<Transform::Translation>();
@@ -74,14 +74,14 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 形状局部坐标 -> 世界坐标
-    protected func colliderShapeToWorld(
+    internal func colliderShapeToWorld(
         center: vec3, rotation: quat, local: vec2)=> vec3
     {
         return center + rotation * ((local[0], local[1], 0.) as vec3);
     }
 
     // 世界坐标（碰撞体平面内）-> 组件局部坐标，供拖拽写回组件值使用
-    protected func colliderWorldToLocal(
+    internal func colliderWorldToLocal(
         center: vec3, rotation: quat, world: vec3)=> vec2
     {
         let local = rotation->inverse * (world - center);
@@ -89,7 +89,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 盒的四角形状局部坐标（±size/2，与物理系统同口径）
-    protected func colliderBoxCorners(size: vec2)=> array<vec2>
+    internal func colliderBoxCorners(size: vec2)=> array<vec2>
     {
         let hx = mathf::abs(size[0]) * 0.5;
         let hy = mathf::abs(size[1]) * 0.5;
@@ -100,7 +100,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 圆的有效半径（abs(radius)，与物理系统同口径）
-    protected func colliderCircleRadius(radius: real)=> real
+    internal func colliderCircleRadius(radius: real)=> real
     {
         return mathf::abs(radius);
     }
@@ -108,7 +108,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 选中实体碰撞体的（种类, 手柄世界坐标列表）；无碰撞体时为 none。
     // 手柄含义按种类：Box=四角；Circle=半径点(+r,0)；Capsule=0 高度点
     // (0,+h/2)、1 半径点(+r,0)；Mesh=各顶点
-    protected func getColliderHandles(e: entity)=> option<(ColliderKind, array<vec3>)>
+    internal func getColliderHandles(e: entity)=> option<(ColliderKind, array<vec3>)>
     {
         return or(option::none: option<(ColliderKind, array<vec3>)>) <| try!{
             try! frame = colliderFrame(e);
@@ -171,7 +171,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 碰撞体线框顶点环（世界坐标；首尾不重复，绘制时闭合），
     // 供 GizmoDrawing 绘制碰撞体实体使用；无碰撞体时为 none
-    protected func getColliderOutline(e: entity)=> option<array<vec3>>
+    internal func getColliderOutline(e: entity)=> option<array<vec3>>
     {
         return or(option::none: option<array<vec3>>) <| try!{
             try! frame = colliderFrame(e);
@@ -263,7 +263,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 中心把手世界坐标（拖拽写回 Offset::Position.value）；
     // 实体无 Offset::Position 组件时为 none
-    protected func getColliderOffsetPositionHandle(e: entity)=> option<vec3>
+    internal func getColliderOffsetPositionHandle(e: entity)=> option<vec3>
     {
         return or(option::none: option<vec3>) <| try!{
             if (e->towoo::get_component:<Physics2D::Offset::Position>()->is_none)
@@ -277,7 +277,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 乘 COLLIDER_ROTATION_RING_RATIO 的采样环，首尾不重复）与环上
     // 框架 +X 方向的把手位置（拖拽写回 Offset::Rotation.degree）；
     // 实体无 Offset::Rotation 组件时为 none
-    protected func getColliderOffsetRotationGizmo(
+    internal func getColliderOffsetRotationGizmo(
         e: entity)=> option<(array<vec3>, vec3)>
     {
         return or(option::none: option<(array<vec3>, vec3)>) <| try!{
@@ -319,7 +319,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 其他家族的手柄争夺同一屏幕位置。松开左键结束拖拽并提交撤销
     // 记录；拖拽中按鼠标射线应用编辑；否则做屏幕空间悬停检测，悬停
     // 手柄上按下左键开始拖拽。
-    protected func updateColliderGizmo(
+    internal func updateColliderGizmo(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         hovered: bool,
@@ -474,7 +474,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 开始一次手柄拖拽：捕获碰撞体平面与撤销用旧值，条件不满足时放弃
-    protected func beginColliderDrag(
+    internal func beginColliderDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         selected_euid: entity::internal::euid_t,
@@ -559,7 +559,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 拖拽进行中：鼠标射线与拖拽平面求交，命中点换算回组件局部坐标
     // 后按手柄含义写回组件值（框架取当前帧的，实体移动中拖拽仍跟随）
-    protected func applyColliderDrag(
+    internal func applyColliderDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         ray_origin: vec3,
@@ -671,7 +671,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 结束拖拽：值有变化时发布一条可撤销的 Action
-    protected func finishColliderDrag(self: WorldEditorViewport)=> void
+    internal func finishColliderDrag(self: WorldEditorViewport)=> void
     {
         if (self.m_collider_drag_undo_old_value == "")
             return;
@@ -695,7 +695,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 当前悬停/拖拽的碰撞体手柄说明（供视口悬停标签使用）
-    protected func colliderGizmoHandleLabel(self: WorldEditorViewport)=> string
+    internal func colliderGizmoHandleLabel(self: WorldEditorViewport)=> string
     {
         let handle = self.m_collider_dragging
             ? self.m_collider_drag_handle

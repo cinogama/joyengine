@@ -8,44 +8,44 @@ import pkg::buffer;
 
 namespace je::shader
 {
-    public let NEAREST = woshader::Sampler2D::filter::NEAREST;
-    public let LINEAR = woshader::Sampler2D::filter::LINEAR;
-    public let CLAMP = woshader::Sampler2D::wrap::CLAMP;
-    public let REPEAT = woshader::Sampler2D::wrap::REPEAT;
+    pub let NEAREST = woshader::Sampler2D::filter::NEAREST;
+    pub let LINEAR = woshader::Sampler2D::filter::LINEAR;
+    pub let CLAMP = woshader::Sampler2D::wrap::CLAMP;
+    pub let REPEAT = woshader::Sampler2D::wrap::REPEAT;
     
-    public let NEVER = ZConfig::NEVER;
-    public let LESS = ZConfig::LESS;
-    public let EQUAL = ZConfig::EQUAL;
-    public let GREATER = ZConfig::GREATER;
-    public let LESS_EQUAL = ZConfig::LESS_EQUAL;
-    public let NOT_EQUAL = ZConfig::NOT_EQUAL;
-    public let GREATER_EQUAL = ZConfig::GREATER_EQUAL;
-    public let ALWAYS = ZConfig::ALWAYS;
+    pub let NEVER = ZConfig::NEVER;
+    pub let LESS = ZConfig::LESS;
+    pub let EQUAL = ZConfig::EQUAL;
+    pub let GREATER = ZConfig::GREATER;
+    pub let LESS_EQUAL = ZConfig::LESS_EQUAL;
+    pub let NOT_EQUAL = ZConfig::NOT_EQUAL;
+    pub let GREATER_EQUAL = ZConfig::GREATER_EQUAL;
+    pub let ALWAYS = ZConfig::ALWAYS;
     
-    public let DISABLE = GConfig::DISABLE;
-    public let ENABLE = GConfig::ENABLE;
+    pub let DISABLE = GConfig::DISABLE;
+    pub let ENABLE = GConfig::ENABLE;
     
-    public let DISABLED = BlendEquation::DISABLED;
-    public let ADD = BlendEquation::ADD;
-    public let SUBTRACT = BlendEquation::SUBTRACT;
-    public let REVERSE_SUBTRACT = BlendEquation::REVERSE_SUBTRACT;
-    public let MIN = BlendEquation::MIN;
-    public let MAX = BlendEquation::MAX;
+    pub let DISABLED = BlendEquation::DISABLED;
+    pub let ADD = BlendEquation::ADD;
+    pub let SUBTRACT = BlendEquation::SUBTRACT;
+    pub let REVERSE_SUBTRACT = BlendEquation::REVERSE_SUBTRACT;
+    pub let MIN = BlendEquation::MIN;
+    pub let MAX = BlendEquation::MAX;
     
-    public let ZERO = BlendConfig::ZERO;
-    public let ONE = BlendConfig::ONE;
-    public let SRC_COLOR = BlendConfig::SRC_COLOR;
-    public let SRC_ALPHA = BlendConfig::SRC_ALPHA;
-    public let ONE_MINUS_SRC_ALPHA = BlendConfig::ONE_MINUS_SRC_ALPHA;
-    public let ONE_MINUS_SRC_COLOR = BlendConfig::ONE_MINUS_SRC_COLOR;
-    public let DST_COLOR = BlendConfig::DST_COLOR;
-    public let DST_ALPHA = BlendConfig::DST_ALPHA;
-    public let ONE_MINUS_DST_ALPHA = BlendConfig::ONE_MINUS_DST_ALPHA;
-    public let ONE_MINUS_DST_COLOR = BlendConfig::ONE_MINUS_DST_COLOR;
+    pub let ZERO = BlendConfig::ZERO;
+    pub let ONE = BlendConfig::ONE;
+    pub let SRC_COLOR = BlendConfig::SRC_COLOR;
+    pub let SRC_ALPHA = BlendConfig::SRC_ALPHA;
+    pub let ONE_MINUS_SRC_ALPHA = BlendConfig::ONE_MINUS_SRC_ALPHA;
+    pub let ONE_MINUS_SRC_COLOR = BlendConfig::ONE_MINUS_SRC_COLOR;
+    pub let DST_COLOR = BlendConfig::DST_COLOR;
+    pub let DST_ALPHA = BlendConfig::DST_ALPHA;
+    pub let ONE_MINUS_DST_ALPHA = BlendConfig::ONE_MINUS_DST_ALPHA;
+    pub let ONE_MINUS_DST_COLOR = BlendConfig::ONE_MINUS_DST_COLOR;
     
-    public let NONE = CullConfig::NONE;
-    public let FRONT = CullConfig::FRONT;
-    public let BACK = CullConfig::BACK;
+    pub let NONE = CullConfig::NONE;
+    pub let FRONT = CullConfig::FRONT;
+    pub let BACK = CullConfig::BACK;
     
     enum ZConfig
     {
@@ -116,25 +116,25 @@ namespace je::shader
         cull = mut NONE,
     };
     
-    public func SHARED(enable: bool)
+    pub func SHARED(enable: bool)
     {
         shader::configs.shared = enable;
     }
-    public func ZTEST(zconfig: ZConfig)
+    pub func ZTEST(zconfig: ZConfig)
     {
         shader::configs.ztest = zconfig;
     }
-    public func ZWRITE(zwrite: GConfig)
+    pub func ZWRITE(zwrite: GConfig)
     {
         shader::configs.zwrite = zwrite;
     }
-    public func BLEND(equation: BlendEquation, src: BlendConfig, dst: BlendConfig)
+    pub func BLEND(equation: BlendEquation, src: BlendConfig, dst: BlendConfig)
     {
         shader::configs.blend_equation = equation;
         shader::configs.blend_src = src;
         shader::configs.blend_dst = dst;
     }
-    public func CULL(cull: CullConfig)
+    pub func CULL(cull: CullConfig)
     {
         shader::configs.cull = cull;
     }
@@ -178,7 +178,7 @@ namespace je::shader
     {
         using woshader;
         
-        public func create()=> HLSLForGlslang
+        pub func create()=> HLSLForGlslang
             where require!(HLSLForGlslang: IShaderGenerator);
         {
             return HLSLForGlslang{
@@ -198,17 +198,17 @@ namespace je::shader
                 }mut,
             };
         }
-        public func get_texture_info_by_pass(self: HLSLForGlslang, pass: int)
+        pub func get_texture_info_by_pass(self: HLSLForGlslang, pass: int)
         {
             let fnd = self.texture_passes->find_if(\(_, p, _, _) = p == pass;);
             return fnd->>\idx = self.texture_passes[idx];;
         }
-        public func get_texture_info_by_name(self: HLSLForGlslang, uname: string)
+        pub func get_texture_info_by_name(self: HLSLForGlslang, uname: string)
         {
             let fnd = self.texture_passes->find_if(\(n, _, _, _) = n == uname;);
             return fnd->>\idx = self.texture_passes[idx];;
         }
-        public func pre_generate(
+        pub func pre_generate(
             _: HLSLForGlslang, c: ShaderGeneratorContext)=> void
         {
             // Add an empty line to pervent predef in glslang failed.
@@ -262,7 +262,7 @@ namespace je::shader
                 return std::panic("unsupported type");
         }
         
-        public func generate_struct_declare(
+        pub func generate_struct_declare(
             _: HLSLForGlslang, c: ShaderGeneratorContext, struct_decl: StructureDefine)=> void
         {
             c->append_line(F"struct {struct_decl.name} \{");
@@ -277,7 +277,7 @@ namespace je::shader
             }
             c->append_line("};");
         }
-        public func generate_uniform_declare(
+        pub func generate_uniform_declare(
             self: HLSLForGlslang, c: ShaderGeneratorContext, uniforms: UniformVariableRecord)=> void
         {
             // Declare samplers
@@ -382,7 +382,7 @@ namespace je::shader
                 c->append_line(F"{hlsl_type_name} {name}: register(t{pass});");
             }
         }
-        public func generate_uniform_block_declare(
+        pub func generate_uniform_block_declare(
             self: HLSLForGlslang, c: ShaderGeneratorContext, uniform_block: UniformBlock)=> void
         {
             append_spirv_attrib(c, F"vk::binding({uniform_block.binding}, 1)");
@@ -840,7 +840,7 @@ namespace je::shader
                 Struct(s)? return self->apply_eval_typed_shader_value(c, "struct", vname, s, ftype);
             }
         }
-        public func eval(
+        pub func eval(
             self: HLSLForGlslang,
             c: ShaderGeneratorContext,
             v: ShaderValue,
@@ -853,7 +853,7 @@ namespace je::shader
                     return self->apply_eval_shader_value(c, vname, v, ftype);
                 });
         }
-        public func generate_vertex_in_struct(
+        pub func generate_vertex_in_struct(
             self: HLSLForGlslang, c: ShaderGeneratorContext, vin: ShaderIOBlock)=> void
         {
             c->append_line("struct WOSHADER_VERTEX_IN {");
@@ -911,7 +911,7 @@ namespace je::shader
             }
             c->append_line("};");
         }
-        public func generate_vertex_out_struct(
+        pub func generate_vertex_out_struct(
             _: HLSLForGlslang, c: ShaderGeneratorContext, vout: ShaderIOBlock)=> void
         {
             c->append_line("struct WOSHADER_V2F {");
@@ -963,7 +963,7 @@ namespace je::shader
             }
             c->append_line("};");
         }
-        public func generate_fragment_out_struct(
+        pub func generate_fragment_out_struct(
             self: HLSLForGlslang, c: ShaderGeneratorContext, fout: ShaderIOBlock)=> void
         {
             c->append_line("struct WOSHADER_FRAGMENT_OUT {");
@@ -978,7 +978,7 @@ namespace je::shader
             }
             c->append_line("};");
         }
-        public func generate_function(
+        pub func generate_function(
             self: HLSLForGlslang, c: ShaderGeneratorContext, f: ShaderFunction)=> void
         {
             let func_ret_type = f.return_value->get_type;
@@ -1010,7 +1010,7 @@ namespace je::shader
             c->append_line(F"    return {result};");
             c->append_line("}");
         }
-        public func generate_vertex_main(
+        pub func generate_vertex_main(
             self: HLSLForGlslang, c: ShaderGeneratorContext, vouts: array<ShaderValue>)=> void
         {
             c->append_line("WOSHADER_V2F vertex_main(WOSHADER_VERTEX_IN _vin){");
@@ -1028,7 +1028,7 @@ namespace je::shader
             c->append_line("    return _v2f;");
             c->append_line("}");
         }
-        public func generate_fragment_main(
+        pub func generate_fragment_main(
             self: HLSLForGlslang, c: ShaderGeneratorContext, fouts: array<ShaderValue>)=> void
         {
             c->append_line("WOSHADER_FRAGMENT_OUT fragment_main(WOSHADER_V2F _v2f){");
@@ -1044,7 +1044,7 @@ namespace je::shader
             c->append_line("}");
         }
         
-        public func combine(
+        pub func combine(
             self: HLSLForGlslang,
             global: ShaderGeneratorContext,
             functions: map<string, ShaderGeneratorContext>,
@@ -1187,34 +1187,34 @@ namespace je::shader
     
     // Default uniform
     WOSHADER_UNIFORM!
-        public let JE_M = woshader::float4x4::unit;
+        pub let JE_M = woshader::float4x4::unit;
     WOSHADER_UNIFORM!
-        public let JE_MVP = woshader::float4x4::unit;
+        pub let JE_MVP = woshader::float4x4::unit;
     WOSHADER_UNIFORM!
-        public let JE_MV = woshader::float4x4::unit;
+        pub let JE_MV = woshader::float4x4::unit;
     WOSHADER_UNIFORM!
-        public let JE_LOCAL_SCALE = woshader::vec3!(1., 1., 1.);
+        pub let JE_LOCAL_SCALE = woshader::vec3!(1., 1., 1.);
     WOSHADER_UNIFORM!
-        public let JE_UV_TILING = woshader::vec2!(1., 1.);
+        pub let JE_UV_TILING = woshader::vec2!(1., 1.);
     WOSHADER_UNIFORM!
-        public let JE_UV_OFFSET = woshader::vec2!(0., 0.);
+        pub let JE_UV_OFFSET = woshader::vec2!(0., 0.);
     WOSHADER_UNIFORM!
-        public let JE_COLOR = woshader::vec4!(1., 1., 1., 1.);
+        pub let JE_COLOR = woshader::vec4!(1., 1., 1., 1.);
     // 阴影逐像素排序键：x=实体/图层 painter key（世界单位），
     // y=key→NDC 深度的缩放，z=偏移，w=模式位
     //   0/1 = 统一 key（普通/TopDown），2/3 = 逐顶点 key（普通/TopDown）
     // 仅 DeferLight2D 的 shadow pass 使用，见 defer_light2d_shadow_*。
     WOSHADER_UNIFORM!
-        public let JE_SHADOW_KEY = woshader::vec4!(0., 1., 0., 0.);
+        pub let JE_SHADOW_KEY = woshader::vec4!(0., 1., 0., 0.);
     WOSHADER_UNIFORM!
-        public let JE_NDC_SCALE = woshader::vec4!(1., 1., 1., 1.);
+        pub let JE_NDC_SCALE = woshader::vec4!(1., 1., 1., 1.);
     // SpriteShadow 接触椭圆参数：x=长轴全长，y=短轴全长，
     // z=背光尾迹延伸长度，w=有效消隐距离；全 0 表示禁用
     WOSHADER_UNIFORM!
-        public let JE_SHADOW_ELLIPSE = woshader::vec4!(0., 0., 0., 0.);
+        pub let JE_SHADOW_ELLIPSE = woshader::vec4!(0., 0., 0., 0.);
         
     WOSHADER_FUNCTION!
-        public func uvtrans(
+        pub func uvtrans(
             uv: woshader::float2,
             tiling: woshader::float2,
             offset: woshader::float2)
@@ -1222,7 +1222,7 @@ namespace je::shader
         return (uv + offset) * tiling;
     }
     
-    public func movement(m: woshader::float4x4)
+    pub func movement(m: woshader::float4x4)
     {
         return woshader::vec3!(
             m->woshader::col(0)->woshader::w,

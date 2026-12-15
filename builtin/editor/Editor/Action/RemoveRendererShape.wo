@@ -26,12 +26,12 @@ namespace JEEditor::Editor::Action
     // 空实例；因此移除前通过强类型接口做快照（引擎资源系统持有，Action
     // 引用期间不失效），undo 时用 towoo::add_component 重加——它返回当帧
     // 即可写入的暂存实例——再经强类型方法整体恢复，无需等待命令缓冲刷新。
-    protected using RemoveRendererShape = struct{
+    internal using RemoveRendererShape = struct{
         m_eid: entity::internal::euid_t,
         m_saved_vertex: option<vertex>,
     }
     {
-        public func try_create(e: entity)=> option<RemoveRendererShape>
+        pub func try_create(e: entity)=> option<RemoveRendererShape>
             where require!(RemoveRendererShape: IAction);
         {
             return try!{
@@ -49,7 +49,7 @@ namespace JEEditor::Editor::Action
         
         // 创建并提交移除操作；无法创建（如实体缺少 EUID）时返回 false，
         // 由调用方退回通用移除流程
-        public func remove(wctx: WorldEditorViewport, e: entity)=> bool
+        pub func remove(wctx: WorldEditorViewport, e: entity)=> bool
         {
             match (RemoveRendererShape::try_create(e))
             {
@@ -60,7 +60,7 @@ namespace JEEditor::Editor::Action
         }
         
         // 组件已不存在时视为成功（幂等）
-        public func redo(self: RemoveRendererShape, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRendererShape, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -80,7 +80,7 @@ namespace JEEditor::Editor::Action
         }
         
         // 重加组件并恢复顶点数据；已存在时仅恢复数据（幂等）
-        public func undo(self: RemoveRendererShape, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRendererShape, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -110,7 +110,7 @@ namespace JEEditor::Editor::Action
             return true;
         }
         
-        public func describe(_: RemoveRendererShape)=> string
+        pub func describe(_: RemoveRendererShape)=> string
         {
             return "移除组件 Renderer::Shape";
         }

@@ -14,11 +14,11 @@ namespace JEEditor::GUI::Drag
                 typeof<Self>::type: string;
                 typeof<Self>::restore: (string)=> option<Self>;
             });
-        public func dump(self)=> string;
-        public func tips(self)=> string;
+        pub func dump(self)=> string;
+        pub func tips(self)=> string;
     }
     
-    public func DragPayload<T>(payload: T)
+    pub func DragPayload<T>(payload: T)
         where require!(T: IDragPayload);
     {
         if (BeginDragDropSourceAttr(DragAttribute::ImGuiDragDropFlags_SourceAllowNullID))
@@ -29,7 +29,7 @@ namespace JEEditor::GUI::Drag
             Text(payload->tips());
         }
     }
-    public func AcceptDrag<T>()
+    pub func AcceptDrag<T>()
         where require!(T: IDragPayload);
     {
         if(BeginDragDropTarget())

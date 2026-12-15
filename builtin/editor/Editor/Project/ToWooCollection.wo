@@ -23,7 +23,7 @@ using JEEditor::GUI::Forms;
 
 namespace JEEditor::Editor::Project
 {
-    public func generateVFS()
+    pub func generateVFS()
     {
         let vfs_path = workpath() / ".temp" / "vfs";
         if (!exist(vfs_path))
@@ -68,7 +68,7 @@ namespace JEEditor::Editor::Project
         m_system_collection: ToWooSystemCollection,
     }
     {
-        public func create()=> ToWooCollection
+        pub func create()=> ToWooCollection
         {
             let towoo_component_and_systems =
                 workpath() |> recursive_walk
@@ -102,7 +102,7 @@ namespace JEEditor::Editor::Project
         编译并装载脚本，成功返回 true。项目内其它目录已存在同名
         组件/系统、或编译失败时弹 MsgBox::err 提示且不予注册；
         原位覆盖已注册文件（浏览器中已确认覆盖）按一次更新处理。 */
-        public func appendComponent(self: ToWooCollection, path: path_t)=> bool
+        pub func appendComponent(self: ToWooCollection, path: path_t)=> bool
         {
             match (self.m_component_collection->append(path))
             {
@@ -137,7 +137,7 @@ namespace JEEditor::Editor::Project
             }
             return false;
         }
-        public func appendSystem(self: ToWooCollection, path: path_t)=> bool
+        pub func appendSystem(self: ToWooCollection, path: path_t)=> bool
         {
             match (self.m_system_collection->append(path))
             {
@@ -169,7 +169,7 @@ namespace JEEditor::Editor::Project
             }
             return false;
         }
-        public func updateComponent(self: ToWooCollection, path: path_t)
+        pub func updateComponent(self: ToWooCollection, path: path_t)
         {
             if (self.m_component_collection->update(path)->isOk)
             {
@@ -178,14 +178,14 @@ namespace JEEditor::Editor::Project
             }
             return false;
         }
-        public func updateSystem(self: ToWooCollection, path: path_t)
+        pub func updateSystem(self: ToWooCollection, path: path_t)
         {
             return self.m_system_collection->update(path)->isOk;
         }
         /* 无条件重编译全部已注册的组件与系统（区别于 updateAllUpdated 只处理
         有变更的脚本），返回是否全部编译成功；各失败脚本的编译错误由更新器
         （je::towoo）记入日志。 */
-        public func updateAll(self: ToWooCollection)
+        pub func updateAll(self: ToWooCollection)
         {
             let failed_components = self.m_component_collection->updateAll();
             do updateAndGenerateVFS();
@@ -193,26 +193,26 @@ namespace JEEditor::Editor::Project
             
             return failed_components->empty && failed_systems->empty;
         }
-        public func updateAllUpdated(self: ToWooCollection)
+        pub func updateAllUpdated(self: ToWooCollection)
         {
             self.m_component_collection->updateAllUpdated();
             do updateAndGenerateVFS();
             self.m_system_collection->updateAllUpdated();
         }
-        public func checkAll(self: ToWooCollection)
+        pub func checkAll(self: ToWooCollection)
         {
             return self.m_component_collection->checkAll()
                 || self.m_system_collection->checkAll();
         }
         
         // 导出流程用：全部已注册组件的 (名称, 路径)。
-        public func getAllComponentNameAndPath(self: ToWooCollection)
+        pub func getAllComponentNameAndPath(self: ToWooCollection)
         {
             return self.m_component_collection->getAllNameAndPath;
         }
         
         // 导出流程用：全部已注册系统的 (名称, 路径)。
-        public func getAllSystemNameAndPath(self: ToWooCollection)
+        pub func getAllSystemNameAndPath(self: ToWooCollection)
         {
             return self.m_system_collection->getAllNameAndPath;
         }

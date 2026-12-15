@@ -106,15 +106,15 @@ namespace JEEditor::Editor
         let mut s_prefab_cache_checked_at = -1000.;
         let mut s_prefab_cache_dat = option::none: option<toml::Toml>;
         
-        public func isInspectorExist()
+        pub func isInspectorExist()
         {
             return s_inspector_singleton->is_value;
         }
-        public func showInspector()
+        pub func showInspector()
         {
             do show(create());
         }
-        public func closeInspector()
+        pub func closeInspector()
         {
             match (s_inspector_singleton)
             {
@@ -135,16 +135,16 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func onClose(_: Inspector)=> void
+        pub func onClose(_: Inspector)=> void
         {
             // 面板被关闭时，结束任何遗留的编辑手势
             EditSession::commit();
         }
-        public func getTitle(_: Inspector)=> string
+        pub func getTitle(_: Inspector)=> string
         {
             return "检视";
         }
-        public func getSizeConstraints(_: Inspector)=> SizeConstraints
+        pub func getSizeConstraints(_: Inspector)=> SizeConstraints
         {
             return SizeConstraints::Limited(((300., 200.), (600., 4096.)));
         }
@@ -1140,7 +1140,7 @@ namespace JEEditor::Editor
             }
             return false;
         }
-        public func run(self: Inspector)=> bool
+        pub func run(self: Inspector)=> bool
         {
             let selection = WorldEditorViewport::getLastFocused()
                 =>> \wctx = wctx->getSelectedEntityId()

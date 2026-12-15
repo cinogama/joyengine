@@ -22,13 +22,13 @@ namespace JEEditor::Editor::Action
     // 的资源路径（@/ 相对形式），none 表示该侧不挂预设体：保存/变更预设
     // 体为 before→after（此前未挂时 before 为 none），解除预设为 路径→none。
     // redo/undo 把实体的 Editor::Prefab 组件调整到对应侧的状态。
-    protected using ModifyPrefab = struct{
+    internal using ModifyPrefab = struct{
         m_eid: entity::internal::euid_t,
         m_before: option<string>,
         m_after: option<string>,
     }
     {
-        public func create(
+        pub func create(
             eid: entity::internal::euid_t,
             before: option<string>,
             after: option<string>)=> ModifyPrefab
@@ -86,15 +86,15 @@ namespace JEEditor::Editor::Action
             return false;
         }
         
-        public func redo(self: ModifyPrefab, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyPrefab, w: WorldEditorViewport)=> bool
         {
             return applyPrefabState(w, self.m_eid, self.m_after);
         }
-        public func undo(self: ModifyPrefab, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyPrefab, w: WorldEditorViewport)=> bool
         {
             return applyPrefabState(w, self.m_eid, self.m_before);
         }
-        public func describe(self: ModifyPrefab)=> string
+        pub func describe(self: ModifyPrefab)=> string
         {
             match (self.m_after)
             {

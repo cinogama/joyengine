@@ -85,7 +85,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 {
     // 视口挂在世界实例上的全部实体选择器，随视口在 create 时于所属世界
     // 上创建（冻结/调试运行的恢复会重建世界并新建视口，见 FreezeWorlds）。
-    protected using WorldSelectors = struct{
+    internal using WorldSelectors = struct{
         m_debug_camera_selector: entity_selector,
         m_selectable_entity_selector: entity_selector,
         m_all_entity_selector: entity_selector,
@@ -193,7 +193,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
     }
     
-    protected func create(
+    internal func create(
         w: world,
         name: string,
         path: option<path_t>,
@@ -412,7 +412,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return new_viewport;
     }
     
-    public func isCurrentViewportAvailable(self: WorldEditorViewport)
+    pub func isCurrentViewportAvailable(self: WorldEditorViewport)
     {
         match (s_world_viewports->get(self.m_world_instance))
         {
@@ -423,7 +423,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return false;
     }
     
-    public func onCreate(self: WorldEditorViewport)=> void
+    pub func onCreate(self: WorldEditorViewport)=> void
     {
         s_world_viewports->set(self.m_world_instance, self);
         
@@ -431,7 +431,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         do self.m_saving_path->> \p = Project::worldOpen(p);;
         
     }
-    public func onDestroy(self: WorldEditorViewport)=> void
+    pub func onDestroy(self: WorldEditorViewport)=> void
     {
         // 不能经 m_world_instance->get_universe 取 universe：世界意外死亡被
         // ClosingWorldChecker 关闭时该句柄已悬空。编辑器所有视口的世界都
@@ -442,7 +442,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         graphic_uhost->free_branch(self.m_gizmo_draw_branch);
     }
-    public func onClose(self: WorldEditorViewport)=> void
+    pub func onClose(self: WorldEditorViewport)=> void
     {
         if (self.m_is_look_active)
             input::set_lock_mouse(false);
@@ -490,7 +490,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     //   未保存的世界     —— 询问是否继续关闭。
     // 确认对话框为异步回调，本函数返回 false 暂时否决关闭，
     // 待用户确认后再通过 m_close 程序化关闭。
-    public func onPreClose(self: WorldEditorViewport)=> bool
+    pub func onPreClose(self: WorldEditorViewport)=> bool
     {
         // 运行期临时视口：程序化关闭（停止运行回收/冻结关闭/清扫已置
         // m_close）不拦截、不弹确认；用户手动关闭弹确认——关闭临时视口
@@ -560,7 +560,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         // 等待用户在对话框中确认，本次先不关闭
         return false;
     }
-    public func getTitle(self: WorldEditorViewport)=> string
+    pub func getTitle(self: WorldEditorViewport)=> string
     {
         let saving_path = self.m_saving_path->> \p = p->to_string;;
         
@@ -570,7 +570,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         return title;
     }
-    public func getMenu(self: WorldEditorViewport)=> option<Menu>
+    pub func getMenu(self: WorldEditorViewport)=> option<Menu>
     {
         func inputForRenamingWorld()=> void
         {
@@ -611,11 +611,11 @@ namespace JEEditor::Editor::WorldEditorViewport
                 -> endMenu
                 ;
     }
-    public func getSizeConstraints(_: WorldEditorViewport)=> SizeConstraints
+    pub func getSizeConstraints(_: WorldEditorViewport)=> SizeConstraints
     {
         return SizeConstraints::Limited(((320., 240.), (4096., 4096.)));
     }
-    public func getShortcut(self: WorldEditorViewport)=> option<Shortcut>
+    pub func getShortcut(self: WorldEditorViewport)=> option<Shortcut>
     {
         return option::value <|
             Shortcut::begin()
@@ -647,7 +647,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     [ImGuiKey::ImGuiKey_5], \= self->switchGizmoLayerByShortcut(GizmoLayer::AUDIO);)
                 ->finish();
     }
-    public func onUpdate(self: WorldEditorViewport)
+    pub func onUpdate(self: WorldEditorViewport)
     {
         if (self.m_close != CloseRequest::NORMALLY)
             return;
@@ -659,7 +659,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 MsgBox::err("操作失败", F"有操作失败：{msg}");
         }
     }
-    public func run(self: WorldEditorViewport)=> bool
+    pub func run(self: WorldEditorViewport)=> bool
     {
         if (self.m_close != CloseRequest::NORMALLY)
             return false;
@@ -1010,7 +1010,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // run 中紧随视口交互守卫按钮调用（以守卫按钮为拖放目标，仅视口
     // 图像区域内接收）；其余类型静默忽略。ImGui 的 AcceptDrag 每帧对
     // 同一载荷只交付一次，切勿按类型拆成多个接收器。
-    protected func acceptWorldFileDrop(
+    internal func acceptWorldFileDrop(
         self: WorldEditorViewport,
         rect_min: ImVec2,
         rect_max: ImVec2)=> void
@@ -1030,7 +1030,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 由 .je4tilemap 文件创建地图实例：根实体带完整变换组件与
     // Tilemap::Map（map_path 记 @/ 运行时路径），并确保世界挂有
     // Tilemap::TilemapSystem。创建走 CreateEntity，可撤销/重做。
-    protected func spawnTilemapInstanceFromFile(
+    internal func spawnTilemapInstanceFromFile(
         self: WorldEditorViewport,
         path_str: string,
         rect_min: ImVec2,
@@ -1115,7 +1115,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 预设体不固化局部变换，实例位置由生成点写入：拖放位置反投影
     //（getSpawnPosAtScreenPos），摄像机不可用时退回摄像机前方，再退回
     // none 保持数据原值。创建走 CreateEntity，可撤销/重做。
-    protected func spawnPrefabInstanceFromFile(
+    internal func spawnPrefabInstanceFromFile(
         self: WorldEditorViewport,
         path_str: string,
         rect_min: ImVec2,
@@ -1163,13 +1163,13 @@ namespace JEEditor::Editor::WorldEditorViewport
     
     // ==========================
     
-    public func findWorldEditorViewport(w: world)
+    pub func findWorldEditorViewport(w: world)
     {
         return s_world_viewports->get(w);
     }
     
     // 按窗口标题反查视口；标题对唯一窗口是唯一的，用于拖拽载荷的还原。
-    public func findWorldEditorViewportByTitle(title: string)
+    pub func findWorldEditorViewportByTitle(title: string)
     {
         for (let (_, viewport) : s_world_viewports)
         {
@@ -1184,7 +1184,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // stat），而这里只需判定“是否为同一路径”，保存路径都经 normalize，
     // 字符串比较即可。调用点可能在列表绘制路径上（如“打开世界”窗口），
     // 不能引入文件系统查询。
-    public func findWorldEditorViewportByPath(path: path_t)
+    pub func findWorldEditorViewportByPath(path: path_t)
     {
         let path_str = path->to_string();
         for (let (_, viewport) : s_world_viewports)
@@ -1201,7 +1201,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
     
     // 所有打开的世界视口（预设体实例同步等跨视口遍历用）
-    public func getAllViewports()=> array<WorldEditorViewport>
+    pub func getAllViewports()=> array<WorldEditorViewport>
     {
         let viewports = []mut: vec<WorldEditorViewport>;
         for (let (_, viewport) : s_world_viewports)
@@ -1209,7 +1209,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         return viewports->to_array;
     }
     
-    public func getLastFocused()
+    pub func getLastFocused()
     {
         return s_last_focusd_world_view;
     }

@@ -65,13 +65,13 @@ namespace JEEditor::Editor::DebugRun
     // 停止流程进行中（运行世界已关闭、尚未从运行快照重建完成）
     let mut s_transitioning = false;
     
-    public func isDebugRunning()=> bool
+    pub func isDebugRunning()=> bool
     {
         return s_debug_running;
     }
     
     // 调试运行进行中或停止流程未完成（各编辑入口据此拒绝操作）
-    public func isDebugRunActive()=> bool
+    pub func isDebugRunActive()=> bool
     {
         return s_debug_running || s_transitioning;
     }
@@ -81,7 +81,7 @@ namespace JEEditor::Editor::DebugRun
     // Shift+F6 随时切换，便于边运行边做编辑操作；停止条本身常驻
     let mut s_debug_run_ui_visible = false;
     
-    public func isDebugRunUIVisible()=> bool
+    pub func isDebugRunUIVisible()=> bool
     {
         return s_debug_run_ui_visible;
     }
@@ -97,7 +97,7 @@ namespace JEEditor::Editor::DebugRun
     }
     
     // 切换调试运行期间的编辑器 UI 显隐（仅运行中有效）
-    public func toggleDebugRunUI()=> void
+    pub func toggleDebugRunUI()=> void
     {
         if (!s_debug_running)
             return;
@@ -106,7 +106,7 @@ namespace JEEditor::Editor::DebugRun
         applyDebugRunUIVisibility();
     }
     
-    public func startDebugRun()=> bool
+    pub func startDebugRun()=> bool
     {
         if (isDebugRunActive())
             return false;
@@ -166,7 +166,7 @@ namespace JEEditor::Editor::DebugRun
         return true;
     }
 
-    public func stopDebugRun()=> void
+    pub func stopDebugRun()=> void
     {
         if (!s_debug_running || s_transitioning)
             return;
@@ -259,7 +259,7 @@ namespace JEEditor::Editor::DebugRun
         let mut s_stop_key_latched = true;
         let mut s_toggle_key_latched = true;
         
-        public func create()=> DebugRunToolbar
+        pub func create()=> DebugRunToolbar
         where require!(DebugRunToolbar: Windows::IWindows);
         {
             return DebugRunToolbar{
@@ -287,11 +287,11 @@ namespace JEEditor::Editor::DebugRun
             self.m_close = true;
         }
         
-        public func getTitle(_: DebugRunToolbar)=> string
+        pub func getTitle(_: DebugRunToolbar)=> string
         {
             return "调试运行##debug_run_toolbar";
         }
-        public func getAttrib(_: DebugRunToolbar)=> WindowsAttribute
+        pub func getAttrib(_: DebugRunToolbar)=> WindowsAttribute
         {
             // NoResize + AlwaysAutoResize 由窗口系统按 AutoSize 尺寸
             // 约束补上（见 Windows::_make_window_attrib）
@@ -299,20 +299,20 @@ namespace JEEditor::Editor::DebugRun
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoDocking;
         }
-        public func getSizeConstraints(_: DebugRunToolbar)=> SizeConstraints
+        pub func getSizeConstraints(_: DebugRunToolbar)=> SizeConstraints
         {
             return SizeConstraints::AutoSize;
         }
         // 沉浸模式（调试运行）下不隐藏：停止条是运行期间唯一的编辑器 UI
-        public func isHiddenInImmersiveMode(_: DebugRunToolbar)=> bool
+        pub func isHiddenInImmersiveMode(_: DebugRunToolbar)=> bool
         {
             return false;
         }        
-        public func onCreate(self: DebugRunToolbar)=> void
+        pub func onCreate(self: DebugRunToolbar)=> void
         {
             s_toolbar_singleton = option::value(self);
         }
-        public func onClose(_: DebugRunToolbar)=> void
+        pub func onClose(_: DebugRunToolbar)=> void
         {
             s_toolbar_singleton = option::none;
         }
@@ -321,7 +321,7 @@ namespace JEEditor::Editor::DebugRun
         // 编辑器 UI 显隐；均为边沿触发防重复（与 GUI::Shortcut 的做法
         // 一致）。不走 getShortcut：该机制以窗口聚焦为前提，而运行期间
         // 焦点在游戏视口，停止条的快捷键需要全局生效
-        public func onUpdate(_: DebugRunToolbar)=> void
+        pub func onUpdate(_: DebugRunToolbar)=> void
         {
             let shift_down = IsKeyDown(ImGuiKey::ImGuiMod_Shift);
             let f5_down = IsKeyDown(ImGuiKey::ImGuiKey_F5);
@@ -352,7 +352,7 @@ namespace JEEditor::Editor::DebugRun
                 s_toggle_key_latched = false;
         }
         
-        public func run(self: DebugRunToolbar)=> bool
+        pub func run(self: DebugRunToolbar)=> bool
         {
             TextColored((90, 230, 115, 255), "调试运行中");
             SameLine();

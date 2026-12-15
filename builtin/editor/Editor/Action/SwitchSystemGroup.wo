@@ -21,7 +21,7 @@ namespace JEEditor::Editor::Action
     //     undo=移除系统并按快照还原世界（与 RemoveWorldSystem 相同的范式）；
     //   调试运行时侧 —— AddRuntimeSystem：redo=加入调试列表，undo=移出调试列表。
     // 转换在操作历史中作为单个动作出现，撤销/重做一次即可整组还原。
-    protected using SwitchSystemGroup = struct{
+    internal using SwitchSystemGroup = struct{
         m_system_type_name: string,
         // 转换目标分组：true=立即启用，false=调试运行时启用
         m_to_immediate: bool,
@@ -29,7 +29,7 @@ namespace JEEditor::Editor::Action
         m_runtime_side: AddRuntimeSystem,
     }
     {
-        public func create(systype: typeinfo, w: world, to_immediate: bool)=> SwitchSystemGroup
+        pub func create(systype: typeinfo, w: world, to_immediate: bool)=> SwitchSystemGroup
             where require!(SwitchSystemGroup: IAction);
         {
             let world_side = AddWorldSystem::create(systype);
@@ -48,7 +48,7 @@ namespace JEEditor::Editor::Action
             };
         }
 
-        public func redo(self: SwitchSystemGroup, w: WorldEditorViewport)=> bool
+        pub func redo(self: SwitchSystemGroup, w: WorldEditorViewport)=> bool
         {
             // 调试运行时 -> 立即启用：移出调试列表，刷新快照后 add_system
             if (self.m_to_immediate)
@@ -64,7 +64,7 @@ namespace JEEditor::Editor::Action
             return ok;
         }
 
-        public func undo(self: SwitchSystemGroup, w: WorldEditorViewport)=> bool
+        pub func undo(self: SwitchSystemGroup, w: WorldEditorViewport)=> bool
         {
             // 撤销“转立即启用”：移除系统并按快照还原世界，放回调试列表
             if (self.m_to_immediate)
@@ -80,7 +80,7 @@ namespace JEEditor::Editor::Action
             return self.m_world_side->redo(w);
         }
 
-        public func describe(self: SwitchSystemGroup)=> string
+        pub func describe(self: SwitchSystemGroup)=> string
         {
             if (self.m_to_immediate)
                 return F"转换系统 {self.m_system_type_name} 为立即启用";

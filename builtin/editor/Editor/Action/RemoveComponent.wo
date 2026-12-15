@@ -23,14 +23,14 @@ namespace JEEditor::Editor::Action
     // Action 处理。
     // 只保存组件类型名，redo/undo 执行时再通过 typeinfo::load 加载，
     // 避免 typeinfo 句柄在类型热重载等情况下失效。
-    protected using RemoveComponent = struct{
+    internal using RemoveComponent = struct{
         m_eid: entity::internal::euid_t,
         m_component_type_name: string,
         // 成员快照：(成员名, dynamic_parser 序列化值)
         m_saved_members: array<(string, string)>,
     }
     {
-        public func try_create(e: entity, ctype: typeinfo)=> option<RemoveComponent>
+        pub func try_create(e: entity, ctype: typeinfo)=> option<RemoveComponent>
             where require!(RemoveComponent: IAction);
         {
             return try!{
@@ -59,7 +59,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已不存在时视为成功（幂等），避免撤销/重做交错时重复移除
-        public func redo(self: RemoveComponent, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveComponent, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -86,7 +86,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 重新添加组件并恢复快照的成员值
-        public func undo(self: RemoveComponent, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveComponent, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -128,7 +128,7 @@ namespace JEEditor::Editor::Action
             return false;
         }
 
-        public func describe(self: RemoveComponent)=> string
+        pub func describe(self: RemoveComponent)=> string
         {
             return F"移除组件 {self.m_component_type_name}";
         }

@@ -42,8 +42,8 @@ namespace JEEditor::Editor::TilemapEditor
     // 活动层高亮与锁定提示的强调色：与系统列表分组标题同族的
     // 强调蓝 / 强调琥珀（0..1 浮点 RGBA，与主题文字色混合使用，
     // 明暗主题都保持可读）
-    public let ACTIVE_LAYER_ACCENT = (0.42, 0.62, 0.95, 1.);
-    public let LOCKED_ACCENT = (0.90, 0.75, 0.31, 1.);
+    pub let ACTIVE_LAYER_ACCENT = (0.42, 0.62, 0.95, 1.);
+    pub let LOCKED_ACCENT = (0.90, 0.75, 0.31, 1.);
 
     // 重命名 row 号图层（输入框确认后写回显隐/锁定状态并标记脏）
     func rename_layer(state: EditorState, ctx: TilemapContext, row: int)=> void
@@ -359,7 +359,7 @@ namespace JEEditor::Editor::TilemapEditor
         Spacing();
     }
 
-    public func draw_layers(state: EditorState, ctx: TilemapContext)=> void
+    pub func draw_layers(state: EditorState, ctx: TilemapContext)=> void
     {
         let map = ctx.m_map;
         let (_, _, _, layer_count) = map->size();

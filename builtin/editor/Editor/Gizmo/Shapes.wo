@@ -10,7 +10,7 @@ using je::graphic;
 
 namespace JEEditor::Editor::Gizmo::Shapes
 {
-    public let DEFAULT_SQUARE_SHAPE = vertex::create(
+    pub let DEFAULT_SQUARE_SHAPE = vertex::create(
         vertex::type::TRIANGLESTRIP,
         [
             -0.5,  0.5, 0.0,  0.0, 1.0,  0.0, 0.0, -1.0,  1.0, 0.0, 0.0,
@@ -24,7 +24,7 @@ namespace JEEditor::Editor::Gizmo::Shapes
 
     // 覆盖整个屏幕的四边形：顶点即 NDC 坐标（z 不使用），
     // 供世界网格等需要在 shader 内按像素重建射线的全屏效果使用
-    public let FULLSCREEN_NDC_QUAD = vertex::create(
+    pub let FULLSCREEN_NDC_QUAD = vertex::create(
         vertex::type::TRIANGLESTRIP,
         [
             -1., -1., 0.,
@@ -174,22 +174,22 @@ namespace JEEditor::Editor::Gizmo::Shapes
     }
 
     // 平移/缩放游标：三根轴的线段与箭头
-    public let GIZMO_LINE_X = makeAxisLine((1., 0., 0.) as vec3);
-    public let GIZMO_LINE_Y = makeAxisLine((0., 1., 0.) as vec3);
-    public let GIZMO_LINE_Z = makeAxisLine((0., 0., 1.) as vec3);
-    public let GIZMO_CONE_X = makeArrowCone((1., 0., 0.) as vec3, (0., 1., 0.) as vec3);
-    public let GIZMO_CONE_Y = makeArrowCone((0., 1., 0.) as vec3, (0., 0., 1.) as vec3);
-    public let GIZMO_CONE_Z = makeArrowCone((0., 0., 1.) as vec3, (1., 0., 0.) as vec3);
-    public let GIZMO_BOX_X = makeAxisBox((1., 0., 0.) as vec3, (0., 1., 0.) as vec3);
-    public let GIZMO_BOX_Y = makeAxisBox((0., 1., 0.) as vec3, (0., 0., 1.) as vec3);
-    public let GIZMO_BOX_Z = makeAxisBox((0., 0., 1.) as vec3, (1., 0., 0.) as vec3);
+    pub let GIZMO_LINE_X = makeAxisLine((1., 0., 0.) as vec3);
+    pub let GIZMO_LINE_Y = makeAxisLine((0., 1., 0.) as vec3);
+    pub let GIZMO_LINE_Z = makeAxisLine((0., 0., 1.) as vec3);
+    pub let GIZMO_CONE_X = makeArrowCone((1., 0., 0.) as vec3, (0., 1., 0.) as vec3);
+    pub let GIZMO_CONE_Y = makeArrowCone((0., 1., 0.) as vec3, (0., 0., 1.) as vec3);
+    pub let GIZMO_CONE_Z = makeArrowCone((0., 0., 1.) as vec3, (1., 0., 0.) as vec3);
+    pub let GIZMO_BOX_X = makeAxisBox((1., 0., 0.) as vec3, (0., 1., 0.) as vec3);
+    pub let GIZMO_BOX_Y = makeAxisBox((0., 1., 0.) as vec3, (0., 0., 1.) as vec3);
+    pub let GIZMO_BOX_Z = makeAxisBox((0., 0., 1.) as vec3, (1., 0., 0.) as vec3);
 
     // 旋转游标：围绕 X/Y/Z 轴的三个圆环
-    public let GIZMO_RING_AROUND_X = makeRing(
+    pub let GIZMO_RING_AROUND_X = makeRing(
         (0., 1., 0.) as vec3, (0., 0., 1.) as vec3, 64);
-    public let GIZMO_RING_AROUND_Y = makeRing(
+    pub let GIZMO_RING_AROUND_Y = makeRing(
         (0., 0., 1.) as vec3, (1., 0., 0.) as vec3, 64);
-    public let GIZMO_RING_AROUND_Z = makeRing(
+    pub let GIZMO_RING_AROUND_Z = makeRing(
         (1., 0., 0.) as vec3, (0., 1., 0.) as vec3, 64);
 
     // ==================== 编辑手柄形状 ====================
@@ -198,7 +198,7 @@ namespace JEEditor::Editor::Gizmo::Shapes
     // 不同家族使用不同轮廓，便于在层内相邻/重合时快速区分。
 
     // 菱形：光源形状顶点手柄
-    public let GIZMO_DIAMOND = makeShape(
+    pub let GIZMO_DIAMOND = makeShape(
         vertex::type::TRIANGLES,
         [
             0., 0.5, 0.,
@@ -209,7 +209,7 @@ namespace JEEditor::Editor::Gizmo::Shapes
         [0, 1, 2, 0, 2, 3]mut);
 
     // 三角形：粒子发射器形状手柄
-    public let GIZMO_TRIANGLE = makeShape(
+    pub let GIZMO_TRIANGLE = makeShape(
         vertex::type::TRIANGLES,
         [
             0., 0.5, 0.,

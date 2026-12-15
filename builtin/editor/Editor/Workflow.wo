@@ -132,7 +132,7 @@ namespace JEEditor::Editor
         m_force_close: mut bool,
     }
     {
-        public func create(workflow_path: fsys::path_t)=> option<WorkflowEditor>
+        pub func create(workflow_path: fsys::path_t)=> option<WorkflowEditor>
             where require!(WorkflowEditor: Windows::IWindows);
         {
             if (!fsys::isdir(workflow_path))
@@ -224,15 +224,15 @@ namespace JEEditor::Editor
             ;
         }
 
-        public func getTitle(self: WorkflowEditor)=> string
+        pub func getTitle(self: WorkflowEditor)=> string
         {
             return F"Workflow 编辑器 - {self.m_location_path->to_string()}";
         }
-        public func getSizeConstraints(_: WorkflowEditor)=> Windows::SizeConstraints
+        pub func getSizeConstraints(_: WorkflowEditor)=> Windows::SizeConstraints
         {
             return Windows::SizeConstraints::Limited(((500., 200.), (2000., 2000.)));
         }
-        public func getMenu(self: WorkflowEditor)=> option<Menu>
+        pub func getMenu(self: WorkflowEditor)=> option<Menu>
         {
             let menu = Menu::create("文件");
             do menu->subItem("保存当前 Workflow", \= self->saveCurrent();)
@@ -246,7 +246,7 @@ namespace JEEditor::Editor
             return option::value(menu);
         }
 
-        public func onPreClose(self: WorkflowEditor)=> bool
+        pub func onPreClose(self: WorkflowEditor)=> bool
         {
             if (self.m_force_close)
                 return true;
@@ -254,7 +254,7 @@ namespace JEEditor::Editor
             return false;
         }
 
-        public func run(self: WorkflowEditor)=> bool
+        pub func run(self: WorkflowEditor)=> bool
         {
             if (self.m_force_close)
                 return false;
@@ -325,7 +325,7 @@ namespace JEEditor::Editor
     {
         // Workflow 编辑器入口：由 Workflow 集目录下的 editor.wo 启动脚本调用。
         // 返回窗口是否成功打开（同名唯一窗口已存在时为 false）。
-        public func openEditor(workflow_path: fsys::path_t)=> bool
+        pub func openEditor(workflow_path: fsys::path_t)=> bool
         {
             match (WorkflowEditor::create(workflow_path))
             {
@@ -340,7 +340,7 @@ namespace JEEditor::Editor
         // 导入 nodes 注册全部节点声明，再调用 openEditor 打开编辑器窗口。
         // 节点类型注册在加载它的那个程序实例中，编辑器窗口随之运行于其中；
         // 窗口状态经 GlobalWindowsContextSingleton 全局共享，由主编辑器泵驱动。
-        public func openWorkflowSet(workflow_dir: fsys::path_t)=> result<void, string>
+        pub func openWorkflowSet(workflow_dir: fsys::path_t)=> result<void, string>
         {
             let editor_entry = workflow_dir / "editor.wo";
 

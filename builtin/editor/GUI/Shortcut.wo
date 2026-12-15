@@ -15,13 +15,13 @@ namespace JEEditor::GUI
     {
         using CreatingShortcuts = vec<(array<ImGuiKey>, ()=> void)>
         {
-            public func shortCut(
+            pub func shortCut(
                 self: CreatingShortcuts, keys: array<ImGuiKey>, action: ()=> void)=> CreatingShortcuts
             {
                 self as raw CreatingShortcuts->add((keys, action));
                 return self;
             }
-            public func finish(self: CreatingShortcuts)
+            pub func finish(self: CreatingShortcuts)
             {
                 return Shortcut{
                     m_shortcut_records =
@@ -33,11 +33,11 @@ namespace JEEditor::GUI
             }
         }
         
-        public func begin()=> CreatingShortcuts
+        pub func begin()=> CreatingShortcuts
         {
             return []mut as CreatingShortcuts;
         }
-        public func update(self: Shortcut)
+        pub func update(self: Shortcut)
         {
             let is_focused = IsWindowFocusedFlags(FocusedFlags::ImGuiFocusedFlags_RootAndChildWindows);
             shortcuts_walk@ for (let (keys, action, triggered) : self.m_shortcut_records)

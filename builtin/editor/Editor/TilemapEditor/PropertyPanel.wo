@@ -52,7 +52,7 @@ using JEEditor::Editor::TilemapEditor;
 namespace JEEditor::Editor::TilemapEditor
 {
     // 属性类型名（下标与 je::tilemap::property_type 枚举值一致）
-    public let PROPERTY_TYPE_NAMES = ["bool", "string", "int", "float", "vec2", "vec3", "vec4"];
+    pub let PROPERTY_TYPE_NAMES = ["bool", "string", "int", "float", "vec2", "vec3", "vec4"];
 
     // 按取值链解析某格属性并格式化为显示字符串（无值/类型不符 → 「无值」）
     func format_resolved_property(tmap: Tilemap, layer: int, x: int, y: int,
@@ -175,7 +175,7 @@ namespace JEEditor::Editor::TilemapEditor
         return no_value;
     }
 
-    public func draw_properties(state: EditorState, ctx: TilemapContext)=> void
+    pub func draw_properties(state: EditorState, ctx: TilemapContext)=> void
     {
         if (BeginTabBar("##prop_tabs"))
         {
@@ -748,7 +748,7 @@ namespace JEEditor::Editor::TilemapEditor
     // “图层样式”页签主体：编辑活动图层（图层面板选中的层）的渲染样式。
     // uniform 值直接写在文档持有的着色器实例上，渲染侧使用同一实例，
     // 编辑即时生效，保存文档时随图层样式落盘（JE_ 内置变量除外）
-    public func draw_layer_style(state: EditorState, ctx: TilemapContext)=> void
+    pub func draw_layer_style(state: EditorState, ctx: TilemapContext)=> void
     {
         let tmap = ctx.m_map;
         let layer = state.m_layer;
@@ -837,7 +837,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 图集编辑器右侧面板：选中瓦片 / 图集设置
-    public func draw_tileset_properties(state: EditorState)=> void
+    pub func draw_tileset_properties(state: EditorState)=> void
     {
         if (BeginTabBar("##ts_prop_tabs"))
         {
@@ -1335,7 +1335,7 @@ namespace JEEditor::Editor::TilemapEditor
             | F"{sector}，倾斜 {tilt}°";
     }
 
-    public func draw_tile_panel(state: EditorState,
+    pub func draw_tile_panel(state: EditorState,
         ctx: option<TilemapContext>)=> void
     {
         let ts_doc = palette_tileset_doc(state, ctx);
@@ -1925,7 +1925,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // ---- 图集设置入口：地图模式只管理引用；图集内容编辑在图集编辑器 ----
-    public func draw_tileset_settings(state: EditorState,
+    pub func draw_tileset_settings(state: EditorState,
         ctx: option<TilemapContext>)=> void
     {
         if (state.m_tileset_only->is_none)

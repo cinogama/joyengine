@@ -43,7 +43,7 @@ namespace JEEditor::Editor
         // 独立的临时编辑视口（各自持有独立 Practice/历史），主世界的
         // 编辑历史不受影响。
 
-        public func create()=> Practice
+        pub func create()=> Practice
         {
             return Practice{
                 m_history = []mut,
@@ -55,13 +55,13 @@ namespace JEEditor::Editor
 
         // 自上次 markSaved（世界成功写入文件）以来落实过编辑动作（doAction/撤销/重做）、
         // 或操作队列中仍有未落实的请求时，视为存在未保存的修改。
-        public func isDirty(self: Practice)=> bool
+        pub func isDirty(self: Practice)=> bool
         {
             return self.m_not_saved_dirty_flag || !self.m_operation_queue->empty;
         }
 
         // 世界成功写入文件后调用：清除未保存标记。
-        public func markSaved(self: Practice)=> void
+        pub func markSaved(self: Practice)=> void
         {
             self.m_not_saved_dirty_flag = false;
         }
@@ -74,38 +74,38 @@ namespace JEEditor::Editor
             };
         }
         
-        public func doAction<T>(self: Practice, action: T)
+        pub func doAction<T>(self: Practice, action: T)
             where require!(T: IAction);
         {
             self.m_operation_queue->add(
                 ActionRequest::Action((IAction::create(action), false)));
         }
         
-        public func undo(self: Practice)
+        pub func undo(self: Practice)
         {
             self.m_operation_queue->add(ActionRequest::Undo(false));
         }
 
-        public func redo(self: Practice)
+        pub func redo(self: Practice)
         {
             self.m_operation_queue->add(ActionRequest::Redo(false));
         }
 
         // 是否存在可撤销的编辑动作（含操作队列中未落实的请求）
-        public func canUndo(self: Practice)=> bool
+        pub func canUndo(self: Practice)=> bool
         {
             return self.m_history_place_index > 0
                 || !self.m_operation_queue->empty;
         }
 
         // 是否存在可重做的编辑动作（含操作队列中未落实的请求）
-        public func canRedo(self: Practice)=> bool
+        pub func canRedo(self: Practice)=> bool
         {
             return self.m_history_place_index < self.m_history->len
                 || !self.m_operation_queue->empty;
         }
 
-        public func update(self: Practice, w: WorldEditorViewport)=> result<bool, string>
+        pub func update(self: Practice, w: WorldEditorViewport)=> result<bool, string>
         {
             for (;;)
             {

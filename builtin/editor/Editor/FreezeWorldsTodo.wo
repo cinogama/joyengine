@@ -38,29 +38,29 @@ namespace JEEditor::Editor
             };
         }
         
-        public func getTitle(_: FreezeWorldsTodo)=> string
+        pub func getTitle(_: FreezeWorldsTodo)=> string
         {
             return "请稍等……$ID";
         }
-        public func isModal(_: FreezeWorldsTodo)=> bool
+        pub func isModal(_: FreezeWorldsTodo)=> bool
         {
             return true;
         }
         
-        public func onPreClose(_: FreezeWorldsTodo)=> bool
+        pub func onPreClose(_: FreezeWorldsTodo)=> bool
         {
             /* 窗口不允许手动关闭 */
             return false;
         }
-        public func onCreate(_: FreezeWorldsTodo)=> void
+        pub func onCreate(_: FreezeWorldsTodo)=> void
         {
             WorldEditorViewport::freezeAllWorlds();
         }
-        public func onClose(_: FreezeWorldsTodo)=> void
+        pub func onClose(_: FreezeWorldsTodo)=> void
         {
             WorldEditorViewport::restoreAllWorlds();
         }
-        public func run(self: FreezeWorldsTodo)=> bool
+        pub func run(self: FreezeWorldsTodo)=> bool
         {
             // 状态行：旋转加载动画 + 提示文本与已耗时
             let elapsed = (GetTime() - self.m_start_time) as int;
@@ -86,7 +86,7 @@ namespace JEEditor::Editor
             return !self.m_job_finished;
         }
 
-        public func show(msg: string, job: ()=> void)
+        pub func show(msg: string, job: ()=> void)
         {
             let w = create(msg, job);
             assert(Windows::show(w)->is_value);

@@ -18,7 +18,7 @@ using iterator;
 
 namespace JEGaming::Saving::World
 {
-    public func saveWithCustomEntitySaver(w: world, entity_saver: (entity)=> Toml)=> Toml
+    pub func saveWithCustomEntitySaver(w: world, entity_saver: (entity)=> Toml)=> Toml
     {
         let world_dat = new_table();
 
@@ -56,11 +56,11 @@ namespace JEGaming::Saving::World
                     
         return world_dat;
     }
-    public func save(w: world)=> Toml
+    pub func save(w: world)=> Toml
     {
         return saveWithCustomEntitySaver(w, Entity::save);
     }
-    public func restoreWithCustomEntityRestorer(
+    pub func restoreWithCustomEntityRestorer(
         u: universe, wdat: Toml, entity_restorer: (world, Toml)=> option<entity>)=> world
         {
         let w = world::create(u);
@@ -90,7 +90,7 @@ namespace JEGaming::Saving::World
             
         return w;
     }
-    public func restore(u: universe, wdat: Toml)=> world
+    pub func restore(u: universe, wdat: Toml)=> world
     {
         return restoreWithCustomEntityRestorer(u, wdat, Entity::restore);
     }

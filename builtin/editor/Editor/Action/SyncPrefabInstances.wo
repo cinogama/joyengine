@@ -21,11 +21,11 @@ namespace JEEditor::Editor::Action
 {
     // 单个实例的同步记录：m_before/m_after 为同步前后的完整数据快照
     //（save_full + name 的形态，含贴图/着色器/模型）；PrefabSync 模块
-    // 跨模块构造，类型与字段均需 public
-    public using PrefabSyncRecord = struct{
-        public m_euid: entity::internal::euid_t,
-        public m_before: Toml,
-        public m_after: Toml,
+    // 跨模块构造，类型与字段均需 pub
+    pub using PrefabSyncRecord = struct{
+        pub m_euid: entity::internal::euid_t,
+        pub m_before: Toml,
+        pub m_after: Toml,
     };
 
     // 预设体更新后同步同源实例（JEEditor::Editor::PrefabSync 的
@@ -34,11 +34,11 @@ namespace JEEditor::Editor::Action
     // 文件的当前状态——撤销只回滚实例数据（组件/成员值/贴图/着色器/
     // 模型/名称），预设体文件保持更新后的内容；重做再套回新数据。
     // 记录各自入所在视口的编辑历史（Practice），撤销粒度即视口粒度。
-    protected using SyncPrefabInstances = struct{
+    internal using SyncPrefabInstances = struct{
         m_records: array<PrefabSyncRecord>,
     }
     {
-        public func create(
+        pub func create(
             records: array<PrefabSyncRecord>)=> SyncPrefabInstances
             where require!(SyncPrefabInstances: IAction);
         {
@@ -84,17 +84,17 @@ namespace JEEditor::Editor::Action
             return true;
         }
 
-        public func redo(
+        pub func redo(
             self: SyncPrefabInstances, w: WorldEditorViewport)=> bool
         {
             return self->applySide(w, true);
         }
-        public func undo(
+        pub func undo(
             self: SyncPrefabInstances, w: WorldEditorViewport)=> bool
         {
             return self->applySide(w, false);
         }
-        public func describe(self: SyncPrefabInstances)=> string
+        pub func describe(self: SyncPrefabInstances)=> string
         {
             return F"同步预设体实例 ×{self.m_records->len}";
         }

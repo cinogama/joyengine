@@ -58,7 +58,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 确保世界中存在编辑器调试摄像机（带 Editor::Invisible 标记的透视摄像机），
     // 没有则创建默认的一个。调试摄像机是编辑器内部实体，不会随世界文件保存
     //（Editor:: 前缀组件在保存时被跳过），因此新建/载入世界时都需调用本函数重建。
-    public func ensureDebugCamera(w: world)=> void
+    pub func ensureDebugCamera(w: world)=> void
     {
         let debug_camera_selector = w->create_selector([
                 requirement::contains(Editor::Invisible::type::typeinfo),
@@ -86,7 +86,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             ]);
     }
     
-    public func createNewWorldToEdit()
+    pub func createNewWorldToEdit()
     {
         // 冻结期间禁止创建世界视口（见 FreezeWorlds）
         if (isWorldsFrozen())
@@ -145,7 +145,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 该路径已有打开的视口或文件读取失败时以 MsgBox 报错。
     // editor_state 为 Project 单例保存的编辑器状态（调试摄像机位姿/视口
     // 编辑模式），无则为 none；在视口首帧应用。
-    public func openWorldEditorViewportFromFile(
+    pub func openWorldEditorViewportFromFile(
         path: path_t, editor_state: option<Toml>)=> void
     {
         // 冻结期间禁止创建世界视口（见 FreezeWorlds）

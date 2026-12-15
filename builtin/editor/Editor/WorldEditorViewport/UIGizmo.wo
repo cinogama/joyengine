@@ -75,7 +75,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // ---- 纯函数几何工具（显示像素空间） ----
 
     // 二维旋转（角度制，逆时针；显示空间 y 向上）
-    protected func uiRotateVec2(deg: real, v: vec2)=> vec2
+    internal func uiRotateVec2(deg: real, v: vec2)=> vec2
     {
         let rad = deg * mathf::DEG2RAD;
         let c = mathf::cos(rad);
@@ -84,7 +84,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // pivot 位组合在某轴上的侧别：−1（left/bottom）/ 0（居中）/ +1（right/top）
-    protected func uiPivotSide(pivot_bits: int, axis: int)=> int
+    internal func uiPivotSide(pivot_bits: int, axis: int)=> int
     {
         if (axis == 0)
         {
@@ -103,7 +103,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 缩放手柄的轴向符号（显示空间）：axis 0 → x、axis 1 → y，
     // 四角 ±1/±1、四边非零轴 ±1、另一轴 0
-    protected func uiHandleSigns(handle: int)=> (int, int)
+    internal func uiHandleSigns(handle: int)=> (int, int)
     {
         if (handle == UI_HANDLE_RESIZE_LB)
             return (-1, -1);
@@ -126,7 +126,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 显示像素 → ImGui 屏幕坐标（视口图像整幅显示在 rect 内，等比
     // 缩放 + y 翻转；显示空间原点在左下，ImGui 在左上）
-    protected func uiDisplayToScreen(
+    internal func uiDisplayToScreen(
         p: vec2, rmin: vec2, rsize: vec2, display_range: vec2)=> vec2
     {
         return (rmin[0] + p[0] / display_range[0] * rsize[0],
@@ -134,7 +134,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // ImGui 屏幕坐标 → 显示像素
-    protected func uiScreenToDisplay(
+    internal func uiScreenToDisplay(
         p: vec2, rmin: vec2, rsize: vec2, display_range: vec2)=> vec2
     {
         return ((p[0] - rmin[0]) / rsize[0] * display_range[0],
@@ -143,21 +143,21 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 屏幕命中半径（UI_HIT_PX 像素）换算为各轴的显示像素容差
     //（用于退化尺寸元素的点命中）
-    protected func uiHitTolerance(rsize: vec2, display_range: vec2)=> vec2
+    internal func uiHitTolerance(rsize: vec2, display_range: vec2)=> vec2
     {
         return (UI_HIT_PX / (rsize[0] / display_range[0]),
             UI_HIT_PX / (rsize[1] / display_range[1])) as vec2;
     }
 
     // 向下取整（mathf 未提供 floor；as int 是向零截断，负数会偏一格）
-    protected func uiFloor(v: real)=> real
+    internal func uiFloor(v: real)=> real
     {
         let i = v as int;
         return (v < i as real) ? (i as real) - 1. | i as real;
     }
 
     // 按步进取整（half-up；mathf 未提供 round）
-    protected func uiRoundTo(v: real, step: real)=> real
+    internal func uiRoundTo(v: real, step: real)=> real
     {
         return uiFloor(v / step + 0.5) * step;
     }
@@ -169,7 +169,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 后被放大成数个屏幕像素，即“框与元素错位”的观感来源。绘制与手柄
     // 命中共用本量化保证“所见即所点”；旋转矩形不量化。仅影响显示与
     // 命中几何，拖拽写值/吸附/撤销仍用精确浮点矩形
-    protected func uiQuantizeRect(
+    internal func uiQuantizeRect(
         center: vec2, size: vec2, total_angle: real)=> (vec2, vec2)
     {
         if (total_angle != 0.)
@@ -187,7 +187,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 与参考矩形的三条关键线两两比对，距离在 UI_SNAP_ALIGN_PX 内时返回
     //（吸附修正量, 命中的参考线坐标）；无命中返回 none。坐标均在祖先
     // 未旋转帧（显示像素）
-    protected func uiSnapAlignAxis(
+    internal func uiSnapAlignAxis(
         e0: real, e1: real, e2: real,
         r0: real, r1: real, r2: real)=> option<(real, real)>
     {
@@ -217,7 +217,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 显示空间 = 调试摄像机 framebuffer 的尺寸（UI 管线按相机渲染
     // 目标尺寸解析布局；walk camera 的渲染目标即视口显示的画面）
-    protected func uiGetDisplayRange(self: WorldEditorViewport)=> option<vec2>
+    internal func uiGetDisplayRange(self: WorldEditorViewport)=> option<vec2>
     {
         return or(option::none: option<vec2>) <| try!{
             try! fb = self.m_editor_walk_camera_frame_buffer;
@@ -242,7 +242,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 空间坐标（写回组件所需）。读帧内一致性快照（m_ui_view_draw_*，
     // 与本帧视口图像的显示状态严格一致）；非 UI 编辑或 zoom==1（offset
     // 恒为 0）时即原始 (rmin, rsize)，与未缩放行为逐位一致。
-    protected func uiViewScreenRect(
+    internal func uiViewScreenRect(
         self: WorldEditorViewport,
         rmin: vec2, rsize: vec2, display_range: vec2)=> (vec2, vec2)
     {
@@ -263,7 +263,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 空间中的归一化 min/max 角）；未缩放（或非 UI 编辑）返回 none，
     // 调用方回退 ImageSize 全图绘制。读帧内一致性快照
     //（m_ui_view_draw_*，与 uiViewScreenRect 同源）
-    protected func uiVisibleUV(self: WorldEditorViewport)=> option<(vec2, vec2)>
+    internal func uiVisibleUV(self: WorldEditorViewport)=> option<(vec2, vec2)>
     {
         if (!self.m_ui_view_draw_active || self.m_ui_view_draw_zoom == 1.)
             return option::none: option<(vec2, vec2)>;
@@ -282,7 +282,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 可见窗口 offset 夹取到合法范围（每轴 [0, dr-vis]，保证可见子矩形
     // 落在显示范围内、纹理 UV 不越出 [0,1]）。UI_VIEW_ZOOM_MIN 为 1，
     // vis <= dr 恒成立；vis > dr 的居中分支仅为防御性保留
-    protected func uiClampViewOffset(
+    internal func uiClampViewOffset(
         off: vec2, vis: vec2, display_range: vec2)=> vec2
     {
         return (mathf::clamp(off[0],
@@ -295,7 +295,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 缩放到 new_zoom：保持显示空间锚点 anchor 在可见窗口内的比例不变
     //（滚轮缩放传鼠标下的显示点即“以鼠标为锚”），随后夹取 offset
-    protected func uiZoomAt(
+    internal func uiZoomAt(
         self: WorldEditorViewport, new_zoom: real, anchor: vec2)=> void
     {
         do try!{
@@ -313,7 +313,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 工具栏步进缩放：锚点取当前可见窗口中心（工具栏不在视口内，
     // 无法以鼠标为锚）
-    protected func uiZoomStep(self: WorldEditorViewport, factor: real)=> void
+    internal func uiZoomStep(self: WorldEditorViewport, factor: real)=> void
     {
         do try!{
             try! dr = self->uiGetDisplayRange();
@@ -328,7 +328,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 无需再翻转；zoom==1 时与旧换算 ((mouse-rect)/size-0.5)*2 逐位等价。
     // 供 3D 射线拾取的回退路径（点击选取/右键菜单/拖放生成点）保持与
     // 缩放后的可见图像一致
-    protected func uiMouseToViewportNDC(
+    internal func uiMouseToViewportNDC(
         self: WorldEditorViewport,
         mouse: vec2, rmin: vec2, rsize: vec2)=> option<vec2>
     {
@@ -348,7 +348,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 摄像机控制的滚轮/中键此时让位，见 control*Camera 内卫语句）：
     // 滚轮以鼠标为锚缩放显示、中键拖拽平移可见窗口、F 聚焦选中元素。
     // framebuffer 重建（尺寸变化）时 offset 按比例迁移后夹取，zoom 保留
-    protected func updateUIViewNavigation(
+    internal func updateUIViewNavigation(
         self: WorldEditorViewport,
         hovered: bool,
         viewport_rect: option<(ImVec2, ImVec2)>)=> void
@@ -430,7 +430,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // F 聚焦：选中元素的显示矩形（旋转后取轴对齐包围盒）缩放到约占
     // 视口 UI_VIEW_FIT_MARGIN 并居中；元素本身接近铺满显示范围时即 1x
-    protected func uiFocusSelected(self: WorldEditorViewport)=> void
+    internal func uiFocusSelected(self: WorldEditorViewport)=> void
     {
         if (!self.m_ui_draw_visible)
             return;
@@ -459,7 +459,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 当前选中的 UI 元素实体（在 UI 元素选择器范围内按调试 EUID 反查）
-    protected func uiFindSelectedUIElement(
+    internal func uiFindSelectedUIElement(
         self: WorldEditorViewport)=> option<entity>
     {
         return or(option::none: option<entity>) <| try!{
@@ -478,7 +478,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 按调试 EUID 在 UI 元素选择器范围内反查实体（拖拽期间重取实体用）
-    protected func uiFindEntityByEuidInSelector(
+    internal func uiFindEntityByEuidInSelector(
         self: WorldEditorViewport,
         euid: entity::internal::euid_t)=> option<entity>
     {
@@ -498,7 +498,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 实体的 UI 父元素（LocalToParent.parent_uid 指向的锚点主人须同为
     // UI 元素才构成参考矩形；与 UI 管线的节点匹配语义一致）
-    protected func uiFindUIParent(
+    internal func uiFindUIParent(
         self: WorldEditorViewport, e: entity)=> option<entity>
     {
         return or(option::none: option<entity>) <| try!{
@@ -516,7 +516,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 一次像素化即可；本元素的局部（祖先未旋转帧）矩形与参考矩形
     //（父矩形/显示区）另经 get_layout 求取，链深供拾取排序用。
     // 链断/非 UI 父即视为根（与引擎“问题可见”的回退策略一致）。
-    protected func uiResolveDisplay(
+    internal func uiResolveDisplay(
         self: WorldEditorViewport,
         e: entity,
         display_range: vec2)=> option<UIRectInfo>
@@ -605,7 +605,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 鼠标位置命中的全部 UI 元素（旋转矩形包含测试，退化尺寸按点命中
     // 容差），按层级深度降序（子画在父之上，更深的为优先候选）
-    protected func pickUIElementsAt(
+    internal func pickUIElementsAt(
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2,
@@ -646,7 +646,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 鼠标位置点击选取 UI 元素：命中列表按深度降序循环选中下一个
     //（与射线拾取的循环规则一致）；未命中返回 none（由调用方决定是否
     // 回落到 3D 射线拾取，且不应清空当前选中）
-    protected func selectUIElementAt(
+    internal func selectUIElementAt(
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2)=> option<entity::internal::euid_t>
@@ -685,7 +685,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 被遮挡时依然有效），否则选中层级最深（画在最上）的命中元素；
     // 未命中返回 none 且不改变当前选中（右键空白处不应清空选中，由
     // 调用方回落到 3D 射线拾取）
-    protected func pickUIElementForContextMenu(
+    internal func pickUIElementForContextMenu(
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2)=> option<entity::internal::euid_t>
@@ -727,7 +727,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 边界带（UI_HIT_PX 容差）之内深处时不判缩放手柄，直接归移动
     //（大元素想拖动内部不会误抓角落缩放）；元素某轴屏幕尺寸过小时
     // 跳过该轴四边中点手柄（小元素中心区域距边手柄过近，只留四角）
-    protected func pickUIHandle(
+    internal func pickUIHandle(
         e: entity,
         info: UIRectInfo,
         handle_box: vec2,
@@ -815,7 +815,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 每帧更新 UI gizmo 状态：解析选中元素写绘制快照、悬停检测、
     // 拖拽开始/进行/结束。选中实体不带 Element 时不做任何事
-    protected func updateUIGizmo(
+    internal func updateUIGizmo(
         self: WorldEditorViewport,
         hovered: bool,
         rect_min: ImVec2,
@@ -978,7 +978,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 开始一次拖拽：按手柄语义捕获快照与撤销记录所需的旧值
-    protected func beginUIDrag(
+    internal func beginUIDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         info: UIRectInfo,
@@ -1085,7 +1085,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 拖拽进行中：按当前鼠标换算并写回组件值（每帧重取实体与解析，
     // 框架/角度取当前帧的，元素随拖拽实时反馈）。带激活死区：位移
     // 超过 UI_DRAG_ACTIVATE_PX（屏幕像素）前不写值
-    protected func applyUIDrag(
+    internal func applyUIDrag(
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2,
@@ -1372,7 +1372,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // UI 空间循环选取（便于选中父元素矩形内部的子元素），缩放/旋转手柄
     // 无操作；此路径未写值，不发布撤销记录。已激活的拖拽在值有变化时
     // 发布一条可撤销的 Action
-    protected func finishUIDrag(
+    internal func finishUIDrag(
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2)=> void
@@ -1415,7 +1415,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 取消激活中的拖拽（Esc）：把 beginUIDrag 捕获的成员旧值写回组件，
     // 清除拖拽状态；不走 finishUIDrag 的撤销发布路径。值恢复失败（实体
     // 已不可寻回等）时拖拽状态仍一并清空
-    protected func cancelUIDrag(self: WorldEditorViewport)=> void
+    internal func cancelUIDrag(self: WorldEditorViewport)=> void
     {
         do try!{
             try! selected_entity =
@@ -1458,7 +1458,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // UI gizmo 覆盖层：参考矩形+锚点基点、元素矩形、pivot、缩放手柄、
     // 旋转茎环与拖拽数值标签。在视口图像之后提交，天然盖在画面上
-    protected func drawUIGizmo(
+    internal func drawUIGizmo(
         self: WorldEditorViewport,
         rect_min: ImVec2,
         rect_size: ImVec2)=> void
@@ -1736,7 +1736,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 保持干净——跳过世界网格/实体图标/选中高亮等 3D gizmo（见
     // drawGizmos/updateIconGizmos），隐藏视口工具栏，仅保留 UI 矩形
     // 手柄与参考矩形/锚点/pivot 标记
-    protected func uiEditingActive(self: WorldEditorViewport)=> bool
+    internal func uiEditingActive(self: WorldEditorViewport)=> bool
     {
         return self->uiFindSelectedUIElement()->is_value;
     }

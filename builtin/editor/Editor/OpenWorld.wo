@@ -35,10 +35,10 @@ namespace JEEditor::Editor
     // 扫描时算好：fsys::relative 与 path_t 的 == 都会访问文件系统，不能
     // 放在逐帧的绘制循环里。
     using WorldFileEntry = struct{
-        public m_path: path_t,          // 实际路径（打开时使用）
-        public m_display: string,       // 相对工作目录的显示路径
-        public m_display_lower: string, // 过滤比较用
-        public m_key: string,           // 规范化且小写的完整路径（判定“已打开”）
+        pub m_path: path_t,          // 实际路径（打开时使用）
+        pub m_display: string,       // 相对工作目录的显示路径
+        pub m_display_lower: string, // 过滤比较用
+        pub m_key: string,           // 规范化且小写的完整路径（判定“已打开”）
     };
     
     using OpenWorld = struct{
@@ -93,7 +93,7 @@ namespace JEEditor::Editor
             }
         }
 
-        public func create()=> OpenWorld
+        pub func create()=> OpenWorld
             where require!(OpenWorld: IWindows);
         {
             return OpenWorld{
@@ -104,31 +104,31 @@ namespace JEEditor::Editor
             };
         }
 
-        public func showOpenWorld()
+        pub func showOpenWorld()
         {
             do show(create());
         }
 
-        public func getTitle(_: OpenWorld)=> string
+        pub func getTitle(_: OpenWorld)=> string
         {
             return "打开世界";
         }
-        public func getAttrib(_: OpenWorld)=> WindowsAttribute
+        pub func getAttrib(_: OpenWorld)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
                 ;
         }
-        public func getSizeConstraints(_: OpenWorld)=> SizeConstraints
+        pub func getSizeConstraints(_: OpenWorld)=> SizeConstraints
         {
             return SizeConstraints::Limited(((520., 320.), (960., 800.)));
         }
-        public func isModal(_: OpenWorld)=> bool
+        pub func isModal(_: OpenWorld)=> bool
         {
             return true;
         }
-        public func getShortcut(self: OpenWorld)=> option<Shortcut>
+        pub func getShortcut(self: OpenWorld)=> option<Shortcut>
         {
             return option::value <|
                 Shortcut::begin()
@@ -217,7 +217,7 @@ namespace JEEditor::Editor
             }
         }
 
-        public func run(self: OpenWorld)=> bool
+        pub func run(self: OpenWorld)=> bool
         {
             SeparatorText("项目中的世界");
 

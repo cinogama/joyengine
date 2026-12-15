@@ -39,8 +39,8 @@ namespace JEEditor::Editor::WorldEditorViewport
 {
     // 拖拽缩放窗口时 content 尺寸每帧都在变化；等待尺寸连续稳定这么多帧后
     // 再重建摄像机 framebuffer，避免在拖拽过程中频繁分配 GPU 资源。
-    // protected：冻结恢复（FreezeWorlds）需预置计数器以立即重建 framebuffer。
-    protected let FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30;
+    // internal：冻结恢复（FreezeWorlds）需预置计数器以立即重建 framebuffer。
+    internal let FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30;
     
     // ---- 摄像机游走参数（仅本文件使用） ----
     let CAMERA_MOVE_SPEED = 8.;
@@ -67,7 +67,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     
     // 根据 GetContentRegionAvail 自动创建/重建摄像机 framebuffer；
     // 若窗口尺寸仍在变化（正在拖拽缩放），则等待尺寸稳定后再更新。
-    protected func updateWalkCameraFramebuffer(
+    internal func updateWalkCameraFramebuffer(
         self: WorldEditorViewport, debug_cameras: option<entity>)=> void
     {
         if (debug_cameras->is_none)
@@ -130,7 +130,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 调试游走摄像机 2D 光照模式是否开启：不单独记录状态，直接以摄像机
     // 实际组件为准（CameraPostPass 与 Shaders 同时存在视为开），
     // 调试摄像机被重建后天然回到关闭状态。
-    protected func isDebugCameraLight2DEnabled(camera: entity)=> bool
+    internal func isDebugCameraLight2DEnabled(camera: entity)=> bool
     {
         return camera->get_component(Light2D::CameraPostPass::type::typeinfo)->is_value
             && camera->get_component(Renderer::Shaders::type::typeinfo)->is_value;
@@ -143,7 +143,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 注意 add_component 走命令缓冲延迟生效，着色器列表必须写入
     // towoo::add_component 返回的当帧暂存实例（同帧经 set_shaders 生效），
     // 实体级 set_shaders 读的是已生效组件，同帧调用会静默失效。
-    protected func setDebugCameraLight2DEnabled(camera: entity, enabled: bool)=> void
+    internal func setDebugCameraLight2DEnabled(camera: entity, enabled: bool)=> void
     {
         let post_pass_type = Light2D::CameraPostPass::type::typeinfo;
         
@@ -184,7 +184,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 摄像机实际投影组件为准（挂 OrthoProjection 视为 2D），与渲染
     // 系统 anyof(OrthoProjection, PerspectiveProjection) 的选择规则
     // 一致，调试摄像机被重建后天然回到透视模式。
-    protected func isDebugCamera2DMode(camera: entity)=> bool
+    internal func isDebugCamera2DMode(camera: entity)=> bool
     {
         return !(camera->towoo::get_component:<Camera::OrthoProjection>->is_none);
     }
@@ -197,7 +197,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 组件增删走命令缓冲延迟生效（增删的是不同组件，无同帧冲突）；
     // 只挂在编辑器内部摄像机上（Editor::Invisible，保存时整个实体
     // 被跳过），不进入编辑历史与存档。
-    protected func setDebugCamera2DMode(
+    internal func setDebugCamera2DMode(
         self: WorldEditorViewport, camera: entity, enabled: bool)=> void
     {
         if (enabled)
@@ -260,7 +260,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     //   组件决定走哪套操作；右键环视仅透视模式提供，2D 模式下旋转
     //   恒为 quat::ident（正对 XY 平面）。
     //
-    protected func updateCameraControl(
+    internal func updateCameraControl(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         dt: real,
@@ -370,7 +370,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
     }
     
-    protected func controlPerspectiveCamera(
+    internal func controlPerspectiveCamera(
         self: WorldEditorViewport,
         pos: Transform::LocalPosition,
         rot: Transform::LocalRotation,
@@ -492,7 +492,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
     }
     
-    protected func controlOrthoCamera(
+    internal func controlOrthoCamera(
         self: WorldEditorViewport,
         pos: Transform::LocalPosition,
         rot: Transform::LocalRotation,
@@ -617,7 +617,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 一定距离（透视/正交各自取 SPAWN_DISTANCE_*）；供“新建实体”与
     // 视口内“粘贴”把实体创建在镜头前方。调试摄像机或全局变换组件
     // 不存在时返回 none，调用方回退为组件默认位置/快照原位置。
-    public func getSpawnPosInFrontOfCamera(
+    pub func getSpawnPosInFrontOfCamera(
         self: WorldEditorViewport)=> option<vec3>
     {
         return or(option::none: option<vec3>) <| try!{
@@ -643,7 +643,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     //（透视下射线过拖放点；正交下射线平行视线，横向位置仍与拖放点
     // 对应）。视口矩形退化或调试摄像机/投影组件不存在时返回 none，
     // 调用方回退为 getSpawnPosInFrontOfCamera /数据原值。
-    public func getSpawnPosAtScreenPos(
+    pub func getSpawnPosAtScreenPos(
         self: WorldEditorViewport,
         rect_min: ImVec2,
         rect_max: ImVec2,

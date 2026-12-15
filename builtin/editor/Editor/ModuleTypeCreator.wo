@@ -90,8 +90,8 @@ namespace JEEditor::Editor
     {
         enum TypeKind
         {
-            public COMPONENT,
-            public SYSTEM,
+            pub COMPONENT,
+            pub SYSTEM,
         }
 
         // 成员设计器可选类型：显示名 → 生成的 C++ 声明类型。
@@ -357,7 +357,7 @@ namespace JEEditor::Editor
         }
 
         /* -------------------------------------- */
-        public func create(module_path: path_t, fs_dirty: mutable<bool>, kind: TypeKind)=> ModuleTypeCreator
+        pub func create(module_path: path_t, fs_dirty: mutable<bool>, kind: TypeKind)=> ModuleTypeCreator
             where require!(ModuleTypeCreator: IWindows);
         {
             return ModuleTypeCreator{
@@ -379,30 +379,30 @@ namespace JEEditor::Editor
             };
         }
 
-        public func show(module_path: path_t, fs_dirty: mutable<bool>, kind: TypeKind)=> void
+        pub func show(module_path: path_t, fs_dirty: mutable<bool>, kind: TypeKind)=> void
         {
             do Windows::show(ModuleTypeCreator::create(module_path, fs_dirty, kind));
         }
 
-        public func getTitle(self: ModuleTypeCreator)=> string
+        pub func getTitle(self: ModuleTypeCreator)=> string
         {
             return F"向模块添加类型：{self.m_module_display}";
         }
-        public func getAttrib(_: ModuleTypeCreator)=> WindowsAttribute
+        pub func getAttrib(_: ModuleTypeCreator)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings;
         }
-        public func getSizeConstraints(_: ModuleTypeCreator)=> SizeConstraints
+        pub func getSizeConstraints(_: ModuleTypeCreator)=> SizeConstraints
         {
             return SizeConstraints::Limited(((620., 480.), (1280., 1024.)));
         }
-        public func isModal(_: ModuleTypeCreator)=> bool
+        pub func isModal(_: ModuleTypeCreator)=> bool
         {
             return true;
         }
-        public func getShortcut(self: ModuleTypeCreator)=> option<Shortcut>
+        pub func getShortcut(self: ModuleTypeCreator)=> option<Shortcut>
         {
             return option::value <|
                 Shortcut::begin()
@@ -589,7 +589,7 @@ namespace JEEditor::Editor
         }
 
         /* -------------------------------------- */
-        public func run(self: ModuleTypeCreator)=> bool
+        pub func run(self: ModuleTypeCreator)=> bool
         {
             // ---- 模块信息头 ----
             match (Icons::CPP)

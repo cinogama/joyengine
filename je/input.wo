@@ -3,9 +3,9 @@ import pkg::std;
 
 namespace je
 {
-    public let MAX_MOUSE_GROUP_COUNT = 16;
+    pub let MAX_MOUSE_GROUP_COUNT = 16;
     
-    public enum mousecode
+    pub enum mousecode
     {
         LEFT,
         MID,
@@ -22,7 +22,7 @@ namespace je
         CUSTOM_8,
     };
     
-    public enum keycode
+    pub enum keycode
     {
         UNKNOWN = 0,
         
@@ -80,7 +80,7 @@ namespace je
         CUSTOM_7,
         CUSTOM_8,
     };
-    public enum gamepadcode
+    pub enum gamepadcode
     {
         UP,
         DOWN,
@@ -105,7 +105,7 @@ namespace je
         
         _COUNT, //
     };
-    public enum joystickcode
+    pub enum joystickcode
     {
         L,
         R,
@@ -118,48 +118,48 @@ namespace je
     namespace input
     {
         extern("libjoyecs", "wojeapi_wheel_count")
-            public func wheel(group: int)=> (real, real);
+            pub func wheel(group: int)=> (real, real);
             
         extern("libjoyecs", "wojeapi_input_keydown")
-            public func keydown(kcode: keycode)=> bool;
+            pub func keydown(kcode: keycode)=> bool;
             
         extern("libjoyecs", "wojeapi_input_mousedown")
-            public func mousedown(group: int, kcode: mousecode)=> bool;
+            pub func mousedown(group: int, kcode: mousecode)=> bool;
             
         extern("libjoyecs", "wojeapi_input_window_size")
-            public func windowsize()=> (int, int);
+            pub func windowsize()=> (int, int);
             
         extern("libjoyecs", "wojeapi_input_window_pos")
-            public func windowpos()=> (int, int);
+            pub func windowpos()=> (int, int);
             
         extern("libjoyecs", "wojeapi_input_mouse_pos")
-            public func mousepos(group: int)=> (int, int);
+            pub func mousepos(group: int)=> (int, int);
             
         extern("libjoyecs", "wojeapi_input_mouse_view_pos")
-            public func mouseviewpos(group: int)=> (real, real);
+            pub func mouseviewpos(group: int)=> (real, real);
 
         extern("libjoyecs", "wojeapi_input_set_lock_mouse")
-            public func set_lock_mouse(lock: bool)=> void;
+            pub func set_lock_mouse(lock: bool)=> void;
 
         extern("libjoyecs", "wojeapi_input_get_lock_mouse")
-            public func get_lock_mouse()=> bool;
+            pub func get_lock_mouse()=> bool;
             
-        public using gamepad = gchandle
+        pub using gamepad = gchandle
         {
             extern("libjoyecs", "wojeapi_input_gamepad_button")
-                public func button(self: gamepad, kcode: gamepadcode)=> bool;
+                pub func button(self: gamepad, kcode: gamepadcode)=> bool;
                 
             extern("libjoyecs", "wojeapi_input_gamepad_axis")
-                public func axis(self: gamepad, kcode: joystickcode)=> (real, real);
+                pub func axis(self: gamepad, kcode: joystickcode)=> (real, real);
                 
             extern("libjoyecs", "wojeapi_input_gamepad_actived")
-                public func actived(self: gamepad)=> option<int>;
+                pub func actived(self: gamepad)=> option<int>;
                 
             extern("libjoyecs", "wojeapi_input_gamepad_get_all")
-                public func get_all()=> array<gamepad>;
+                pub func get_all()=> array<gamepad>;
                 
             extern("libjoyecs", "wojeapi_input_gamepad_last")
-                public func last()=> option<gamepad>;
+                pub func last()=> option<gamepad>;
         }
     }
 }

@@ -28,7 +28,7 @@ namespace JEEditor::Editor::Project
             do generateVFS();
             return r;
         }
-        public func getMaxRuntimeDylibPathId(path: path_t)
+        pub func getMaxRuntimeDylibPathId(path: path_t)
         {
             let runtime_path = path / ".runtime";
             if (!isdir(runtime_path))
@@ -43,7 +43,7 @@ namespace JEEditor::Editor::Project
         // 整理模块目录下的 .runtime：仅保留编号最大（最新）的产物目录，
         // 删除其余编号目录，再把保留目录改名为 0，使编号不会随多次构建无限累积。
         // 必须在装载模块之前调用：已装载的动态库被本进程占用，无法删除或改名。
-        public func tidyRuntimeDirsBeforeLoad(path: path_t)=> result<void, string>
+        pub func tidyRuntimeDirsBeforeLoad(path: path_t)=> result<void, string>
         {
             let runtime_path = path / ".runtime";
             if (!isdir(runtime_path))
@@ -88,7 +88,7 @@ namespace JEEditor::Editor::Project
                 / getMaxRuntimeDylibPathId(path)->or(0) as string
                 / ModulePrepare::moduleDylibFilename(name));
         }
-        public func load(name: string, path: path_t)
+        pub func load(name: string, path: path_t)
         {
             try! dylibpath = findRuntimeDylibPath(name, path);
             try! module_handle = load_module(name, dylibpath->to_string);
@@ -98,7 +98,7 @@ namespace JEEditor::Editor::Project
                 m_loaded_module_handle = mut option::value(module_handle),
             };
         }
-        public func drop(self: NativeModule)
+        pub func drop(self: NativeModule)
         {
             match (self.m_loaded_module_handle)
             {
@@ -110,7 +110,7 @@ namespace JEEditor::Editor::Project
             }
             
         }
-        public func reload(self: NativeModule)
+        pub func reload(self: NativeModule)
         {
             self->drop();
             
@@ -119,7 +119,7 @@ namespace JEEditor::Editor::Project
             self.m_loaded_module_handle = load_module(self.m_name, dylibpath->to_string);
             return self.m_loaded_module_handle;
         }
-        public func getNameAndPath(self: NativeModule)
+        pub func getNameAndPath(self: NativeModule)
         {
             return (self.m_name, self.m_path);
         }

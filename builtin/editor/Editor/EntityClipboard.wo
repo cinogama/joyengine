@@ -48,18 +48,18 @@ namespace JEEditor::Editor::EntityClipboard
     
     // 快速创建预设：菜单显示文本、创建时的实体名、组件类型名列表与
     // 创建后自动挂载的默认着色器路径（可选）
-    public using EntityPreset = struct{
-        public menu_label: string,
-        public entity_name: string,
-        public components: array<string>,
-        public default_shader: option<string>,
+    pub using EntityPreset = struct{
+        pub menu_label: string,
+        pub entity_name: string,
+        pub components: array<string>,
+        pub default_shader: option<string>,
     };
     
     // 预设分组：组标题按实体用途分类（基础实体/UI/动画与特效/光照/摄像机/
     // 物理/音频与房间），菜单里以 SeparatorText 呈现
-    public using EntityPresetGroup = struct{
-        public title: string,
-        public presets: array<EntityPreset>,
+    pub using EntityPresetGroup = struct{
+        pub title: string,
+        pub presets: array<EntityPreset>,
     };
     
     // 共享组件列表见 ComponentPresets；光源实体额外携带
@@ -231,7 +231,7 @@ namespace JEEditor::Editor::EntityClipboard
     
     // 复制实体：原样保存快照（挂预设体的实体为差异数据 + "prefab" 键，
     // 派生关系随之保留）
-    public func copy(e: entity)=> void
+    pub func copy(e: entity)=> void
     {
         s_copied_entity_content =
             option::value(Entity::save(e, false));
@@ -292,7 +292,7 @@ namespace JEEditor::Editor::EntityClipboard
     // 实体被放置到该世界坐标（视口内创建/粘贴传入调试摄像机前方的生成
     // 点，见 WorldEditorViewport 的 getSpawnPosInFrontOfCamera）；none 时
     // 与 showPasteMenuItem 一致，保持快照原位置
-    public func showCreateEntityMenuItemAt(
+    pub func showCreateEntityMenuItemAt(
         wctx: WorldEditorViewport, spawn_pos: option<vec3>)=> void
     {
         if (BeginMenu("创建..."))
@@ -344,7 +344,7 @@ namespace JEEditor::Editor::EntityClipboard
     // “粘贴”菜单项：剪贴板为空时禁用；点击发布可撤销的创建实体动作，
     // 落实（redo）时以快照为模板创建全新实体并自动选中。
     // 供实体右键菜单与实体列表/视口空白处的右键菜单共用
-    public func showPasteMenuItem(wctx: WorldEditorViewport)=> void
+    pub func showPasteMenuItem(wctx: WorldEditorViewport)=> void
     {
         showCreateEntityMenuItemAt(wctx, option::none);
     }

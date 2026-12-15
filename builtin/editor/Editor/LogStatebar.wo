@@ -28,7 +28,7 @@ namespace JEEditor::Editor::LogStatebar
     let mut s_hook = 0h;
     let mut s_running = false;
 
-    public func start()
+    pub func start()
     {
         if (s_running)
             return;
@@ -43,7 +43,7 @@ namespace JEEditor::Editor::LogStatebar
                 }
             });
     }
-    public func shutdown()
+    pub func shutdown()
     {
         if (!s_running)
             return;

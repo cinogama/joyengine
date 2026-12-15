@@ -53,7 +53,7 @@ using JEEditor::Editor::Gizmo::Shapes;
 
 namespace JEEditor::Editor::WorldEditorViewport
 {
-    public func drawGizmos(self: WorldEditorViewport, debug_camera: option<entity>)=> void
+    pub func drawGizmos(self: WorldEditorViewport, debug_camera: option<entity>)=> void
     {
         do try!{
             try! camera_entity = debug_camera;
@@ -1159,7 +1159,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 当前悬停手柄的屏幕说明：只在视口悬停（且未悬停工具栏）时显示。
     // 标签与激活层/手柄编号同源，便于区分层内相邻或重合的手柄。
-    protected func drawGizmoHoverLabel(
+    internal func drawGizmoHoverLabel(
         self: WorldEditorViewport,
         hovered: bool)=> void
     {
@@ -1209,7 +1209,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 2D（正交）模式立在 xOy 平面（z=0，WorldGrid2D）。
     // 视线重建与 towoo::ray::from 一致：直接把 Camera::Projection 的
     // 逆投影矩阵交给 shader，无需手动推算 tan半FOV / 正交可视半宽高。
-    protected func drawWorldGrid(
+    internal func drawWorldGrid(
         camera_entity: entity,
         camera_projection: Camera::Projection,
         rend_chain: command_buffer)=> void

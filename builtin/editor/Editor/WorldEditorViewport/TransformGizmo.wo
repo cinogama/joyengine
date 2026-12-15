@@ -33,7 +33,7 @@ using JEEditor::Editor::Action;
 namespace JEEditor::Editor::WorldEditorViewport
 {
     // 按钮序列化组件成员值（供撤销记录使用）
-    protected func serializeMemberValue(
+    internal func serializeMemberValue(
         e: entity, component_type_name: string, member_name: string)=> option<string>
     {
         return or(option::none: option<string>) <| try!{
@@ -47,7 +47,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 检测当前鼠标悬停的手柄（屏幕空间距离判定），返回手柄编号。
     // 2D（正交）模式下与视线平行的轴向手柄、侧视成线段的旋转环不参与
     // 命中（与 GizmoDrawing 的绘制剔除同口径）
-    protected func pickGizmoHandle(
+    internal func pickGizmoHandle(
         self: WorldEditorViewport,
         view_proj: mat4,
         origin: vec3,
@@ -128,7 +128,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 每帧更新游标状态：悬停检测、拖拽开始/进行/结束
-    protected func updateTransformGizmo(
+    internal func updateTransformGizmo(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         hovered: bool,
@@ -296,7 +296,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 开始一次游标拖拽：捕获快照，条件不满足时放弃
-    protected func beginGizmoDrag(
+    internal func beginGizmoDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         selected_euid: entity::internal::euid_t,
@@ -450,7 +450,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 拖拽进行中：按当前鼠标射线应用平移/旋转/缩放
-    protected func applyGizmoDrag(
+    internal func applyGizmoDrag(
         self: WorldEditorViewport,
         trans: Transform::Translation,
         lpos: option<Transform::LocalPosition>,
@@ -553,7 +553,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 结束拖拽：值有变化时发布一条可撤销的 Action
-    protected func finishGizmoDrag(self: WorldEditorViewport)=> void
+    internal func finishGizmoDrag(self: WorldEditorViewport)=> void
     {
         if (self.m_gizmo_drag_undo_old_value == "")
             return;
@@ -579,7 +579,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 快捷键切换游标模式（W/E/R）：正在操作调试摄像机（环视/平移/环绕，
     // 此时 WASD 用于飞行移动）或任何手柄拖拽进行中时不响应。只切换
     // 平移/旋转/缩放，不改变编辑层（编辑层由 0-4 或右下角工具栏控制）。
-    protected func switchGizmoModeByShortcut(self: WorldEditorViewport, mode: GizmoMode)=> void
+    internal func switchGizmoModeByShortcut(self: WorldEditorViewport, mode: GizmoMode)=> void
     {
         if (self.m_is_look_active || self.m_is_pan_active || self.m_is_orbit_active
             || self.m_gizmo_dragging || self.m_collider_dragging
@@ -592,7 +592,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 快捷键切换编辑层（0=全部 1=变换 2=碰撞体 3=光源 4=粒子）。
     // 当前选中实体不支持目标组件层时不切换；全部/变换总是可用。守卫
     // 条件与模式切换一致，避免拖拽中/摄像机操作中换层。
-    protected func switchGizmoLayerByShortcut(
+    internal func switchGizmoLayerByShortcut(
         self: WorldEditorViewport, layer: GizmoLayer)=> void
     {
         if (self.m_is_look_active || self.m_is_pan_active || self.m_is_orbit_active
@@ -621,7 +621,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 当前悬停/拖拽的变换手柄说明（供视口悬停标签使用）
-    protected func transformGizmoHandleLabel(self: WorldEditorViewport)=> string
+    internal func transformGizmoHandleLabel(self: WorldEditorViewport)=> string
     {
         let handle = self.m_gizmo_dragging
             ? self.m_gizmo_drag_handle
@@ -645,7 +645,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 快捷键切换 Local/Global（G）：守卫条件同上；缩放仅支持 Local，不做切换
-    protected func toggleGizmoSpaceByShortcut(self: WorldEditorViewport)=> void
+    internal func toggleGizmoSpaceByShortcut(self: WorldEditorViewport)=> void
     {
         if (self.m_is_look_active || self.m_is_pan_active || self.m_is_orbit_active
             || self.m_gizmo_dragging || self.m_audio_dragging)

@@ -21,11 +21,11 @@ namespace JEEditor::GUI::Statebar
     // 沉浸模式（调试运行）下隐藏状态栏：渲染跳过，但队列的过期清理
     // 照常进行，防止隐藏期间的通知无限堆积
     let mut s_statebar_hidden = false;
-    public func setHidden(hidden: bool)
+    pub func setHidden(hidden: bool)
     {
         s_statebar_hidden = hidden;
     }
-    public func isHidden()=> bool
+    pub func isHidden()=> bool
     {
         return s_statebar_hidden;
     }
@@ -95,11 +95,11 @@ namespace JEEditor::GUI::Statebar
         }
     }
     
-    public func start()
+    pub func start()
     {
         Windows::internal::appendWindowsProcess(stateBarLoop());
     }
-    public func showState(job: ()=> void, keep_time_at_least: real)
+    pub func showState(job: ()=> void, keep_time_at_least: real)
     {
         if (false)
         {

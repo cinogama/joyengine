@@ -22,7 +22,7 @@ namespace JEEditor::Editor::Action
     // 刷新快照后再启用，后续再次 redo（移除）时即还原到该状态。
     using RemoveWorldSystem = AddWorldSystem
     {
-        public func create(systype: typeinfo, w: world)=> RemoveWorldSystem
+        pub func create(systype: typeinfo, w: world)=> RemoveWorldSystem
             where require!(RemoveWorldSystem: IAction);
         {
             let action = AddWorldSystem::create(systype)
@@ -34,15 +34,15 @@ namespace JEEditor::Editor::Action
 
             return action;
         }
-        public func redo(self: RemoveWorldSystem, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveWorldSystem, w: WorldEditorViewport)=> bool
         {
             return self as raw AddWorldSystem as AddWorldSystem->undo(w);
         }
-        public func undo(self: RemoveWorldSystem, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveWorldSystem, w: WorldEditorViewport)=> bool
         {
             return self as raw AddWorldSystem as AddWorldSystem->redo(w);
         }
-        public func describe(self: RemoveWorldSystem)=> string
+        pub func describe(self: RemoveWorldSystem)=> string
         {
             return F"移除系统 {self.m_system_type_name}";
         }

@@ -43,22 +43,22 @@ namespace JEEditor::GUI
                 m_check_stat = mut \=false;,
             };
         }
-        public func enableWhen(self: MenuItem, cond: ()=> bool)=> MenuItem
+        pub func enableWhen(self: MenuItem, cond: ()=> bool)=> MenuItem
         {
             self.m_enable = cond;
             return self;
         }
-        public func checkWhen(self: MenuItem, cond: ()=> bool)=> MenuItem
+        pub func checkWhen(self: MenuItem, cond: ()=> bool)=> MenuItem
         {
             self.m_check_stat = cond;
             return self;
         }
-        public func shortCut(self: MenuItem, shortcut: string)=> MenuItem
+        pub func shortCut(self: MenuItem, shortcut: string)=> MenuItem
         {
             self.m_shortcut = shortcut;
             return self;
         }
-        public func endItem(self: MenuItem)=> Menu
+        pub func endItem(self: MenuItem)=> Menu
         {
             return self.m_parent;
         }
@@ -84,7 +84,7 @@ namespace JEEditor::GUI
         m_sub_items: vec<MenuOrItem>,
     }
     {
-        public func create(name: string)=> Menu
+        pub func create(name: string)=> Menu
         {
             return Menu{
                 m_parent = mut option::none,
@@ -94,7 +94,7 @@ namespace JEEditor::GUI
             };
         }
         
-        public func subItem(self: Menu, name: string, action: ()=> void)=> MenuItem
+        pub func subItem(self: Menu, name: string, action: ()=> void)=> MenuItem
         {
             let sub_item = MenuItem::create(name, self, action);
             
@@ -102,7 +102,7 @@ namespace JEEditor::GUI
             
             return sub_item;
         }
-        public func subMenu(self: Menu, name: string)=> Menu
+        pub func subMenu(self: Menu, name: string)=> Menu
         {
             let sub_menu = Menu::create(name);
             
@@ -111,12 +111,12 @@ namespace JEEditor::GUI
             
             return sub_menu;
         }
-        public func separator(self: Menu)=> Menu
+        pub func separator(self: Menu)=> Menu
         {
             self.m_sub_items->add(MenuOrItem::Separator);
             return self;
         }
-        public func endMenu(self: Menu)=> Menu
+        pub func endMenu(self: Menu)=> Menu
         {
             match (self.m_parent)
             {
@@ -139,7 +139,7 @@ namespace JEEditor::GUI
                 }
             }
         }
-        public func showMenu(self: Menu)=> void
+        pub func showMenu(self: Menu)=> void
         {
             if (BeginMenu(self.m_name))
             {
@@ -148,7 +148,7 @@ namespace JEEditor::GUI
                 self->_showMenuItems();
             }
         }
-        public func showMenuBar(self: Menu)=> void
+        pub func showMenuBar(self: Menu)=> void
         {
             if (BeginMenuBar())
             {
@@ -172,11 +172,11 @@ namespace JEEditor::GUI
         // 沉浸模式（调试运行）下隐藏主菜单栏：常驻渲染协程不销毁，
         // 仅跳过本帧绘制，解除隐藏后即恢复
         let mut s_main_menu_hidden = false;
-        public func setMainMenuHidden(hidden: bool)
+        pub func setMainMenuHidden(hidden: bool)
         {
             s_main_menu_hidden = hidden;
         }
-        public func isMainMenuHidden()=> bool
+        pub func isMainMenuHidden()=> bool
         {
             return s_main_menu_hidden;
         }
@@ -197,7 +197,7 @@ namespace JEEditor::GUI
             }
         }
         
-        public func registerMainMenu(menu: Menu)
+        pub func registerMainMenu(menu: Menu)
         {
             if (s_main_menu_instance->is_none)
             {

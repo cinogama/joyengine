@@ -21,12 +21,12 @@ namespace JEEditor::Editor
     }
     {
         let mut s_shutdown_singleton = option::none: option<Shutdown>;
-        public func isShutdownExist()
+        pub func isShutdownExist()
         {
             return s_shutdown_singleton->is_value;
         }
         
-        public func editorShutdownRequest(u: universe)
+        pub func editorShutdownRequest(u: universe)
         {
             // 调试运行中先终止运行：各视口恢复可关闭状态后关闭流程才能
             // 继续进行（运行期间视口的关闭请求会被否决，见
@@ -72,22 +72,22 @@ namespace JEEditor::Editor
                 m_closing_universe = u,
             };
         }
-        public func getAttrib(_: Shutdown)=> WindowsAttribute
+        pub func getAttrib(_: Shutdown)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoTitleBar
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse;
         }
-        public func getTitle(_: Shutdown)=> string
+        pub func getTitle(_: Shutdown)=> string
         {
             return "关闭编辑器……";
         }
         // 沉浸模式（调试运行）下不隐藏：用户在运行期间触发关闭流程时
         // 仍需看到等待进度与“取消关闭流程”按钮
-        public func isHiddenInImmersiveMode(_: Shutdown)=> bool
+        pub func isHiddenInImmersiveMode(_: Shutdown)=> bool
         {
             return false;
         }
-        public func run(self: Shutdown)=> bool
+        pub func run(self: Shutdown)=> bool
         {
             Text("正在等待窗口退出……");
             

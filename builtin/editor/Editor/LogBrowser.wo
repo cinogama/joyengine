@@ -21,10 +21,10 @@ namespace JEEditor::Editor
     // 缓冲可能有上万条，若每帧重绘时再拼接字符串/转小写，会随日志量
     // 线性放大每帧的 CPU 开销。
     using LogEntry = struct{
-        public m_level: internal::loglevel,
-        public m_message: string,
-        public m_lower: string,
-        public m_line: string,
+        pub m_level: internal::loglevel,
+        pub m_message: string,
+        pub m_lower: string,
+        pub m_line: string,
     };
     
     // 日志浏览器
@@ -63,15 +63,15 @@ namespace JEEditor::Editor
         let MAX_LOGS = 10000;
         
         let mut s_logbrowser_singleton = option::none: option<LogBrowser>;
-        public func isLogBrowserExist()
+        pub func isLogBrowserExist()
         {
             return s_logbrowser_singleton->is_value;
         }
-        public func showLogBrowser()
+        pub func showLogBrowser()
         {
             do show(create());
         }
-        public func closeLogBrowser()
+        pub func closeLogBrowser()
         {
             match (s_logbrowser_singleton)
             {
@@ -81,7 +81,7 @@ namespace JEEditor::Editor
             }
         }
         
-        public func create()=> LogBrowser
+        pub func create()=> LogBrowser
             where require!(LogBrowser: IWindows);
         {
             return LogBrowser{
@@ -106,23 +106,23 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func getTitle(_: LogBrowser)=> string
+        pub func getTitle(_: LogBrowser)=> string
         {
             return "日志浏览器";
         }
-        public func getSizeConstraints(_: LogBrowser)=> SizeConstraints
+        pub func getSizeConstraints(_: LogBrowser)=> SizeConstraints
         {
             return SizeConstraints::Limited(((420., 200.), (4096., 4096.)));
         }
-        public func onCreate(self: LogBrowser)=> void
+        pub func onCreate(self: LogBrowser)=> void
         {
             s_logbrowser_singleton = option::value(self);
         }
-        public func onClose(_: LogBrowser)=> void
+        pub func onClose(_: LogBrowser)=> void
         {
             s_logbrowser_singleton = option::none;
         }
-        public func onDestroy(self: LogBrowser)
+        pub func onDestroy(self: LogBrowser)
         {
             internal::unhooklog(self.m_hook);
         }
@@ -221,7 +221,7 @@ namespace JEEditor::Editor
             SetClipboardText(buf);
         }
         
-        public func run(self: LogBrowser)=> bool
+        pub func run(self: LogBrowser)=> bool
         {
             self->drainLogs();
             

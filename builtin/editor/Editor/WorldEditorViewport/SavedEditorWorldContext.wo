@@ -23,13 +23,13 @@ using JEEditor::Singleton;
 namespace JEEditor::Editor::WorldEditorViewport
 {
     using SavedEditorWorldContext = struct{
-        protected m_frozen_saved: mut option<array<WorldSavedContext>>,
-        protected m_play_saved: mut option<array<WorldSavedContext>>,
+        internal m_frozen_saved: mut option<array<WorldSavedContext>>,
+        internal m_play_saved: mut option<array<WorldSavedContext>>,
     }
     {
-        public let SINGLETON_LABEL = "saved_editor_world_context";
+        pub let SINGLETON_LABEL = "saved_editor_world_context";
 
-        public func createAndLoad(_: option<Toml>)=> SavedEditorWorldContext
+        pub func createAndLoad(_: option<Toml>)=> SavedEditorWorldContext
             where require!(SavedEditorWorldContext: ISingleton);
         {
             return SavedEditorWorldContext{
@@ -37,7 +37,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 m_play_saved = mut option::none,
             };
         }
-        public func save(_: SavedEditorWorldContext)=> option<Toml>
+        pub func save(_: SavedEditorWorldContext)=> option<Toml>
         {
             return option::none;
         }

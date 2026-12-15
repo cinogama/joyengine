@@ -2,7 +2,7 @@
 // struct 尾部的语法糖块（= namespace JEEditor::Editor::WorldEditorViewport）
 // 在此保留，存放各部分文件共享的枚举、常量与静态量；其余方法按功能
 // 拆分在兄弟文件中，声明于同一命名空间下（命名空间跨文件开放合并）。
-// 字段/常量标 protected：private 仅限同文件，protected 允许同命名空间
+// 字段/常量标 internal：private 仅限同文件，internal 允许同命名空间
 //（含嵌套）的兄弟文件访问。
 
 import pkg::std;
@@ -36,10 +36,10 @@ using JEEditor::Editor::Action;
 
 namespace JEEditor::Editor
 {
-    protected using WorldEditorViewport = struct{
-        protected m_close: mut CloseRequest,
+    internal using WorldEditorViewport = struct{
+        internal m_close: mut CloseRequest,
 
-        protected m_world_instance: mut world,
+        internal m_world_instance: mut world,
 
         // 运行期临时编辑视口标记：调试运行期间由 ClosingWorldChecker 为
         // 无视口的世界创建（见 createRuntimeEditingViewport），停止运行时
@@ -48,206 +48,206 @@ namespace JEEditor::Editor
         // 拒绝）；用户经确认框手动关闭时世界随视口一并关闭（视口关闭 =
         // 世界关闭，与常规视口的所有权设计一致），程序化关闭（停止运行
         // 回收/冻结关闭）不触碰世界实例——由对应机制处置。
-        protected m_is_runtime_editing: mut bool,
+        internal m_is_runtime_editing: mut bool,
 
         // World context:
-        protected m_name: string,
+        internal m_name: string,
         
-        protected m_runtime_systems: vec<typeinfo>,
-        protected m_saving_path: option<path_t>,
+        internal m_runtime_systems: vec<typeinfo>,
+        internal m_saving_path: option<path_t>,
         
         // Project 单例保存的编辑器状态（调试摄像机位姿 / 视口编辑模式）。
         // 视口创建时注入，待调试摄像机在 run 首帧可解析后应用一次。
-        protected m_pending_editor_state: mut option<Toml>,
+        internal m_pending_editor_state: mut option<Toml>,
         // 右键环视时是否锁定鼠标；每个世界视口各自记忆并随 Project 状态保存
-        protected m_lock_mouse_on_look: mut bool,
+        internal m_lock_mouse_on_look: mut bool,
         
         // Editor context:
-        protected m_editor_walk_camera_frame_buffer: mut option<graphic::framebuffer>,
-        protected m_fb_pending_size: mut ImVec2,
-        protected m_fb_settle_counter: mut int,
+        internal m_editor_walk_camera_frame_buffer: mut option<graphic::framebuffer>,
+        internal m_fb_pending_size: mut ImVec2,
+        internal m_fb_settle_counter: mut int,
         
-        protected m_selected_entity_id: mut option<entity::internal::euid_t>,
+        internal m_selected_entity_id: mut option<entity::internal::euid_t>,
         
         // 右键按下起点与“按下发生在视口内”标记：环视以起点为基准延迟到
         // 位移超过阈值后才激活；松开时用于区分“点击实体弹菜单”与“拖拽环视”。
-        protected m_rmb_press_pos: mut ImVec2,
-        protected m_rmb_press_in_viewport: mut bool,
+        internal m_rmb_press_pos: mut ImVec2,
+        internal m_rmb_press_in_viewport: mut bool,
         
-        protected m_action_history: mut Practice,
+        internal m_action_history: mut Practice,
         
         // Camera control state:
         //（全部选择器 mutable：随视口在 create 时于所属世界实例上创建）
-        protected m_debug_camera_selector: mut entity_selector,
-        protected m_selectable_entity_selector: mut entity_selector,
-        protected m_all_entity_selector: mut entity_selector,
+        internal m_debug_camera_selector: mut entity_selector,
+        internal m_selectable_entity_selector: mut entity_selector,
+        internal m_all_entity_selector: mut entity_selector,
         
         // 摄像机实体（含 Translation+Projection 且不带 Invisible）选择器，
         // 其图标/视锥体 gizmo 与点击拾取均以它为准
-        protected m_camera_entity_selector: mut entity_selector,
+        internal m_camera_entity_selector: mut entity_selector,
         
         // 2D 光源实体（含 Translation 与对应光源组件且不带 Invisible）选择器：
         // 点光源图标以 Point/Range 两个选择器为准（同一图标），
         // 平行光源图标以 Parallel 选择器为准
-        protected m_point_light2d_entity_selector: mut entity_selector,
-        protected m_range_light2d_entity_selector: mut entity_selector,
-        protected m_parallel_light2d_entity_selector: mut entity_selector,
+        internal m_point_light2d_entity_selector: mut entity_selector,
+        internal m_range_light2d_entity_selector: mut entity_selector,
+        internal m_parallel_light2d_entity_selector: mut entity_selector,
         
         // 锚点父实体（含 Translation+Anchor）选择器：子的
         // LocalToParent.parent_uid 指向父的 Anchor.uid；新建/粘贴实体
         // 放置到摄像机前方时用它反查父实体并换算局部坐标
         //（见 EntityPicking.wo 的 worldToLocalPos）
-        protected m_anchor_parent_entity_selector: mut entity_selector,
+        internal m_anchor_parent_entity_selector: mut entity_selector,
         
         // 2D 物理碰撞体实体（Translation+Rigidbody 且不带 Invisible）选择器：
         // 碰撞体线框 gizmo 与“编辑碰撞体”手柄以它为准（与物理系统的
         // 查询语义一致：碰撞体组件只有在 Rigidbody 实体上才生效）
-        protected m_physics2d_body_entity_selector: mut entity_selector,
+        internal m_physics2d_body_entity_selector: mut entity_selector,
 
         // 粒子发射器实体（Translation+Particle::Emitter 且不带 Invisible）
         // 选择器：发射器图标 gizmo 与发射形状/方向/散布编辑手柄以它为准
         //（发射器仍是常规渲染实体，参与射线拾取）
-        protected m_particle_emitter_entity_selector: mut entity_selector,
+        internal m_particle_emitter_entity_selector: mut entity_selector,
 
         // 音频实体（Translation + 任一 Audio 组件且不带 Invisible）选择器：
         // 音频图标 gizmo 与遮挡/混响/门洞/音源/听者的编辑手柄以它为准
-        protected m_audio_entity_selector: mut entity_selector,
+        internal m_audio_entity_selector: mut entity_selector,
 
         // UI 元素实体（带 UserInterface::Element 且不带 Invisible）选择器：
         // UI 矩形 gizmo 与视口内 UI 空间点击拾取以它为准（UI 布局不读
         // Translation，故不要求 Translation）
-        protected m_ui_element_entity_selector: mut entity_selector,
+        internal m_ui_element_entity_selector: mut entity_selector,
         
-        protected m_last_time: mut real,
-        protected m_is_look_active: mut bool,
-        protected m_is_pan_active: mut bool,
-        protected m_is_orbit_active: mut bool,
-        protected m_orbit_pivot: mut vec3,
-        protected m_orbit_distance: mut real,
-        protected m_rotation_x: mut quat,
-        protected m_rotation_y: mut quat,
+        internal m_last_time: mut real,
+        internal m_is_look_active: mut bool,
+        internal m_is_pan_active: mut bool,
+        internal m_is_orbit_active: mut bool,
+        internal m_orbit_pivot: mut vec3,
+        internal m_orbit_distance: mut real,
+        internal m_rotation_x: mut quat,
+        internal m_rotation_y: mut quat,
         
         // Gizmo
-        protected m_gizmo_draw_branch: render_branch,
+        internal m_gizmo_draw_branch: render_branch,
         
         // ---- 变换游标（操作手柄）状态 ----
-        protected m_gizmo_mode: mut GizmoMode,
-        protected m_gizmo_space: mut GizmoSpace,
+        internal m_gizmo_mode: mut GizmoMode,
+        internal m_gizmo_space: mut GizmoSpace,
 
         // 编辑层：同一时刻只绘制/响应一个手柄家族，避免变换游标、
         // 碰撞体、光源形状与粒子发射器的手柄在同一位置叠加。
         // ALL 同时显示全部层的手柄（重叠时变换游标优先，其余层按
         // 粒子 > 音频 > 光源 > 碰撞体 让位）；其余为单层模式，手动选择
         // 的组件层对当前选中实体不可用时回退 ALL。
-        protected m_gizmo_layer: mut GizmoLayer,
+        internal m_gizmo_layer: mut GizmoLayer,
         // 本帧解析出的实际激活层（UI 编辑模式恒为 TRANSFORM）
-        protected m_gizmo_active_layer: mut GizmoLayer,
+        internal m_gizmo_active_layer: mut GizmoLayer,
         
-        protected m_gizmo_hover_handle: mut int,
-        protected m_gizmo_drag_handle: mut int,
-        protected m_gizmo_dragging: mut bool,
+        internal m_gizmo_hover_handle: mut int,
+        internal m_gizmo_drag_handle: mut int,
+        internal m_gizmo_dragging: mut bool,
         
         // 拖拽开始时捕获的快照（世界空间）：
-        protected m_gizmo_drag_euid: mut entity::internal::euid_t,
-        protected m_gizmo_drag_origin: mut vec3,
-        protected m_gizmo_drag_rotation: mut quat,
-        protected m_gizmo_drag_axis: mut vec3,
-        protected m_gizmo_drag_plane_normal: mut vec3,
-        protected m_gizmo_drag_plane_hit: mut vec3,
-        protected m_gizmo_drag_basis_a: mut vec3,
-        protected m_gizmo_drag_basis_b: mut vec3,
-        protected m_gizmo_drag_start_param: mut real,
-        protected m_gizmo_drag_start_angle: mut real,
-        protected m_gizmo_drag_start_pos: mut vec3,
-        protected m_gizmo_drag_start_rot: mut quat,
-        protected m_gizmo_drag_start_scale: mut vec3,
+        internal m_gizmo_drag_euid: mut entity::internal::euid_t,
+        internal m_gizmo_drag_origin: mut vec3,
+        internal m_gizmo_drag_rotation: mut quat,
+        internal m_gizmo_drag_axis: mut vec3,
+        internal m_gizmo_drag_plane_normal: mut vec3,
+        internal m_gizmo_drag_plane_hit: mut vec3,
+        internal m_gizmo_drag_basis_a: mut vec3,
+        internal m_gizmo_drag_basis_b: mut vec3,
+        internal m_gizmo_drag_start_param: mut real,
+        internal m_gizmo_drag_start_angle: mut real,
+        internal m_gizmo_drag_start_pos: mut vec3,
+        internal m_gizmo_drag_start_rot: mut quat,
+        internal m_gizmo_drag_start_scale: mut vec3,
         // 撤销记录所需的目标组件/成员与旧值序列
-        protected m_gizmo_drag_undo_component: mut string,
-        protected m_gizmo_drag_undo_member: mut string,
-        protected m_gizmo_drag_undo_old_value: mut string,
+        internal m_gizmo_drag_undo_component: mut string,
+        internal m_gizmo_drag_undo_member: mut string,
+        internal m_gizmo_drag_undo_old_value: mut string,
         
         // 本帧绘制游标所需的快照（由 updateTransformGizmo 写入）：
-        protected m_gizmo_draw_visible: mut bool,
-        protected m_gizmo_draw_origin: mut vec3,
-        protected m_gizmo_draw_rotation: mut quat,
-        protected m_gizmo_draw_size: mut real,
-        protected m_gizmo_draw_center_size: mut real,
+        internal m_gizmo_draw_visible: mut bool,
+        internal m_gizmo_draw_origin: mut vec3,
+        internal m_gizmo_draw_rotation: mut quat,
+        internal m_gizmo_draw_size: mut real,
+        internal m_gizmo_draw_center_size: mut real,
         
         // 实体图标 gizmo（摄像机/2D 光源）的屏幕命中矩形（EUID、屏幕中心、
         // 命中半径px）与当前悬停的实体，每帧由 updateIconGizmos 重建
-        protected m_icon_gizmo_rects: vec<mut (entity::internal::euid_t, vec2, real)>,
-        protected m_icon_gizmo_hover: mut option<entity::internal::euid_t>,
+        internal m_icon_gizmo_rects: vec<mut (entity::internal::euid_t, vec2, real)>,
+        internal m_icon_gizmo_hover: mut option<entity::internal::euid_t>,
         
         // ---- 碰撞体 gizmo（编辑手柄）状态 ----
         // 选中带碰撞体的实体即显示手柄、可直接拖拽（无需模式开关）
-        protected m_collider_hover_handle: mut int,
-        protected m_collider_dragging: mut bool,
-        protected m_collider_drag_handle: mut int,
+        internal m_collider_hover_handle: mut int,
+        internal m_collider_dragging: mut bool,
+        internal m_collider_drag_handle: mut int,
         // 拖拽开始时捕获的快照：碰撞体平面（过 drag_center、法线为
         // 实体 Z 轴世界方向，拖拽期间冻结）与撤销记录所需的组件成员旧值；
         // 旋转偏移把手另捕获起始角（冻结平面内，弧度）与起始 degree 值
-        protected m_collider_drag_euid: mut entity::internal::euid_t,
-        protected m_collider_drag_kind: mut ColliderKind,
-        protected m_collider_drag_center: mut vec3,
-        protected m_collider_drag_normal: mut vec3,
-        protected m_collider_drag_start_angle: mut real,
-        protected m_collider_drag_start_degree: mut real,
-        protected m_collider_drag_undo_component: mut string,
-        protected m_collider_drag_undo_member: mut string,
-        protected m_collider_drag_undo_old_value: mut string,
+        internal m_collider_drag_euid: mut entity::internal::euid_t,
+        internal m_collider_drag_kind: mut ColliderKind,
+        internal m_collider_drag_center: mut vec3,
+        internal m_collider_drag_normal: mut vec3,
+        internal m_collider_drag_start_angle: mut real,
+        internal m_collider_drag_start_degree: mut real,
+        internal m_collider_drag_undo_component: mut string,
+        internal m_collider_drag_undo_member: mut string,
+        internal m_collider_drag_undo_old_value: mut string,
         
         // ---- 2D 光源形状 gizmo（编辑手柄）状态 ----
         // 选中带 Light2D::Range / Light2D::BlockShadow 的实体即显示形状
         // 线框与手柄、可直接拖拽顶点（无需模式开关；仅选中时绘制）
-        protected m_light_hover_handle: mut int,
-        protected m_light_dragging: mut bool,
-        protected m_light_drag_handle: mut int,
+        internal m_light_hover_handle: mut int,
+        internal m_light_dragging: mut bool,
+        internal m_light_drag_handle: mut int,
         // 拖拽开始时捕获的快照：形状所在平面（过 drag_center、法线为
         // 实体 Z 轴世界方向，拖拽期间冻结）与撤销记录所需的组件成员旧值
-        protected m_light_drag_euid: mut entity::internal::euid_t,
-        protected m_light_drag_kind: mut LightShapeKind,
-        protected m_light_drag_center: mut vec3,
-        protected m_light_drag_normal: mut vec3,
-        protected m_light_drag_undo_component: mut string,
-        protected m_light_drag_undo_member: mut string,
-        protected m_light_drag_undo_old_value: mut string,
+        internal m_light_drag_euid: mut entity::internal::euid_t,
+        internal m_light_drag_kind: mut LightShapeKind,
+        internal m_light_drag_center: mut vec3,
+        internal m_light_drag_normal: mut vec3,
+        internal m_light_drag_undo_component: mut string,
+        internal m_light_drag_undo_member: mut string,
+        internal m_light_drag_undo_old_value: mut string,
 
         // ---- 粒子发射器 gizmo（编辑手柄）状态 ----
         // 选中带 Particle::Emitter 的实体即显示发射形状线框、方向箭头、
         // 散布角环与手柄、可直接拖拽（无需模式开关；仅选中时绘制）
-        protected m_particle_hover_handle: mut int,
-        protected m_particle_dragging: mut bool,
-        protected m_particle_drag_handle: mut int,
+        internal m_particle_hover_handle: mut int,
+        internal m_particle_dragging: mut bool,
+        internal m_particle_drag_handle: mut int,
         // 拖拽开始时捕获的快照：发射器中心与轴手柄的世界轴（冻结）、
         // 平面手柄（圆半径/方向/散布）的拖拽平面（法线与过点，冻结）、
         // 散布环拖拽的基准箭头长（冻结）与撤销记录所需的组件成员旧值
-        protected m_particle_drag_euid: mut entity::internal::euid_t,
-        protected m_particle_drag_kind: mut ParticleShapeKind,
-        protected m_particle_drag_center: mut vec3,
-        protected m_particle_drag_axis: mut vec3,
-        protected m_particle_drag_plane_normal: mut vec3,
-        protected m_particle_drag_plane_point: mut vec3,
-        protected m_particle_drag_len: mut real,
-        protected m_particle_drag_undo_component: mut string,
-        protected m_particle_drag_undo_member: mut string,
-        protected m_particle_drag_undo_old_value: mut string,
+        internal m_particle_drag_euid: mut entity::internal::euid_t,
+        internal m_particle_drag_kind: mut ParticleShapeKind,
+        internal m_particle_drag_center: mut vec3,
+        internal m_particle_drag_axis: mut vec3,
+        internal m_particle_drag_plane_normal: mut vec3,
+        internal m_particle_drag_plane_point: mut vec3,
+        internal m_particle_drag_len: mut real,
+        internal m_particle_drag_undo_component: mut string,
+        internal m_particle_drag_undo_member: mut string,
+        internal m_particle_drag_undo_old_value: mut string,
 
         // ---- 音频组件 gizmo（编辑手柄）状态 ----
         // 选中带 Audio::Source / Listener / Occluder / ReverbZone / Portal
         // 的实体即显示图标、线框与尺寸/距离/朝向手柄（无需模式开关）。
         // 拖拽开始时捕获中心/轴/拖拽平面与撤销记录所需的成员旧值。
-        protected m_audio_hover_handle: mut int,
-        protected m_audio_dragging: mut bool,
-        protected m_audio_drag_handle: mut int,
-        protected m_audio_drag_euid: mut entity::internal::euid_t,
-        protected m_audio_drag_component: mut string,
-        protected m_audio_drag_member: mut string,
-        protected m_audio_drag_old_value: mut string,
-        protected m_audio_drag_center: mut vec3,
-        protected m_audio_drag_axis: mut vec3,
-        protected m_audio_drag_plane_normal: mut vec3,
-        protected m_audio_drag_plane_point: mut vec3,
-        protected m_audio_drag_scale: mut vec3,
+        internal m_audio_hover_handle: mut int,
+        internal m_audio_dragging: mut bool,
+        internal m_audio_drag_handle: mut int,
+        internal m_audio_drag_euid: mut entity::internal::euid_t,
+        internal m_audio_drag_component: mut string,
+        internal m_audio_drag_member: mut string,
+        internal m_audio_drag_old_value: mut string,
+        internal m_audio_drag_center: mut vec3,
+        internal m_audio_drag_axis: mut vec3,
+        internal m_audio_drag_plane_normal: mut vec3,
+        internal m_audio_drag_plane_point: mut vec3,
+        internal m_audio_drag_scale: mut vec3,
 
         // ---- UI 元素 gizmo（编辑手柄）状态 ----
         // 选中带 UserInterface::Element 的实体即显示解析后的 UI 矩形与
@@ -262,36 +262,36 @@ namespace JEEditor::Editor
         // 记录）。激活中的拖拽可按 Esc 取消（恢复快照值，不发布撤销）。
         // m_ui_edit_locked 为“锁定编辑”开关：锁定时不响应任何手柄拖拽，
         // 点击仅做选取（便于浏览层级零风险误操作）
-        protected m_ui_hover_handle: mut int,
-        protected m_ui_dragging: mut bool,
-        protected m_ui_drag_handle: mut int,
+        internal m_ui_hover_handle: mut int,
+        internal m_ui_dragging: mut bool,
+        internal m_ui_drag_handle: mut int,
         // 拖拽开始时捕获的快照：起始鼠标（显示像素空间）与按下时的屏幕
         // 坐标（激活阈值按屏幕像素判定，不受视口缩放影响）、各手柄语义
         // 所需的起始值（编辑层成员旧值与其像素贡献、另一层框的像素
         // 尺寸、单位一、祖先累计角与祖先未旋转帧的中心、Rotation 起始
         // 角与起始鼠标方位角）、拖拽是否已激活（ARMED → ACTIVE）与
         // 撤销记录所需的组件成员旧值序列
-        protected m_ui_drag_euid: mut entity::internal::euid_t,
-        protected m_ui_drag_start_mouse: mut vec2,
-        protected m_ui_drag_press_screen: mut vec2,
-        protected m_ui_drag_active: mut bool,
-        protected m_ui_drag_edit_ratio: mut bool,
-        protected m_ui_drag_unit_px: mut vec2,
-        protected m_ui_drag_start_offset: mut vec2,
-        protected m_ui_drag_start_size: mut vec2,
-        protected m_ui_drag_start_member_px: mut vec2,
-        protected m_ui_drag_other_box_px: mut vec2,
-        protected m_ui_drag_start_unrot_center: mut vec2,
-        protected m_ui_drag_angle_acc: mut real,
-        protected m_ui_drag_start_angle_deg: mut real,
-        protected m_ui_drag_start_mouse_angle: mut real,
-        protected m_ui_drag_undo_component: mut string,
-        protected m_ui_drag_undo_member: mut string,
-        protected m_ui_drag_undo_old_value: mut string,
+        internal m_ui_drag_euid: mut entity::internal::euid_t,
+        internal m_ui_drag_start_mouse: mut vec2,
+        internal m_ui_drag_press_screen: mut vec2,
+        internal m_ui_drag_active: mut bool,
+        internal m_ui_drag_edit_ratio: mut bool,
+        internal m_ui_drag_unit_px: mut vec2,
+        internal m_ui_drag_start_offset: mut vec2,
+        internal m_ui_drag_start_size: mut vec2,
+        internal m_ui_drag_start_member_px: mut vec2,
+        internal m_ui_drag_other_box_px: mut vec2,
+        internal m_ui_drag_start_unrot_center: mut vec2,
+        internal m_ui_drag_angle_acc: mut real,
+        internal m_ui_drag_start_angle_deg: mut real,
+        internal m_ui_drag_start_mouse_angle: mut real,
+        internal m_ui_drag_undo_component: mut string,
+        internal m_ui_drag_undo_member: mut string,
+        internal m_ui_drag_undo_old_value: mut string,
 
         // “锁定编辑”开关（每个世界视口独立；见 ViewportUI.wo 的开关
         // 绘制）：锁定时手柄不悬停、不拖拽，点击回落为常规 UI 空间选取
-        protected m_ui_edit_locked: mut bool,
+        internal m_ui_edit_locked: mut bool,
 
         // ---- UI 编辑视口缩放（显示级放大，不改变 framebuffer）----
         // 可见子矩形 = [offset, offset + display_range/zoom]（显示像素，
@@ -302,63 +302,63 @@ namespace JEEditor::Editor
         // 恒被夹取为 0，即恒等视图（所有行为与未缩放完全一致）。
         // 交互：滚轮以鼠标为锚缩放、中键拖拽平移可见窗口、F 聚焦选中
         // 元素、工具栏 +/−/重置（见 updateUIViewNavigation / ViewportUI.wo）
-        protected m_ui_view_zoom: mut real,
-        protected m_ui_view_offset: mut vec2,
+        internal m_ui_view_zoom: mut real,
+        internal m_ui_view_offset: mut vec2,
         // 中键拖拽平移可见窗口进行中
-        protected m_ui_view_panning: mut bool,
+        internal m_ui_view_panning: mut bool,
         // 上次见到的显示范围（framebuffer 重建后 offset 按比例迁移再夹取）
-        protected m_ui_view_last_range: mut vec2,
+        internal m_ui_view_last_range: mut vec2,
         // 上一帧的视口矩形与悬停态缓存：updateUIViewNavigation 在帧首
         //（绘制视口图像之前）处理滚轮/中键/F，锚定与平移换算用上一帧
         // 的矩形——保证本帧内图像、拾取、覆盖层使用同一份缩放状态，
         // 否则“图像用旧状态、gizmo 框用新状态”，缩放/平移当帧两者错位
-        protected m_ui_view_input_rect: mut option<(ImVec2, ImVec2)>,
-        protected m_ui_view_input_hovered: mut bool,
+        internal m_ui_view_input_rect: mut option<(ImVec2, ImVec2)>,
+        internal m_ui_view_input_hovered: mut bool,
         // 本帧一致性快照：run() 在处理完帧首导航、即将绘制视口图像前
         // 捕获，图像显示（uiVisibleUV）与拾取/覆盖层换算
         //（uiViewScreenRect）本帧一律读这份快照——同帧更晚发生的状态
         // 变化（工具栏按钮、选中切换等）下一帧才生效，杜绝“图像用旧
         // 状态、框用新状态”的错位
-        protected m_ui_view_draw_active: mut bool,
-        protected m_ui_view_draw_zoom: mut real,
-        protected m_ui_view_draw_offset: mut vec2,
+        internal m_ui_view_draw_active: mut bool,
+        internal m_ui_view_draw_zoom: mut real,
+        internal m_ui_view_draw_offset: mut vec2,
 
         // Ctrl 对齐吸附命中的参考线（祖先未旋转帧坐标；none = 无），
         // 拖拽中每帧由 applyUIDrag 写入、drawUIGizmo 绘制
-        protected m_ui_snap_guide_x: mut option<real>,
-        protected m_ui_snap_guide_y: mut option<real>,
+        internal m_ui_snap_guide_x: mut option<real>,
+        internal m_ui_snap_guide_y: mut option<real>,
 
         // 本帧绘制 UI gizmo 所需的快照（由 updateUIGizmo 写入，
         // drawUIGizmo 读取；参考矩形 = 父元素或整个显示区）
-        protected m_ui_draw_visible: mut bool,
-        protected m_ui_draw_can_resize: mut bool,
-        protected m_ui_draw_can_rotate: mut bool,
-        protected m_ui_draw_display_range: mut vec2,
-        protected m_ui_draw_center: mut vec2,
-        protected m_ui_draw_size: mut vec2,
-        protected m_ui_draw_total_angle: mut real,
-        protected m_ui_draw_pivot_display: mut vec2,
-        protected m_ui_draw_anchor_display: mut vec2,
-        protected m_ui_draw_unit_px: mut vec2,
+        internal m_ui_draw_visible: mut bool,
+        internal m_ui_draw_can_resize: mut bool,
+        internal m_ui_draw_can_rotate: mut bool,
+        internal m_ui_draw_display_range: mut vec2,
+        internal m_ui_draw_center: mut vec2,
+        internal m_ui_draw_size: mut vec2,
+        internal m_ui_draw_total_angle: mut real,
+        internal m_ui_draw_pivot_display: mut vec2,
+        internal m_ui_draw_anchor_display: mut vec2,
+        internal m_ui_draw_unit_px: mut vec2,
         // 绝对层框 = size 的像素贡献（同心内侧）
-        protected m_ui_draw_size_box: mut vec2,
+        internal m_ui_draw_size_box: mut vec2,
         // 比例层框 = 实际渲染矩形（外层，与 m_ui_draw_size 相同）
-        protected m_ui_draw_ratio_box: mut vec2,
-        protected m_ui_draw_has_ref: mut bool,
-        protected m_ui_draw_ref_center: mut vec2,
-        protected m_ui_draw_ref_size: mut vec2,
-        protected m_ui_draw_ref_total_angle: mut real,
+        internal m_ui_draw_ratio_box: mut vec2,
+        internal m_ui_draw_has_ref: mut bool,
+        internal m_ui_draw_ref_center: mut vec2,
+        internal m_ui_draw_ref_size: mut vec2,
+        internal m_ui_draw_ref_total_angle: mut real,
     }
     {
         // 编辑器上下文：重建 WorldEditorViewport 窗口所需的全部状态。
         // 编辑器状态（摄像机位姿/编辑模式）经 m_pending_editor_state 在
         // 重建视口的首帧应用；编辑历史与选中态依赖快照带 eid（euid 延续），
         // 重建后直接迁移即依然有效。
-        protected using EditorContext = struct{
-            protected m_editor_state: Toml,
-            protected m_saving_path: option<path_t>,
-            protected m_action_history: Practice,
-            protected m_selected_entity_id: option<entity::internal::euid_t>,
+        internal using EditorContext = struct{
+            internal m_editor_state: Toml,
+            internal m_saving_path: option<path_t>,
+            internal m_action_history: Practice,
+            internal m_selected_entity_id: option<entity::internal::euid_t>,
         };
 
         // 世界视口的“已保存世界上下文”：世界快照（带 eid，保实体调试 EUID
@@ -367,35 +367,35 @@ namespace JEEditor::Editor
         // SavedEditorWorldContext 单例的 m_frozen_saved / m_play_saved 槽位，
         // 互不覆盖——调试运行期间模块/ToWoo 依然会经冻结机制更新世界，
         // 两份快照不可共用同一组条目。
-        protected using WorldSavedContext = struct{
-            protected m_world_data: Toml,
+        internal using WorldSavedContext = struct{
+            internal m_world_data: Toml,
             // 有编辑器上下文 ⇔ 采集时该世界有对应的 WorldEditorViewport：
             // 恢复时除重建世界外，还按其中保存的状态重建视口窗口
-            protected m_editor: option<EditorContext>,
+            internal m_editor: option<EditorContext>,
         };
         
         // ---- 摄像机游走参数（跨文件共享的部分） ----
-        protected let CAMERA_DEFAULT_ORBIT_DISTANCE = 10.;
+        internal let CAMERA_DEFAULT_ORBIT_DISTANCE = 10.;
         
         // ---- 变换游标参数 ----
-        protected let GIZMO_SIZE_PX = 96.;              // 游标轴在屏幕上的长度（像素）
-        protected let GIZMO_HIT_PX = 10.;               // 轴/环命中判定半径（像素）
-        protected let GIZMO_POINT_HIT_PX = 6.;          // 点状手柄命中半径（像素，
+        internal let GIZMO_SIZE_PX = 96.;              // 游标轴在屏幕上的长度（像素）
+        internal let GIZMO_HIT_PX = 10.;               // 轴/环命中判定半径（像素）
+        internal let GIZMO_POINT_HIT_PX = 6.;          // 点状手柄命中半径（像素，
                                                         // 与 8px 方块/菱形匹配；比轴/环
                                                         // 更小，降低相邻手柄误抓概率）
-        protected let GIZMO_INACTIVE_HANDLE_ALPHA = 0.25; // 有手柄激活时其余手柄的透明度系数
-        protected let GIZMO_CONTEXT_WIRE_ALPHA = 0.2;   // 非激活层线框的背景透明度系数
-        protected let GIZMO_RING_RADIUS_RATIO = 1.15;   // 旋转圆环半径相对轴长的比例
-        protected let GIZMO_SCALE_AXIS_RATIO = 0.85;    // 缩放游标轴长相对平移轴长的比例
-        protected let GIZMO_CENTER_SIZE_PX = 16.;       // 中央手柄边长（像素）
-        protected let GIZMO_SCALE_FACTOR_MIN = 0.01;
-        protected let GIZMO_SCALE_FACTOR_MAX = 100.;
+        internal let GIZMO_INACTIVE_HANDLE_ALPHA = 0.25; // 有手柄激活时其余手柄的透明度系数
+        internal let GIZMO_CONTEXT_WIRE_ALPHA = 0.2;   // 非激活层线框的背景透明度系数
+        internal let GIZMO_RING_RADIUS_RATIO = 1.15;   // 旋转圆环半径相对轴长的比例
+        internal let GIZMO_SCALE_AXIS_RATIO = 0.85;    // 缩放游标轴长相对平移轴长的比例
+        internal let GIZMO_CENTER_SIZE_PX = 16.;       // 中央手柄边长（像素）
+        internal let GIZMO_SCALE_FACTOR_MIN = 0.01;
+        internal let GIZMO_SCALE_FACTOR_MAX = 100.;
         // 悬停手柄说明文字颜色（ImGui Color32RGBA）
-        protected let GIZMO_LABEL_COLOR = (255, 255, 255, 235);
+        internal let GIZMO_LABEL_COLOR = (255, 255, 255, 235);
 
         // 编辑层枚举：ALL 同时显示全部手柄，其余为单层模式。跨文件使用，
-        // 须为 public。ALL 保持 0 值，兼容旧存档里的 AUTO(0)。
-        public enum GizmoLayer
+        // 须为 pub。ALL 保持 0 值，兼容旧存档里的 AUTO(0)。
+        pub enum GizmoLayer
         {
             ALL,
             TRANSFORM,
@@ -407,214 +407,214 @@ namespace JEEditor::Editor
 
         
         // 手柄编号：三根轴 + 中央手柄（屏幕平面移动 / 整体缩放）
-        protected let GIZMO_HANDLE_NONE = -1;
-        protected let GIZMO_HANDLE_X = 0;
-        protected let GIZMO_HANDLE_Y = 1;
-        protected let GIZMO_HANDLE_Z = 2;
-        protected let GIZMO_HANDLE_CENTER = 3;
+        internal let GIZMO_HANDLE_NONE = -1;
+        internal let GIZMO_HANDLE_X = 0;
+        internal let GIZMO_HANDLE_Y = 1;
+        internal let GIZMO_HANDLE_Z = 2;
+        internal let GIZMO_HANDLE_CENTER = 3;
         
         // 游标各部件的颜色（RGBA），悬停/拖拽时高亮为黄色
-        protected let GIZMO_COLOR_X = (0.92, 0.32, 0.32, 0.9);
-        protected let GIZMO_COLOR_Y = (0.38, 0.85, 0.38, 0.9);
-        protected let GIZMO_COLOR_Z = (0.38, 0.56, 0.98, 0.9);
-        protected let GIZMO_COLOR_CENTER = (0.85, 0.85, 0.85, 0.9);
-        protected let GIZMO_COLOR_HOVER = (1., 1., 0.25, 1.);
+        internal let GIZMO_COLOR_X = (0.92, 0.32, 0.32, 0.9);
+        internal let GIZMO_COLOR_Y = (0.38, 0.85, 0.38, 0.9);
+        internal let GIZMO_COLOR_Z = (0.38, 0.56, 0.98, 0.9);
+        internal let GIZMO_COLOR_CENTER = (0.85, 0.85, 0.85, 0.9);
+        internal let GIZMO_COLOR_HOVER = (1., 1., 0.25, 1.);
         
         // ---- 摄像机实体 gizmo 参数 ----
-        protected let CAMERA_GIZMO_ICON_SIZE_PX = 48.;   // 摄像机图标边长（像素）
+        internal let CAMERA_GIZMO_ICON_SIZE_PX = 48.;   // 摄像机图标边长（像素）
         // 视锥体线框配色：常态浅蓝，悬停提亮，选中复用游标高亮黄
-        protected let CAMERA_GIZMO_COLOR = (0.35, 0.78, 0.95, 0.55);
-        protected let CAMERA_GIZMO_COLOR_HOVER = (0.55, 0.9, 1., 0.8);
+        internal let CAMERA_GIZMO_COLOR = (0.35, 0.78, 0.95, 0.55);
+        internal let CAMERA_GIZMO_COLOR_HOVER = (0.55, 0.9, 1., 0.8);
         
         // ---- 2D 光源实体 gizmo 参数 ----
-        protected let LIGHT2D_GIZMO_ICON_SIZE_PX = 48.;  // 光源图标边长（像素）
+        internal let LIGHT2D_GIZMO_ICON_SIZE_PX = 48.;  // 光源图标边长（像素）
         
         // ---- 碰撞体 gizmo 参数 ----
-        protected let COLLIDER_HANDLE_SIZE_PX = 8.;      // 编辑手柄方块边长（像素）
-        protected let COLLIDER_MIN_SIZE = 0.01;          // 尺寸/半径下限
-        protected let COLLIDER_CIRCLE_SEGMENTS = 32;     // 圆/圆弧线框分段数
+        internal let COLLIDER_HANDLE_SIZE_PX = 8.;      // 编辑手柄方块边长（像素）
+        internal let COLLIDER_MIN_SIZE = 0.01;          // 尺寸/半径下限
+        internal let COLLIDER_CIRCLE_SEGMENTS = 32;     // 圆/圆弧线框分段数
         // 碰撞体线框配色：常态绿（透明），选中黄（不透明，与游标高亮一致）
-        protected let COLLIDER_GIZMO_COLOR = (0.35, 0.9, 0.45, 0.55);
-        protected let COLLIDER_GIZMO_COLOR_SELECTED = (1., 1., 0.25, 0.9);
-        protected let COLLIDER_HANDLE_COLOR = (0.85, 0.85, 0.85, 0.9);
+        internal let COLLIDER_GIZMO_COLOR = (0.35, 0.9, 0.45, 0.55);
+        internal let COLLIDER_GIZMO_COLOR_SELECTED = (1., 1., 0.25, 0.9);
+        internal let COLLIDER_HANDLE_COLOR = (0.85, 0.85, 0.85, 0.9);
         
         // ---- 碰撞体偏移（Offset）编辑把手参数 ----
         // 偏移把手编号（负数哨兵，形状手柄为 >= 0 的数组下标，
         // 与 GIZMO_HANDLE_NONE = -1 不冲突）：
         // Position = 拖拽碰撞体中心；Rotation = 旋转碰撞体
-        protected let COLLIDER_HANDLE_OFFSET_POSITION = -2;
-        protected let COLLIDER_HANDLE_OFFSET_ROTATION = -3;
+        internal let COLLIDER_HANDLE_OFFSET_POSITION = -2;
+        internal let COLLIDER_HANDLE_OFFSET_ROTATION = -3;
         // 旋转环半径相对碰撞体线框最大外扩半径的比例（环略大于形状轮廓）
-        protected let COLLIDER_ROTATION_RING_RATIO = 1.3;
+        internal let COLLIDER_ROTATION_RING_RATIO = 1.3;
         // 偏移把手配色：中心把手青、旋转环与环上把手橙，
         // 悬停/拖拽高亮复用 GIZMO_COLOR_HOVER
-        protected let COLLIDER_OFFSET_HANDLE_COLOR = (0.3, 0.9, 0.95, 0.9);
-        protected let COLLIDER_ROTATION_GIZMO_COLOR = (1., 0.62, 0.25, 0.75);
+        internal let COLLIDER_OFFSET_HANDLE_COLOR = (0.3, 0.9, 0.95, 0.9);
+        internal let COLLIDER_ROTATION_GIZMO_COLOR = (1., 0.62, 0.25, 0.75);
         
         // ---- 2D 光源形状 gizmo 参数 ----
         // 范围光/遮挡体线框配色：常态暖黄（范围光）/ 紫（遮挡体），
         // 仅选中实体绘制故无常态/选中两套，手柄激活高亮复用
         // GIZMO_COLOR_HOVER、方块手柄复用 COLLIDER_HANDLE 系列参数
-        protected let LIGHT2D_RANGE_GIZMO_COLOR = (1., 0.78, 0.35, 0.65);
-        protected let LIGHT2D_BLOCK_GIZMO_COLOR = (0.62, 0.52, 0.95, 0.65);
+        internal let LIGHT2D_RANGE_GIZMO_COLOR = (1., 0.78, 0.35, 0.65);
+        internal let LIGHT2D_BLOCK_GIZMO_COLOR = (0.62, 0.52, 0.95, 0.65);
 
         // ---- 2D 光源阴影计算点偏移把手参数 ----
         // 把手编号（负数哨兵，形状手柄为 >= 0 的数组下标，
         // 与 GIZMO_HANDLE_NONE = -1 不冲突）：ShadowOffset = 拖拽阴影
         // 计算点
-        protected let LIGHT2D_HANDLE_SHADOW_OFFSET = -2;
+        internal let LIGHT2D_HANDLE_SHADOW_OFFSET = -2;
         // 实体原点到阴影计算点（偏移后）的连线配色：青色（与碰撞体
         // 中心偏移把手同一“偏移”语义），激活高亮复用 GIZMO_COLOR_HOVER
-        protected let LIGHT2D_SHADOW_OFFSET_GIZMO_COLOR = (0.3, 0.9, 0.95, 0.9);
+        internal let LIGHT2D_SHADOW_OFFSET_GIZMO_COLOR = (0.3, 0.9, 0.95, 0.9);
 
         // ---- 粒子发射器 gizmo 参数 ----
-        protected let PARTICLE_GIZMO_ICON_SIZE_PX = 48.;  // 发射器图标边长（像素）
+        internal let PARTICLE_GIZMO_ICON_SIZE_PX = 48.;  // 发射器图标边长（像素）
         // 特殊手柄编号（负数哨兵，形状手柄为 >= 0 的数组下标，
         // 与 GIZMO_HANDLE_NONE = -1 不冲突）：
         // Direction = 拖拽方向箭头尖端；Spread = 拖拽散布角环把手
-        protected let PARTICLE_HANDLE_DIRECTION = -2;
-        protected let PARTICLE_HANDLE_SPREAD = -3;
-        protected let PARTICLE_MIN_SHAPE_SIZE = 0.01;     // 半径/半边长下限
+        internal let PARTICLE_HANDLE_DIRECTION = -2;
+        internal let PARTICLE_HANDLE_SPREAD = -3;
+        internal let PARTICLE_MIN_SHAPE_SIZE = 0.01;     // 半径/半边长下限
         // 方向箭头长相对发射形状外扩半径的比例；形状退化（点发射）时
         // 退回最小箭头长，保证方向箭头始终可见可拖
-        protected let PARTICLE_DIRECTION_ARROW_RATIO = 1.5;
-        protected let PARTICLE_DIRECTION_ARROW_MIN = 0.3;
+        internal let PARTICLE_DIRECTION_ARROW_RATIO = 1.5;
+        internal let PARTICLE_DIRECTION_ARROW_MIN = 0.3;
         // 发射器编辑 gizmo 配色：形状线框粉、方向箭头蓝、散布角环橙
         //（与碰撞体旋转环一致），仅选中实体绘制故无常态/选中两套，
         // 手柄激活高亮复用 GIZMO_COLOR_HOVER、方块手柄复用
         // COLLIDER_HANDLE_SIZE_PX
-        protected let PARTICLE_GIZMO_COLOR = (1., 0.5, 0.75, 0.65);
-        protected let PARTICLE_DIRECTION_GIZMO_COLOR = (0.4, 0.85, 1., 0.85);
-        protected let PARTICLE_SPREAD_GIZMO_COLOR = (1., 0.62, 0.25, 0.75);
+        internal let PARTICLE_GIZMO_COLOR = (1., 0.5, 0.75, 0.65);
+        internal let PARTICLE_DIRECTION_GIZMO_COLOR = (0.4, 0.85, 1., 0.85);
+        internal let PARTICLE_SPREAD_GIZMO_COLOR = (1., 0.62, 0.25, 0.75);
 
         // ---- 音频组件 gizmo 参数 ----
-        protected let AUDIO_ICON_PX = 24.;               // 音频图标边长（像素）
-        protected let AUDIO_HANDLE_HIT_PX = 8.;          // 音频点手柄命中半径（像素）
-        protected let AUDIO_MIN_SIZE = 0.01;             // 尺寸/距离下限
+        internal let AUDIO_ICON_PX = 24.;               // 音频图标边长（像素）
+        internal let AUDIO_HANDLE_HIT_PX = 8.;          // 音频点手柄命中半径（像素）
+        internal let AUDIO_MIN_SIZE = 0.01;             // 尺寸/距离下限
 
         // ---- UI 元素 gizmo 参数 ----
         // 手柄编号：移动（矩形内部）、8 个缩放手柄（四角+四边，命名以
         // 显示空间 y 向上为准）、旋转手柄（沿元素自身 up 轴伸出的茎环）
-        protected let UI_HANDLE_NONE = -1;
-        protected let UI_HANDLE_MOVE = 0;
-        protected let UI_HANDLE_RESIZE_LB = 1;
-        protected let UI_HANDLE_RESIZE_RB = 2;
-        protected let UI_HANDLE_RESIZE_LT = 3;
-        protected let UI_HANDLE_RESIZE_RT = 4;
-        protected let UI_HANDLE_RESIZE_L = 5;
-        protected let UI_HANDLE_RESIZE_R = 6;
-        protected let UI_HANDLE_RESIZE_B = 7;
-        protected let UI_HANDLE_RESIZE_T = 8;
-        protected let UI_HANDLE_ROTATE = 9;
+        internal let UI_HANDLE_NONE = -1;
+        internal let UI_HANDLE_MOVE = 0;
+        internal let UI_HANDLE_RESIZE_LB = 1;
+        internal let UI_HANDLE_RESIZE_RB = 2;
+        internal let UI_HANDLE_RESIZE_LT = 3;
+        internal let UI_HANDLE_RESIZE_RT = 4;
+        internal let UI_HANDLE_RESIZE_L = 5;
+        internal let UI_HANDLE_RESIZE_R = 6;
+        internal let UI_HANDLE_RESIZE_B = 7;
+        internal let UI_HANDLE_RESIZE_T = 8;
+        internal let UI_HANDLE_ROTATE = 9;
 
-        protected let UI_HIT_PX = 10.;                // 移动/选取的点击容差半径（像素）
-        protected let UI_HANDLE_HIT_PX = 6.;          // 缩放/旋转手柄的命中半径（像素，
+        internal let UI_HIT_PX = 10.;                // 移动/选取的点击容差半径（像素）
+        internal let UI_HANDLE_HIT_PX = 6.;          // 缩放/旋转手柄的命中半径（像素，
                                                        // 与绘制的 8px 方块匹配；小于移动
                                                        // 容差，降低误抓手柄的概率）
-        protected let UI_DRAG_ACTIVATE_PX = 6.;       // 按下后位移超过该阈值才激活拖拽
+        internal let UI_DRAG_ACTIVATE_PX = 6.;       // 按下后位移超过该阈值才激活拖拽
                                                        // 并写值（屏幕像素，与右键环视的
                                                        // RMB_CLICK_MAX_DRAG_PX 同约定；
                                                        // 阈值内松开视为点击，不写值、
                                                        // 不产生撤销记录）
-        protected let UI_EDGE_HANDLE_MIN_ELEM_PX = 36.; // 元素某轴的屏幕尺寸小于该值时
+        internal let UI_EDGE_HANDLE_MIN_ELEM_PX = 36.; // 元素某轴的屏幕尺寸小于该值时
                                                        // 不提供该轴的四边中点缩放手柄
                                                        //（小元素中心区域距边手柄过近，
                                                        // 只保留四角手柄）
-        protected let UI_GIZMO_MIN_SIZE = 1.;         // 缩写下限（显示像素）
-        protected let UI_ROTATE_STALK_PX = 30.;       // 旋转手柄到元素上缘的距离
-        protected let UI_SNAP_PX = 8.;                 // Ctrl 吸附的格点步进（显示像素）
-        protected let UI_SNAP_ALIGN_PX = 6.;           // Ctrl 吸附的边缘/中心对齐判定半径（显示像素）
-        protected let UI_SNAP_GUIDE_EXT_PX = 30.;      // 吸附参考线超出参考矩形的延长量
-        protected let UI_ROTATE_SNAP_DEG = 15.;       // Ctrl 吸附的角度步进
+        internal let UI_GIZMO_MIN_SIZE = 1.;         // 缩写下限（显示像素）
+        internal let UI_ROTATE_STALK_PX = 30.;       // 旋转手柄到元素上缘的距离
+        internal let UI_SNAP_PX = 8.;                 // Ctrl 吸附的格点步进（显示像素）
+        internal let UI_SNAP_ALIGN_PX = 6.;           // Ctrl 吸附的边缘/中心对齐判定半径（显示像素）
+        internal let UI_SNAP_GUIDE_EXT_PX = 30.;      // 吸附参考线超出参考矩形的延长量
+        internal let UI_ROTATE_SNAP_DEG = 15.;       // Ctrl 吸附的角度步进
         // UI gizmo 配色（ImGui DrawList 的 Color32RGBA，0-255）：
         // 元素矩形青、参考矩形/锚点橙、pivot 白、手柄浅灰、激活高亮黄；
         // 分层框：绝对层（size/offset 贡献）浅灰、比例层（size_ratio/
         // offset_ratio 贡献）紫
-        protected let UI_GIZMO_COLOR = (77, 230, 242, 230);
+        internal let UI_GIZMO_COLOR = (77, 230, 242, 230);
         // 锁定编辑（m_ui_edit_locked）时元素矩形改用的暗淡配色（手柄不绘制）
-        protected let UI_GIZMO_COLOR_LOCKED = (77, 230, 242, 80);
-        protected let UI_GIZMO_COLOR_REF = (255, 158, 64, 200);
-        protected let UI_GIZMO_COLOR_PIVOT = (255, 255, 255, 230);
-        protected let UI_GIZMO_COLOR_HANDLE = (217, 217, 217, 230);
-        protected let UI_GIZMO_COLOR_HOVER = (255, 255, 64, 255);
-        protected let UI_GIZMO_COLOR_SNAP = (255, 80, 255, 200);
-        protected let UI_GIZMO_COLOR_SIZE_LAYER = (200, 200, 200, 170);
-        protected let UI_GIZMO_COLOR_RATIO_LAYER = (178, 128, 255, 210);
+        internal let UI_GIZMO_COLOR_LOCKED = (77, 230, 242, 80);
+        internal let UI_GIZMO_COLOR_REF = (255, 158, 64, 200);
+        internal let UI_GIZMO_COLOR_PIVOT = (255, 255, 255, 230);
+        internal let UI_GIZMO_COLOR_HANDLE = (217, 217, 217, 230);
+        internal let UI_GIZMO_COLOR_HOVER = (255, 255, 64, 255);
+        internal let UI_GIZMO_COLOR_SNAP = (255, 80, 255, 200);
+        internal let UI_GIZMO_COLOR_SIZE_LAYER = (200, 200, 200, 170);
+        internal let UI_GIZMO_COLOR_RATIO_LAYER = (178, 128, 255, 210);
 
         // ---- UI 编辑视口缩放参数 ----
         // 缩放下限取 1（不提供缩小）：framebuffer 本就 1:1 匹配视口内容
         // 区，zoom=1 时已完整可见整个布局；且 zoom<1 会使可见窗口超出
         // 显示范围、纹理 UV 越出 [0,1]（ImGui 采样可能平铺出错图像）
-        protected let UI_VIEW_ZOOM_MIN = 1.;
-        protected let UI_VIEW_ZOOM_MAX = 16.;       // 缩放上限（纹理放大 16 倍）
-        protected let UI_VIEW_WHEEL_STEP = 0.2;     // 每格滚轮的倍率增量（×1.2/格）
-        protected let UI_VIEW_TOOL_STEP = 1.25;     // 工具栏 +/- 按钮的倍率步进
-        protected let UI_VIEW_FIT_MARGIN = 0.8;     // F 聚焦时元素包围盒占视口的比例
+        internal let UI_VIEW_ZOOM_MIN = 1.;
+        internal let UI_VIEW_ZOOM_MAX = 16.;       // 缩放上限（纹理放大 16 倍）
+        internal let UI_VIEW_WHEEL_STEP = 0.2;     // 每格滚轮的倍率增量（×1.2/格）
+        internal let UI_VIEW_TOOL_STEP = 1.25;     // 工具栏 +/- 按钮的倍率步进
+        internal let UI_VIEW_FIT_MARGIN = 0.8;     // F 聚焦时元素包围盒占视口的比例
 
         // UI 元素在显示像素空间（原点=显示区左下、y 向上）的解析结果：
         // 由 UIGizmo.wo 的 uiResolveDisplay 经引擎布局阶段已复合的
         // WorldLayout 仿射系数像素化得到（父子层级与祖先旋转链已在
         // TranslationUpdatingSystem 展开，见 Element::get_display_layout）
-        protected using UIRectInfo = struct{
+        internal using UIRectInfo = struct{
             // 绘制四边形的中心（已含祖先旋转链与自身旋转的合成偏移）
-            protected m_center: vec2,
+            internal m_center: vec2,
             // 解析后有效尺寸（绝对 + 比例通道合成，显示像素）
-            protected m_size: vec2,
+            internal m_size: vec2,
             // pivot 的显示位置（旋转不动点，显示像素空间）
-            protected m_pivot_display: vec2,
+            internal m_pivot_display: vec2,
             // pivot→中心偏移（祖先未旋转帧，解析结果原值）
-            protected m_pivot_offset: vec2,
+            internal m_pivot_offset: vec2,
             // 祖先累计旋转角（度，不含自身）
-            protected m_angle_acc: real,
+            internal m_angle_acc: real,
             // 自身 Rotation 角（度，无组件则 0）
-            protected m_own_angle: real,
+            internal m_own_angle: real,
             // 锚点基点（anchor 对齐到参考矩形的位置）的显示位置
-            protected m_anchor_display: vec2,
+            internal m_anchor_display: vec2,
             // 层级深度（UI 根元素=0）
-            protected m_depth: int,
+            internal m_depth: int,
             // 祖先未旋转帧中的元素中心（对齐吸附计算用）
-            protected m_unrot_center: vec2,
+            internal m_unrot_center: vec2,
             // 参考矩形（祖先未旋转帧；根元素为整个显示区）——对齐吸附
             // 的目标（其左/中/右与下/中/上六条关键线）
-            protected m_ref_center: vec2,
-            protected m_ref_size: vec2,
+            internal m_ref_center: vec2,
+            internal m_ref_size: vec2,
             // 单位一（比例通道的像素换算系数，逐轴）：按自身 ratio_unit
             // 折叠参考矩形尺寸——height_unit 两轴取参考高、width_unit
             // 两轴取参考宽、per_axis 逐轴取参考宽/高；根元素参考矩形为
             // 整个显示区。size_ratio/offset_ratio 的像素贡献 = 此系数按
             // 轴乘成员值（与 resolve_layout 的 unit 折叠 + ratio_scale
             // 折算完全一致）
-            protected m_unit_px: vec2,
+            internal m_unit_px: vec2,
         };
 
         
         // 右键同时承担“拖拽环视”职责：以按下起点为基准，位移切实超过该
         // 像素阈值后才激活环视（阈值内的位移不转动摄像机）；松开时位移
         // 仍不超过该阈值则视为“点击实体”，弹出上下文菜单。
-        protected let RMB_CLICK_MAX_DRAG_PX = 6.;
+        internal let RMB_CLICK_MAX_DRAG_PX = 6.;
         // 视口内实体右键菜单的弹窗 ID
-        protected let VIEWPORT_ENTITY_CONTEXT_MENU_ID = "##viewport_entity_context";
+        internal let VIEWPORT_ENTITY_CONTEXT_MENU_ID = "##viewport_entity_context";
         // 视口内空白处右键菜单（仅含“粘贴实体”）的弹窗 ID
-        protected let VIEWPORT_BLANK_CONTEXT_MENU_ID = "##viewport_blank_context";
+        internal let VIEWPORT_BLANK_CONTEXT_MENU_ID = "##viewport_blank_context";
         
         // 枚举成员的可见性继承枚举声明且挂在枚举自身的类型命名空间下，
-        // protected 无法被兄弟文件访问，跨文件使用的枚举须为 public。
-        public enum GizmoMode
+        // internal 无法被兄弟文件访问，跨文件使用的枚举须为 pub。
+        pub enum GizmoMode
         {
             TRANSLATE,
             ROTATE,
             SCALE,
         }
         // 平移/旋转支持 Local/Global 两种参考系；缩放仅支持 Local
-        public enum GizmoSpace
+        pub enum GizmoSpace
         {
             LOCAL,
             GLOBAL,
         }
         
         // 碰撞体种类（与 Physics2D::Collider 的四个互斥组件对应；
-        // 枚举成员可见性继承声明，跨文件使用的枚举须为 public）
-        public enum ColliderKind
+        // 枚举成员可见性继承声明，跨文件使用的枚举须为 pub）
+        pub enum ColliderKind
         {
             BOX,
             CIRCLE,
@@ -624,8 +624,8 @@ namespace JEEditor::Editor
         
         // 可编辑形状的 2D 光源组件种类（Light2D::Range / Light2D::BlockShadow
         // 两个互斥的形状编辑目标；枚举成员可见性继承声明，跨文件使用的枚举
-        // 须为 public）
-        public enum LightShapeKind
+        // 须为 pub）
+        pub enum LightShapeKind
         {
             RANGE,
             BLOCK_SHADOW,
@@ -633,8 +633,8 @@ namespace JEEditor::Editor
 
         // 粒子发射器的发射形状种类（与 Particle::Emitter 的 shape 对应：
         // 0=点 1=球 2=圆(2D) 3=盒；枚举成员可见性继承声明，跨文件使用的
-        // 枚举须为 public）
-        public enum ParticleShapeKind
+        // 枚举须为 pub）
+        pub enum ParticleShapeKind
         {
             POINT,
             SPHERE,
@@ -642,15 +642,15 @@ namespace JEEditor::Editor
             BOX,
         }
         
-        public enum CloseRequest
+        pub enum CloseRequest
         {
             NORMALLY,
             CLOSE_AND_DESTROY_WORLD,    // 确认关闭后销毁 world（用户主动关闭）
             CLOSE_BUT_KEEP_WORLD,       // 关闭窗口但保留 world（重命名/另存后重开）
         }
         
-        protected let s_world_viewports = {}mut: map<world, WorldEditorViewport>;
-        protected let mut s_last_focusd_world_view = option::none: option<WorldEditorViewport>;
+        internal let s_world_viewports = {}mut: map<world, WorldEditorViewport>;
+        internal let mut s_last_focusd_world_view = option::none: option<WorldEditorViewport>;
 
         // 冻结（锁定）状态：请求计数，> 0 期间所有世界视口的创建操作失败
         //（FreezeWorlds::freezeAllWorlds/restoreAllWorlds）。freezeAllWorlds
@@ -661,10 +661,10 @@ namespace JEEditor::Editor
         // 下标暂存（s_frozen_last_focused_index / s_play_last_focused_index）
         // 并置空 s_last_focusd_world_view，避免各编辑面板在无存活视口期间
         // 经 getLastFocused 访问失效的视口；恢复后据此还原聚焦。
-        protected let mut s_worlds_frozen = 0;
-        protected let mut s_frozen_last_focused_index =
+        internal let mut s_worlds_frozen = 0;
+        internal let mut s_frozen_last_focused_index =
             option::none: option<int>;
-        protected let mut s_play_last_focused_index =
+        internal let mut s_play_last_focused_index =
             option::none: option<int>;
 
         // 冻结已切实生效（快照采集完成、世界全部暂停、视口窗口全关，
@@ -673,39 +673,39 @@ namespace JEEditor::Editor
         // “请求已受理”相区别：请求已受理但尚未生效期间，正在进行的停止
         // 运行过渡可先行完成，冻结协程随后再采集其结果（DebugRun 的停止
         // 流程据此等待，避免与冻结协程互相等待的死锁）。
-        protected let mut s_worlds_frozen_engaged = false;
+        internal let mut s_worlds_frozen_engaged = false;
 
         // 冻结受理→采集完成的过渡标志：FreezeWorldsTodo 的 job 线程据此
         // 等待世界切实冻结后再启动（等待停止运行/恢复过渡期间保持为真）
-        protected let mut s_worlds_freeze_in_progress = false;
+        internal let mut s_worlds_freeze_in_progress = false;
 
         // 恢复过渡协程进行中：世界正处于关闭/重建中
-        protected let mut s_worlds_restore_in_progress = false;
+        internal let mut s_worlds_restore_in_progress = false;
 
         // 当前是否处于“所有世界已冻结”状态（创建操作据此失败；含恢复
         // 过渡期间——世界尚未重建完成）
-        public func isWorldsFrozen()=> bool
+        pub func isWorldsFrozen()=> bool
         {
             return s_worlds_frozen > 0 || s_worlds_restore_in_progress;
         }
 
         // 冻结是否已切实生效（区别于请求已受理）：供 DebugRun 的停止
         // 流程与协程等待使用
-        public func isWorldsFrozenEngaged()=> bool
+        pub func isWorldsFrozenEngaged()=> bool
         {
             return s_worlds_frozen_engaged;
         }
 
         // 冻结过渡（受理→采集完成）是否进行中：供 FreezeWorldsTodo
         // 推迟 job 线程的启动
-        public func isWorldsFreezeTransitionInProgress()=> bool
+        pub func isWorldsFreezeTransitionInProgress()=> bool
         {
             return s_worlds_freeze_in_progress;
         }
         
         // 是否为摄像机实体（含 Translation 与 Projection 且不带 Invisible；
         // 编辑器调试摄像机带 Invisible，不算在内）
-        protected func isCameraEntity(e: entity)=> bool
+        internal func isCameraEntity(e: entity)=> bool
         {
             return e->towoo::get_component:<Camera::Projection>->is_value
                 && e->towoo::get_component:<Transform::Translation>->is_value
@@ -714,14 +714,14 @@ namespace JEEditor::Editor
         
         // 是否为 2D 光源实体（含 Light2D::Point / Light2D::Range /
         // Light2D::Parallel 任一组件），其选中态由光源图标 gizmo 呈现
-        protected func isLight2DEntity(e: entity)=> bool
+        internal func isLight2DEntity(e: entity)=> bool
         {
             return e->towoo::get_component:<Light2D::Point>->is_value
                 || e->towoo::get_component:<Light2D::Range>->is_value
                 || e->towoo::get_component:<Light2D::Parallel>->is_value;
         }
 
-        protected func isParticleEmitterEntity(e: entity)=> bool
+        internal func isParticleEmitterEntity(e: entity)=> bool
         {
             return e->towoo::get_component:<Particle::Emitter>->is_value;
         }
@@ -729,7 +729,7 @@ namespace JEEditor::Editor
         // 是否为带碰撞体的 2D 物理实体（Rigidbody + 任一 Collider 组件；
         // 与物理系统的查询语义一致：碰撞体组件只有配 Rigidbody 才生效），
         // 其碰撞体线框 gizmo 与“编辑碰撞体”手柄以此为准
-        protected func hasPhysics2DCollider(e: entity)=> bool
+        internal func hasPhysics2DCollider(e: entity)=> bool
         {
             return !(e->towoo::get_component:<Physics2D::Rigidbody>->is_none)
                 && (!(e->towoo::get_component:<Physics2D::Collider::Box>->is_none)
@@ -738,7 +738,7 @@ namespace JEEditor::Editor
                     || !(e->towoo::get_component:<Physics2D::Collider::Mesh>->is_none));
         }
 
-        protected func hasAudioComponents(e: entity)=> bool
+        internal func hasAudioComponents(e: entity)=> bool
         {
             return e->towoo::get_component:<Audio::Source>->is_value
                 || e->towoo::get_component:<Audio::Listener>->is_value
@@ -749,7 +749,7 @@ namespace JEEditor::Editor
 
         // 选中实体是否为指定 EUID（图标绘制/命中缩放等无 selected 快照的
         // 循环使用）
-        protected func euidIsSelected(
+        internal func euidIsSelected(
             self: WorldEditorViewport, euid: entity::internal::euid_t)=> bool
         {
             match (self.m_selected_entity_id)
@@ -760,7 +760,7 @@ namespace JEEditor::Editor
         }
 
         // 编辑层显示名（工具栏“当前: X”与提示）
-        protected func gizmoLayerLabel(layer: GizmoLayer)=> string
+        internal func gizmoLayerLabel(layer: GizmoLayer)=> string
         {
             if (layer == GizmoLayer::ALL)
                 return "全部";
@@ -779,7 +779,7 @@ namespace JEEditor::Editor
         //（变换的具体模式是否可操作仍由 updateTransformGizmo 的组件检查
         // 决定）；COLLIDER 与绘制口径一致要求 Rigidbody；LIGHT2D 覆盖
         // 形状与阴影偏移；PARTICLE 只要求发射器组件。
-        protected func gizmoLayerAvailableFor(layer: GizmoLayer, e: entity)=> bool
+        internal func gizmoLayerAvailableFor(layer: GizmoLayer, e: entity)=> bool
         {
             if (layer == GizmoLayer::ALL || layer == GizmoLayer::TRANSFORM)
                 return true;
@@ -799,7 +799,7 @@ namespace JEEditor::Editor
         // 解析本帧激活的编辑层：ALL 直接生效；单层模式在当前选中实体
         // 上可用则使用，否则回退 ALL 并重置手动选择，保证选中实体总有
         // 可见可操作的手柄。选中实体为空时保持当前选择（无手柄可画）。
-        protected func resolveGizmoLayer(
+        internal func resolveGizmoLayer(
             self: WorldEditorViewport,
             selected: option<entity>)=> GizmoLayer
         {
@@ -819,30 +819,30 @@ namespace JEEditor::Editor
             }
         }
         
-        public func redo(self: WorldEditorViewport)
+        pub func redo(self: WorldEditorViewport)
         {
             self.m_action_history->redo();
         }
-        public func undo(self: WorldEditorViewport)
+        pub func undo(self: WorldEditorViewport)
         {
             self.m_action_history->undo();
         }
-        public func canUndo(self: WorldEditorViewport)=> bool
+        pub func canUndo(self: WorldEditorViewport)=> bool
         {
             return self.m_action_history->canUndo();
         }
-        public func canRedo(self: WorldEditorViewport)=> bool
+        pub func canRedo(self: WorldEditorViewport)=> bool
         {
             return self.m_action_history->canRedo();
         }
-        public func doAction<T>(self: WorldEditorViewport, action: T)
+        pub func doAction<T>(self: WorldEditorViewport, action: T)
             where require!(T: IAction);
         {
             self.m_action_history->doAction(action);
         }
         
         // Donot save document for unsafed world viewport.
-        public func getAttrib(self: WorldEditorViewport)=> WindowsAttribute
+        pub func getAttrib(self: WorldEditorViewport)=> WindowsAttribute
         {
             // 运行期临时视口没有“未保存”概念，不标记未保存文档
             if (self.m_is_runtime_editing)

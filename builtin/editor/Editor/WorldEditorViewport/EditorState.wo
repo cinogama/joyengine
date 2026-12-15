@@ -138,7 +138,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 导出当前视口的编辑器状态：Gizmo 模式/参考系、锁定鼠标，以及调试
     // 摄像机的投影模式、2D 光照、位置/旋转与（2D）正交 scale /（3D）FOV。
     // 调试摄像机缺失（极端情况）时仅导出视口字段。
-    public func dumpEditorStateToml(self: WorldEditorViewport)=> Toml
+    pub func dumpEditorStateToml(self: WorldEditorViewport)=> Toml
     {
         let dump = new_table();
 
@@ -198,7 +198,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 摘下一种投影、挂上另一种；新挂的组件必须写入 add_component 返回的
     // 当帧暂存实例（实体级 get_component 同帧读不到未生效组件），已存在
     // 的组件则就地写。
-    protected func applyEditorState(
+    internal func applyEditorState(
         self: WorldEditorViewport, data: Toml, camera: entity)=> void
     {
         self.m_gizmo_mode =

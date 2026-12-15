@@ -50,7 +50,7 @@ namespace JEEditor::Editor::TilemapEditor
     let mut s_tileset_editor_singleton = option::none: option<TilesetEditorWindow>;
 
     // 从 .je4tilemap 文件打开地图编辑器
-    public func openTilemapEditorFromFile(path: fsys::path_t)=> void
+    pub func openTilemapEditorFromFile(path: fsys::path_t)=> void
     {
         let res_path = fsys::normalize(ResourcePath::toRuntimeResourcePath(path));
         match (TilemapContext::open(res_path))
@@ -69,7 +69,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 从 .je4tileset 文件打开图集编辑器（独立窗口，不影响地图编辑器）
-    public func openTilesetEditorFromFile(path: fsys::path_t)=> void
+    pub func openTilesetEditorFromFile(path: fsys::path_t)=> void
     {
         let path_str = ResourcePath::toRuntimeResourcePath(path);
         match (tilemap::Tileset::open(path_str))
@@ -282,19 +282,19 @@ namespace JEEditor::Editor::TilemapEditor
                 try_save_map_then);
         }
 
-        public func onCreate(self: TilemapEditorWindow)=> void
+        pub func onCreate(self: TilemapEditorWindow)=> void
         {
             s_map_editor_singleton = option::value(self);
         }
-        public func onClose(_: TilemapEditorWindow)=> void
+        pub func onClose(_: TilemapEditorWindow)=> void
         {
             s_map_editor_singleton = option::none;
         }
-        public func getTitle(_: TilemapEditorWindow)=> string
+        pub func getTitle(_: TilemapEditorWindow)=> string
         {
             return "瓦片地图编辑器";
         }
-        public func getSizeConstraints(_: TilemapEditorWindow)=> SizeConstraints
+        pub func getSizeConstraints(_: TilemapEditorWindow)=> SizeConstraints
         {
             return SizeConstraints::Limited(((1024., 600.), (4096., 4096.)));
         }
@@ -302,7 +302,7 @@ namespace JEEditor::Editor::TilemapEditor
         // 见 GUI/Windows.wo），不能捕获创建时的 m_state 快照——retarget
         // 换文档后会作用于旧文档。须捕获窗口自身，触发时再读当前的
         // m_state（工具栏经 run 每帧取新状态，无此问题）。
-        public func getMenu(self: TilemapEditorWindow)=> option<Menu>
+        pub func getMenu(self: TilemapEditorWindow)=> option<Menu>
         {
             let editor = self;
             return option::value <|
@@ -322,7 +322,7 @@ namespace JEEditor::Editor::TilemapEditor
                     -> endMenu
                     ;
         }
-        public func getShortcut(self: TilemapEditorWindow)=> option<Shortcut>
+        pub func getShortcut(self: TilemapEditorWindow)=> option<Shortcut>
         {
             let editor = self;
             return option::value <|
@@ -351,7 +351,7 @@ namespace JEEditor::Editor::TilemapEditor
                 func() { editor.m_close = true; },
                 try_save_map_then);
         }
-        public func onPreClose(self: TilemapEditorWindow)=> bool
+        pub func onPreClose(self: TilemapEditorWindow)=> bool
         {
             if (self.m_close || !self.m_state->has_unsaved())
                 return true;
@@ -362,7 +362,7 @@ namespace JEEditor::Editor::TilemapEditor
             return false;
         }
 
-        public func run(self: TilemapEditorWindow)=> bool
+        pub func run(self: TilemapEditorWindow)=> bool
         {
             do render_main(self.m_state);
             return !self.m_close;
@@ -400,24 +400,24 @@ namespace JEEditor::Editor::TilemapEditor
                 try_save_tileset_then);
         }
 
-        public func onCreate(self: TilesetEditorWindow)=> void
+        pub func onCreate(self: TilesetEditorWindow)=> void
         {
             s_tileset_editor_singleton = option::value(self);
         }
-        public func onClose(_: TilesetEditorWindow)=> void
+        pub func onClose(_: TilesetEditorWindow)=> void
         {
             s_tileset_editor_singleton = option::none;
         }
-        public func getTitle(_: TilesetEditorWindow)=> string
+        pub func getTitle(_: TilesetEditorWindow)=> string
         {
             return "瓦片图集编辑器";
         }
-        public func getSizeConstraints(_: TilesetEditorWindow)=> SizeConstraints
+        pub func getSizeConstraints(_: TilesetEditorWindow)=> SizeConstraints
         {
             return SizeConstraints::Limited(((760., 480.), (4096., 4096.)));
         }
         // 菜单/快捷键捕获窗口自身，触发时再读当前的 m_state（同上）
-        public func getMenu(self: TilesetEditorWindow)=> option<Menu>
+        pub func getMenu(self: TilesetEditorWindow)=> option<Menu>
         {
             let editor = self;
             return option::value <|
@@ -431,7 +431,7 @@ namespace JEEditor::Editor::TilemapEditor
                     -> endMenu
                     ;
         }
-        public func getShortcut(self: TilesetEditorWindow)=> option<Shortcut>
+        pub func getShortcut(self: TilesetEditorWindow)=> option<Shortcut>
         {
             let editor = self;
             return option::value <|
@@ -454,7 +454,7 @@ namespace JEEditor::Editor::TilemapEditor
                 func() { editor.m_close = true; },
                 try_save_tileset_then);
         }
-        public func onPreClose(self: TilesetEditorWindow)=> bool
+        pub func onPreClose(self: TilesetEditorWindow)=> bool
         {
             if (self.m_close || !self.m_state->has_unsaved())
                 return true;
@@ -465,7 +465,7 @@ namespace JEEditor::Editor::TilemapEditor
             return false;
         }
 
-        public func run(self: TilesetEditorWindow)=> bool
+        pub func run(self: TilesetEditorWindow)=> bool
         {
             do render_tileset(self.m_state);
             return !self.m_close;

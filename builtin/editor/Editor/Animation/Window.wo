@@ -42,14 +42,14 @@ namespace JEEditor::Editor::Animation
     // 编辑器窗口单例（onCreate/onClose 维护，openAnimationEditorFromFile 查询）
     let mut s_editor_singleton = option::none: option<AnimationEditor>;
 
-    public func isAnimationEditorExist()
+    pub func isAnimationEditorExist()
     {
         return s_editor_singleton->is_value;
     }
 
     // 从 .je4animation 文件打开动画编辑器：文件无法解析时以 MsgBox 报错；
     // 编辑器窗口已打开时重定向到新文件（脏数据先询问保存）。
-    public func openAnimationEditorFromFile(path: fsys::path_t)=> void
+    pub func openAnimationEditorFromFile(path: fsys::path_t)=> void
     {
         match (AnimationContext::open(path))
         {
@@ -114,23 +114,23 @@ namespace JEEditor::Editor::Animation
                 context, option::value(Universe::getUniverse()));
         }
 
-        public func onCreate(self: AnimationEditor)=> void
+        pub func onCreate(self: AnimationEditor)=> void
         {
             s_editor_singleton = option::value(self);
         }
-        public func onClose(_: AnimationEditor)=> void
+        pub func onClose(_: AnimationEditor)=> void
         {
             s_editor_singleton = option::none;
         }
-        public func getTitle(_: AnimationEditor)=> string
+        pub func getTitle(_: AnimationEditor)=> string
         {
             return "动画编辑器";
         }
-        public func getSizeConstraints(_: AnimationEditor)=> SizeConstraints
+        pub func getSizeConstraints(_: AnimationEditor)=> SizeConstraints
         {
             return SizeConstraints::Limited(((1000., 560.), (4096., 4096.)));
         }
-        public func getMenu(self: AnimationEditor)=> option<Menu>
+        pub func getMenu(self: AnimationEditor)=> option<Menu>
         {
             let state = self.m_state;
             return option::value <|
@@ -157,7 +157,7 @@ namespace JEEditor::Editor::Animation
                     -> endMenu
                     ;
         }
-        public func getShortcut(self: AnimationEditor)=> option<Shortcut>
+        pub func getShortcut(self: AnimationEditor)=> option<Shortcut>
         {
             let state = self.m_state;
             return option::value <|
@@ -182,7 +182,7 @@ namespace JEEditor::Editor::Animation
         // X 按钮 / 外部关闭请求：窗口标题不含 $ID，是唯一窗口；onPreClose
         // 仅在关闭被发起的帧调用（边沿触发），此处否决关闭并弹保存询问，
         // 用户答复后经 m_close 走正常关闭流程。
-        public func onPreClose(self: AnimationEditor)=> bool
+        pub func onPreClose(self: AnimationEditor)=> bool
         {
             if (self.m_close || !self.m_state.m_dirty)
                 return true;
@@ -206,7 +206,7 @@ namespace JEEditor::Editor::Animation
                     });
         }
 
-        public func run(self: AnimationEditor)=> bool
+        pub func run(self: AnimationEditor)=> bool
         {
             let state = self.m_state;
             let ctx = state.m_context;

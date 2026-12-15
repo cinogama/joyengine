@@ -16,7 +16,7 @@ using je::file;
 
 namespace JEGaming::Loading::World
 {
-    public func load(u: universe, path: string)=> result<world, string>
+    pub func load(u: universe, path: string)=> result<world, string>
     {
         try! world_dat = readall(path)
             -> ok_or(F"Failed to load world from `{path}`.")
@@ -26,7 +26,7 @@ namespace JEGaming::Loading::World
         let w = Saving::World::restore(u, world_dat);
         return_ok! w;
     }
-    public async! func loadAsync(u: universe, path: string)=> result<world, string>
+    pub async! func loadAsync(u: universe, path: string)=> result<world, string>
     {
         let r = mutable::create(option::none: option<result<world, string>>);
         do thread::create(func(){

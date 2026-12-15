@@ -12,28 +12,28 @@ namespace JEEditor::Editor::Template
 {
     enum Type
     {
-        public NATIVE_MODULE_CMAKELISTS,
-        public NATIVE_MODULE_GITIGNORE,
-        public NATIVE_MODULE_LOADER_HPP,
-        public NATIVE_MODULE_MAIN_CPP,
-        public NATIVE_MODULE_COMPONENT_HPP,
-        public NATIVE_MODULE_SYSTEM_HPP,
-        public NATIVE_MODULE_SYSTEM_CPP,
-        public PHYSICS_CONFIG,
-        public TOWOO_COMPONENT,
-        public TOWOO_SYSTEM,
-        public WORKFLOW_GITATTRIBUTES,
-        public WORKFLOW_NODES,
-        public WORKFLOW_EDITOR_LAUNCHER,
-        public WORKFLOW_RUNTIME,
-        public WORKFLOW_EVAL_NODE,
-        public WORKFLOW_FLOW_NODE,
-        public WORKFLOW_TYPE,
-        public PROJECT_GITIGNORE,
-        public RUNTIME_MAIN,
+        pub NATIVE_MODULE_CMAKELISTS,
+        pub NATIVE_MODULE_GITIGNORE,
+        pub NATIVE_MODULE_LOADER_HPP,
+        pub NATIVE_MODULE_MAIN_CPP,
+        pub NATIVE_MODULE_COMPONENT_HPP,
+        pub NATIVE_MODULE_SYSTEM_HPP,
+        pub NATIVE_MODULE_SYSTEM_CPP,
+        pub PHYSICS_CONFIG,
+        pub TOWOO_COMPONENT,
+        pub TOWOO_SYSTEM,
+        pub WORKFLOW_GITATTRIBUTES,
+        pub WORKFLOW_NODES,
+        pub WORKFLOW_EDITOR_LAUNCHER,
+        pub WORKFLOW_RUNTIME,
+        pub WORKFLOW_EVAL_NODE,
+        pub WORKFLOW_FLOW_NODE,
+        pub WORKFLOW_TYPE,
+        pub PROJECT_GITIGNORE,
+        pub RUNTIME_MAIN,
     }
 
-    public func load(type: Type)=> option<string>
+    pub func load(type: Type)=> option<string>
     {
         static let type_to_filename = {
             [Type::NATIVE_MODULE_CMAKELISTS] = "CMakeLists.txt",

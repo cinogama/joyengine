@@ -68,9 +68,9 @@ namespace JEEditor::Editor
         m_skip_extensions: mut string,
     }
     {
-        public let SINGLETON_LABEL = "export_settings";
+        pub let SINGLETON_LABEL = "export_settings";
 
-        public func createAndLoad(content: option<Toml>)=> ExportSettings
+        pub func createAndLoad(content: option<Toml>)=> ExportSettings
             where require!(ExportSettings: ISingleton);
         {
             let mut enabled = true;
@@ -149,7 +149,7 @@ namespace JEEditor::Editor
             };
         }
 
-        public func save(self: ExportSettings)=> option<Toml>
+        pub func save(self: ExportSettings)=> option<Toml>
         {
             let data = new_table();
             data->set("compression_enabled", self.m_compression_enabled);
@@ -227,7 +227,7 @@ namespace JEEditor::Editor
             return items;
         }
         
-        public func create()=> ExportProject
+        pub func create()=> ExportProject
             where require!(ExportProject: IWindows);
         {
             let export_settings = apply:<ExportSettings>(func(s){ return s; });
@@ -246,25 +246,25 @@ namespace JEEditor::Editor
             };
         }
         
-        public func showExportProject()
+        pub func showExportProject()
         {
             do show(ExportProject::create());
         }
         
-        public func getTitle(_: ExportProject)=> string
+        pub func getTitle(_: ExportProject)=> string
         {
             return "项目导出向导";
         }
-        public func getAttrib(_: ExportProject)=> WindowsAttribute
+        pub func getAttrib(_: ExportProject)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse;
         }
-        public func getSizeConstraints(_: ExportProject)=> SizeConstraints
+        pub func getSizeConstraints(_: ExportProject)=> SizeConstraints
         {
             return SizeConstraints::AutoSize;
         }
-        public func isModal(_: ExportProject)=> bool
+        pub func isModal(_: ExportProject)=> bool
         {
             return true;
         }
@@ -273,7 +273,7 @@ namespace JEEditor::Editor
         //  向导界面
         // ==========================
 
-        public func run(self: ExportProject)=> bool
+        pub func run(self: ExportProject)=> bool
         {
             drawHeader();
             Spacing();

@@ -11,140 +11,140 @@ namespace je
     namespace world::internal
     {
         extern("libjoyecs", "wojeapi_world_get_all_entities")
-            public func get_all_entities(self: world)=> array<entity>;
+            pub func get_all_entities(self: world)=> array<entity>;
             
         extern("libjoyecs", "wojeapi_world_get_all_systems")
-            public func get_all_systems(self: world)=> array<typeinfo>;
+            pub func get_all_systems(self: world)=> array<typeinfo>;
     }
     namespace entity::internal
     {
-        public using euid_t = handle;
+        pub using euid_t = handle;
         
         namespace unsafe
         {
             extern("libjoyecs", "wojeapi_set_entity_uid")
-                public func set_entity_uid(self: entity, uid: euid_t)=> void;
+                pub func set_entity_uid(self: entity, uid: euid_t)=> void;
         }
 
         extern("libjoyecs", "wojeapi_get_entity_uid")
-            public func get_entity_uid(self: entity)=> option<euid_t>;
+            pub func get_entity_uid(self: entity)=> option<euid_t>;
             
         extern("libjoyecs", "wojeapi_set_parent")
-            public func set_parent(self: entity, parent: entity, force: bool)=> bool;
+            pub func set_parent(self: entity, parent: entity, force: bool)=> bool;
             
         extern("libjoyecs", "wojeapi_get_entity_anchor_uuid")
-            public func get_anchor_uid(self: entity)=> option<string>;
+            pub func get_anchor_uid(self: entity)=> option<string>;
             
         extern("libjoyecs", "wojeapi_set_parent_with_uid")
-            public func set_parent_with_uid(self: entity, parent_uid: string, force: bool)=> bool;
+            pub func set_parent_with_uid(self: entity, parent_uid: string, force: bool)=> bool;
             
         extern("libjoyecs", "wojeapi_get_parent_anchor_uid")
-            public func get_parent_anchor_uid(self: entity)=> option<string>;
+            pub func get_parent_anchor_uid(self: entity)=> option<string>;
             
         extern("libjoyecs", "wojeapi_get_entity_name")
-            public func name(self: entity)=> string;
+            pub func name(self: entity)=> string;
             
         extern("libjoyecs", "wojeapi_set_entity_name")
-            public func set_name(self: entity, name: string)=> void;
+            pub func set_name(self: entity, name: string)=> void;
             
         extern("libjoyecs", "wojeapi_find_entity_with_chunk_info")
-            public func find_entity_by_chunkinfo(chunkinfo: string)=> entity;
+            pub func find_entity_by_chunkinfo(chunkinfo: string)=> entity;
             
         extern("libjoyecs", "wojeapi_entity_get_prefab_path")
-            public func get_prefab_path(self: entity)=> option<string>;
+            pub func get_prefab_path(self: entity)=> option<string>;
             
         extern("libjoyecs", "wojeapi_entity_set_prefab_path")
-            public func set_prefab_path(self: entity, path: string)=> void;
+            pub func set_prefab_path(self: entity, path: string)=> void;
             
         extern("libjoyecs", "wojeapi_get_all_components_types_from_entity")
-            public func get_components_types(self: entity)=> array<typeinfo>;
+            pub func get_components_types(self: entity)=> array<typeinfo>;
             
         extern("libjoyecs", "wojeapi_is_top_entity")
-            public func is_top(self: entity)=> bool;
+            pub func is_top(self: entity)=> bool;
             
         extern("libjoyecs", "wojeapi_is_child_of_entity")
-            public func is_child_of(self: entity, parent: entity)=> bool;
+            pub func is_child_of(self: entity, parent: entity)=> bool;
     }
     namespace internal
     {
         extern("libjoyecs", "wojeapi_editor_register_panic_hook")
-            public func register_panic_hook(f: (string, int, string, int, string, string)=> void)=> void;
+            pub func register_panic_hook(f: (string, int, string, int, string, string)=> void)=> void;
             
         extern("libjoyecs", "wojeapi_mark_shared_glresource_outdated")
-            public func mark_shared_glresource_outdated(u: universe, respath: string)=> bool;
+            pub func mark_shared_glresource_outdated(u: universe, respath: string)=> bool;
             
         extern("libjoyecs", "wojeapi_init_graphic_pipeline_for_editor")
-            public func init_graphic_pipeline_for_editor(u: universe)=> void;
+            pub func init_graphic_pipeline_for_editor(u: universe)=> void;
             
         extern("libjoyecs", "wojeapi_get_runtime_path")
-            public func get_runtime_path()=> string;
+            pub func get_runtime_path()=> string;
 
         extern("libjoyecs", "wojeapi_set_runtime_path")
-            public func set_runtime_path(path: string)=> void;
+            pub func set_runtime_path(path: string)=> void;
 
         extern("libjoyecs", "wojeapi_get_user_path")
-            public func get_user_path()=> string;
+            pub func get_user_path()=> string;
 
         extern("libjoyecs", "wojeapi_set_user_path")
-            public func set_user_path(path: string)=> void;
+            pub func set_user_path(path: string)=> void;
             
         extern("libjoyecs", "wojeapi_input_update_window_size")
-            public func set_window_size(x: int, y: int)=> void;
+            pub func set_window_size(x: int, y: int)=> void;
             
         extern("libjoyecs", "wojeapi_input_update_window_title")
-            public func set_window_title(title: string)=> void;
+            pub func set_window_title(title: string)=> void;
             
-        public using fimg_writer = handle
+        pub using fimg_writer = handle
         {
             extern("libjoyecs", "wojeapi_fimg_writer_create")
-                public func create(root: string, shard_size: int,
+                pub func create(root: string, shard_size: int,
                     compression_level: int, min_compress_size: int,
                     skip_extensions: string)=> fimg_writer;
 
             extern("libjoyecs", "wojeapi_fimg_default_skip_extensions")
-                public func default_skip_extensions()=> string;
+                pub func default_skip_extensions()=> string;
                 
             extern("libjoyecs", "wojeapi_fimg_writer_pack_file")
-                public func pack(self: fimg_writer, file_path: string, archive_path: string)=> bool;
+                pub func pack(self: fimg_writer, file_path: string, archive_path: string)=> bool;
                 
             extern("libjoyecs", "wojeapi_fimg_writer_pack_buffer")
-                public func pack_buffer(self: fimg_writer, buffer: handle, len: int, archive_path: string)=> bool;
+                pub func pack_buffer(self: fimg_writer, buffer: handle, len: int, archive_path: string)=> bool;
                 
             extern("libjoyecs", "wojeapi_fimg_writer_finish")
-                public func finish(self: fimg_writer)=> bool;
+                pub func finish(self: fimg_writer)=> bool;
 
             extern("libjoyecs", "wojeapi_fimg_writer_abort")
-                public func abort(self: fimg_writer)=> void;
+                pub func abort(self: fimg_writer)=> void;
         }
         
         extern("libjoyecs", "wojeapi_get_sleep_suppression")
-            public func get_sleep_suppression()=> real;
+            pub func get_sleep_suppression()=> real;
             
         extern("libjoyecs", "wojeapi_set_sleep_suppression")
-            public func set_sleep_suppression(tm: real)=> void;
+            pub func set_sleep_suppression(tm: real)=> void;
             
         extern("libjoyecs", "wojeapi_build_version")
-            public func build_version()=> string;
+            pub func build_version()=> string;
             
         extern("libjoyecs", "wojeapi_build_version_info")
-            public func build_version_info()=> string;
+            pub func build_version_info()=> string;
             
         extern("libjoyecs", "wojeapi_build_commit")
-            public func build_commit()=> string;
+            pub func build_commit()=> string;
             
         extern("libjoyecs", "wojeapi_woolang_version")
-            public func woolang_version()=> string;
+            pub func woolang_version()=> string;
 
         extern("libjoyecs", "wojeapi_woort_version")
-            public func woort_version()=> string;
+            pub func woort_version()=> string;
 
         extern("libjoyecs", "wojeapi_crc64_file")
-            public func crc64file(file_path: string)=> option<int>;
+            pub func crc64file(file_path: string)=> option<int>;
             
         extern("libjoyecs", "wojeapi_crc64_string")
-            public func crc64str(file_path: string)=> int;
+            pub func crc64str(file_path: string)=> int;
             
-        public enum loglevel
+        pub enum loglevel
         {
             NORMAL = 0,
             INFO,
@@ -154,25 +154,25 @@ namespace je
         }
         
         extern("libjoyecs", "wojeapi_register_log_callback")
-            public func hooklog()=> handle;
+            pub func hooklog()=> handle;
 
         extern("libjoyecs", "wojeapi_unregister_log_callback")
-            public func unhooklog(i: handle)=> void;
+            pub func unhooklog(i: handle)=> void;
 
         // 每个钩子持有独立队列：getlogs(i) 只返回该钩子自上次调用以来新增的日志，
         // 多个钩子各自排空互不影响。
         extern("libjoyecs", "wojeapi_get_all_logs")
-            public func getlogs(i: handle)=> array<(loglevel, string)>;
+            pub func getlogs(i: handle)=> array<(loglevel, string)>;
     }
     namespace input::internal
     {
         extern("libjoyecs", "wojeapi_input_update_mouse_state")
-            public func update_mouse_state(group: int, key: mousecode, down: bool)=> void;
+            pub func update_mouse_state(group: int, key: mousecode, down: bool)=> void;
             
         extern("libjoyecs", "wojeapi_input_update_wheel")
-            public func update_wheel(group: int, x: real, y: real)=> void;
+            pub func update_wheel(group: int, x: real, y: real)=> void;
             
         extern("libjoyecs", "wojeapi_input_update_key_state")
-            public func update_key_state(key: keycode, down: bool)=> void;
+            pub func update_key_state(key: keycode, down: bool)=> void;
     }
 }

@@ -27,14 +27,14 @@ namespace JEEditor::Editor::Action
     // Action 引用期间不失效），undo 时用 towoo::add_component 重加——它返回
     // 当帧即可写入的暂存实例——再经强类型方法整体恢复，无需等待命令缓冲
     // 刷新。
-    protected using RemoveRendererTextures = struct{
+    internal using RemoveRendererTextures = struct{
         m_eid: entity::internal::euid_t,
         m_saved_tiling: vec2,
         m_saved_offset: vec2,
         m_saved_textures: array<(int, texture2d)>,
     }
     {
-        public func try_create(e: entity)=> option<RemoveRendererTextures>
+        pub func try_create(e: entity)=> option<RemoveRendererTextures>
             where require!(RemoveRendererTextures: IAction);
         {
             return try!{
@@ -59,7 +59,7 @@ namespace JEEditor::Editor::Action
 
         // 创建并提交移除操作；无法创建（如实体缺少 EUID）时返回 false，
         // 由调用方退回通用移除流程
-        public func remove(wctx: WorldEditorViewport, e: entity)=> bool
+        pub func remove(wctx: WorldEditorViewport, e: entity)=> bool
         {
             match (RemoveRendererTextures::try_create(e))
             {
@@ -70,7 +70,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已不存在时视为成功（幂等）
-        public func redo(self: RemoveRendererTextures, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRendererTextures, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -90,7 +90,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 重加组件并恢复纹理通道与 tiling/offset；已存在时仅恢复数据（幂等）
-        public func undo(self: RemoveRendererTextures, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRendererTextures, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -129,7 +129,7 @@ namespace JEEditor::Editor::Action
                 cinst->bind_texture(tpass, tinst);
         }
 
-        public func describe(_: RemoveRendererTextures)=> string
+        pub func describe(_: RemoveRendererTextures)=> string
         {
             return "移除组件 Renderer::Textures2D";
         }

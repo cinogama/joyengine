@@ -37,7 +37,7 @@ namespace bool
 {
     using parser = void
     {
-        public extern func edit(val: bool, tag: string)=> option<bool>
+        pub extern func edit(val: bool, tag: string)=> option<bool>
         {
             return CheckBox(F"##{tag}", val);
         }
@@ -47,7 +47,7 @@ namespace uint8
 {
     using parser = void
     {
-        public extern func edit(val: uint8, tag: string)=> option<uint8>
+        pub extern func edit(val: uint8, tag: string)=> option<uint8>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -57,7 +57,7 @@ namespace uint16
 {
     using parser = void
     {
-        public extern func edit(val: uint16, tag: string)=> option<uint16>
+        pub extern func edit(val: uint16, tag: string)=> option<uint16>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -67,7 +67,7 @@ namespace uint32
 {
     using parser = void
     {
-        public extern func edit(val: uint32, tag: string)=> option<uint32>
+        pub extern func edit(val: uint32, tag: string)=> option<uint32>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -77,7 +77,7 @@ namespace uint64
 {
     using parser = void
     {
-        public extern func edit(val: uint64, tag: string)=> option<uint64>
+        pub extern func edit(val: uint64, tag: string)=> option<uint64>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -87,7 +87,7 @@ namespace int8
 {
     using parser = void
     {
-        public extern func edit(val: int8, tag: string)=> option<int8>
+        pub extern func edit(val: int8, tag: string)=> option<int8>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -97,7 +97,7 @@ namespace int16
 {
     using parser = void
     {
-        public extern func edit(val: int16, tag: string)=> option<int16>
+        pub extern func edit(val: int16, tag: string)=> option<int16>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -107,7 +107,7 @@ namespace int32
 {
     using parser = void
     {
-        public extern func edit(val: int32, tag: string)=> option<int32>
+        pub extern func edit(val: int32, tag: string)=> option<int32>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -117,7 +117,7 @@ namespace int64
 {
     using parser = void
     {
-        public extern func edit(val: int64, tag: string)=> option<int64>
+        pub extern func edit(val: int64, tag: string)=> option<int64>
         {
             return InputInt(F"##{tag}", val);
         }
@@ -127,7 +127,7 @@ namespace float
 {
     using parser = void
     {
-        public extern func edit(val: float, tag: string)=> option<float>
+        pub extern func edit(val: float, tag: string)=> option<float>
         {
             return InputFloat(F"##{tag}", val);
         }
@@ -137,7 +137,7 @@ namespace real
 {
     using parser = void
     {
-        public extern func edit(val: real, tag: string)=> option<real>
+        pub extern func edit(val: real, tag: string)=> option<real>
         {
             return InputFloat(F"##{tag}", val);
         }
@@ -147,7 +147,7 @@ namespace ivec2
 {
     using parser = void
     {
-        public extern func edit(val: ivec2, tag: string)=> option<ivec2>
+        pub extern func edit(val: ivec2, tag: string)=> option<ivec2>
         {
             return InputInt2(F"##{tag}", val.0, val.1)->>\v = v as ivec2;;
         }
@@ -157,7 +157,7 @@ namespace vec2
 {
     using parser = void
     {
-        public extern func edit(val: vec2, tag: string)=> option<vec2>
+        pub extern func edit(val: vec2, tag: string)=> option<vec2>
         {
             return InputFloat2(F"##{tag}", val.0, val.1)->>\v = v as vec2;;
         }
@@ -167,7 +167,7 @@ namespace vec3
 {
     using parser = void
     {
-        public extern func edit(val: vec3, tag: string)=> option<vec3>
+        pub extern func edit(val: vec3, tag: string)=> option<vec3>
         {
             return InputFloat3(F"##{tag}", val.0, val.1, val.2)->>\v = v as vec3;;
         }
@@ -177,7 +177,7 @@ namespace vec4
 {
     using parser = void
     {
-        public extern func edit(val: vec4, tag: string)=> option<vec4>
+        pub extern func edit(val: vec4, tag: string)=> option<vec4>
         {
             return InputFloat4(F"##{tag}", val.0, val.1, val.2, val.3)->>\v = v as vec4;;
         }
@@ -189,7 +189,7 @@ namespace color
 {
     using parser = void
     {
-        public extern func edit(val: color, tag: string)=> option<color>
+        pub extern func edit(val: color, tag: string)=> option<color>
         {
             let display = val->to_srgb;
             return ColorEdit4(F"##{tag}", display as raw vec4)
@@ -201,7 +201,7 @@ namespace quat
 {
     using parser = void
     {
-        public extern func edit(val: quat, tag: string)=> option<quat>
+        pub extern func edit(val: quat, tag: string)=> option<quat>
         {
             let angle = val->euler_angle;
             return InputFloat3(F"##{tag}", angle.0, angle.1, angle.2)->>\v = quat::euler(v...);;
@@ -213,7 +213,7 @@ namespace Physics2D::vertex_list
 {
     using parser = void
     {
-        public extern func edit(val: Physics2D::vertex_list, tag: string)=> option<Physics2D::vertex_list>
+        pub extern func edit(val: Physics2D::vertex_list, tag: string)=> option<Physics2D::vertex_list>
         {
             // 顶点环的公共编辑（首行“顶点数”与成员名同行，其后每个
             // 顶点一行“点N + XY 输入”，全部对齐控件列）
@@ -234,7 +234,7 @@ namespace Light2D::BlockShadow::block_mesh
 {
     using parser = void
     {
-        public extern func edit(val: Light2D::BlockShadow::block_mesh, tag: string)=> option<Light2D::BlockShadow::block_mesh>
+        pub extern func edit(val: Light2D::BlockShadow::block_mesh, tag: string)=> option<Light2D::BlockShadow::block_mesh>
         {
             // 顶点环的公共编辑（首行“顶点数”与成员名同行，其后每个
             // 顶点一行“点N + XY 输入”，全部对齐控件列）
@@ -256,7 +256,7 @@ namespace Light2D::Range::light_shape
 {
     using parser = void
     {
-        public extern func edit(val: Light2D::Range::light_shape, tag: string)=> option<Light2D::Range::light_shape>
+        pub extern func edit(val: Light2D::Range::light_shape, tag: string)=> option<Light2D::Range::light_shape>
         {
             let mut point_count = val.m_point_count;
             let mut strengths = (val.m_strength)->to_vec;
@@ -413,7 +413,7 @@ namespace Particle::color_gradient
 
     using parser = void
     {
-        public extern func edit(val: Particle::color_gradient, tag: string)=> option<Particle::color_gradient>
+        pub extern func edit(val: Particle::color_gradient, tag: string)=> option<Particle::color_gradient>
         {
             let mut times = (val.m_times)->to_vec;
             let mut colors = (val.m_colors)->to_vec;
@@ -532,7 +532,7 @@ namespace Particle::scalar_curve
 
     using parser = void
     {
-        public extern func edit(val: Particle::scalar_curve, tag: string)=> option<Particle::scalar_curve>
+        pub extern func edit(val: Particle::scalar_curve, tag: string)=> option<Particle::scalar_curve>
         {
             let mut keys = (val.m_keys)->to_vec;
             let mut need_update = false;
@@ -689,7 +689,7 @@ namespace Animation::Animator::animation_binding
 
     using parser = void
     {
-        public extern func edit(val: Animation::Animator::animation_binding, tag: string)=> option<Animation::Animator::animation_binding>
+        pub extern func edit(val: Animation::Animator::animation_binding, tag: string)=> option<Animation::Animator::animation_binding>
         {
             let mut result = option::none: option<Animation::Animator::animation_binding>;
             let col_x = Widgets::editColumnX();
@@ -770,7 +770,7 @@ namespace file_resource
 {
     using parser = void
     {
-        public extern func edit(val: file_resource, tag: string)=> option<file_resource>
+        pub extern func edit(val: file_resource, tag: string)=> option<file_resource>
         {
             match (FileDrop::File(tag, val.path->>\p = ResourcePath::toLocalResourcePath(p);))
             {
@@ -789,7 +789,7 @@ namespace uuid
 {
     using parser = void
     {
-        public extern func edit(val: uuid, tag: string)=> option<uuid>
+        pub extern func edit(val: uuid, tag: string)=> option<uuid>
         {
             return InputText(F"##{tag}", val as string)->> \dat = dat as uuid;;
         }
@@ -799,7 +799,7 @@ namespace string
 {
     using parser = void
     {
-        public extern func edit(val: string, tag: string)=> option<string>
+        pub extern func edit(val: string, tag: string)=> option<string>
         {
             return InputText(F"##{tag}", val as string);
         }
@@ -810,7 +810,7 @@ namespace UserInterface::Element::alignment
 {
     using parser = void
     {
-        public extern func edit(val: UserInterface::Element::alignment, tag: string)=> option<UserInterface::Element::alignment>
+        pub extern func edit(val: UserInterface::Element::alignment, tag: string)=> option<UserInterface::Element::alignment>
         {
             // 3×3 方位选择格：行=上/中/下，列=左/中/右，当前方位以实心
             // 圆点（RadioButton）标出；格子从控件列起点排布、间距均匀，
@@ -849,7 +849,7 @@ namespace UserInterface::Element::ratio_unit
 {
     using parser = void
     {
-        public extern func edit(val: UserInterface::Element::ratio_unit, tag: string)=> option<UserInterface::Element::ratio_unit>
+        pub extern func edit(val: UserInterface::Element::ratio_unit, tag: string)=> option<UserInterface::Element::ratio_unit>
         {
             // 相对量（offset_ratio/size_ratio）单位一基准的下拉选择
             //（枚举值与选项下标一致；根元素的参考矩形是显示区，
@@ -871,7 +871,7 @@ namespace UserInterface::Text::wrap_mode
 {
     using parser = void
     {
-        public extern func edit(val: UserInterface::Text::wrap_mode, tag: string)=> option<UserInterface::Text::wrap_mode>
+        pub extern func edit(val: UserInterface::Text::wrap_mode, tag: string)=> option<UserInterface::Text::wrap_mode>
         {
             // 文本换行策略下拉选择（枚举值与选项下标一致；
             // word 按元素宽度折行生效）
@@ -892,7 +892,7 @@ namespace Particle::Emitter::shape_type
 {
     using parser = void
     {
-        public extern func edit(val: Particle::Emitter::shape_type, tag: string)=> option<Particle::Emitter::shape_type>
+        pub extern func edit(val: Particle::Emitter::shape_type, tag: string)=> option<Particle::Emitter::shape_type>
         {
             // 发射形状下拉选择（枚举值与选项下标一致）
             match (Combo(F"##{tag}",
@@ -912,7 +912,7 @@ namespace Particle::Emitter::simulation_space_type
 {
     using parser = void
     {
-        public extern func edit(val: Particle::Emitter::simulation_space_type, tag: string)=> option<Particle::Emitter::simulation_space_type>
+        pub extern func edit(val: Particle::Emitter::simulation_space_type, tag: string)=> option<Particle::Emitter::simulation_space_type>
         {
             // 模拟空间下拉选择（枚举值与选项下标一致）
             match (Combo(F"##{tag}",
@@ -932,7 +932,7 @@ namespace Audio::Listener::distance_model
 {
     using parser = void
     {
-        public extern func edit(val: Audio::Listener::distance_model, tag: string)=> option<Audio::Listener::distance_model>
+        pub extern func edit(val: Audio::Listener::distance_model, tag: string)=> option<Audio::Listener::distance_model>
         {
             // 距离衰减模型下拉（枚举值与选项下标一致）
             match (Combo(F"##{tag}",
@@ -952,7 +952,7 @@ namespace Audio::Source::bus
 {
     using parser = void
     {
-        public extern func edit(val: Audio::Source::bus, tag: string)=> option<Audio::Source::bus>
+        pub extern func edit(val: Audio::Source::bus, tag: string)=> option<Audio::Source::bus>
         {
             // 音量总线下拉（枚举值与选项下标一致）
             match (Combo(F"##{tag}",
@@ -972,7 +972,7 @@ namespace Audio::ReverbZone::preset
 {
     using parser = void
     {
-        public extern func edit(val: Audio::ReverbZone::preset, tag: string)=> option<Audio::ReverbZone::preset>
+        pub extern func edit(val: Audio::ReverbZone::preset, tag: string)=> option<Audio::ReverbZone::preset>
         {
             // EAX 混响预设下拉（枚举值与选项下标一致）
             match (Combo(F"##{tag}",

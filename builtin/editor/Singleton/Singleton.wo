@@ -27,7 +27,7 @@ namespace JEEditor::Singleton
     interface! ISingleton
     {
         require (singleton_loader_concept:<Self>);
-        public func save(self)=> option<Toml>
+        pub func save(self)=> option<Toml>
         {
             do self;
             return option::none;
@@ -64,12 +64,12 @@ namespace JEEditor::Singleton
         return singleton_inst;
     }
     
-    public func apply<T, R>(f: (T)=> R)=> R
+    pub func apply<T, R>(f: (T)=> R)=> R
     {
         return register:<T>()->apply(f);
     }
     
-    public func saveAll()
+    pub func saveAll()
     {
         do try!{
             return singleton_record_list()->apply(

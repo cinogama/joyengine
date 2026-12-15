@@ -70,7 +70,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 采集视口世界的已保存上下文：世界快照（save_eid = true，保住实体
     // EUID 以延续选中态与编辑历史）与编辑器上下文（重建视口所需的全部
     // 状态）。冻结（freezeAllWorlds）与调试运行（DebugRun）共用此入口。
-    public func dumpWorldSavedContext(self: WorldEditorViewport)=> WorldSavedContext
+    pub func dumpWorldSavedContext(self: WorldEditorViewport)=> WorldSavedContext
     {
         return WorldSavedContext{
             m_world_data = JEEditor::Saving::World::save(
@@ -149,7 +149,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 见 DebugRun::startDebugRun）。冻结路径随后销毁世界是安全的：置过
     // m_close 的窗口 run 直接短路不再渲染世界，onClose 在
     // CLOSE_BUT_KEEP_WORLD 下也不触碰世界。
-    public func closeAllViewportWindows()=> void
+    pub func closeAllViewportWindows()=> void
     {
         for (let vp : getAllViewports())
         {
@@ -220,7 +220,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // isWorldsFrozen 立即为真（计数先行）；实际采集在冻结协程中进行，
     // FreezeWorldsTodo 的 job 线程经 isWorldsFreezeTransitionInProgress
     // 等待其完成后再启动。
-    public func freezeAllWorlds()=> void
+    pub func freezeAllWorlds()=> void
     {
         s_worlds_frozen += 1;
         if (s_worlds_frozen > 1)
@@ -232,7 +232,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 引用计数 -1；仅最后一次调用（计数 1→0）启动恢复协程，嵌套恢复到此
     // 才真正生效。恢复协程期间 isWorldsFrozen 经恢复过渡标志保持为真，
     // 直至世界与视口重建完成。
-    public func restoreAllWorlds()=> void
+    pub func restoreAllWorlds()=> void
     {
         if (s_worlds_frozen == 0)
         {
@@ -307,7 +307,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 存入 SavedEditorWorldContext 的 m_play_saved 槽位并记录聚焦条目。
     // 各视口“调试执行”系统的加入、世界的暂停与视口窗口的关闭由全局编排
     //（Editor::DebugRun::startDebugRun）负责。
-    public func saveAllWorldsForDebugRun()=> void
+    pub func saveAllWorldsForDebugRun()=> void
     {
         let (saved, focused_index) = collectAllWorldSavedContexts();
         s_play_last_focused_index = focused_index;
@@ -323,7 +323,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 终止调试运行：关闭当前宇宙中所有世界（运行中被游戏逻辑改动的世界
     // 与运行期新建的世界一并关闭，恢复到运行前快照；实际销毁在下一逻辑
     // 更新生效，其后需让出帧再 restoreAllWorldsFromDebugRun）
-    public func closeAllWorldsForDebugRunStop()=> void
+    pub func closeAllWorldsForDebugRunStop()=> void
     {
         for (let w : Singleton::Universe::getUniverse()->get_all_worlds)
             do w->close;
@@ -331,7 +331,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 用调试运行前保存的快照重建世界与视口（不挂运行时系统，回到编辑态）
     // 并清空 m_play_saved 槽位；含让出帧的编排见 Editor::DebugRun::stopDebugRun
-    public func restoreAllWorldsFromDebugRun()=> void
+    pub func restoreAllWorldsFromDebugRun()=> void
     {
         // 先在单例锁内取出快照条目并清空槽位，锁外再重建：重建会访问
         // universe / 窗口系统等其他单例，嵌套 apply 会触发 singleton 包的

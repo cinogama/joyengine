@@ -14,13 +14,13 @@ using je;
 
 namespace JEEditor::Editor::Action
 {
-    protected using RenameEntity = struct{
+    internal using RenameEntity = struct{
         m_eid: entity::internal::euid_t,
         m_old_name: string,
         m_new_name: string,
     }
     {
-        public func create(
+        pub func create(
             eid: entity::internal::euid_t,
             old_name: string,
             new_name: string)=> RenameEntity
@@ -53,15 +53,15 @@ namespace JEEditor::Editor::Action
             }
             return false;
         }
-        public func redo(self: RenameEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: RenameEntity, w: WorldEditorViewport)=> bool
         {
             return renameEntity(w, self.m_eid, self.m_new_name);
         }
-        public func undo(self: RenameEntity, w: WorldEditorViewport)=> bool
+        pub func undo(self: RenameEntity, w: WorldEditorViewport)=> bool
         {
             return renameEntity(w, self.m_eid, self.m_old_name);
         }
-        public func describe(self: RenameEntity)=> string
+        pub func describe(self: RenameEntity)=> string
         {
             if (self.m_new_name == "")
                 return "重命名实体";

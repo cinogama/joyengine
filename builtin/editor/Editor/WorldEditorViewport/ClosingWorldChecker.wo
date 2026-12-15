@@ -88,7 +88,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     
     // 记录“用户已手动关闭该世界的临时视口”：本次运行期内不再重建
     //（onPreClose 的用户关闭路径调用）
-    public func dismissRuntimeEditingViewport(w: world)=> void
+    pub func dismissRuntimeEditingViewport(w: world)=> void
     {
         do s_runtime_edit_dismissed->insert(w, true);
     }
@@ -101,7 +101,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 复位运行期临时视口的全部记账（开始运行时调用：清除上一轮的窗口
     // 句柄与“已忽略”记录——世界句柄可能被引擎复用，残留记录会误伤
     // 下一轮运行中新创建的世界）
-    public func resetRuntimeEditingState()=> void
+    pub func resetRuntimeEditingState()=> void
     {
         s_runtime_edit_windows->clear();
         s_runtime_edit_dismissed->clear();
@@ -114,7 +114,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // m_close != NORMALLY 识别为程序化关闭，不弹确认框、不记
     // dismissed）。回收是程序化关闭，世界不随窗口关闭（见 onClose），
     // 由停止运行流程统一关闭。
-    public func closeAllRuntimeEditingViewports()=> void
+    pub func closeAllRuntimeEditingViewports()=> void
     {
         for (let vp : getAllViewports())
         {
@@ -135,7 +135,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
     
     // 注册“世界视口意外关闭检查 + 运行期临时视口补给”前置任务
-    public func registerClosingCheckJob()
+    pub func registerClosingCheckJob()
     {
         internal::registerPreWindowsJob(
             func(){

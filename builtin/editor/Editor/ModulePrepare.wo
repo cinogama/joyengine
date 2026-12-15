@@ -64,14 +64,14 @@ namespace JEEditor::Editor
         m_error: mut option<string>,
     }
     {
-        public func create(thread_job: (ModulePrepare)=> result<void, string>)=> ModulePrepare
+        pub func create(thread_job: (ModulePrepare)=> result<void, string>)=> ModulePrepare
             where require!(ModulePrepare: IWindows);
         {
             return ModulePrepare::createWithTitle("模块装载器", thread_job);
         }
         
         // 与 create 相同，但由调用方指定窗口标题（例如项目导出）。
-        public func createWithTitle(
+        pub func createWithTitle(
             title: string, thread_job: (ModulePrepare)=> result<void, string>)=> ModulePrepare
             where require!(ModulePrepare: IWindows);
         {
@@ -102,7 +102,7 @@ namespace JEEditor::Editor
         }
         
         // 工作线程调用：投递一条进度消息，窗口的 run 会在后续帧接收并显示。
-        public func postMessage(self: ModulePrepare, message: string)=> void
+        pub func postMessage(self: ModulePrepare, message: string)=> void
         {
             self.m_module_state_mx->lock();
             defer self.m_module_state_mx->unlock();
@@ -141,27 +141,27 @@ namespace JEEditor::Editor
             return (self.m_finished, self.m_error);
         }
         
-        public func getTitle(self: ModulePrepare)=> string
+        pub func getTitle(self: ModulePrepare)=> string
         {
             return self.m_title + "$ID";
         }
-        public func getAttrib(_: ModulePrepare)=> WindowsAttribute
+        pub func getAttrib(_: ModulePrepare)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse;
         }
-        public func getSizeConstraints(_: ModulePrepare)=> SizeConstraints
+        pub func getSizeConstraints(_: ModulePrepare)=> SizeConstraints
         {
             return SizeConstraints::Limited(((480., 320.), (4096., 4096.)));
         }
-        public func onPreClose(self: ModulePrepare)
+        pub func onPreClose(self: ModulePrepare)
         {
             /* 在任务结束前，窗口不允许手动关闭 */
             let (finished, _) = self->takeState();
             
             return finished;
         }
-        public func run(self: ModulePrepare)=> bool
+        pub func run(self: ModulePrepare)=> bool
         {
             let new_message_count = self->drainMessages();
             let (finished, error) = self->takeState();
@@ -228,8 +228,8 @@ namespace JEEditor::Editor
         /* -------------------------------------- */
         enum BuildConfig
         {
-            public DEBUG,
-            public RELEASE,
+            pub DEBUG,
+            pub RELEASE,
         }
         
         func configName(config: BuildConfig)=> string
@@ -239,7 +239,7 @@ namespace JEEditor::Editor
         
         // 模块编译产物的动态库文件名（CMake目标 OUTPUT_NAME 为 lib<模块名>），
         // 随平台变化
-        public func moduleDylibFilename(name: string)=> string
+        pub func moduleDylibFilename(name: string)=> string
         {
             return "lib" + name
                 + (os == Os::WINDOWS
@@ -249,7 +249,7 @@ namespace JEEditor::Editor
                     | ".so")
                 ;
         }
-        public func moduleStaticLibFilename(name: string)=> string
+        pub func moduleStaticLibFilename(name: string)=> string
         {
             return "lib" + name
                 + (os == Os::WINDOWS
@@ -265,7 +265,7 @@ namespace JEEditor::Editor
         // 数据目录，而可执行文件与动态库位于 Contents/MacOS，因此凡是要使用
         // 二进制而不是数据（链接引擎核心库、复制导出运行库、给 Wooly 指定
         // libwoo 目录）都必须使用这里的目录。
-        public func engineBinaryRoot()=> path_t
+        pub func engineBinaryRoot()=> path_t
         {
             let exe_path = normalize(std::cmdlines()[0]);
             
@@ -284,7 +284,7 @@ namespace JEEditor::Editor
         }
         
         // 写入模板生成的代码文件时复用（见 ModuleTypeCreator）
-        public func writeAllText(file_path: path_t, content: string)
+        pub func writeAllText(file_path: path_t, content: string)
         {
             try! f = open(file_path, mode::write)
                 -> ok_or(F"无法创建文件 {file_path->to_string}");
@@ -300,7 +300,7 @@ namespace JEEditor::Editor
         
         // 收集目录下全部头文件名（不含扩展名），目录不存在时返回空数组。
         // 新建组件/系统对话框用它做重名校验（见 ModuleTypeCreator）。
-        public func collectHeaderPurenames(dir: path_t)=> array<string>
+        pub func collectHeaderPurenames(dir: path_t)=> array<string>
         {
             return subpath(dir)
                 ->> \childs = childs
@@ -535,7 +535,7 @@ namespace JEEditor::Editor
         // 调用CMake完成配置与编译，返回 .build 下生成的动态库路径。
         // 本函数只编译，不安装到 .runtime、也不装载进编辑器——导出流程用它做
         // RELEASE 构建；编辑器内的构建请使用 buildCppModuleDir。
-        public func configureAndBuildCppModuleDir(
+        pub func configureAndBuildCppModuleDir(
             win: ModulePrepare, path: path_t, name: string, config: BuildConfig)
         {
             // 1. 定位CMake
@@ -621,7 +621,7 @@ namespace JEEditor::Editor
         
         // 在编辑器内构建模块：调用 configureAndBuildCppModuleDir，把产物安装到
         // 模块目录下的 .runtime，然后热重载进正在运行的编辑器。
-        public func buildCppModuleDir(win: ModulePrepare, path: path_t, name: string, config: BuildConfig)
+        pub func buildCppModuleDir(win: ModulePrepare, path: path_t, name: string, config: BuildConfig)
         {
             try! found_dylib_path = configureAndBuildCppModuleDir(win, path, name, config);
             
@@ -683,7 +683,7 @@ namespace JEEditor::Editor
                 
             return finished_flag->get->unwrap;
         }
-        public func createNewCppModuleDir(win: ModulePrepare, path: path_t, name: string)
+        pub func createNewCppModuleDir(win: ModulePrepare, path: path_t, name: string)
         {
             if (walk(path) |> iter_result |> collect->empty == false)
                 throw! F"目标目录 `{path}` 不为空";

@@ -73,15 +73,15 @@ namespace JEEditor::Editor
         let mut s_shader_picker_display = map::create:<string, string>(0);
         let mut s_shader_picker_root = "";
         
-        public func isMaterialExist()
+        pub func isMaterialExist()
         {
             return s_material_singleton->is_value;
         }
-        public func showMaterial()
+        pub func showMaterial()
         {
             do show(create());
         }
-        public func closeMaterial()
+        pub func closeMaterial()
         {
             match (s_material_singleton)
             {
@@ -102,21 +102,21 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func onCreate(self: Material)=> void
+        pub func onCreate(self: Material)=> void
         {
             s_material_singleton = option::value(self);
         }
-        public func onClose(_: Material)=> void
+        pub func onClose(_: Material)=> void
         {
             // 面板被关闭时，结束任何遗留的编辑手势
             EditSession::commit();
             s_material_singleton = option::none;
         }
-        public func getTitle(_: Material)=> string
+        pub func getTitle(_: Material)=> string
         {
             return "材质";
         }
-        public func getSizeConstraints(_: Material)=> SizeConstraints
+        pub func getSizeConstraints(_: Material)=> SizeConstraints
         {
             return SizeConstraints::Limited(((320., 200.), (600., 4096.)));
         }
@@ -1077,7 +1077,7 @@ namespace JEEditor::Editor
             Spacing();
         }
         
-        public func run(self: Material)=> bool
+        pub func run(self: Material)=> bool
         {
             let selection = WorldEditorViewport::getLastFocused()
                 =>> \wctx = wctx->getSelectedEntityId

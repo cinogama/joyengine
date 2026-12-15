@@ -24,7 +24,7 @@ using JEEditor::Singleton;
 
 namespace JEEditor::GUI::Windows
 {
-    public union SizeConstraints
+    pub union SizeConstraints
     {
         Unlimited,
         AutoSize,
@@ -33,28 +33,28 @@ namespace JEEditor::GUI::Windows
     
     interface! IWindows
     {
-        public func getTitle(self)=> string;
-        public func getAttrib(self)=> WindowsAttribute
+        pub func getTitle(self)=> string;
+        pub func getAttrib(self)=> WindowsAttribute
         {
             do self;
             return WindowsAttribute::ImGuiWindowFlags_None;
         }
-        public func getSizeConstraints(self)=> SizeConstraints
+        pub func getSizeConstraints(self)=> SizeConstraints
         {
             do self;
             return SizeConstraints::AutoSize;
         }
-        public func getShortcut(self)=> option<Shortcut>
+        pub func getShortcut(self)=> option<Shortcut>
         {
             do self;
             return option::none;
         }
-        public func getMenu(self)=> option<Menu>
+        pub func getMenu(self)=> option<Menu>
         {
             do self;
             return option::none;
         }
-        public func getSpawnPos(self)=> option<ImVec2>
+        pub func getSpawnPos(self)=> option<ImVec2>
         {
             do self;
             return option::none;
@@ -62,7 +62,7 @@ namespace JEEditor::GUI::Windows
         // 模态窗口：渲染为居中的模态弹窗并屏蔽其后所有窗口的输入。
         // 模态窗口永远不是 Unique：同名模态由模态栈调度展示（最新者抢占显示）而非被拒绝，
         // 系统会自动向标题追加 $ID，无需（也不应）手动添加。
-        public func isModal(self)=> bool
+        pub func isModal(self)=> bool
         {
             do self;
             return false;
@@ -70,33 +70,33 @@ namespace JEEditor::GUI::Windows
         // 沉浸模式（见 setImmersiveMode）下本窗口是否应当被隐藏。
         // 默认：模态弹窗不隐藏（进度框/错误框等在调试运行期间仍需可见），
         // 常规窗口全部隐藏；个别关键的非模态窗口可覆写为永不隐藏。
-        public func isHiddenInImmersiveMode(self)=> bool
+        pub func isHiddenInImmersiveMode(self)=> bool
         {
             do self;
             return !self->isModal;
         }
-        public func onPreClose(self)=> bool
+        pub func onPreClose(self)=> bool
         {
             do self;
             return true;
         }
-        public func onCreate(self)=> void
+        pub func onCreate(self)=> void
         {
             do self;
         }
-        public func onClose(self)=> void
+        pub func onClose(self)=> void
         {
             do self;
         }
-        public func onDestroy(self)=> void
+        pub func onDestroy(self)=> void
         {
             do self;
         }
-        public func onUpdate(self)=> void
+        pub func onUpdate(self)=> void
         {
             do self;
         }
-        public func run(self)=> bool;
+        pub func run(self)=> bool;
     };
     
     using GlobalWindowsContextSingleton = struct{
@@ -113,10 +113,10 @@ namespace JEEditor::GUI::Windows
         m_window_process_jobs: vec<async<void>>,
     }
     {
-        public let SINGLETON_LABEL = "window_states";
-        public let SINGLETON_SEQUENCE = 200000000;
+        pub let SINGLETON_LABEL = "window_states";
+        pub let SINGLETON_SEQUENCE = 200000000;
         
-        public func createAndLoad(_: option<Toml>)=> GlobalWindowsContextSingleton
+        pub func createAndLoad(_: option<Toml>)=> GlobalWindowsContextSingleton
             where require!(GlobalWindowsContextSingleton: ISingleton);
         {
             return GlobalWindowsContextSingleton{
@@ -192,15 +192,15 @@ namespace JEEditor::GUI::Windows
                 });
         }
         
-        public func isUnique(self: WindowsState)
+        pub func isUnique(self: WindowsState)
         {
             return self.m_is_unique;
         }
-        public func getTitle(self: WindowsState)
+        pub func getTitle(self: WindowsState)
         {
             return self.m_title;
         }
-        public func requestToClose(self: WindowsState)
+        pub func requestToClose(self: WindowsState)
         {
             self.m_closing_request = true;
         }
@@ -481,16 +481,16 @@ namespace JEEditor::GUI::Windows
     // 隐藏期间各窗口协程照常存活：onUpdate 泵与关闭请求仍然生效。
     let mut s_immersive_mode = false;
     
-    public func setImmersiveMode(on: bool)=> void
+    pub func setImmersiveMode(on: bool)=> void
     {
         s_immersive_mode = on;
     }
-    public func isImmersiveMode()=> bool
+    pub func isImmersiveMode()=> bool
     {
         return s_immersive_mode;
     }
     
-    public func show<T>(window_instance: T)=> option<IWindows>
+    pub func show<T>(window_instance: T)=> option<IWindows>
         where require!(T: IWindows);
     {
         let i = IWindows::create(window_instance);
@@ -498,7 +498,7 @@ namespace JEEditor::GUI::Windows
     }
     
     // 强制以模态方式展示任意窗口（无需实现 isModal）
-    public func showModal<T>(window_instance: T)=> option<IWindows>
+    pub func showModal<T>(window_instance: T)=> option<IWindows>
         where require!(T: IWindows);
     {
         return _launch_window(IWindows::create(window_instance), true);
@@ -522,7 +522,7 @@ namespace JEEditor::GUI::Windows
         return option::none;
     }
     
-    public func start()
+    pub func start()
     {
         func mainCoroutineJob(){
             Theme::ensureApplied();
@@ -551,7 +551,7 @@ namespace JEEditor::GUI::Windows
             return Singleton::apply:<GlobalWindowsContextSingleton>(
                 \wctx = wctx->pickAllWindowsProcess(););
         }
-        public func appendWindowsProcess(w: async<void>)
+        pub func appendWindowsProcess(w: async<void>)
         {
             return Singleton::apply:<GlobalWindowsContextSingleton>(
                 \wctx = wctx.m_window_process_jobs->add(w););
@@ -561,17 +561,17 @@ namespace JEEditor::GUI::Windows
             return Singleton::apply:<GlobalWindowsContextSingleton>(
                 \wctx = wctx.m_pre_windows_update->dup->unsafe::asarray;);
         }
-        public func registerPreWindowsJob(callback: ()=> void)
+        pub func registerPreWindowsJob(callback: ()=> void)
         {
             return Singleton::apply:<GlobalWindowsContextSingleton>(
                 \wctx = wctx.m_pre_windows_update->add(callback););
         }
-        public func getAllWindows()=> array<IWindows>
+        pub func getAllWindows()=> array<IWindows>
         {
             return Singleton::apply:<GlobalWindowsContextSingleton>(
                 \wctx = wctx.s_windows_states->keys;);
         }
-        public func tryGetWindowState(iw: IWindows)=> option<WindowsState>
+        pub func tryGetWindowState(iw: IWindows)=> option<WindowsState>
         {
             return Singleton::apply:<GlobalWindowsContextSingleton>(
                 \wctx = wctx.s_windows_states->get(iw););

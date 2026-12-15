@@ -22,7 +22,7 @@ namespace JEEditor::Editor::Project
         alias ToWooUpdaterFuncT = (string, string)=> option<typeinfo>;
         
         using ToWooItemInfo = struct{
-            public m_path: path_t,
+            pub m_path: path_t,
             m_update_time: mut option<unix1970_time_t>,
         };
         
@@ -36,7 +36,7 @@ namespace JEEditor::Editor::Project
         
         namespace UpdateResult
         {
-            public func isOk(self: UpdateResult)
+            pub func isOk(self: UpdateResult)
             {
                 match (self)
                 {
@@ -46,7 +46,7 @@ namespace JEEditor::Editor::Project
             }
         }
         
-        public func create<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func create<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             paths: array<path_t>)=> ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>
         {
             let self = ToWooCollectionTemplate:<{SUFFIX}, {UPDATER}>{
@@ -59,7 +59,7 @@ namespace JEEditor::Editor::Project
             return self;
         }
         
-        public func append<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func append<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>, path: path_t)=> UpdateResult
         {
             let fname = filename(path);
@@ -88,7 +88,7 @@ namespace JEEditor::Editor::Project
             return UpdateResult::Invalid;
         }
         
-        public func update<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func update<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>, path: path_t)
         {
             let fname = filename(path);
@@ -116,7 +116,7 @@ namespace JEEditor::Editor::Project
             return UpdateResult::Invalid;
         }
         
-        public func updateAll<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func updateAll<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>)
         {
             let failed_scripts = []mut: vec<path_t>;
@@ -135,7 +135,7 @@ namespace JEEditor::Editor::Project
             return failed_scripts->unsafe::asarray;
         }
         
-        public func updateAllUpdated<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func updateAllUpdated<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>)
         {
             for (let (name, info) : self.m_registered)
@@ -157,7 +157,7 @@ namespace JEEditor::Editor::Project
             }
         }
         
-        public func checkAll<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func checkAll<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>)
         {
             for (let (_, info) : self.m_registered)
@@ -174,7 +174,7 @@ namespace JEEditor::Editor::Project
         }
         
         // 返回全部已注册条目的 (名称, 路径)，供导出流程生成运行期装载代码。
-        public func getAllNameAndPath<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+        pub func getAllNameAndPath<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>)=> array<(string, path_t)>
         {
             let mut entries = []mut: vec<(string, path_t)>;

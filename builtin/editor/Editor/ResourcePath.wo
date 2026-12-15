@@ -11,7 +11,7 @@ namespace JEEditor::Editor::ResourcePath
 {
     // 反向：真实路径 -> @/ 相对形式。目标不在工作路径之下（相对路径
     // 为空、指向工作路径本身或以 .. 开头逃逸）时退回原路径。
-    public func toRuntimeResourcePath(path: fsys::path_t)=> string
+    pub func toRuntimeResourcePath(path: fsys::path_t)=> string
     {
         match (fsys::relative(path, fsys::workpath()))
         {
@@ -27,7 +27,7 @@ namespace JEEditor::Editor::ResourcePath
 
     // 正向：引擎路径（@/ 相对运行时目录、!/ 相对可执行文件目录）-> 真实
     // 路径。其他形态（绝对路径等）原样返回（仅做 normalize 转成 path_t）。
-    public func toLocalResourcePath(path: string)=> fsys::path_t
+    pub func toLocalResourcePath(path: string)=> fsys::path_t
     {
         if (path->begin_with("@/"))
             return fsys::workpath() / path->sub(2);

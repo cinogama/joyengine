@@ -52,14 +52,14 @@ namespace JEEditor::Editor::WorldEditorViewport
     //  系统管理
     // ==========================
 
-    public func getRuntimeSystems(self: WorldEditorViewport)=> array<typeinfo>
+    pub func getRuntimeSystems(self: WorldEditorViewport)=> array<typeinfo>
     {
         return self.m_runtime_systems->to_array();
     }
 
     // 系统是否已通过 add_system 加入世界（立即启用，编辑器内正在运行）；
     // 以类型名比较，避免类型热重载后 typeinfo 句柄不一致。
-    public func hasWorldSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
+    pub func hasWorldSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
         for (let added : self.m_world_instance->internal::get_all_systems)
         {
@@ -70,7 +70,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 系统是否在“调试执行/导出时才启用”的列表中
-    public func hasRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
+    pub func hasRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
         for (let added : self.m_runtime_systems)
         {
@@ -81,7 +81,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 添加一个“调试执行/导出时才启用”的系统；已存在时保持不变（幂等）
-    public func addRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> void
+    pub func addRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> void
     {
         if (self->hasRuntimeSystem(systype))
             return;
@@ -89,7 +89,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 移除一个“调试执行/导出时才启用”的系统；不存在时保持不变（幂等）
-    public func removeRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> void
+    pub func removeRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> void
     {
         let remaining = self.m_runtime_systems->to_array()
             ->forall(\added = added->name != systype->name;);
@@ -101,25 +101,25 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 把“调试执行/导出时才启用”的系统加入当前世界执行（开始调试运行
     // 流程第 ③ 步；世界此刻应处于暂停态，恢复运行由 DebugRun 的协程进行）
-    public func addRuntimeSystemsToWorld(self: WorldEditorViewport)=> void
+    pub func addRuntimeSystemsToWorld(self: WorldEditorViewport)=> void
     {
         for (let systype : self.m_runtime_systems)
             do self.m_world_instance->add_system(systype);
     }
 
-    public func getName(self: WorldEditorViewport)=> string
+    pub func getName(self: WorldEditorViewport)=> string
     {
         return self.m_name;
     }
 
-    public func getSavingPath(self: WorldEditorViewport)=> option<path_t>
+    pub func getSavingPath(self: WorldEditorViewport)=> option<path_t>
     {
         return self.m_saving_path;
     }
 
     // 把世界序列化并写入 path；失败时弹错误对话框并返回 false。
     // 编辑器中世界落盘的唯一入口。
-    public func saveWorldTo(self: WorldEditorViewport, path: path_t)=> bool
+    pub func saveWorldTo(self: WorldEditorViewport, path: path_t)=> bool
     {
         // 运行期临时视口不提供保存：其编辑属于运行期临场调整，随停止
         // 运行一并丢弃
@@ -162,7 +162,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 快捷键保存（Ctrl+S）：已保存过的世界直接写回原路径；
     // 尚未保存过的世界没有目标目录，提示改用拖拽图标到资源管理器的保存流程。
-    protected func saveByShortcut(self: WorldEditorViewport)=> void
+    internal func saveByShortcut(self: WorldEditorViewport)=> void
     {
         // 运行期临时视口不支持保存：编辑内容随停止运行一并丢弃
         if (self.m_is_runtime_editing)
@@ -187,7 +187,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 视口写回原路径，每个世界的成功提示/错误对话框由 saveWorldTo 负责。
     // 尚未保存到文件的世界没有目标路径，无法自动落盘，弹窗列出名称提示
     // 改用拖拽视口顶部图标的保存流程；运行期临时视口没有保存语义，不参与。
-    public func saveAllWorlds()=> void
+    pub func saveAllWorlds()=> void
     {
         let unsaved_names = []mut: vec<string>;
 
@@ -220,7 +220,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 主菜单“文件 → 保存”入口：保存当前聚焦的世界视口（与视口内
     // Ctrl+S 的行为一致；未聚焦任何世界视口时提示）。
-    public func saveFocusedWorld()=> void
+    pub func saveFocusedWorld()=> void
     {
         match (getLastFocused())
         {
@@ -234,7 +234,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 以新的名称/保存路径重建本视口（沿用当前世界实例与未保存的修改）。
     // 重建成功时把编辑历史（m_action_history）迁移到新视口以保持撤销/重做连续，
     // 再以 CLOSE_BUT_KEEP_WORLD 关闭旧视口；窗口创建失败时返回 false。
-    protected func reopenWith(
+    internal func reopenWith(
         self: WorldEditorViewport,
         new_name: string,
         new_path: option<path_t>)=> bool
@@ -274,7 +274,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
     }
 
-    public func dropAndRename(self: WorldEditorViewport, new_name: string)=> void
+    pub func dropAndRename(self: WorldEditorViewport, new_name: string)=> void
     {
         if (self->isCurrentViewportAvailable && self.m_name != new_name)
         {
@@ -292,7 +292,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 保存世界成功后，以新的保存路径重开本视口（沿用重命名的“重建窗口”逻辑），
     // 使窗口标题中的保存路径立即生效。
-    public func dropAndSaveAs(self: WorldEditorViewport, new_path: path_t)=> void
+    pub func dropAndSaveAs(self: WorldEditorViewport, new_path: path_t)=> void
     {
         if (self->isCurrentViewportAvailable && self.m_saving_path->is_none)
         {
@@ -305,7 +305,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 资源管理器中重命名世界文件后调用：把视口的保存路径重定向到新路径。
     // 沿用首次保存的“重建窗口”逻辑（保留世界实例、未保存的修改与编辑历史），
     // 关闭旧视口并以新路径重开，确保窗口标题与后续保存路径立即匹配重命名后的文件。
-    public func dropAndRetargetPath(self: WorldEditorViewport, new_path: path_t)=> void
+    pub func dropAndRetargetPath(self: WorldEditorViewport, new_path: path_t)=> void
     {
         if (!self->isCurrentViewportAvailable)
             return;
@@ -329,7 +329,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 另存为流程（原资源管理器 requestSaveWorld）：弹输入框要文件名 →
     // 已存在则确认覆盖 → 写盘 → 以新保存路径重开视口。
     // on_saved 在写盘成功后回调（供资源管理器刷新文件缓存）。
-    public func requestSaveAs(
+    pub func requestSaveAs(
         self: WorldEditorViewport, target_dir: path_t, on_saved: ()=> void)=> void
     {
         func saveTo(dst: path_t)=> void
@@ -376,7 +376,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             ->then(saveWorldAs);
     }
 
-    public func getWorld(self: WorldEditorViewport)=> world
+    pub func getWorld(self: WorldEditorViewport)=> world
     {
         return self.m_world_instance;
     }

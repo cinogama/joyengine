@@ -5,10 +5,10 @@ import je::graphic;
 
 namespace je::gui
 {
-    public alias ImVec2 = (real, real);
-    public alias Color32RGBA = (int, int, int, int);
+    pub alias ImVec2 = (real, real);
+    pub alias Color32RGBA = (int, int, int, int);
     
-    public enum WindowsAttribute
+    pub enum WindowsAttribute
     {
         ImGuiWindowFlags_None                   = 0,
         ImGuiWindowFlags_NoTitleBar             = 0x00000001,   // Disable title-bar
@@ -38,7 +38,7 @@ namespace je::gui
     //ImGuiWindowFlags_NoInputs               = ImGuiWindowFlags_NoMouseInputs | ImGuiWindowFlags_NoNavInputs | ImGuiWindowFlags_NoNavFocus,
     }
     
-    public enum TreeNodeAttribute
+    pub enum TreeNodeAttribute
     {
         ImGuiTreeNodeFlags_None                 = 0,
         ImGuiTreeNodeFlags_Selected             = 0x0000'0001,   // Draw as selected
@@ -59,7 +59,7 @@ namespace je::gui
         ImGuiTreeNodeFlags_CollapsingHeader     = ImGuiTreeNodeFlags_Framed + ImGuiTreeNodeFlags_NoTreePushOnOpen + ImGuiTreeNodeFlags_NoAutoOpenOnLog,
     };
     
-    public enum ImGuiMouseButton
+    pub enum ImGuiMouseButton
     {
         ImGuiMouseButton_Left = 0,
         ImGuiMouseButton_Right = 1,
@@ -67,7 +67,7 @@ namespace je::gui
         ImGuiMouseButton_COUNT = 5
         };
 
-    public enum Direction  // ImGuiDir
+    pub enum Direction  // ImGuiDir
     {
         ImGuiDir_None    = -1,
         ImGuiDir_Left    = 0,
@@ -77,58 +77,58 @@ namespace je::gui
     };
         
     extern("libjoyecs", "je_gui_job_vm_handle")
-        public func JobID()=> handle;
+        pub func JobID()=> handle;
         
     extern("libjoyecs", "je_gui_set_clip_board_text")
-        public func SetClipboardText(text: string)=> void;
+        pub func SetClipboardText(text: string)=> void;
     extern("libjoyecs", "je_gui_get_clip_board_text")
-        public func GetClipboardText()=> string;
+        pub func GetClipboardText()=> string;
         
     extern("libjoyecs", "je_gui_get_main_viewport_pos")
-        public func GetMainViewportPos()=> ImVec2;
+        pub func GetMainViewportPos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_this_viewport_pos")
-        public func GetThisViewportPos()=> ImVec2;
+        pub func GetThisViewportPos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_window_pos")
-        public func GetWindowPos()=> ImVec2;
+        pub func GetWindowPos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_mouse_pos")
-        public func GetMousePos()=> ImVec2;
+        pub func GetMousePos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_mouse_wheel")
-        public func GetMouseWheel()=> ImVec2;
+        pub func GetMouseWheel()=> ImVec2;
     extern("libjoyecs", "je_gui_get_mouse_delta_pos")
-        public func GetMouseDeltaPos()=> ImVec2;
+        pub func GetMouseDeltaPos()=> ImVec2;
         
     extern("libjoyecs", "je_gui_get_cursor_pos")
-        public func GetCursorPos()=> ImVec2;
+        pub func GetCursorPos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_item_rect_size")
-        public func GetItemRectSize()=> ImVec2;
+        pub func GetItemRectSize()=> ImVec2;
         
     extern("libjoyecs", "je_gui_get_item_rect")
-        public func GetItemRect()=> (ImVec2, ImVec2);
+        pub func GetItemRect()=> (ImVec2, ImVec2);
         
     extern("libjoyecs", "je_gui_begin")
-        public func Begin(title:string)=> bool;
+        pub func Begin(title:string)=> bool;
     extern("libjoyecs", "je_gui_begin_attr")
-        public func BeginAttr(title:string, attribute:WindowsAttribute)=> bool;
+        pub func BeginAttr(title:string, attribute:WindowsAttribute)=> bool;
     extern("libjoyecs", "je_gui_begin_open")
-        public func BeginAttrOpen(title:string, attribute:WindowsAttribute)=> (bool/* show */, bool /* open */);
-    public func BeginOpen(title:string)
+        pub func BeginAttrOpen(title:string, attribute:WindowsAttribute)=> (bool/* show */, bool /* open */);
+    pub func BeginOpen(title:string)
     {
         return BeginAttrOpen(title, WindowsAttribute::ImGuiWindowFlags_None);
     }
     
     extern("libjoyecs", "je_gui_end")
-        public func End()=> void;
+        pub func End()=> void;
         
     extern("libjoyecs", "je_gui_begin_child")
-        public func BeginChild(title:string)=> bool;
+        pub func BeginChild(title:string)=> bool;
     extern("libjoyecs", "je_gui_begin_child_attr")
-        public func BeginChildAttr(title:string, attr: WindowsAttribute)=> bool;
+        pub func BeginChildAttr(title:string, attr: WindowsAttribute)=> bool;
     extern("libjoyecs", "je_gui_begin_child_size")
-        public func BeginChildSize(title:string, sizex: real, sizey: real)=> bool;
+        pub func BeginChildSize(title:string, sizex: real, sizey: real)=> bool;
     extern("libjoyecs", "je_gui_begin_child_size_flags")
-        public func BeginChildSizeFlags(title:string, sizex: real, sizey: real, attr: WindowsAttribute)=> bool;
+        pub func BeginChildSizeFlags(title:string, sizex: real, sizey: real, attr: WindowsAttribute)=> bool;
         
-    public enum FocusedFlags
+    pub enum FocusedFlags
     {
         ImGuiFocusedFlags_None                          = 0x0000,
         ImGuiFocusedFlags_ChildWindows                  = 0x0001,   // Return true if any children of the window is focused
@@ -140,141 +140,141 @@ namespace je::gui
     }
     
     extern("libjoyecs", "je_gui_is_window_focused")
-        public func IsWindowFocused()=> bool;
+        pub func IsWindowFocused()=> bool;
     extern("libjoyecs", "je_gui_is_window_focused_flags")
-        public func IsWindowFocusedFlags(flags: FocusedFlags)=> bool;
+        pub func IsWindowFocusedFlags(flags: FocusedFlags)=> bool;
         
     extern("libjoyecs", "je_gui_end_child")
-        public func EndChild()=> void;
+        pub func EndChild()=> void;
         
     extern("libjoyecs", "je_gui_progress_bar")
-        public func ProgressBar(f: real)=> void;
+        pub func ProgressBar(f: real)=> void;
         
     extern("libjoyecs", "je_gui_progress_bar_size")
-        public func ProgressBarSize(f: real, size: (real, real))=> void;
+        pub func ProgressBarSize(f: real, size: (real, real))=> void;
         
     extern("libjoyecs", "je_gui_text")
-        public func Text(msg:string)=> void;
+        pub func Text(msg:string)=> void;
     extern("libjoyecs", "je_gui_text_disabled")
-        public func TextDisabled(msg:string)=> void;
+        pub func TextDisabled(msg:string)=> void;
     extern("libjoyecs", "je_gui_text_colored")
-        public func TextColored(color: Color32RGBA, msg:string)=> void;
+        pub func TextColored(color: Color32RGBA, msg:string)=> void;
         
     extern("libjoyecs", "je_gui_push_text_wrap_pos")
-        public func PushTextWrapPos(wrap_local_pos_x: real)=> void;
+        pub func PushTextWrapPos(wrap_local_pos_x: real)=> void;
     extern("libjoyecs", "je_gui_pop_text_wrap_pos")
-        public func PopTextWrapPos()=> void;
+        pub func PopTextWrapPos()=> void;
         
     extern("libjoyecs", "je_gui_button")
-        public func Button(msg:string)=> bool;
+        pub func Button(msg:string)=> bool;
     extern("libjoyecs", "je_gui_button_size")
-        public func ButtonSize(msg:string, size: ImVec2)=> bool;
+        pub func ButtonSize(msg:string, size: ImVec2)=> bool;
         
     extern("libjoyecs", "je_gui_invisible_button")
-        public func InvisibleButton(msg:string, size: ImVec2)=> bool;
+        pub func InvisibleButton(msg:string, size: ImVec2)=> bool;
 
     // Attach a sidebar window to the main viewport (ImGui internal API).
     // Always pair a `true` return with End().
     extern("libjoyecs", "je_gui_begin_viewport_side_bar")
-        public func BeginViewportSideBar(name:string, dir: Direction, size: real, attribute: WindowsAttribute)=> bool;
+        pub func BeginViewportSideBar(name:string, dir: Direction, size: real, attribute: WindowsAttribute)=> bool;
 
     extern("libjoyecs", "je_gui_begin_main_menu_bar")
-        public func BeginMainMenuBar()=> bool;
+        pub func BeginMainMenuBar()=> bool;
         
     extern("libjoyecs", "je_gui_menu_item")
-        public func MenuItem(text:string)=> bool;
+        pub func MenuItem(text:string)=> bool;
     extern("libjoyecs", "je_gui_menu_item_shortcut")
-        public func MenuItemShortcut(text:string, shortcut:string)=> bool;
+        pub func MenuItemShortcut(text:string, shortcut:string)=> bool;
     extern("libjoyecs", "je_gui_menu_item_enabled")
-        public func MenuItemEnabled(text:string, enable:bool)=> bool;
+        pub func MenuItemEnabled(text:string, enable:bool)=> bool;
     extern("libjoyecs", "je_gui_menu_item_shortcut_enabled")
-        public func MenuItemShortcutEnabled(text:string, shortcut:string, enable:bool)=> bool;
+        pub func MenuItemShortcutEnabled(text:string, shortcut:string, enable:bool)=> bool;
     extern("libjoyecs", "je_gui_menu_item_selected")
-        public func MenuItemShortcutSelectedEnabled(text:string, shortcut:string, selected:bool, enable:bool)=> bool;
-    public func MenuItemSelectedEnabled(text:string, selected:bool, enable:bool)=> bool
+        pub func MenuItemShortcutSelectedEnabled(text:string, shortcut:string, selected:bool, enable:bool)=> bool;
+    pub func MenuItemSelectedEnabled(text:string, selected:bool, enable:bool)=> bool
     {
         return MenuItemShortcutSelectedEnabled(text, "", selected, enable);
     }
-    public func MenuItemSelected(text:string, selected:bool)=> bool
+    pub func MenuItemSelected(text:string, selected:bool)=> bool
     {
         return MenuItemShortcutSelectedEnabled(text, "", selected, true);
     }
     
     extern("libjoyecs", "je_gui_end_main_menu_bar")
-        public func EndMainMenuBar()=> void;
+        pub func EndMainMenuBar()=> void;
         
     extern("libjoyecs", "je_gui_begin_menu_bar")
-        public func BeginMenuBar()=> bool;
+        pub func BeginMenuBar()=> bool;
         
     extern("libjoyecs", "je_gui_end_menu_bar")
-        public func EndMenuBar()=> void;
+        pub func EndMenuBar()=> void;
         
     extern("libjoyecs", "je_gui_begin_menu")
-        public func BeginMenu(text:string)=> bool;
+        pub func BeginMenu(text:string)=> bool;
     extern("libjoyecs", "je_gui_begin_menu_enabled")
-        public func BeginMenuEnabled(text:string, enable:bool)=> bool;
+        pub func BeginMenuEnabled(text:string, enable:bool)=> bool;
         
     extern("libjoyecs", "je_gui_listbox")
-        public func ListBox(label:string, items:array<string>)=> option<int>;
+        pub func ListBox(label:string, items:array<string>)=> option<int>;
     extern("libjoyecs", "je_gui_listbox_select")
-        public func ListBoxSelect(label:string, items:array<string>, select_item:int)=> option<int>;
+        pub func ListBoxSelect(label:string, items:array<string>, select_item:int)=> option<int>;
     extern("libjoyecs", "je_gui_listbox_select_height")
-        public func ListBoxSelectHeight(label:string, items:array<string>, select_item:int, height_count:int)=> option<int>;
+        pub func ListBoxSelectHeight(label:string, items:array<string>, select_item:int, height_count:int)=> option<int>;
     extern("libjoyecs", "je_gui_listbox_withsize")
-        public func ListBoxSelectSize(label:string, items:array<string>, select_item:int, width:real, height:real)=> option<int>;
+        pub func ListBoxSelectSize(label:string, items:array<string>, select_item:int, width:real, height:real)=> option<int>;
         
     extern("libjoyecs", "je_gui_begin_listbox")
-        public func BeginListBox(label:string, width:real, height:real)=>bool;
+        pub func BeginListBox(label:string, width:real, height:real)=>bool;
     extern("libjoyecs", "je_gui_begin_selectable")
-        public func Selectable(label:string)=>bool;
+        pub func Selectable(label:string)=>bool;
     extern("libjoyecs", "je_gui_begin_selectable_selected")
-        public func SelectableSelected(label:string, selected:bool)=>bool;
+        pub func SelectableSelected(label:string, selected:bool)=>bool;
     extern("libjoyecs", "je_gui_end_listbox")
-        public func EndListBox()=> void;
+        pub func EndListBox()=> void;
         
     extern("libjoyecs", "je_gui_sameline")
-        public func SameLine()=>void;
+        pub func SameLine()=>void;
         
     extern("libjoyecs", "je_gui_begingroup")
-        public func BeginGroup()=>void;
+        pub func BeginGroup()=>void;
     extern("libjoyecs", "je_gui_endgroup")
-        public func EndGroup()=>void;
+        pub func EndGroup()=>void;
         
     extern("libjoyecs", "je_gui_treenode")
-        public func TreeNode(label:string)=>bool;
+        pub func TreeNode(label:string)=>bool;
     extern("libjoyecs", "je_gui_treenodeex")
-        public func TreeNodeEx(label:string, attrib: TreeNodeAttribute)=>bool;
+        pub func TreeNodeEx(label:string, attrib: TreeNodeAttribute)=>bool;
     extern("libjoyecs", "je_gui_treepop")
-        public func TreePop()=>void;
+        pub func TreePop()=>void;
         
     extern("libjoyecs", "je_gui_is_itemclicked")
-        public func IsItemClicked(button: ImGuiMouseButton)=> bool;
+        pub func IsItemClicked(button: ImGuiMouseButton)=> bool;
         
-    public func IsItemClickedLeft()
+    pub func IsItemClickedLeft()
     {
         return IsItemClicked(ImGuiMouseButton::ImGuiMouseButton_Left);
     }
     
     extern("libjoyecs", "je_gui_is_itemtoggledopen")
-        public func IsItemToggledOpen()=> bool;
+        pub func IsItemToggledOpen()=> bool;
     extern("libjoyecs", "je_gui_is_itemhovered")
-        public func IsItemHovered()=> bool;
+        pub func IsItemHovered()=> bool;
     extern("libjoyecs", "je_gui_is_mousehoveringrect")
-        public func IsMouseHoveringRect(p0: (real, real), p1: (real, real))=> bool;
+        pub func IsMouseHoveringRect(p0: (real, real), p1: (real, real))=> bool;
         
     extern("libjoyecs", "je_gui_is_item_active")
-        public func IsItemActive()=> bool;
+        pub func IsItemActive()=> bool;
         
     extern("libjoyecs", "je_gui_is_mouse_dragging")
-        public func IsMouseDragging(attr: ImGuiMouseButton)=> bool;
+        pub func IsMouseDragging(attr: ImGuiMouseButton)=> bool;
     extern("libjoyecs", "je_gui_is_mouse_clicked")
-        public func IsMouseClicked(attr: ImGuiMouseButton)=> bool;
+        pub func IsMouseClicked(attr: ImGuiMouseButton)=> bool;
     extern("libjoyecs", "je_gui_is_mouse_down")
-        public func IsMouseDown(attr: ImGuiMouseButton)=> bool;
+        pub func IsMouseDown(attr: ImGuiMouseButton)=> bool;
     extern("libjoyecs", "je_gui_is_mouse_released")
-        public func IsMouseReleased(attr: ImGuiMouseButton)=> bool;
+        pub func IsMouseReleased(attr: ImGuiMouseButton)=> bool;
         
-    public enum ImGuiKey
+    pub enum ImGuiKey
     {
         // Keyboard
         ImGuiKey_None = 0,
@@ -381,22 +381,22 @@ namespace je::gui
     }
     
     extern("libjoyecs", "je_gui_is_key_down")
-        public func IsKeyDown(attr: ImGuiKey)=> bool;
+        pub func IsKeyDown(attr: ImGuiKey)=> bool;
         
     extern("libjoyecs", "je_gui_set_tooltip")
-        public func SetTooltip(msg: string)=> bool;
+        pub func SetTooltip(msg: string)=> bool;
         
     extern("libjoyecs", "je_gui_beginpopup_contextitem_label")
-        public func BeginPopupContextItemLabel(label:string)=>bool;
+        pub func BeginPopupContextItemLabel(label:string)=>bool;
     extern("libjoyecs", "je_gui_beginpopup_contextitem")
-        public func BeginPopupContextItem()=>bool;
+        pub func BeginPopupContextItem()=>bool;
         
     extern("libjoyecs", "je_gui_beginpopup_contextwindow_label")
-        public func BeginPopupContextWindowLabel(label:string)=>bool;
+        pub func BeginPopupContextWindowLabel(label:string)=>bool;
     extern("libjoyecs", "je_gui_beginpopup_contextwindow")
-        public func BeginPopupContextWindow()=>bool;
+        pub func BeginPopupContextWindow()=>bool;
         
-    public enum TabBarAttribute
+    pub enum TabBarAttribute
     {
         ImGuiTabBarFlags_None                           = 0,
         ImGuiTabBarFlags_Reorderable                    = 1,   // Allow manually dragging tabs to re-order them + New tabs are appended at the end of list
@@ -411,7 +411,7 @@ namespace je::gui
         ImGuiTabBarFlags_FittingPolicyDefault_          = ImGuiTabBarFlags_FittingPolicyResizeDown,
     }
     
-    public enum TabItemAttribute
+    pub enum TabItemAttribute
     {
         ImGuiTabItemFlags_None                          = 0,
         ImGuiTabItemFlags_UnsavedDocument               = 1,   // Display a dot next to the title + tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
@@ -425,95 +425,95 @@ namespace je::gui
     }
     
     extern("libjoyecs", "je_gui_begintabbar")
-        public func BeginTabBarAttr(label: string, attr: TabBarAttribute)=> bool;
-    public func BeginTabBar(label: string)
+        pub func BeginTabBarAttr(label: string, attr: TabBarAttribute)=> bool;
+    pub func BeginTabBar(label: string)
     {
         return BeginTabBarAttr(label, TabBarAttribute::ImGuiTabBarFlags_None);
     }
     extern("libjoyecs", "je_gui_endtabbar")
-        public func EndTabBar()=> void;
+        pub func EndTabBar()=> void;
         
     extern("libjoyecs", "je_gui_begintabitem")
-        public func BeginTabItemAttr(label: string, attr: TabItemAttribute)=> bool;
+        pub func BeginTabItemAttr(label: string, attr: TabItemAttribute)=> bool;
     extern("libjoyecs", "je_gui_begintabitem_open")
-        public func BeginTabItemAttrOpen(label: string, attr: TabItemAttribute)=> (bool /* show */, bool /* open */);
+        pub func BeginTabItemAttrOpen(label: string, attr: TabItemAttribute)=> (bool /* show */, bool /* open */);
         
-    public func BeginTabItem(label: string)
+    pub func BeginTabItem(label: string)
     {
         return BeginTabItemAttr(label, TabItemAttribute::ImGuiTabItemFlags_None);
     }
-    public func BeginTabItemOpen(label: string)
+    pub func BeginTabItemOpen(label: string)
     {
         return BeginTabItemAttrOpen(label, TabItemAttribute::ImGuiTabItemFlags_None);
     }
     
     extern("libjoyecs", "je_gui_endtabitem")
-        public func EndTabItem()=> void;
+        pub func EndTabItem()=> void;
         
-    public enum PopupAttribute
+    pub enum PopupAttribute
     {
         NONE
         }
         
     extern("libjoyecs", "je_gui_openpopup_on_item_click")
-        public func OpenPopupOnItemClick()=>void;
+        pub func OpenPopupOnItemClick()=>void;
     extern("libjoyecs", "je_gui_openpopup_on_item_click_attr")
-        public func OpenPopupOnItemClickAttr(flag:PopupAttribute)=>void;
+        pub func OpenPopupOnItemClickAttr(flag:PopupAttribute)=>void;
     extern("libjoyecs", "je_gui_openpopup_on_item_click_label")
-        public func OpenPopupOnItemClickLabel(label:string)=>void;
+        pub func OpenPopupOnItemClickLabel(label:string)=>void;
     extern("libjoyecs", "je_gui_openpopup_on_item_click_label_attr")
-        public func OpenPopupOnItemClickLabelAttr(label:string, flag:PopupAttribute)=>void;
+        pub func OpenPopupOnItemClickLabelAttr(label:string, flag:PopupAttribute)=>void;
         
     extern("libjoyecs", "je_gui_openpopup")
-        public func OpenPopup(label:string)=>void;
+        pub func OpenPopup(label:string)=>void;
         
     extern("libjoyecs", "je_gui_beginpopup")
-        public func BeginPopup(label:string)=>bool;
+        pub func BeginPopup(label:string)=>bool;
         
     extern("libjoyecs", "je_gui_endpopup")
-        public func EndPopup()=>void;
+        pub func EndPopup()=>void;
         
     // Modal dialog: call OpenPopup(label) once (e.g. when a button is clicked),
     // then every frame: if (BeginPopupModal(label)) { ...; EndPopup(); }
     // The modal window is centered on the viewport and dims everything behind it.
     extern("libjoyecs", "je_gui_beginpopup_modal")
-        public func BeginPopupModal(label:string)=>bool;
+        pub func BeginPopupModal(label:string)=>bool;
     extern("libjoyecs", "je_gui_beginpopup_modal_attr")
-        public func BeginPopupModalAttr(label:string, attr:WindowsAttribute)=>bool;
+        pub func BeginPopupModalAttr(label:string, attr:WindowsAttribute)=>bool;
     // p_open variant: shows the close (X) button; returns (show, open).
     extern("libjoyecs", "je_gui_beginpopup_modal_open")
-        public func BeginPopupModalOpen(label:string)=> (bool /* show */, bool /* open */);
+        pub func BeginPopupModalOpen(label:string)=> (bool /* show */, bool /* open */);
     extern("libjoyecs", "je_gui_beginpopup_modal_attr_open")
-        public func BeginPopupModalAttrOpen(label:string, attr:WindowsAttribute)=> (bool /* show */, bool /* open */);
+        pub func BeginPopupModalAttrOpen(label:string, attr:WindowsAttribute)=> (bool /* show */, bool /* open */);
         
     extern("libjoyecs", "je_gui_ispopup_open")
-        public func IsPopupOpen(label:string)=>bool;
+        pub func IsPopupOpen(label:string)=>bool;
         
     extern("libjoyecs", "je_gui_push_id")
-        public func PushIDInt(id:int)=>void;
+        pub func PushIDInt(id:int)=>void;
         
     extern("libjoyecs", "je_gui_push_id_str")
-        public func PushIDStr(id:string)=>void;
+        pub func PushIDStr(id:string)=>void;
         
     extern("libjoyecs", "je_gui_pop_id")
-        public func PopID()=>void;
+        pub func PopID()=>void;
         
     extern("libjoyecs", "je_gui_get_id")
-        public func GetID(name: string)=>int;
+        pub func GetID(name: string)=>int;
         
     extern("libjoyecs", "je_gui_checkbox")
-        public func CheckBox(label: string, checked: bool)=> option<bool>;
+        pub func CheckBox(label: string, checked: bool)=> option<bool>;
         
     extern("libjoyecs", "je_gui_colorpicker4")
-        public func ColorPicker4(label:string, color: (real, real, real, real))=> option<(real, real, real, real)>;
+        pub func ColorPicker4(label:string, color: (real, real, real, real))=> option<(real, real, real, real)>;
         
     extern("libjoyecs", "je_gui_coloredit4")
-        public func ColorEdit4(label:string, color: (real, real, real, real))=> option<(real, real, real, real)>;
+        pub func ColorEdit4(label:string, color: (real, real, real, real))=> option<(real, real, real, real)>;
         
     extern("libjoyecs", "je_gui_colorbutton")
-        public func ColorButton(label:string, color: (real, real, real, real))=> bool;
+        pub func ColorButton(label:string, color: (real, real, real, real))=> bool;
         
-    public enum ImGuiInputTextFlags
+    pub enum ImGuiInputTextFlags
     {
         ImGuiInputTextFlags_None                = 0,
         ImGuiInputTextFlags_CharsDecimal        = 0x00000001,   // Allow 0123456789.+-*/
@@ -543,85 +543,85 @@ namespace je::gui
     };
     
     extern("libjoyecs", "je_gui_input_text_box")
-        public func InputText(label:string, buffer: string)=> option<string>;
+        pub func InputText(label:string, buffer: string)=> option<string>;
         
     extern("libjoyecs", "je_gui_input_text_attr_box")
-        public func InputTextAttr(label:string, buffer: string, flag: ImGuiInputTextFlags)=> option<string>;
+        pub func InputTextAttr(label:string, buffer: string, flag: ImGuiInputTextFlags)=> option<string>;
         
     extern("libjoyecs", "je_gui_drag_float")
-        public func DragFloat(label: string, value: real, step: real, min: real, max: real)=> option<real>;
+        pub func DragFloat(label: string, value: real, step: real, min: real, max: real)=> option<real>;
         
     extern("libjoyecs", "je_gui_input_float_box")
-        public func InputFloat(label: string, value: real)=> option<real>;
+        pub func InputFloat(label: string, value: real)=> option<real>;
     extern("libjoyecs", "je_gui_input_float_format_box")
-        public func InputFloatFormat(label: string, value: real, format: string)=> option<real>;
+        pub func InputFloatFormat(label: string, value: real, format: string)=> option<real>;
         
     extern("libjoyecs", "je_gui_input_int_box")
-        public func InputInt(label: string, value: int)=> option<int>;
+        pub func InputInt(label: string, value: int)=> option<int>;
         
     extern("libjoyecs", "je_gui_input_int2_box")
-        public func InputInt2(label: string, x: int, y: int)=> option<(int, int)>;
+        pub func InputInt2(label: string, x: int, y: int)=> option<(int, int)>;
         
     extern("libjoyecs", "je_gui_input_int3_box")
-        public func InputInt3(label: string, x: int, y: int, z: int)=> option<(int, int, int)>;
+        pub func InputInt3(label: string, x: int, y: int, z: int)=> option<(int, int, int)>;
         
     extern("libjoyecs", "je_gui_input_int4_box")
-        public func InputInt4(label: string, x: int, y: int, z: int, w: int)=> option<(int, int, int, int)>;
+        pub func InputInt4(label: string, x: int, y: int, z: int, w: int)=> option<(int, int, int, int)>;
         
     extern("libjoyecs", "je_gui_input_float2_box")
-        public func InputFloat2(label: string, x: real, y: real)=> option<(real, real)>;
+        pub func InputFloat2(label: string, x: real, y: real)=> option<(real, real)>;
     extern("libjoyecs", "je_gui_input_float2_format_box")
-        public func InputFloat2Format(label: string, x: real, y: real, format: string)=> option<(real, real)>;
+        pub func InputFloat2Format(label: string, x: real, y: real, format: string)=> option<(real, real)>;
         
     extern("libjoyecs", "je_gui_input_float3_box")
-        public func InputFloat3(label: string, x: real, y: real, z: real)=> option<(real, real, real)>;
+        pub func InputFloat3(label: string, x: real, y: real, z: real)=> option<(real, real, real)>;
     extern("libjoyecs", "je_gui_input_float3_format_box")
-        public func InputFloat3Format(label: string, x: real, y: real, z: real, format: string)=> option<(real, real, real)>;
+        pub func InputFloat3Format(label: string, x: real, y: real, z: real, format: string)=> option<(real, real, real)>;
         
     extern("libjoyecs", "je_gui_input_float4_box")
-        public func InputFloat4(label: string, x: real, y: real, z: real, w: real)=> option<(real, real, real, real)>;
+        pub func InputFloat4(label: string, x: real, y: real, z: real, w: real)=> option<(real, real, real, real)>;
     extern("libjoyecs", "je_gui_input_float4_format_box")
-        public func InputFloat4Format(label: string, x: real, y: real, z: real, w: real, format: string)=> option<(real, real, real, real)>;
+        pub func InputFloat4Format(label: string, x: real, y: real, z: real, w: real, format: string)=> option<(real, real, real, real)>;
         
     extern("libjoyecs", "je_gui_input_text_multiline")
-        public func InputTextMultiline(label:string, buffer: string)=> option<string>;
+        pub func InputTextMultiline(label:string, buffer: string)=> option<string>;
     extern("libjoyecs", "je_gui_input_text_multiline_size")
-        public func InputTextMultilineSize(label:string, buffer: string, width:real, height:real)=> option<string>;
+        pub func InputTextMultilineSize(label:string, buffer: string, width:real, height:real)=> option<string>;
         
     extern("libjoyecs", "je_gui_combo")
-        public func Combo(label:string, items: array<string>, select_item: option<int>)=> option<int>;
+        pub func Combo(label:string, items: array<string>, select_item: option<int>)=> option<int>;
         
     extern("libjoyecs", "je_gui_end_menu")
-        public func EndMenu()=> void;
+        pub func EndMenu()=> void;
         
     extern("libjoyecs", "je_gui_separator")
-        public func Separator()=> void;
+        pub func Separator()=> void;
 
     extern("libjoyecs", "je_gui_separator_text")
-        public func SeparatorText(label: string)=> void;
+        pub func SeparatorText(label: string)=> void;
     extern("libjoyecs", "je_gui_spacing")
-        public func Spacing()=> void;
+        pub func Spacing()=> void;
     extern("libjoyecs", "je_gui_newline")
-        public func NewLine()=> void;
+        pub func NewLine()=> void;
     extern("libjoyecs", "je_gui_indent")
-        public func Indent(indent_w: real)=> void;
+        pub func Indent(indent_w: real)=> void;
     extern("libjoyecs", "je_gui_unindent")
-        public func Unindent(indent_w: real)=> void;
+        pub func Unindent(indent_w: real)=> void;
     extern("libjoyecs", "je_gui_bullet")
-        public func Bullet()=> void;
+        pub func Bullet()=> void;
     extern("libjoyecs", "je_gui_bullet_text")
-        public func BulletText(msg: string)=> void;
+        pub func BulletText(msg: string)=> void;
     extern("libjoyecs", "je_gui_label_text")
-        public func LabelText(label: string, msg: string)=> void;
+        pub func LabelText(label: string, msg: string)=> void;
 
     extern("libjoyecs", "je_gui_image")
-        public func Image(tex: je::graphic::texture2d)=> void;
+        pub func Image(tex: je::graphic::texture2d)=> void;
     extern("libjoyecs", "je_gui_image_scale")
-        public func ImageScale(tex: je::graphic::texture2d, scale: real)=> void;
+        pub func ImageScale(tex: je::graphic::texture2d, scale: real)=> void;
     extern("libjoyecs", "je_gui_image_size")
-        public func ImageSize(tex: je::graphic::texture2d, width: real, height: real)=> void;
+        pub func ImageSize(tex: je::graphic::texture2d, width: real, height: real)=> void;
     extern("libjoyecs", "je_gui_image_size_color")
-        public func ImageSizeColor(tex: je::graphic::texture2d, width: real, height: real, color: Color32RGBA)=> void;
+        pub func ImageSizeColor(tex: je::graphic::texture2d, width: real, height: real, color: Color32RGBA)=> void;
         
     // Image with custom UVs. UVs use engine/OpenGL convention (V points up):
     // pass uv0 as the min corner and uv1 as the max corner; V is flipped internally
@@ -629,25 +629,25 @@ namespace je::gui
     // This lets you display an arbitrary sub-region of a sprite-sheet, matching
     // the Renderer::Textures2D offset/tiling convention used by the animation system.
     extern("libjoyecs", "je_gui_image_uv")
-        public func ImageUV(tex: je::graphic::texture2d, width: real, height: real, uv0: ImVec2, uv1: ImVec2)=> void;
+        pub func ImageUV(tex: je::graphic::texture2d, width: real, height: real, uv0: ImVec2, uv1: ImVec2)=> void;
     extern("libjoyecs", "je_gui_image_uv_color")
-        public func ImageUVColor(tex: je::graphic::texture2d, width: real, height: real, uv0: ImVec2, uv1: ImVec2, tint: Color32RGBA)=> void;
+        pub func ImageUVColor(tex: je::graphic::texture2d, width: real, height: real, uv0: ImVec2, uv1: ImVec2, tint: Color32RGBA)=> void;
     extern("libjoyecs", "je_gui_imagebutton_uv")
-        public func ImageButtonUV(label: string, tex: je::graphic::texture2d, width: real, height: real, uv0: ImVec2, uv1: ImVec2)=> bool;
+        pub func ImageButtonUV(label: string, tex: je::graphic::texture2d, width: real, height: real, uv0: ImVec2, uv1: ImVec2)=> bool;
         
     extern("libjoyecs", "je_gui_push_item_width")
-        public func PushItemWidth(width: real)=> void;
+        pub func PushItemWidth(width: real)=> void;
         
     extern("libjoyecs", "je_gui_pop_item_width")
-        public func PopItemWidth()=> void;
+        pub func PopItemWidth()=> void;
         
     extern("libjoyecs", "je_gui_push_clip_rect")
-        public func PushClipRect(from: ImVec2, to: ImVec2)=> void;
+        pub func PushClipRect(from: ImVec2, to: ImVec2)=> void;
         
     extern("libjoyecs", "je_gui_pop_clip_rect")
-        public func PopClipRect()=> void;
+        pub func PopClipRect()=> void;
         
-    public enum ImGuiCol
+    pub enum ImGuiCol
     {
         ImGuiCol_Text,
         ImGuiCol_TextDisabled,
@@ -708,79 +708,79 @@ namespace je::gui
         };
         
     extern("libjoyecs", "je_gui_push_style_color")
-        public func PushStyleColor(item: ImGuiCol, col: Color32RGBA)=> void;
+        pub func PushStyleColor(item: ImGuiCol, col: Color32RGBA)=> void;
         
     extern("libjoyecs", "je_gui_pop_style_color")
-        public func PopStyleColor(n: int)=> void;
+        pub func PopStyleColor(n: int)=> void;
         
     using DrawListT = handle
     {
         extern("libjoyecs", "je_gui_draw_list_add_text")
-            public func AddText(self: DrawListT, pos: ImVec2, color: Color32RGBA, text: string)=> void;
+            pub func AddText(self: DrawListT, pos: ImVec2, color: Color32RGBA, text: string)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_image")
-            public func AddImage(self: DrawListT, from: ImVec2, to: ImVec2, tex: graphic::texture2d, color: Color32RGBA)=> void;
+            pub func AddImage(self: DrawListT, from: ImVec2, to: ImVec2, tex: graphic::texture2d, color: Color32RGBA)=> void;
             
         // Same as AddImage but with explicit UVs (engine convention, V up).
         extern("libjoyecs", "je_gui_draw_list_add_image_uv")
-            public func AddImageUV(self: DrawListT, from: ImVec2, to: ImVec2, uv0: ImVec2, uv1: ImVec2, tex: graphic::texture2d, tint: Color32RGBA)=> void;
+            pub func AddImageUV(self: DrawListT, from: ImVec2, to: ImVec2, uv0: ImVec2, uv1: ImVec2, tex: graphic::texture2d, tint: Color32RGBA)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_line")
-            public func AddLine(self: DrawListT, from: ImVec2, to: ImVec2, color: Color32RGBA, board: real)=> void;
+            pub func AddLine(self: DrawListT, from: ImVec2, to: ImVec2, color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_rect")
-            public func AddRect(self: DrawListT, from: ImVec2, to: ImVec2, color: Color32RGBA, board: real)=> void;
+            pub func AddRect(self: DrawListT, from: ImVec2, to: ImVec2, color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_rect_filled")
-            public func AddRectFilled(self: DrawListT, from: ImVec2, to: ImVec2, color: Color32RGBA)=> void;
+            pub func AddRectFilled(self: DrawListT, from: ImVec2, to: ImVec2, color: Color32RGBA)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_triangle")
-            public func AddTriangle(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, color: Color32RGBA, board: real)=> void;
+            pub func AddTriangle(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_triangle_filled")
-            public func AddTriangleFilled(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, color: Color32RGBA)=> void;
+            pub func AddTriangleFilled(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, color: Color32RGBA)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_circle")
-            public func AddCircle(self: DrawListT, center: ImVec2, r: real, color: Color32RGBA, board: real)=> void;
+            pub func AddCircle(self: DrawListT, center: ImVec2, r: real, color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_filled_circle")
-            public func AddCircleFilled(self: DrawListT, center: ImVec2, r: real, color: Color32RGBA)=> void;
+            pub func AddCircleFilled(self: DrawListT, center: ImVec2, r: real, color: Color32RGBA)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_bezier_quad")
-            public func AddBezierQuadratic(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, color: Color32RGBA, board: real)=> void;
+            pub func AddBezierQuadratic(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_draw_list_add_bezier_cubic")
-            public func AddBezierCubic(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, p4: ImVec2, color: Color32RGBA, board: real)=> void;
+            pub func AddBezierCubic(self: DrawListT, p1: ImVec2, p2: ImVec2, p3: ImVec2, p4: ImVec2, color: Color32RGBA, board: real)=> void;
     }
     extern("libjoyecs", "je_gui_get_window_draw_list")
-        public func GetWindowDrawList()=> DrawListT;
+        pub func GetWindowDrawList()=> DrawListT;
         
     extern("libjoyecs", "je_gui_imagebutton")
-        public func ImageButton(label: string, tex: je::graphic::texture2d)=> bool;
+        pub func ImageButton(label: string, tex: je::graphic::texture2d)=> bool;
     extern("libjoyecs", "je_gui_imagebutton_scale")
-        public func ImageButtonScale(label: string, tex: je::graphic::texture2d, scale: real)=> bool;
+        pub func ImageButtonScale(label: string, tex: je::graphic::texture2d, scale: real)=> bool;
     extern("libjoyecs", "je_gui_imagebutton_size")
-        public func ImageButtonSize(label: string, tex: je::graphic::texture2d, width: real, height: real)=> bool;
+        pub func ImageButtonSize(label: string, tex: je::graphic::texture2d, width: real, height: real)=> bool;
         
     extern("libjoyecs", "je_gui_content_region_avail")
-        public func GetContentRegionAvail()=> ImVec2;
+        pub func GetContentRegionAvail()=> ImVec2;
         
     extern("libjoyecs", "je_gui_set_next_item_width")
-        public func SetNextItemWidth(w: real)=> void;
+        pub func SetNextItemWidth(w: real)=> void;
 
     // 允许下一个控件被随后提交的重叠控件抢占悬停/点击
     //（先提交的整行区域控件 + 后绘制的行内按钮的固定搭配）
     extern("libjoyecs", "je_gui_set_next_item_allow_overlap")
-        public func SetNextItemAllowOverlap()=> void;
+        pub func SetNextItemAllowOverlap()=> void;
 
     extern("libjoyecs", "je_gui_set_next_window_size_constraints")
-        public func SetNextWindowSizeConstraints(minsz: ImVec2, maxsz: ImVec2)=> void;
+        pub func SetNextWindowSizeConstraints(minsz: ImVec2, maxsz: ImVec2)=> void;
     extern("libjoyecs", "je_gui_set_next_window_size")
-        public func SetNextWindowSize(sz: ImVec2)=> void;
+        pub func SetNextWindowSize(sz: ImVec2)=> void;
     extern("libjoyecs", "je_gui_set_next_window_pos")
-        public func SetNextWindowPos(pos: ImVec2)=> void;
+        pub func SetNextWindowPos(pos: ImVec2)=> void;
         
-    public enum DragAttribute
+    pub enum DragAttribute
     {
         ImGuiDragDropFlags_None                         = 0,
         // BeginDragDropSource() flags
@@ -798,22 +798,22 @@ namespace je::gui
     }
     
     extern("libjoyecs", "je_gui_begin_drag_drop_source")
-        public func BeginDragDropSource()=> bool;
+        pub func BeginDragDropSource()=> bool;
     extern("libjoyecs", "je_gui_begin_drag_drop_source_attr")
-        public func BeginDragDropSourceAttr(attrib: DragAttribute)=> bool;
+        pub func BeginDragDropSourceAttr(attrib: DragAttribute)=> bool;
     extern("libjoyecs", "je_gui_set_drag_drop_payload")
-        public func SetDragDropPayload(type: string, data: string)=> bool;
+        pub func SetDragDropPayload(type: string, data: string)=> bool;
     extern("libjoyecs", "je_gui_end_drag_drop_source")
-        public func EndDragDropSource()=> void;
+        pub func EndDragDropSource()=> void;
             
     extern("libjoyecs", "je_gui_begin_drag_drop_target")
-        public func BeginDragDropTarget()=> bool;
+        pub func BeginDragDropTarget()=> bool;
     extern("libjoyecs", "je_gui_accept_drag_drop_payload")
-        public func AcceptDragDropPayload(type: string)=> option<string>;
+        pub func AcceptDragDropPayload(type: string)=> option<string>;
     extern("libjoyecs", "je_gui_end_accept_drop_source")
-        public func EndDragDropTarget()=> void;
+        pub func EndDragDropTarget()=> void;
         
-    public func AcceptDrag(types: array<string>)=> option<(string, string)>
+    pub func AcceptDrag(types: array<string>)=> option<(string, string)>
     {
         if (BeginDragDropTarget())
         {
@@ -833,36 +833,36 @@ namespace je::gui
     }
     
     extern("libjoyecs", "je_gui_set_next_item_open")
-        public func SetNextItemOpen(open: bool)=> void;
+        pub func SetNextItemOpen(open: bool)=> void;
         
     extern("libjoyecs", "je_gui_begin_tool_tip")
-        public func BeginTooltip()=> bool;
+        pub func BeginTooltip()=> bool;
         
     extern("libjoyecs", "je_gui_end_tool_tip")
-        public func EndTooltip()=> void;
+        pub func EndTooltip()=> void;
         
     extern("libjoyecs", "je_gui_begin_disabled")
-        public func BeginDisabled(able: bool) => void;
+        pub func BeginDisabled(able: bool) => void;
         
     extern("libjoyecs", "je_gui_end_disabled")
-        public func EndDisabled() => void;
+        pub func EndDisabled() => void;
         
     extern("libjoyecs", "je_gui_style_get_config_color")
-        public func GetStyleColor(item: ImGuiCol)=> (real, real, real, real);
+        pub func GetStyleColor(item: ImGuiCol)=> (real, real, real, real);
         
     extern("libjoyecs", "je_gui_style_set_config_color")
-        public func SetStyleColor(item: ImGuiCol, col: (real, real, real, real))=>void;
+        pub func SetStyleColor(item: ImGuiCol, col: (real, real, real, real))=>void;
         
     extern("libjoyecs", "je_gui_style_set_config_color_dark")
-        public func SetStyleColorDark()=>void;
+        pub func SetStyleColorDark()=>void;
         
     extern("libjoyecs", "je_gui_style_set_config_color_classic")
-        public func SetStyleColorClassic()=>void;
+        pub func SetStyleColorClassic()=>void;
         
     extern("libjoyecs", "je_gui_style_set_config_color_light")
-        public func SetStyleColorLight()=>void;
+        pub func SetStyleColorLight()=>void;
         
-    public enum DockNodeFlags
+    pub enum DockNodeFlags
     {
         ImGuiDockNodeFlags_None                         = 0,
         ImGuiDockNodeFlags_KeepAliveOnly                = 0x00000001,   //       // Don't display the dockspace node but keep it alive. Windows docked into this dockspace node won't be undocked.
@@ -876,12 +876,12 @@ namespace je::gui
     };
     
     extern("libjoyecs", "je_gui_dock_space")
-        public func DockSpace(id: int, size: ImVec2, attrib: DockNodeFlags)=> void;
+        pub func DockSpace(id: int, size: ImVec2, attrib: DockNodeFlags)=> void;
         
     extern("libjoyecs", "je_gui_dock_space_over_viewport")
-        public func DockSpaceOverViewport()=> void;
+        pub func DockSpaceOverViewport()=> void;
         
-    public enum StyleVar
+    pub enum StyleVar
     {
         // Enum name --------------------- // Member in ImGuiStyle structure (see ImGuiStyle for descriptions)
         ImGuiStyleVar_Alpha,               // float     Alpha
@@ -918,18 +918,18 @@ namespace je::gui
     };
     
     extern("libjoyecs", "je_gui_push_style_real")
-        public func PushStyleReal(style: StyleVar, val: real)=> void;
+        pub func PushStyleReal(style: StyleVar, val: real)=> void;
     extern("libjoyecs", "je_gui_push_style_vec2")
-        public func PushStyleVec2(style: StyleVar, val: ImVec2)=> void;
+        pub func PushStyleVec2(style: StyleVar, val: ImVec2)=> void;
         
     extern("libjoyecs", "je_gui_pop_style_var")
-        public func PopStyleVar(n: int)=> void;
+        pub func PopStyleVar(n: int)=> void;
         
     extern("libjoyecs", "je_gui_set_window_font_scale")
-        public func SetWindowFontScale(factor: real)=> void;
+        pub func SetWindowFontScale(factor: real)=> void;
         
     extern("libjoyecs", "je_gui_dummy")
-        public func Dummy(sz: ImVec2)=> void;
+        pub func Dummy(sz: ImVec2)=> void;
         
     // ===================================================================================
     // Cursor / canvas / time / scroll / size / slider / table / keys
@@ -937,78 +937,78 @@ namespace je::gui
     // ===================================================================================
     
     extern("libjoyecs", "je_gui_set_cursor_screen_pos")
-        public func SetCursorScreenPos(pos: ImVec2)=> void;
+        pub func SetCursorScreenPos(pos: ImVec2)=> void;
     extern("libjoyecs", "je_gui_get_cursor_screen_pos")
-        public func GetCursorScreenPos()=> ImVec2;
+        pub func GetCursorScreenPos()=> ImVec2;
     extern("libjoyecs", "je_gui_set_cursor_pos")
-        public func SetCursorPos(pos: ImVec2)=> void;
+        pub func SetCursorPos(pos: ImVec2)=> void;
         
     extern("libjoyecs", "je_gui_get_time")
-        public func GetTime()=> real;
+        pub func GetTime()=> real;
     extern("libjoyecs", "je_gui_get_frame_count")
-        public func GetFrameCount()=> int;
+        pub func GetFrameCount()=> int;
         
     extern("libjoyecs", "je_gui_get_scroll_x")
-        public func GetScrollX()=> real;
+        pub func GetScrollX()=> real;
     extern("libjoyecs", "je_gui_get_scroll_y")
-        public func GetScrollY()=> real;
+        pub func GetScrollY()=> real;
     extern("libjoyecs", "je_gui_get_scroll_max_x")
-        public func GetScrollMaxX()=> real;
+        pub func GetScrollMaxX()=> real;
     extern("libjoyecs", "je_gui_get_scroll_max_y")
-        public func GetScrollMaxY()=> real;
+        pub func GetScrollMaxY()=> real;
     extern("libjoyecs", "je_gui_set_scroll_here_x")
-        public func SetScrollHereX(ratio_x: real)=> void;
+        pub func SetScrollHereX(ratio_x: real)=> void;
     extern("libjoyecs", "je_gui_set_scroll_here_y")
-        public func SetScrollHereY(ratio_y: real)=> void;
+        pub func SetScrollHereY(ratio_y: real)=> void;
     extern("libjoyecs", "je_gui_set_scroll_from_pos_x")
-        public func SetScrollFromPosX(local_x: real, center_x_ratio: real)=> void;
+        pub func SetScrollFromPosX(local_x: real, center_x_ratio: real)=> void;
     extern("libjoyecs", "je_gui_set_scroll_from_pos_y")
-        public func SetScrollFromPosY(local_y: real, center_y_ratio: real)=> void;
+        pub func SetScrollFromPosY(local_y: real, center_y_ratio: real)=> void;
     extern("libjoyecs", "je_gui_set_scroll_x")
-        public func SetScrollX(scroll_x: real)=> void;
+        pub func SetScrollX(scroll_x: real)=> void;
     extern("libjoyecs", "je_gui_set_scroll_y")
-        public func SetScrollY(scroll_y: real)=> void;
+        pub func SetScrollY(scroll_y: real)=> void;
         
     extern("libjoyecs", "je_gui_calc_text_size")
-        public func CalcTextSize(text: string)=> ImVec2;
+        pub func CalcTextSize(text: string)=> ImVec2;
     extern("libjoyecs", "je_gui_get_text_line_height")
-        public func GetTextLineHeight()=> real;
+        pub func GetTextLineHeight()=> real;
     extern("libjoyecs", "je_gui_get_text_line_height_with_spacing")
-        public func GetTextLineHeightWithSpacing()=> real;
+        pub func GetTextLineHeightWithSpacing()=> real;
     extern("libjoyecs", "je_gui_get_frame_height")
-        public func GetFrameHeight()=> real;
+        pub func GetFrameHeight()=> real;
     extern("libjoyecs", "je_gui_get_frame_height_with_spacing")
-        public func GetFrameHeightWithSpacing()=> real;
+        pub func GetFrameHeightWithSpacing()=> real;
     extern("libjoyecs", "je_gui_get_window_size")
-        public func GetWindowSize()=> ImVec2;
+        pub func GetWindowSize()=> ImVec2;
         
     // ---- Sliders ----
     extern("libjoyecs", "je_gui_slider_float")
-        public func SliderFloat(label: string, value: real, min: real, max: real)=> option<real>;
+        pub func SliderFloat(label: string, value: real, min: real, max: real)=> option<real>;
     extern("libjoyecs", "je_gui_slider_float_format")
-        public func SliderFloatFormat(label: string, value: real, min: real, max: real, format: string)=> option<real>;
+        pub func SliderFloatFormat(label: string, value: real, min: real, max: real, format: string)=> option<real>;
     extern("libjoyecs", "je_gui_slider_float2")
-        public func SliderFloat2(label: string, x: real, y: real, min: real, max: real)=> option<(real, real)>;
+        pub func SliderFloat2(label: string, x: real, y: real, min: real, max: real)=> option<(real, real)>;
     extern("libjoyecs", "je_gui_slider_float3")
-        public func SliderFloat3(label: string, x: real, y: real, z: real, min: real, max: real)=> option<(real, real, real)>;
+        pub func SliderFloat3(label: string, x: real, y: real, z: real, min: real, max: real)=> option<(real, real, real)>;
     extern("libjoyecs", "je_gui_slider_float4")
-        public func SliderFloat4(label: string, x: real, y: real, z: real, w: real, min: real, max: real)=> option<(real, real, real, real)>;
+        pub func SliderFloat4(label: string, x: real, y: real, z: real, w: real, min: real, max: real)=> option<(real, real, real, real)>;
     extern("libjoyecs", "je_gui_slider_int")
-        public func SliderInt(label: string, value: int, min: int, max: int)=> option<int>;
+        pub func SliderInt(label: string, value: int, min: int, max: int)=> option<int>;
     extern("libjoyecs", "je_gui_slider_int2")
-        public func SliderInt2(label: string, x: int, y: int, min: int, max: int)=> option<(int, int)>;
+        pub func SliderInt2(label: string, x: int, y: int, min: int, max: int)=> option<(int, int)>;
     extern("libjoyecs", "je_gui_slider_int3")
-        public func SliderInt3(label: string, x: int, y: int, z: int, min: int, max: int)=> option<(int, int, int)>;
+        pub func SliderInt3(label: string, x: int, y: int, z: int, min: int, max: int)=> option<(int, int, int)>;
     extern("libjoyecs", "je_gui_slider_int4")
-        public func SliderInt4(label: string, x: int, y: int, z: int, w: int, min: int, max: int)=> option<(int, int, int, int)>;
+        pub func SliderInt4(label: string, x: int, y: int, z: int, w: int, min: int, max: int)=> option<(int, int, int, int)>;
     // SliderAngle: value/input is radians; min/max are degrees.
     extern("libjoyecs", "je_gui_slider_angle")
-        public func SliderAngle(label: string, angle_radians: real, min_degrees: real, max_degrees: real)=> option<real>;
+        pub func SliderAngle(label: string, angle_radians: real, min_degrees: real, max_degrees: real)=> option<real>;
     extern("libjoyecs", "je_gui_v_slider_float")
-        public func VSliderFloat(label: string, size: ImVec2, value: real, min: real, max: real)=> option<real>;
+        pub func VSliderFloat(label: string, size: ImVec2, value: real, min: real, max: real)=> option<real>;
         
     // ---- Tables ----
-    public enum TableFlags
+    pub enum TableFlags
     {
         ImGuiTableFlags_None                               = 0,
         ImGuiTableFlags_Resizable                          = 1,
@@ -1046,12 +1046,12 @@ namespace je::gui
         ImGuiTableFlags_SortMulti                          = 67108864,
         ImGuiTableFlags_SortTristate                       = 134217728,
     }
-    public enum TableRowFlags
+    pub enum TableRowFlags
     {
         ImGuiTableRowFlags_None    = 0,
         ImGuiTableRowFlags_Headers = 1,
     }
-    public enum TableColumnFlags
+    pub enum TableColumnFlags
     {
         ImGuiTableColumnFlags_None                  = 0,
         ImGuiTableColumnFlags_Disabled              = 1,
@@ -1076,51 +1076,51 @@ namespace je::gui
         ImGuiTableColumnFlags_WidthMask_            = ImGuiTableColumnFlags_WidthStretch + ImGuiTableColumnFlags_WidthFixed,
     }
     extern("libjoyecs", "je_gui_begin_table")
-        public func BeginTable(label: string, column_count: int, flags: TableFlags)=> bool;
+        pub func BeginTable(label: string, column_count: int, flags: TableFlags)=> bool;
     extern("libjoyecs", "je_gui_end_table")
-        public func EndTable()=> void;
+        pub func EndTable()=> void;
     extern("libjoyecs", "je_gui_table_next_row")
-        public func TableNextRow(flags: TableRowFlags, min_row_height: real)=> void;
+        pub func TableNextRow(flags: TableRowFlags, min_row_height: real)=> void;
     extern("libjoyecs", "je_gui_table_next_column")
-        public func TableNextColumn()=> bool;
+        pub func TableNextColumn()=> bool;
     extern("libjoyecs", "je_gui_table_set_column_index")
-        public func TableSetColumnIndex(column: int)=> bool;
+        pub func TableSetColumnIndex(column: int)=> bool;
     extern("libjoyecs", "je_gui_table_setup_column")
-        public func TableSetupColumn(label: string, flags: TableColumnFlags, init_width_or_weight: real)=> void;
+        pub func TableSetupColumn(label: string, flags: TableColumnFlags, init_width_or_weight: real)=> void;
     extern("libjoyecs", "je_gui_table_headers_row")
-        public func TableHeadersRow()=> void;
+        pub func TableHeadersRow()=> void;
     extern("libjoyecs", "je_gui_table_setup_scroll_freeze")
-        public func TableSetupScrollFreeze(columns: int, rows: int)=> void;
+        pub func TableSetupScrollFreeze(columns: int, rows: int)=> void;
         
     // ---- Keyboard edges ----
     extern("libjoyecs", "je_gui_is_key_pressed")
-        public func IsKeyPressed(key: ImGuiKey, repeat: bool)=> bool;
+        pub func IsKeyPressed(key: ImGuiKey, repeat: bool)=> bool;
     extern("libjoyecs", "je_gui_is_key_released")
-        public func IsKeyReleased(key: ImGuiKey)=> bool;
+        pub func IsKeyReleased(key: ImGuiKey)=> bool;
         
     // ---- Misc extras ----
     extern("libjoyecs", "je_gui_collapsing_header")
-        public func CollapsingHeaderFlags(label: string, flags: TreeNodeAttribute)=> bool;
-    public func CollapsingHeader(label: string)=> bool
+        pub func CollapsingHeaderFlags(label: string, flags: TreeNodeAttribute)=> bool;
+    pub func CollapsingHeader(label: string)=> bool
     {
         return CollapsingHeaderFlags(label, TreeNodeAttribute::ImGuiTreeNodeFlags_None);
     }
     extern("libjoyecs", "je_gui_radio_button")
-        public func RadioButton(label: string, active: bool)=> bool;
+        pub func RadioButton(label: string, active: bool)=> bool;
     extern("libjoyecs", "je_gui_is_item_focused")
-        public func IsItemFocused()=> bool;
+        pub func IsItemFocused()=> bool;
     extern("libjoyecs", "je_gui_is_item_visible")
-        public func IsItemVisible()=> bool;
+        pub func IsItemVisible()=> bool;
     extern("libjoyecs", "je_gui_set_item_default_focus")
-        public func SetItemDefaultFocus()=> void;
+        pub func SetItemDefaultFocus()=> void;
     extern("libjoyecs", "je_gui_set_keyboard_focus_here")
-        public func SetKeyboardFocusHere(offset: int)=> void;
+        pub func SetKeyboardFocusHere(offset: int)=> void;
     extern("libjoyecs", "je_gui_close_current_popup")
-        public func CloseCurrentPopup()=> void;
+        pub func CloseCurrentPopup()=> void;
         
     using CodeEditorContext = gchandle
     {
-        public enum PaletteIndex
+        pub enum PaletteIndex
         {
             Default,
             Keyword,
@@ -1149,14 +1149,14 @@ namespace je::gui
         using LanguageDefinition = gchandle
         {
             extern("libjoyecs", "je_gui_code_editor_language_definition_create")
-                public func create(name: string)=> LanguageDefinition;
+                pub func create(name: string)=> LanguageDefinition;
                 
             extern("libjoyecs", "je_gui_code_editor_language_definition_add_keyword")
-                public func AddKeyword(
+                pub func AddKeyword(
                     self: LanguageDefinition, keyword: string)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_add_identifier")
-                public func AddIdentifier(
+                pub func AddIdentifier(
                     self: LanguageDefinition,
                     ident: string,
                     declare: string,
@@ -1164,162 +1164,162 @@ namespace je::gui
                     col: int)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_add_token_regex")
-                public func AddTokenRegex(
+                pub func AddTokenRegex(
                     self: LanguageDefinition,
                     regex: string,
                     pidx: PaletteIndex)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_set_mlcomment")
-                public func SetMultilineComment(
+                pub func SetMultilineComment(
                     self: LanguageDefinition, begin: string, end: string)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_set_slcomment")
-                public func SetSingleLineComment(
+                pub func SetSingleLineComment(
                     self: LanguageDefinition, text: string)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_set_case_sensitive")
-                public func SetCaseSensitive(
+                pub func SetCaseSensitive(
                     self: LanguageDefinition, able: bool)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_set_auto_indentation")
-                public func SetAutoIndentation(
+                pub func SetAutoIndentation(
                     self: LanguageDefinition, able: bool)=> void;
                     
             extern("libjoyecs", "je_gui_code_editor_language_definition_set_preproc_char")
-                public func SetPreprocChar(
+                pub func SetPreprocChar(
                     self: LanguageDefinition, ch: cchar)=> void;
         }
         
         extern("libjoyecs", "je_gui_code_editor_create")
-            public func create()=> CodeEditorContext;
+            pub func create()=> CodeEditorContext;
             
         extern("libjoyecs", "je_gui_code_editor_get_text")
-            public func GetText(self: CodeEditorContext)=> string;
+            pub func GetText(self: CodeEditorContext)=> string;
         extern("libjoyecs", "je_gui_code_editor_set_text")
-            public func SetText(self: CodeEditorContext, text: string)=> void;
+            pub func SetText(self: CodeEditorContext, text: string)=> void;
             
         extern("libjoyecs", "je_gui_code_editor_set_language_definition")
-            public func SetLanguageDefinition(self: CodeEditorContext, ldef: LanguageDefinition)=> void;
+            pub func SetLanguageDefinition(self: CodeEditorContext, ldef: LanguageDefinition)=> void;
             
         extern("libjoyecs", "je_gui_code_editor_undoable")
-            public func CanUndo(self: CodeEditorContext)=> bool;
+            pub func CanUndo(self: CodeEditorContext)=> bool;
         extern("libjoyecs", "je_gui_code_editor_redoable")
-            public func CanRedo(self: CodeEditorContext)=> bool;
+            pub func CanRedo(self: CodeEditorContext)=> bool;
             
         extern("libjoyecs", "je_gui_code_editor_undo")
-            public func Undo(self: CodeEditorContext)=> void;
+            pub func Undo(self: CodeEditorContext)=> void;
         extern("libjoyecs", "je_gui_code_editor_redo")
-            public func Redo(self: CodeEditorContext)=> void;
+            pub func Redo(self: CodeEditorContext)=> void;
             
         extern("libjoyecs", "je_gui_code_editor_get_cursor_pos")
-            public func GetCursorPosition(self: CodeEditorContext)=> (int, int);
+            pub func GetCursorPosition(self: CodeEditorContext)=> (int, int);
         extern("libjoyecs", "je_gui_code_editor_set_cursor_pos")
-            public func SetCursorPosition(self: CodeEditorContext, pos: (int, int))=> void;
+            pub func SetCursorPosition(self: CodeEditorContext, pos: (int, int))=> void;
             
         extern("libjoyecs", "je_gui_code_editor_insert_text")
-            public func InsertText(self: CodeEditorContext, text: string)=> void;
+            pub func InsertText(self: CodeEditorContext, text: string)=> void;
             
         extern("libjoyecs", "je_gui_code_editor_copy")
-            public func Copy(self: CodeEditorContext)=> void;
+            pub func Copy(self: CodeEditorContext)=> void;
         extern("libjoyecs", "je_gui_code_editor_cut")
-            public func Cut(self: CodeEditorContext)=> void;
+            pub func Cut(self: CodeEditorContext)=> void;
         extern("libjoyecs", "je_gui_code_editor_paste")
-            public func Paste(self: CodeEditorContext)=> void;
+            pub func Paste(self: CodeEditorContext)=> void;
         extern("libjoyecs", "je_gui_code_editor_delete")
-            public func Delete(self: CodeEditorContext)=> void;
+            pub func Delete(self: CodeEditorContext)=> void;
     }
     extern("libjoyecs", "je_gui_code_editor_show")
-        public func CodeEditor(ctx: CodeEditorContext, label: string)=> void;
+        pub func CodeEditor(ctx: CodeEditorContext, label: string)=> void;
     extern("libjoyecs", "je_gui_code_editor_show_size")
-        public func CodeEditorSize(ctx: CodeEditorContext, label: string, sz: ImVec2, board: bool)=> void;
+        pub func CodeEditorSize(ctx: CodeEditorContext, label: string, sz: ImVec2, board: bool)=> void;
         
     namespace node_editor
     {
         using EditorContext = gchandle
         {
-            public func close(self: EditorContext)
+            pub func close(self: EditorContext)
             {
                 return self as gchandle->close;
             }
         }
         
-        public using NodeId = int;
-        public using PinId = int;
-        public using LinkId = int;
+        pub using NodeId = int;
+        pub using PinId = int;
+        pub using LinkId = int;
         
         extern("libjoyecs", "je_gui_node_editor_context_create")
-            public func CreateContext()=> EditorContext;
+            pub func CreateContext()=> EditorContext;
             
         extern("libjoyecs", "je_gui_node_editor_begin")
-            public func Begin(label: string, ctx: EditorContext)=> void;
+            pub func Begin(label: string, ctx: EditorContext)=> void;
         extern("libjoyecs", "je_gui_node_editor_end")
-            public func End()=> void;
+            pub func End()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_begin_node")
-            public func BeginNode(id: NodeId)=> void;
+            pub func BeginNode(id: NodeId)=> void;
         extern("libjoyecs", "je_gui_node_editor_end_node")
-            public func EndNode()=> void;
+            pub func EndNode()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_begin_input_pin")
-            public func BeginInputPin(id: PinId)=> void;
+            pub func BeginInputPin(id: PinId)=> void;
         extern("libjoyecs", "je_gui_node_editor_begin_output_pin")
-            public func BeginOutputPin(id: PinId)=> void;
+            pub func BeginOutputPin(id: PinId)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_end_pin")
-            public func EndPin()=> void;
+            pub func EndPin()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_pin_pivot_rect")
-            public func PinPivotRect(a: ImVec2, b: ImVec2)=> void;
+            pub func PinPivotRect(a: ImVec2, b: ImVec2)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_pin_rect")
-            public func PinRect(a: ImVec2, b: ImVec2)=> void;
+            pub func PinRect(a: ImVec2, b: ImVec2)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_link")
-            public func Link(linkid: LinkId, output_pinid: PinId, input_pinid: PinId, color: Color32RGBA, board: real)=> void;
+            pub func Link(linkid: LinkId, output_pinid: PinId, input_pinid: PinId, color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_begin_create")
-            public func BeginCreate(color: Color32RGBA, board: real)=> bool;
+            pub func BeginCreate(color: Color32RGBA, board: real)=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_end_create")
-            public func EndCreate()=> void;
+            pub func EndCreate()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_begin_delete")
-            public func BeginDelete()=> bool;
+            pub func BeginDelete()=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_end_delete")
-            public func EndDelete()=> void;
+            pub func EndDelete()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_accept_new_item")
-            public func AcceptNewItem()=> bool;
+            pub func AcceptNewItem()=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_reject_new_item")
-            public func RejectNewItem()=> void;
+            pub func RejectNewItem()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_accept_new_item_color")
-            public func AcceptNewItemColor(color: Color32RGBA, board: real)=> bool;
+            pub func AcceptNewItemColor(color: Color32RGBA, board: real)=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_reject_new_item_color")
-            public func RejectNewItemColor(color: Color32RGBA, board: real)=> void;
+            pub func RejectNewItemColor(color: Color32RGBA, board: real)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_accept_deleted_item")
-            public func AcceptDeletedItem()=> bool;
+            pub func AcceptDeletedItem()=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_reject_deleted_item")
-            public func RejectDeletedItem()=> void;
+            pub func RejectDeletedItem()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_query_new_link")
-            public func QueryNewLink()=> option<(PinId, PinId)>;
+            pub func QueryNewLink()=> option<(PinId, PinId)>;
             
         extern("libjoyecs", "je_gui_node_editor_query_new_node")
-            public func QueryNewNode()=> option<PinId>;
+            pub func QueryNewNode()=> option<PinId>;
             
         extern("libjoyecs", "je_gui_node_editor_query_deleted_node")
-            public func QueryDeletedNode()=> option<NodeId>;
+            pub func QueryDeletedNode()=> option<NodeId>;
             
         extern("libjoyecs", "je_gui_node_editor_query_deleted_link")
-            public func QueryDeletedLink()=> option<LinkId>;
+            pub func QueryDeletedLink()=> option<LinkId>;
             
-        public enum StyleColor
+        pub enum StyleColor
         {
             StyleColor_Bg,
             StyleColor_Grid,
@@ -1345,71 +1345,71 @@ namespace je::gui
         }
         
         extern("libjoyecs", "je_gui_node_editor_push_style_color")
-            public func PushStyleColor(style: StyleColor, color: Color32RGBA)=> void;
+            pub func PushStyleColor(style: StyleColor, color: Color32RGBA)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_pop_style_color")
-            public func PopStyleColor(n: int)=> void;
+            pub func PopStyleColor(n: int)=> void;
             
         extern("libjoyecs", "je_gui_node_editor_delete_node")
-            public func DeleteNode(id: NodeId)=> bool;
+            pub func DeleteNode(id: NodeId)=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_get_node_position")
-            public func GetNodePosition(id: NodeId)=> (real, real);
+            pub func GetNodePosition(id: NodeId)=> (real, real);
             
         extern("libjoyecs", "je_gui_node_editor_set_node_position")
-            public func SetNodePosition(id: NodeId, pos: (real, real))=> void;
+            pub func SetNodePosition(id: NodeId, pos: (real, real))=> void;
             
         extern("libjoyecs", "je_gui_node_editor_delete_link")
-            public func DeleteLink(id: LinkId)=> bool;
+            pub func DeleteLink(id: LinkId)=> bool;
             
         extern("libjoyecs", "je_gui_node_editor_get_hovered_node")
-            public func GetHoveredNode()=> option<NodeId>;
+            pub func GetHoveredNode()=> option<NodeId>;
             
         extern("libjoyecs", "je_gui_node_editor_get_hovered_pin")
-            public func GetHoveredPin()=> option<PinId>;
+            pub func GetHoveredPin()=> option<PinId>;
             
         extern("libjoyecs", "je_gui_node_editor_get_hovered_link")
-            public func GetHoveredLink()=> option<LinkId>;
+            pub func GetHoveredLink()=> option<LinkId>;
             
         extern("libjoyecs", "je_gui_node_editor_is_node_selected")
-            public func IsNodeSelected()=> option<LinkId>;
+            pub func IsNodeSelected()=> option<LinkId>;
             
         extern("libjoyecs", "je_gui_node_editor_canvas_to_screen")
-            public func CanvasToScreen(pos: (real, real))=> (real, real);
+            pub func CanvasToScreen(pos: (real, real))=> (real, real);
             
         extern("libjoyecs", "je_gui_node_editor_screen_to_canvas")
-            public func ScreenToCanvas(pos: (real, real))=> (real, real);
+            pub func ScreenToCanvas(pos: (real, real))=> (real, real);
             
         extern("libjoyecs", "je_gui_node_editor_suspend")
-            public func Suspend()=> void;
+            pub func Suspend()=> void;
             
         extern("libjoyecs", "je_gui_node_editor_resume")
-            public func Resume()=> void;
+            pub func Resume()=> void;
     }
     
     ////////////////////////////////////////////////////////////////////////////////////////////////////////////
     
     extern("libjoyecs", "je_gui_launch")
-        public func launch_coroutine(coloop: ()=> void)=> void;
+        pub func launch_coroutine(coloop: ()=> void)=> void;
         
     namespace unsafe
     {
         extern("libjoyecs", "je_gui_stop_all_work")
-            public func shutdown()=> void;
+            pub func shutdown()=> void;
     }
     
     namespace input
     {
         extern("libjoyecs", "je_gui_get_input_state")
-            public func keystate(kcode: ImGuiKey)=> (bool, bool);
+            pub func keystate(kcode: ImGuiKey)=> (bool, bool);
     }
     
     extern("libjoyecs", "je_gui_register_exit_callback")
-        public func register_exit_callback(callback: ()=> bool)=> void;
+        pub func register_exit_callback(callback: ()=> bool)=> void;
         
     extern("libjoyecs", "je_gui_unregister_exit_callback")
-        public func unregister_exit_callback()=> void;
+        pub func unregister_exit_callback()=> void;
         
     extern("libjoyecs", "je_gui_set_font")
-        public func set_font(font: option<string>, latin_font: option<string>, size: int)=> void;
+        pub func set_font(font: option<string>, latin_font: option<string>, size: int)=> void;
 }

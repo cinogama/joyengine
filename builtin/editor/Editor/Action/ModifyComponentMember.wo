@@ -16,7 +16,7 @@ using je;
 
 namespace JEEditor::Editor::Action
 {
-    protected using ModifyComponentMember = struct{
+    internal using ModifyComponentMember = struct{
         m_eid: entity::internal::euid_t,
         // 只保存组件类型名，redo/undo 执行时再通过 typeinfo::load 加载，
         // 避免 typeinfo 句柄在类型热重载等情况下失效。
@@ -27,7 +27,7 @@ namespace JEEditor::Editor::Action
         m_new_value: string,
     }
     {
-        public func create(
+        pub func create(
             eid: entity::internal::euid_t,
             component_type_name: string,
             member_name: string,
@@ -78,17 +78,17 @@ namespace JEEditor::Editor::Action
             };
             
         }
-        public func redo(self: ModifyComponentMember, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyComponentMember, w: WorldEditorViewport)=> bool
         {
             return restoreMemberValue(
                 w, self.m_eid, self.m_component_type_name, self.m_member_name, self.m_new_value);
         }
-        public func undo(self: ModifyComponentMember, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyComponentMember, w: WorldEditorViewport)=> bool
         {
             return restoreMemberValue(
                 w, self.m_eid, self.m_component_type_name, self.m_member_name, self.m_old_value);
         }
-        public func describe(self: ModifyComponentMember)=> string
+        pub func describe(self: ModifyComponentMember)=> string
         {
             return F"修改组件成员 {self.m_component_type_name}.{self.m_member_name}";
         }

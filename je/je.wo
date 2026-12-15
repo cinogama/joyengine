@@ -4,7 +4,7 @@ import je::typeinfo;
 
 namespace je
 {
-    public enum platform
+    pub enum platform
     {
         WINDOWS = 1,
         LINUX = 2,
@@ -12,92 +12,92 @@ namespace je
         WEBGL = 4,
     }
     extern("libjoyecs", "wojeapi_get_current_platform")
-        public func get_current_platform()=> platform;
+        pub func get_current_platform()=> platform;
         
     namespace towoo
     {
         extern("libjoyecs", "wojeapi_towoo_update_api")
-            public func update_api()=> void;
+            pub func update_api()=> void;
             
         extern("libjoyecs", "wojeapi_towoo_register_system")
-            public func update_system(name: string, path: string)=> option<typeinfo>;
+            pub func update_system(name: string, path: string)=> option<typeinfo>;
             
         extern("libjoyecs", "wojeapi_towoo_unregister_system")
-            public func unregister_system(t: typeinfo)=> void;
+            pub func unregister_system(t: typeinfo)=> void;
             
         extern("libjoyecs", "wojeapi_towoo_update_component")
-            public func update_component(name: string, path: string)=> option<typeinfo>;
+            pub func update_component(name: string, path: string)=> option<typeinfo>;
             
         extern("libjoyecs", "wojeapi_towoo_unregister_component")
-            public func unregister_component(t: typeinfo)=> void;
+            pub func unregister_component(t: typeinfo)=> void;
             
         namespace unsafe
         {
             namespace dynamic_parser
             {
                 extern("libjoyecs", "wojeapi_dynamic_parser_update_types")
-                    public func update_types(path: string)=> result<void, string>;
+                    pub func update_types(path: string)=> result<void, string>;
 
                 extern("libjoyecs", "wojeapi_dynamic_parser_update_editor")
-                    public func update_editor(path: string)=> result<void, string>;
+                    pub func update_editor(path: string)=> result<void, string>;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_refresh")
-                    public func refresh()=> void;
+                    pub func refresh()=> void;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_clear")
-                    public func clear()=> void;
+                    pub func clear()=> void;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_save")
-                    public func save(type: typeinfo, val: handle)=> option<string>;
+                    pub func save(type: typeinfo, val: handle)=> option<string>;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_restore")
-                    public func restore(type: je::typeinfo, val: handle, dat: string)=> bool;
+                    pub func restore(type: je::typeinfo, val: handle, dat: string)=> bool;
                     
                 extern("libjoyecs", "wojeapi_dynamic_parser_edit")
-                    public func edit(type: je::typeinfo, val: handle, tag: string)=> option<bool>;
+                    pub func edit(type: je::typeinfo, val: handle, tag: string)=> option<bool>;
             }
         }
     }
     
     extern("libjoyecs", "wojeapi_time")
-        public func time()=> real;
+        pub func time()=> real;
         
     extern("libjoyecs", "wojeapi_deltatime")
-        public func deltatime()=> real;
+        pub func deltatime()=> real;
         
     extern("libjoyecs", "wojeapi_smooth_deltatime")
-        public func smooth_deltatime()=> real;
+        pub func smooth_deltatime()=> real;
         
     extern("libjoyecs", "wojeapi_generate_uid")
-        public func uid()=> string;
+        pub func uid()=> string;
         
     extern("libjoyecs", "wojeapi_load_module")
-        public func load_module(name: string, path: string)=> option<handle>;
+        pub func load_module(name: string, path: string)=> option<handle>;
         
     extern("libjoyecs", "wojeapi_unload_module")
-        public func unload_module(module: handle)=> void;
+        pub func unload_module(module: handle)=> void;
         
     namespace file
     {
         extern("libjoyecs", "wojeapi_read_file_all")
-            public func readall(path: string)=> option<string>;
+            pub func readall(path: string)=> option<string>;
         namespace cache
         {
             extern("libjoyecs", "wojeapi_file_cache_write_all")
-                public func saveall(path: string, content: string)=> bool;
+                pub func saveall(path: string, content: string)=> bool;
             extern("libjoyecs", "wojeapi_file_cache_read_all")
-                public func readall(path: string)=> option<string>;
+                pub func readall(path: string)=> option<string>;
         }
     }
     
     extern("libjoyecs", "wojeapi_log")
-        public func log(...)=> void;
+        pub func log(...)=> void;
     extern("libjoyecs", "wojeapi_loginfo")
-        public func loginfo(...)=> void;
+        pub func loginfo(...)=> void;
     extern("libjoyecs", "wojeapi_logerr")
-        public func logerr(...)=> void;
+        pub func logerr(...)=> void;
     extern("libjoyecs", "wojeapi_logwarn")
-        public func logwarn(...)=> void;
+        pub func logwarn(...)=> void;
     extern("libjoyecs", "wojeapi_logfatal")
-        public func logfatal(...)=> void;
+        pub func logfatal(...)=> void;
 }

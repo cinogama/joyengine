@@ -29,9 +29,9 @@ namespace je::physics2d::config
         m_enable_continuous: bool,
     }
     {
-        public let layers = []mut: vec<LayerInfo>;
+        pub let layers = []mut: vec<LayerInfo>;
         
-        public func create(
+        pub func create(
             layerid: int,
             gravity: (real, real),
             solver_substeps: int,
@@ -57,7 +57,7 @@ namespace je::physics2d::config
         m_self_gid: int,
     }
     {
-        public enum Requirement
+        pub enum Requirement
         {
             CONTAINS,        // Must have spcify component
             MAYNOT,         // May have or not have
@@ -65,9 +65,9 @@ namespace je::physics2d::config
             EXCEPT,         // Must not contain spcify component
         }
         
-        public let groups = []mut: vec<CollideGroupInfo>;
+        pub let groups = []mut: vec<CollideGroupInfo>;
         
-        public func create()
+        pub func create()
         {
             let self = CollideGroupInfo{
                 m_filter_components = []mut,
@@ -78,11 +78,11 @@ namespace je::physics2d::config
             groups->add(self);
             return self;
         }
-        public func add_filter_components(self: CollideGroupInfo, t: je::typeinfo, r: Requirement)
+        pub func add_filter_components(self: CollideGroupInfo, t: je::typeinfo, r: Requirement)
         {
             self.m_filter_components->add((t, r));
         }
-        public func collide_each_other(a: CollideGroupInfo, b: CollideGroupInfo)
+        pub func collide_each_other(a: CollideGroupInfo, b: CollideGroupInfo)
         {
             a.m_collide_mask = a.m_collide_mask->bor(1->bshl(b.m_self_gid));
             b.m_collide_mask = b.m_collide_mask->bor(1->bshl(a.m_self_gid));
@@ -93,14 +93,14 @@ namespace je::physics2d::config
     //   field 0 = layers, field 1 = collide_groups.
     // Constructed via build() so the macro never touches the private
     // fields directly.
-    public using SceneConfig = struct{
+    pub using SceneConfig = struct{
         layers: vec<LayerInfo>,
         collide_groups: vec<CollideGroupInfo>,
     }
     {
         // Pack the declared layers + collide-groups into the value the
         // engine reads. Called from the PHYSICS2D_COLLISIONS! macro.
-        public func build()=> SceneConfig
+        pub func build()=> SceneConfig
         {
             return SceneConfig {
                 layers = LayerInfo::layers,

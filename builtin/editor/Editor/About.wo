@@ -28,8 +28,8 @@ namespace JEEditor::Editor
     // 授权文件条目：相对路径在打开窗口时算好（fsys::relative 会访问
     // 文件系统），列表逐帧重绘时不再重复计算。
     using LicenseEntry = struct{
-        public m_path: path_t,
-        public m_rel: string,
+        pub m_path: path_t,
+        pub m_rel: string,
     };
     
     // 「关于」窗口：展示引擎信息，以及宿主路径（exe 所在目录）下 licenses
@@ -130,7 +130,7 @@ namespace JEEditor::Editor
             return "..." + path->sub(path->len - max_chars + 3);
         }
 
-        public func create()=> About
+        pub func create()=> About
             where require!(About: Windows::IWindows);
         {
             return About{
@@ -141,27 +141,27 @@ namespace JEEditor::Editor
             };
         }
 
-        public func showAbout()
+        pub func showAbout()
         {
             do Windows::show(create());
         }
 
-        public func getTitle(_: About)=> string
+        pub func getTitle(_: About)=> string
         {
             return "关于";
         }
-        public func getAttrib(_: About)=> WindowsAttribute
+        pub func getAttrib(_: About)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
                 ;
         }
-        public func isModal(_: About)=> bool
+        pub func isModal(_: About)=> bool
         {
             return true;
         }
-        public func getShortcut(self: About)=> option<Shortcut>
+        pub func getShortcut(self: About)=> option<Shortcut>
         {
             return option::value <|
                 Shortcut::begin()
@@ -181,7 +181,7 @@ namespace JEEditor::Editor
                 self.m_license_files[index].m_path->to_string);
         }
 
-        public func run(self: About)=> bool
+        pub func run(self: About)=> bool
         {
             self->drawHeader();
             Separator();

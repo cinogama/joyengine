@@ -129,7 +129,7 @@ namespace JEEditor::Editor
             });
         }
         
-        public func register()
+        pub func register()
         {
             internal::register_panic_hook(
                 \file, line, funcname, errcode, reason, trace =

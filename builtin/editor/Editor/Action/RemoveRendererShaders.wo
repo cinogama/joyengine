@@ -27,12 +27,12 @@ namespace JEEditor::Editor::Action
     // Action 引用期间不失效），undo 时用 towoo::add_component 重加——
     // 它返回当帧即可写入的暂存实例——再经强类型方法整体恢复，无需等待
     // 命令缓冲刷新。
-    protected using RemoveRendererShaders = struct{
+    internal using RemoveRendererShaders = struct{
         m_eid: entity::internal::euid_t,
         m_saved_shaders: array<shader>,
     }
     {
-        public func try_create(e: entity)=> option<RemoveRendererShaders>
+        pub func try_create(e: entity)=> option<RemoveRendererShaders>
             where require!(RemoveRendererShaders: IAction);
         {
             return try!{
@@ -50,7 +50,7 @@ namespace JEEditor::Editor::Action
 
         // 创建并提交移除操作；无法创建（如实体缺少 EUID）时返回 false，
         // 由调用方退回通用移除流程
-        public func remove(wctx: WorldEditorViewport, e: entity)=> bool
+        pub func remove(wctx: WorldEditorViewport, e: entity)=> bool
         {
             match (RemoveRendererShaders::try_create(e))
             {
@@ -61,7 +61,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已不存在时视为成功（幂等）
-        public func redo(self: RemoveRendererShaders, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRendererShaders, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -81,7 +81,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 重加组件并恢复着色器列表；已存在时仅恢复数据（幂等）
-        public func undo(self: RemoveRendererShaders, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRendererShaders, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -111,7 +111,7 @@ namespace JEEditor::Editor::Action
             return true;
         }
 
-        public func describe(_: RemoveRendererShaders)=> string
+        pub func describe(_: RemoveRendererShaders)=> string
         {
             return "移除组件 Renderer::Shaders";
         }

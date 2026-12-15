@@ -197,7 +197,7 @@ namespace JEEditor::Editor::TilemapEditor
 
     // 画布交互入口：cell = 悬停格（none = 在画布内但已移出地图范围）；
     // erase = 右键（清除）；down/drag/up 为同一按键的帧事件
-    public func handle_canvas_input(
+    pub func handle_canvas_input(
         state: EditorState, ctx: TilemapContext,
         cell: option<(int, int)>, erase: bool,
         down: bool, drag: bool, up: bool)=> void

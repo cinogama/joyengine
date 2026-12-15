@@ -53,7 +53,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // scale 取实体 local_scale 的 xy 分量，形状几何按它乘入各顶点。
     //（光照本身从实体 Translation 位置渲染，形状框架即光源原点，
     // 不受 Light2D::ShadowOffset 影响）
-    protected func lightFrame(e: entity)=> option<(vec3, quat, vec2)>
+    internal func lightFrame(e: entity)=> option<(vec3, quat, vec2)>
     {
         return or(option::none: option<(vec3, quat, vec2)>) <| try!{
             try! trans = e->towoo::get_component:<Transform::Translation>();
@@ -66,7 +66,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 形状局部坐标 -> 世界坐标（local_scale 乘入各分量）
-    protected func lightShapeToWorld(
+    internal func lightShapeToWorld(
         center: vec3, rotation: quat, scale: vec2, local: vec2)=> vec3
     {
         return center + rotation * (
@@ -75,7 +75,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 世界坐标（形状平面内）-> 组件局部坐标（除回 local_scale），
     // 供拖拽写回组件值使用；scale 过小时按符号保留极小值避免除零
-    protected func lightWorldToLocal(
+    internal func lightWorldToLocal(
         center: vec3, rotation: quat, scale: vec2, world: vec3)=> vec2
     {
         let local = rotation->inverse * (world - center);
@@ -89,7 +89,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 两点是否重合（判定遮挡环“首尾重复同一点”的显式闭合约定）
-    protected func lightSamePoint(a: vec2, b: vec2)=> bool
+    internal func lightSamePoint(a: vec2, b: vec2)=> bool
     {
         return mathf::abs(a[0] - b[0]) + mathf::abs(a[1] - b[1]) < 0.00001;
     }
@@ -98,7 +98,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 位于偏移后的阴影计算点（global_pos + global_rot * offset，随实体
     // 旋转、不受 local_scale 影响；光照本身仍从 Translation 渲染），
     // 拖拽写回 ShadowOffset.offset（实体局部空间）；无该组件时为 none
-    protected func getShadowOffsetHandle(e: entity)=> option<vec3>
+    internal func getShadowOffsetHandle(e: entity)=> option<vec3>
     {
         return or(option::none: option<vec3>) <| try!{
             try! off = e->towoo::get_component:<Light2D::ShadowOffset>();
@@ -111,7 +111,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 选中实体光源形状的（种类, 手柄世界坐标列表）；无形状组件时为
     // none。手柄含义按种类：Range=各环全部顶点（索引与 m_positions
     // 的 layer-major 扁平序一致）；BlockShadow=多边形各顶点
-    protected func getLightShapeHandles(
+    internal func getLightShapeHandles(
         e: entity)=> option<(LightShapeKind, array<vec3>)>
     {
         return or(option::none: option<(LightShapeKind, array<vec3>)>) <| try!{
@@ -152,7 +152,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 供线框按强度调制亮度；BlockShadow=单环多边形，仅依次连接相邻
     // 顶点、不加隐式闭合边（与渲染 TRIANGLESTRIP 语义一致，闭合由
     // 数据以首尾重复同一点显式表达），强度固定 1。
-    protected func getLightShapeOutlines(
+    internal func getLightShapeOutlines(
         e: entity)=> option<(LightShapeKind, array<array<vec3>>, array<real>)>
     {
         return or(option::none: option<(LightShapeKind, array<array<vec3>>, array<real>)>) <| try!{
@@ -215,7 +215,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 运行，避免与碰撞体/粒子/变换手柄叠加。松开左键结束拖拽并提交
     // 撤销记录；拖拽中按鼠标射线应用编辑；否则做屏幕空间悬停检测，
     // 悬停手柄上按下左键开始拖拽。
-    protected func updateLightGizmo(
+    internal func updateLightGizmo(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         hovered: bool,
@@ -351,7 +351,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 开始一次手柄拖拽：捕获形状平面与撤销用旧值，条件不满足时放弃
-    protected func beginLightDrag(
+    internal func beginLightDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         selected_euid: entity::internal::euid_t,
@@ -398,7 +398,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 拖拽进行中：鼠标射线与拖拽平面求交，命中点换算回组件局部坐标
     // 后仅替换被拖顶点写回组件值（框架取当前帧的，实体移动中拖拽
     // 仍跟随）
-    protected func applyLightDrag(
+    internal func applyLightDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         ray_origin: vec3,
@@ -481,7 +481,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 结束拖拽：值有变化时发布一条可撤销的 Action
-    protected func finishLightDrag(self: WorldEditorViewport)=> void
+    internal func finishLightDrag(self: WorldEditorViewport)=> void
     {
         if (self.m_light_drag_undo_old_value == "")
             return;
@@ -505,7 +505,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 当前悬停/拖拽的光源手柄说明（供视口悬停标签使用）
-    protected func lightGizmoHandleLabel(self: WorldEditorViewport)=> string
+    internal func lightGizmoHandleLabel(self: WorldEditorViewport)=> string
     {
         let handle = self.m_light_dragging
             ? self.m_light_drag_handle

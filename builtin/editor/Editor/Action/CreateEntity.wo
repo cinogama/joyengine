@@ -100,13 +100,13 @@ namespace JEEditor::Editor::Action
         }
         
         // 实体名快照；快照未记录名字时返回空串
-        public func entity_name(self: FullEntityContent)=> string
+        pub func entity_name(self: FullEntityContent)=> string
         {
             return (self.m_entity_content->get("name")=>> \v = v->as_string;)->or("");
         }
     }
     
-    protected using CreateEntity = struct{
+    internal using CreateEntity = struct{
         m_content: FullEntityContent,
         // 生成点（世界坐标）：落实（redo）时写入新实体
         // Transform::LocalPosition 的 pos；none = 不干预位置
@@ -114,7 +114,7 @@ namespace JEEditor::Editor::Action
         m_spawn_pos: option<vec3>,
     }
     {
-        public func try_create(new_created: entity)=> option<CreateEntity>
+        pub func try_create(new_created: entity)=> option<CreateEntity>
             where require!(CreateEntity: IAction);
         {
             return try!{
@@ -129,7 +129,7 @@ namespace JEEditor::Editor::Action
         }
         // 按组件类型直接构造可撤销的“创建实体”动作：实体与 EUID 均由
         // 动作首次落实（redo）时创建/分配，调用方无需也不应预先创建实体
-        public func try_create_with_types(ctypes: array<typeinfo>)=> CreateEntity
+        pub func try_create_with_types(ctypes: array<typeinfo>)=> CreateEntity
             where require!(CreateEntity: IAction);
         {
             return CreateEntity{
@@ -141,7 +141,7 @@ namespace JEEditor::Editor::Action
         // Transform::LocalPosition 放到 spawn_pos（编辑器“新建实体放到
         // 摄像机前方”用，见 WorldEditorViewport 的
         // getSpawnPosInFrontOfCamera）
-        public func try_create_with_types_at(
+        pub func try_create_with_types_at(
             ctypes: array<typeinfo>,
             spawn_pos: option<vec3>)=> CreateEntity
             where require!(CreateEntity: IAction);
@@ -154,7 +154,7 @@ namespace JEEditor::Editor::Action
         // 从既有实体数据（复制到剪贴板的实体快照）构造可撤销的“创建
         // 实体”动作：EUID 由动作首次落实时新分配，粘贴出的实体与源
         // 实体拥有不同的 EUID
-        public func try_create_with_content(entity_content: Toml)=> CreateEntity
+        pub func try_create_with_content(entity_content: Toml)=> CreateEntity
             where require!(CreateEntity: IAction);
         {
             return CreateEntity{
@@ -166,7 +166,7 @@ namespace JEEditor::Editor::Action
         // 同 try_create_with_content，但落实时把新实体的
         // Transform::LocalPosition 放到 spawn_pos（视口内“粘贴到摄像机
         // 前方”用）；组件集合中没有该组件的实体无从放置，保持数据原值
-        public func try_create_with_content_at(
+        pub func try_create_with_content_at(
             entity_content: Toml,
             spawn_pos: option<vec3>)=> CreateEntity
             where require!(CreateEntity: IAction);
@@ -177,7 +177,7 @@ namespace JEEditor::Editor::Action
                 m_spawn_pos = spawn_pos,
             };
         }
-        public func redo(self: CreateEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: CreateEntity, w: WorldEditorViewport)=> bool
         {
             let optional_e = Entity::restore(w->getWorld(), self.m_content.m_entity_content);
             if (optional_e->is_none)
@@ -247,7 +247,7 @@ namespace JEEditor::Editor::Action
             
             return true;
         }
-        public func undo(self: CreateEntity, w: WorldEditorViewport)=> bool
+        pub func undo(self: CreateEntity, w: WorldEditorViewport)=> bool
         {
             match (self.m_content.m_eid)
             {
@@ -274,7 +274,7 @@ namespace JEEditor::Editor::Action
             }
         }
         
-        public func describe(self: CreateEntity)=> string
+        pub func describe(self: CreateEntity)=> string
         {
             let name = self.m_content->entity_name();
             if (name == "")

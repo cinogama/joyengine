@@ -61,7 +61,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 发射器框架：发射形状局部坐标 -> 世界坐标的变换。与粒子系统口径
     // 一致（发射偏移/object2world = pos + rot * (local 逐分量乘
     // local_scale)），scale 取实体 local_scale 全部三个分量
-    protected func particleFrame(e: entity)=> option<(vec3, quat, vec3)>
+    internal func particleFrame(e: entity)=> option<(vec3, quat, vec3)>
     {
         return or(option::none: option<(vec3, quat, vec3)>) <| try!{
             try! trans = e->towoo::get_component:<Transform::Translation>();
@@ -73,7 +73,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 发射形状局部坐标 -> 世界坐标（local_scale 逐分量乘入）
-    protected func particleShapeToWorld(
+    internal func particleShapeToWorld(
         center: vec3, rotation: quat, scale: vec3, local: vec3)=> vec3
     {
         return center + rotation * (
@@ -81,7 +81,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 除数保护：scale 分量过小时按符号保留极小值避免除零
-    protected func particleSafeScaleDiv(v: real)=> real
+    internal func particleSafeScaleDiv(v: real)=> real
     {
         if (mathf::abs(v) < 0.0001)
             return (v < 0.) ? -0.0001 | 0.0001;
@@ -90,7 +90,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 世界坐标 -> 发射形状局部坐标（除回 local_scale），供拖拽写回
     // 组件值使用
-    protected func particleWorldToLocal(
+    internal func particleWorldToLocal(
         center: vec3, rotation: quat, scale: vec3, world: vec3)=> vec3
     {
         let local = rotation->inverse * (world - center);
@@ -101,7 +101,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 向量按轴取分量（0/1/2；避免对 vec3 动态索引的辅助）
-    protected func particleAxisComp(v: vec3, axis: int)=> real
+    internal func particleAxisComp(v: vec3, axis: int)=> real
     {
         if (axis == 1)
             return v[1];
@@ -111,7 +111,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 替换向量指定轴分量后的新向量（0/1/2；同上）
-    protected func particleWithAxisComp(
+    internal func particleWithAxisComp(
         v: vec3, axis: int, value: real)=> vec3
     {
         if (axis == 0)
@@ -123,7 +123,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 发射形状种类（Emitter 的 shape 枚举映射到 gizmo 侧的种类，
     // 未识别值按点处理）
-    protected func particleShapeKind(emitter: Particle::Emitter)=> ParticleShapeKind
+    internal func particleShapeKind(emitter: Particle::Emitter)=> ParticleShapeKind
     {
         let shape = emitter.shape->get;
         if (shape == Particle::Emitter::shape_type::sphere)
@@ -137,7 +137,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 主发射方向的世界单位向量：world_rotation * direction；零向量时
     // 退回世界 +Y（与粒子系统散布采样的回退一致）
-    protected func particleDirectionWorld(
+    internal func particleDirectionWorld(
         rotation: quat, direction: vec3)=> vec3
     {
         let d = rotation * direction;
@@ -149,7 +149,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 发射形状的外扩半径（世界单位）：球取 |shape_radius| 乘三轴缩放
     // 绝对值的最大值，圆取乘 xy 两轴缩放的最大值，盒取各半边长乘对应
     // 缩放绝对值的最大值，点为 0。供方向箭头定长使用
-    protected func particleShapeExtent(
+    internal func particleShapeExtent(
         scale: vec3, emitter: Particle::Emitter)=> real
     {
         let kind = particleShapeKind(emitter);
@@ -187,7 +187,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 方向箭头：(世界方向单位向量, 箭头长)。箭头长取发射形状外扩半径的
     // PARTICLE_DIRECTION_ARROW_RATIO 倍，形状退化（点发射）时退回
     // PARTICLE_DIRECTION_ARROW_MIN，保证箭头始终可见可拖
-    protected func getParticleArrow(
+    internal func getParticleArrow(
         frame: (vec3, quat, vec3), emitter: Particle::Emitter)=> (vec3, real)
     {
         let dir = particleDirectionWorld(frame.1, emitter.direction->get);
@@ -201,7 +201,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 散布角环：(环采样点表（世界坐标，首尾不重复）, 环把手位置)。
     // 环位于过箭头尖端、垂直主方向的平面内，半径 = 箭头长 * tan(半散布角)；
     // 散布角达 180 度时环半径发散，按 179 度封顶绘制
-    protected func getParticleSpreadRing(
+    internal func getParticleSpreadRing(
         center: vec3,
         dir: vec3,
         arrow_len: real,
@@ -225,7 +225,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 形状手柄对应的拖拽轴号（Sphere 手柄下标即轴号；Circle/Box 下标
     // 整除 2 得轴号），供 2D 模式的视线平行剔除使用
-    protected func particleHandleAxis(kind: ParticleShapeKind, handle: int)=> int
+    internal func particleHandleAxis(kind: ParticleShapeKind, handle: int)=> int
     {
         if (kind == ParticleShapeKind::SPHERE)
             return handle;
@@ -237,7 +237,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 即轴号）；Circle=形状平面内 ±X/±Y 四个半径手柄；Box=六面中心
     // 手柄（下标 0..5 依序为 +X/-X/+Y/-Y/+Z/-Z，下标整除 2 得轴号）；
     // Point=无形状手柄（仅方向/散布把手）
-    protected func getParticleShapeHandles(
+    internal func getParticleShapeHandles(
         e: entity)=> option<(ParticleShapeKind, array<vec3>)>
     {
         return or(option::none: option<(ParticleShapeKind, array<vec3>)>) <| try!{
@@ -289,7 +289,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 发射形状线框（世界坐标）：(形状种类, 各闭合环顶点表（首尾不重复，
     // 绘制时闭合）)。Sphere=XY/XZ/YZ 三个平面上的大圆；Circle=XY 平面
     // 圆；Box=六面四边形环（相邻面共享边会重复绘制，换取统一的环表达）
-    protected func getParticleShapeOutline(
+    internal func getParticleShapeOutline(
         e: entity)=> option<(ParticleShapeKind, array<array<vec3>>)>
     {
         return or(option::none: option<(ParticleShapeKind, array<array<vec3>>)>) <| try!{
@@ -381,7 +381,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 避免与碰撞体/光源/变换手柄叠加。松开左键结束拖拽并提交撤销
     // 记录；拖拽中按鼠标射线应用编辑；否则做屏幕空间悬停检测，悬停
     // 手柄上按下左键开始拖拽。
-    protected func updateParticleGizmo(
+    internal func updateParticleGizmo(
         self: WorldEditorViewport,
         debug_camera: option<entity>,
         hovered: bool,
@@ -548,7 +548,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 开始一次手柄拖拽：捕获发射器中心/拖拽轴/拖拽平面与撤销用旧值，
     // 条件不满足时放弃。ray_dir 为点击时的鼠标射线方向（单位向量），
     // 供散布环判断环平面是否与视线平行
-    protected func beginParticleDrag(
+    internal func beginParticleDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         selected_euid: entity::internal::euid_t,
@@ -626,7 +626,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 拖拽进行中：按手柄含义换算鼠标射线并写回组件值（框架取当前帧的，
     // 实体移动/旋转中拖拽仍跟随；拖拽轴/平面取冻结值）
-    protected func applyParticleDrag(
+    internal func applyParticleDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
         ray_origin: vec3,
@@ -717,7 +717,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 结束拖拽：值有变化时发布一条可撤销的 Action
-    protected func finishParticleDrag(self: WorldEditorViewport)=> void
+    internal func finishParticleDrag(self: WorldEditorViewport)=> void
     {
         if (self.m_particle_drag_undo_old_value == "")
             return;
@@ -742,7 +742,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 当前悬停/拖拽的粒子手柄说明（供视口悬停标签使用）
-    protected func particleGizmoHandleLabel(self: WorldEditorViewport)=> string
+    internal func particleGizmoHandleLabel(self: WorldEditorViewport)=> string
     {
         let handle = self.m_particle_dragging
             ? self.m_particle_drag_handle

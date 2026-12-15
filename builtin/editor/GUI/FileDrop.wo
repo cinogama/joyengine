@@ -38,7 +38,7 @@ namespace JEEditor::GUI::FileDrop
     //   option::value("") 清除
     //   option::value(p)  新的本地路径 p（不做 @/ 运行时路径转换，
     //                     是否需要由调用方经 Editor::ResourcePath 决定）
-    public func File(tag: string, current: option<path_t>)=> option<option<path_t>>
+    pub func File(tag: string, current: option<path_t>)=> option<option<path_t>>
     {
         return FileTrailing(tag, current, 0.);
     }
@@ -46,7 +46,7 @@ namespace JEEditor::GUI::FileDrop
     // 同 File，但额外在行尾（清除按钮右侧）为调用方的控件让出
     // trailing_reserve 宽度：调用方在本控件之后 SameLine 提交自己的
     // 行尾控件（例如条目列表行末“移除该条目”的 × 按钮）。
-    public func FileTrailing(tag: string, current: option<path_t>, trailing_reserve: real)=> option<option<path_t>>
+    pub func FileTrailing(tag: string, current: option<path_t>, trailing_reserve: real)=> option<option<path_t>>
     {
         let mut result = option::none: option<option<path_t>>;
 

@@ -38,22 +38,22 @@ namespace JEEditor::GUI::Forms
             };
         }
         
-        public func getTitle(self: InputBox)=> string
+        pub func getTitle(self: InputBox)=> string
         {
             return F"输入: {self.m_title}";
         }
-        public func getAttrib(_: InputBox)=> WindowsAttribute
+        pub func getAttrib(_: InputBox)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
                 ;
         }
-        public func isModal(_: InputBox)=> bool
+        pub func isModal(_: InputBox)=> bool
         {
             return true;
         }
-        public func getShortcut(self: InputBox)=> option<Shortcut>
+        pub func getShortcut(self: InputBox)=> option<Shortcut>
         {
             return option::value <|
                 Shortcut::begin()
@@ -66,7 +66,7 @@ namespace JEEditor::GUI::Forms
             self.m_close = true;
             self.m_on_input(self.m_content);
         }
-        public func run(self: InputBox)=> bool
+        pub func run(self: InputBox)=> bool
         {
             Widgets::drawMessageBoxText(self.m_text);
 
@@ -97,13 +97,13 @@ namespace JEEditor::GUI::Forms
             return !self.m_close;
         }
         
-        public func show(title: string, text: string, default: string)
+        pub func show(title: string, text: string, default: string)
         {
             let inputbox = InputBox::create(title, text, default);
             do Windows::show(inputbox);
             return inputbox;
         }
-        public func then(self: InputBox, callback: (string)=> void)
+        pub func then(self: InputBox, callback: (string)=> void)
         {
             self.m_on_input = callback;
         }

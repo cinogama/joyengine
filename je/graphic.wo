@@ -12,17 +12,17 @@ namespace je
         // 图片纹理颜色空间：sRGB（默认，颜色贴图）或 Linear（法线/遮罩等
         // 非颜色数据）。属性保存在 <图片路径>.je4texture（TOML）中，引擎
         // 把它与解码后的像素一同写入图片纹理缓存 <图片路径>.je4cache。
-        public enum texture_color_space
+        pub enum texture_color_space
         {
             SRGB = 0,
             LINEAR = 1,
         }
 
-        public using command_buffer = handle;
+        pub using command_buffer = handle;
 
-        public using vertex = gchandle
+        pub using vertex = gchandle
         {
-            public enum type
+            pub enum type
             {
                 LINESTRIP = 0,
                 TRIANGLES,
@@ -30,13 +30,13 @@ namespace je
             }
             
             extern("libjoyecs", "wojeapi_vertex_load")
-                public func load(univ: option<universe>, path: string)=> option<vertex>;
+                pub func load(univ: option<universe>, path: string)=> option<vertex>;
                 
             extern("libjoyecs", "wojeapi_vertex_create")
-                public func create(vtype: type, vertices: array<real>, indices: array<int>, formats: array<int>)=> option<vertex>;
+                pub func create(vtype: type, vertices: array<real>, indices: array<int>, formats: array<int>)=> option<vertex>;
                 
             extern("libjoyecs", "wojeapi_vertex_path")
-                public func path(self: vertex)=> option<string>;
+                pub func path(self: vertex)=> option<string>;
 
             // 录制本帧顶点内容并收缩激活索引数量（语义见
             // je_graphic_cmd_update_vertex）：vertices 为一份完整的顶点数据，
@@ -44,67 +44,67 @@ namespace je
             //（索引缓冲保持创建时的内容不变）。注意包围盒不会重算，
             // 依赖视锥剔除的调用方应以覆盖完整范围的初始数据创建缓冲。
             extern("libjoyecs", "wojeapi_vertex_update")
-                public func update(self: vertex, cmd: command_buffer, vertices: array<real>, indices: int)=> void;
+                pub func update(self: vertex, cmd: command_buffer, vertices: array<real>, indices: int)=> void;
 
             // 模型顶点数据的局部空间包围盒，返回
             // (min_x, min_y, min_z, max_x, max_y, max_z)；
             // 顶点格式不含 3 分量位置时包围盒为全 0（由调用方处理退化）
             extern("libjoyecs", "wojeapi_vertex_aabb")
-                public func aabb(self: vertex)=> (real, real, real, real, real, real);
+                pub func aabb(self: vertex)=> (real, real, real, real, real, real);
         }
         
-        public using texture2d = gchandle
+        pub using texture2d = gchandle
         {
             extern("libjoyecs", "wojeapi_texture2d_open")
-                public func load(univ: option<universe>, path: string)=> option<texture2d>;
+                pub func load(univ: option<universe>, path: string)=> option<texture2d>;
 
             extern("libjoyecs", "wojeapi_texture2d_create")
-                public func create(width: int, height: int)=> texture2d;
+                pub func create(width: int, height: int)=> texture2d;
 
             // 创建带初始像素的纹理：pixels 为 width*height*4 字节的 RGBA
             // 缓冲（自底向上行序）；创建后内容只读，运行时修改请用
             // command_buffer::upload_texture_2d
             extern("libjoyecs", "wojeapi_texture2d_create_with_pixels")
-                public func create_with_pixels(width: int, height: int, pixels: buffer)=> texture2d;
+                pub func create_with_pixels(width: int, height: int, pixels: buffer)=> texture2d;
 
             extern("libjoyecs", "wojeapi_texture2d_bind_path")
-                public func bind_path(self: texture2d, new_path: string)=> void;
+                pub func bind_path(self: texture2d, new_path: string)=> void;
 
             extern("libjoyecs", "wojeapi_texture2d_path")
-                public func path(self: texture2d)=> option<string>;
+                pub func path(self: texture2d)=> option<string>;
 
             extern("libjoyecs", "wojeapi_texture2d_size")
-                public func size(self: texture2d)=> (int, int);
+                pub func size(self: texture2d)=> (int, int);
         }
 
-        public using texture3d = gchandle
+        pub using texture3d = gchandle
         {
             extern("libjoyecs", "wojeapi_texture3d_create")
-                public func create(width: int, height: int, depth: int)=> texture3d;
+                pub func create(width: int, height: int, depth: int)=> texture3d;
         }
 
-        public using texture_array = gchandle
+        pub using texture_array = gchandle
         {
             extern("libjoyecs", "wojeapi_texturearray_create")
-                public func create(width: int, height: int, layers: int)=> texture_array;
+                pub func create(width: int, height: int, layers: int)=> texture_array;
 
             extern("libjoyecs", "wojeapi_texturearray_layers")
-                public func layers(self: texture_array)=> int;
+                pub func layers(self: texture_array)=> int;
         }
 
-        public using texture_cube = gchandle
+        pub using texture_cube = gchandle
         {
             extern("libjoyecs", "wojeapi_texturecube_create")
-                public func create(width: int, height: int)=> texture_cube;
+                pub func create(width: int, height: int)=> texture_cube;
         }
 
-        public using texture_msaa = gchandle
+        pub using texture_msaa = gchandle
         {
             extern("libjoyecs", "wojeapi_texturemsaa_create")
-                public func create(width: int, height: int, samples: int)=> texture_msaa;
+                pub func create(width: int, height: int, samples: int)=> texture_msaa;
         }
 
-        public using character = struct{
+        pub using character = struct{
             m_character: char,
             m_width: int,
             m_height: int,
@@ -114,28 +114,28 @@ namespace je
             m_baseline_offset_y: int,
         };
         
-        public using font = gchandle
+        pub using font = gchandle
         {
             extern("libjoyecs", "wojeapi_font_open")
-                public func load(path: string)=> option<font>;
+                pub func load(path: string)=> option<font>;
 
             extern("libjoyecs", "wojeapi_font_load_char")
-                public func load_char(self: font, size: int, ch: char)=> character;
+                pub func load_char(self: font, size: int, ch: char)=> character;
         }
         
-        public using shader = gchandle
+        pub using shader = gchandle
         {
             extern("libjoyecs", "wojeapi_shader_open")
-                public func load(univ: option<universe>, path: string)=> option<shader>;
+                pub func load(univ: option<universe>, path: string)=> option<shader>;
                 
             extern("libjoyecs", "wojeapi_shader_create")
-                public func create(univ: option<universe>, vpath: string, src: string)=> option<shader>;
+                pub func create(univ: option<universe>, vpath: string, src: string)=> option<shader>;
                 
             extern("libjoyecs", "wojeapi_shader_path")
-                public func path(self: shader)=> option<string>;
+                pub func path(self: shader)=> option<string>;
                 
             // 顺序必须与 jeecs.hpp 的 je_gl_shader_script_uniform_variant_t 一致。
-            public union uniform_variable
+            pub union uniform_variable
             {
                 integer(int),
                 integer2((int, int)),
@@ -151,7 +151,7 @@ namespace je
                 others,
             }
             
-            public using uniform_value_data = struct {
+            pub using uniform_value_data = struct {
                 n : int,
                 x : real,
                 y : real,
@@ -160,7 +160,7 @@ namespace je
             };
             
             extern("libjoyecs", "wojeapi_get_uniforms_from_shader")
-                public func get_uniforms(self: shader)=> map<string, uniform_variable>;
+                pub func get_uniforms(self: shader)=> map<string, uniform_variable>;
                 
             extern("libjoyecs", "wojeapi_set_uniforms_int")
                 func _set_uniform_int(shad: shader, name: string, val: int)=> void;
@@ -182,7 +182,7 @@ namespace je
             extern("libjoyecs", "wojeapi_set_uniforms_color")
                 func _set_uniform_color(shad: shader, name: string, x: real, y: real, z: real, w: real)=> void;
                 
-            public func set_uniform<T>(self: shader, name: string, val: T)
+            pub func set_uniform<T>(self: shader, name: string, val: T)
                 where val is int
                 || val is (int, int)
                 || val is (int, int, int)
@@ -213,16 +213,16 @@ namespace je
             }
             // Color uniforms carry linear RGBA. This variant is explicit so
             // callers can express colour intent; the underlying slot is float4.
-            public func set_uniform_color(
+            pub func set_uniform_color(
                 self: shader, name: string, val: (real, real, real, real))=> void
             {
                 _set_uniform_color(self, name, val...);
             }
         }
         
-        public using framebuffer = gchandle
+        pub using framebuffer = gchandle
         {
-            public enum color_format
+            pub enum color_format
             {
                 MONO = 1,
                 RGBA = 4,
@@ -230,61 +230,61 @@ namespace je
             }
 
             extern("libjoyecs", "wojeapi_framebuffer_create")
-                public func create(
+                pub func create(
                     width: int,
                     height: int,
                     color_attachment_formats: array<int>,
                     contain_depth_attachment: bool)=> option<framebuffer>;
 
             extern("libjoyecs", "wojeapi_framebuffer_get_attachment")
-                public func attachment(self: framebuffer, index: int)=> option<texture2d>;
+                pub func attachment(self: framebuffer, index: int)=> option<texture2d>;
 
             extern("libjoyecs", "wojeapi_framebuffer_get_size")
-                public func size(self: framebuffer)=> (int, int);
+                pub func size(self: framebuffer)=> (int, int);
         }
         
-        public using uniformbuffer = gchandle
+        pub using uniformbuffer = gchandle
         {
             extern("libjoyecs", "wojeapi_uniformbuffer_create")
-                public func create(binding_place: int, buffer_size: int)=> option<uniformbuffer>;
+                pub func create(binding_place: int, buffer_size: int)=> option<uniformbuffer>;
             // 录制本帧的完整一致变量内容（见 je_graphic_cmd_update_uniform_buffer）
             extern("libjoyecs", "wojeapi_uniformbuffer_update")
-                public func update(self: uniformbuffer, cmd: command_buffer, data: buffer)=> void;
+                pub func update(self: uniformbuffer, cmd: command_buffer, data: buffer)=> void;
         }
 
         namespace command_buffer
         {
             extern("libjoyecs", "wojeapi_command_buffer_bind_uniform_buffer")
-                public func bind_uniform_buffer(self: command_buffer, ub: uniformbuffer)=> void;
+                pub func bind_uniform_buffer(self: command_buffer, ub: uniformbuffer)=> void;
             
             extern("libjoyecs", "wojeapi_command_buffer_clear_color_buffer")
-                public func clear_color_buffer(self: command_buffer, attachment_index: int, color: (real, real, real, real))=> void;
+                pub func clear_color_buffer(self: command_buffer, attachment_index: int, color: (real, real, real, real))=> void;
             
             extern("libjoyecs", "wojeapi_command_buffer_clear_depth_buffer")
-                public func clear_depth_buffer(self: command_buffer, depth: real)=> void;
+                pub func clear_depth_buffer(self: command_buffer, depth: real)=> void;
             
             extern("libjoyecs", "wojeapi_command_buffer_bind_texture")
-                public func bind_texture(self: command_buffer, binding_pass: int, tex: texture2d)=> void;
+                pub func bind_texture(self: command_buffer, binding_pass: int, tex: texture2d)=> void;
 
             // 持久区段上传（见 je_graphic_cmd_upload_texture_2d）：
             // pixels 为 width*height*4 字节的 RGBA 缓冲（自底向上行序）
             extern("libjoyecs", "wojeapi_command_buffer_upload_texture_2d")
-                public func upload_texture_2d(self: command_buffer, tex: texture2d, x: int, y: int, w: int, h: int, pixels: buffer)=> void;
+                pub func upload_texture_2d(self: command_buffer, tex: texture2d, x: int, y: int, w: int, h: int, pixels: buffer)=> void;
             
             extern("libjoyecs", "wojeapi_command_buffer_bind_shader")
-                public func bind_shader(self: command_buffer, shad: shader, vert: vertex)=> bound_shader;
+                pub func bind_shader(self: command_buffer, shad: shader, vert: vertex)=> bound_shader;
 
             extern("libjoyecs", "wojeapi_command_buffer_commit")
-                public func commit(self: command_buffer)=> void;
+                pub func commit(self: command_buffer)=> void;
         }
 
         // bind_shader 绑定 shader+vertex 并返回句柄；先在句柄上设置
         // 本次绘制的 uniform，最后显式调用 draw 录制绘制命令。
-        public using bound_shader = handle;
+        pub using bound_shader = handle;
         namespace bound_shader
         {
             extern("libjoyecs", "wojeapi_bound_shader_draw")
-                public func draw(self: bound_shader)=> void;
+                pub func draw(self: bound_shader)=> void;
 
             extern("libjoyecs", "wojeapi_bound_shader_set_uniform_int")
                 func _set_uniform_int(bound: bound_shader, name: string, val: int)=> void;
@@ -319,7 +319,7 @@ namespace je
                     m8: real, m9: real, m10: real, m11: real,
                     m12: real, m13: real, m14: real, m15: real)=> void;
 
-            public func set_uniform<T>(self: bound_shader, name: string, val: T)
+            pub func set_uniform<T>(self: bound_shader, name: string, val: T)
                 where val is int
                 || val is (int, int)
                 || val is (int, int, int)
@@ -349,14 +349,14 @@ namespace je
                     std::panic("Here should not been exec.");
             }
 
-            public func set_uniform_color(
+            pub func set_uniform_color(
                 self: bound_shader, name: string,
                 val: (real, real, real, real))=> void
             {
                 _set_uniform_color(self, name, val...);
             }
 
-            public func set_uniform_mat4x4(
+            pub func set_uniform_mat4x4(
                 self: bound_shader,
                 name: string,
                 val: (real, real, real, real, real, real, real, real, real, real, real, real, real, real, real, real))
@@ -364,7 +364,7 @@ namespace je
                 _set_uniform_float4x4(self, name, val...);
             }
 
-            public func set_uniform_mat3x3(
+            pub func set_uniform_mat3x3(
                 self: bound_shader,
                 name: string,
                 val: (real, real, real, real, real, real, real, real, real))
@@ -372,7 +372,7 @@ namespace je
                 _set_uniform_float3x3(self, name, val...);
             }
 
-            public func set_uniform_mat2x2(
+            pub func set_uniform_mat2x2(
                 self: bound_shader,
                 name: string,
                 val: (real, real, real, real))
@@ -381,35 +381,35 @@ namespace je
             }
         }
         
-        public using glcontext = handle;
+        pub using glcontext = handle;
         
-        public using graphic_uhost = handle;
+        pub using graphic_uhost = handle;
         namespace graphic_uhost
         {
             extern("libjoyecs", "wojeapi_uhost_get_or_create_for_universe")
-                public func get_or_create(u: universe)=> graphic_uhost;
+                pub func get_or_create(u: universe)=> graphic_uhost;
             
             extern("libjoyecs", "wojeapi_uhost_get_context")
-                public func get_context(self: graphic_uhost)=> glcontext;
+                pub func get_context(self: graphic_uhost)=> glcontext;
             
             extern("libjoyecs", "wojeapi_uhost_set_skip_behavior")
-                public func set_skip_behavior(self: graphic_uhost, skip_all_draw: bool)=> void;
+                pub func set_skip_behavior(self: graphic_uhost, skip_all_draw: bool)=> void;
             
             extern("libjoyecs", "wojeapi_uhost_alloc_branch")
-                public func alloc_branch(self: graphic_uhost)=> render_branch;
+                pub func alloc_branch(self: graphic_uhost)=> render_branch;
             
             extern("libjoyecs", "wojeapi_uhost_free_branch")
-                public func free_branch(self: graphic_uhost, br: render_branch)=> void;
+                pub func free_branch(self: graphic_uhost, br: render_branch)=> void;
         }
         
-        public using render_branch = handle;
+        pub using render_branch = handle;
         namespace render_branch
         {
             extern("libjoyecs", "wojeapi_branch_new_frame")
-                public func new_frame(self: render_branch, priority: int)=> void;
+                pub func new_frame(self: render_branch, priority: int)=> void;
             
             extern("libjoyecs", "wojeapi_branch_new_command_buffer")
-                public func new_command_buffer(self: render_branch, fb: option<framebuffer>, x: int, y: int, w: int, h: int)=> command_buffer;
+                pub func new_command_buffer(self: render_branch, fb: option<framebuffer>, x: int, y: int, w: int, h: int)=> command_buffer;
         }
     }
 }

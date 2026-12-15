@@ -119,8 +119,8 @@ namespace JEEditor::Editor
             }
         }
         
-        public let SINGLETON_LABEL = "project";
-        public let PROJECT_FILE_NAME = "project.je4project";
+        pub let SINGLETON_LABEL = "project";
+        pub let PROJECT_FILE_NAME = "project.je4project";
         
         func startUpEditorGUI()
         {
@@ -384,7 +384,7 @@ namespace JEEditor::Editor
             }
         }
         
-        public func createAndLoad(toml: option<Toml>)=> Project
+        pub func createAndLoad(toml: option<Toml>)=> Project
             where require!(Project: ISingleton);
         {
             startUpEditorGUI();
@@ -465,7 +465,7 @@ namespace JEEditor::Editor
                 
             return modules;
         }
-        public func save(self: Project)=> option<Toml>
+        pub func save(self: Project)=> option<Toml>
         {
             /* TODO: 在此处将 Project 数据保存为 Toml，然后写入 PROJECT_FILE_NAME */
             let project_file_path = workpath() / PROJECT_FILE_NAME;
@@ -530,7 +530,7 @@ namespace JEEditor::Editor
             }
             return result;
         }
-        public func reloadModuleWhileWorldsFreezed(
+        pub func reloadModuleWhileWorldsFreezed(
             self: Project, name: string, path: path_t, update_dylib_callback: ()=> result<void, string>)
         {
             defer unsafe::dynamic_parser::refresh();
@@ -551,14 +551,14 @@ namespace JEEditor::Editor
                 }
             }
         }
-        public func toWooCheckAll(self: Project)
+        pub func toWooCheckAll(self: Project)
         {
             return self.m_towoo_collection->checkAll();
         }
         /* --------------------------------------------- */
         /* 导出流程用：项目声明的全部原生模块（含本次编译失败的条目和本
         次会话新建的模块，导出时必须全部构建成功才能继续）。 */
-        public func getDeclaredModules(self: Project)=> array<(string, path_t)>
+        pub func getDeclaredModules(self: Project)=> array<(string, path_t)>
         {
             let mut result = []mut: vec<(string, path_t)>;
             for (let (name, path) : self->collectModules())
@@ -567,15 +567,15 @@ namespace JEEditor::Editor
             return result->unsafe::asarray;
         }
         /* 导出流程用：已注册的 ToWoo 组件/系统，供启动脚本生成装载代码。 */
-        public func getAllToWooComponentNameAndPath(self: Project)
+        pub func getAllToWooComponentNameAndPath(self: Project)
         {
             return self.m_towoo_collection->getAllComponentNameAndPath;
         }
-        public func getAllToWooSystemNameAndPath(self: Project)
+        pub func getAllToWooSystemNameAndPath(self: Project)
         {
             return self.m_towoo_collection->getAllSystemNameAndPath;
         }
-        public func dumpTombs()
+        pub func dumpTombs()
         {
             apply:<Project>(
                 func(proj){
@@ -607,14 +607,14 @@ namespace JEEditor::Editor
                     proj.m_shutdown_tombs = option::value(Tombs{ m_worlds = worlds });
                 });
         }
-        public func worldOpen(world_path: path_t)
+        pub func worldOpen(world_path: path_t)
         {
             apply:<Project>(
                 func(proj){
                     assert(proj.m_opened_worlds->insert(world_path, do nil));
                 });
         }
-        public func worldClose(world_path: path_t)
+        pub func worldClose(world_path: path_t)
         {
             apply:<Project>(
                 func(proj){
@@ -624,17 +624,17 @@ namespace JEEditor::Editor
         /* 浏览器中新建 ToWoo 组件/系统文件落盘后调用：把文件注册进
         ToWoo 收集器（编译并装载）。同名冲突（项目内已有同名组件/系统）、
         编译失败等注册失败原因由收集器侧弹 MsgBox::err 提示。 */
-        public func appendTowooComponent(path: path_t)=> void
+        pub func appendTowooComponent(path: path_t)=> void
         {
             do apply:<Project>(
                 \p = p.m_towoo_collection->appendComponent(path););
         }
-        public func appendTowooSystem(path: path_t)=> void
+        pub func appendTowooSystem(path: path_t)=> void
         {
             do apply:<Project>(
                 \p = p.m_towoo_collection->appendSystem(path););
         }
-        public func updateEditorTypes()
+        pub func updateEditorTypes()
         {
             FreezeWorldsTodo::show("正在更新编辑器类型...", func(){
                     apply:<Project>(
@@ -647,7 +647,7 @@ namespace JEEditor::Editor
         无论文件是否变更都强制重编译全部已注册的 ToWoo 组件与系统，用于自动
         热更失效时的手动兜底。有脚本编译失败时弹 MsgBox 提示，编译错误详情
         由更新器记入日志浏览器。 */
-        public func recompileAllToWoo()
+        pub func recompileAllToWoo()
         {
             let finished = mutable::create(false);
             let all_ok = mutable::create(true);

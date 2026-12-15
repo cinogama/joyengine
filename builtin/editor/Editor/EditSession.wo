@@ -33,7 +33,7 @@ EditSession：编辑器各面板（检视、材质等）共用的编辑手势管
 namespace JEEditor::Editor::EditSession
 {
     // 手势待提交的编辑内容；手势结束时会被汇总为对应的 Action
-    public union PendingEdit
+    pub union PendingEdit
     {
         // 实体重命名：(旧名, 新名)
         Rename((string, string)),
@@ -43,7 +43,7 @@ namespace JEEditor::Editor::EditSession
         Uniform((int, string, shader::uniform_variable, shader::uniform_variable)),
     }
 
-    public using Session = struct{
+    pub using Session = struct{
         m_tag: string,                     // 触发本次手势的控件标签
         m_owner: string,                   // 手势所属的面板，用于焦点判定
         m_world_view: WorldEditorViewport, // 提交 Action 的目标视口
@@ -61,7 +61,7 @@ namespace JEEditor::Editor::EditSession
     let mut s_active = option::none: option<Session>;
 
     // 提交进行中的编辑手势：值确有变化时发布一个可撤销的 Action
-    public func commit()=> void
+    pub func commit()=> void
     {
         match (s_active)
         {
@@ -96,7 +96,7 @@ namespace JEEditor::Editor::EditSession
     // 每个使用编辑手势的面板在自身 run() 中调用：
     // owner 为面板标识，focused 为该面板窗体当前是否被选中，
     // selected_entity_id 为当前选中的实体（none 表示没有选中）。
-    public func update(
+    pub func update(
         owner: string,
         focused: bool,
         selected_entity_id: option<entity::internal::euid_t>)=> void
@@ -113,7 +113,7 @@ namespace JEEditor::Editor::EditSession
     }
 
     // 追踪实体重命名的编辑手势；参数说明见 trackImpl。
-    public func trackRename(
+    pub func trackRename(
         tag: string,
         owner: string,
         wctx: WorldEditorViewport,
@@ -156,7 +156,7 @@ namespace JEEditor::Editor::EditSession
     }
 
     // 追踪组件成员值编辑的编辑手势；值为序列化字符串。
-    public func trackMember(
+    pub func trackMember(
         tag: string,
         owner: string,
         wctx: WorldEditorViewport,
@@ -201,7 +201,7 @@ namespace JEEditor::Editor::EditSession
     }
 
     // 追踪着色器 uniform 编辑的编辑手势。
-    public func trackUniform(
+    pub func trackUniform(
         tag: string,
         owner: string,
         wctx: WorldEditorViewport,

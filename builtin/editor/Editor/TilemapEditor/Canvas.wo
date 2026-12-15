@@ -26,7 +26,7 @@ using JEEditor::Editor::TilemapEditor;
 
 namespace JEEditor::Editor::TilemapEditor
 {
-    public func draw_canvas(state: EditorState, ctx: TilemapContext)=> void
+    pub func draw_canvas(state: EditorState, ctx: TilemapContext)=> void
     {
         let avail = GetContentRegionAvail();
         if (avail[0] < 8. || avail[1] < 8.)
@@ -337,7 +337,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 视图重置：地图居中并选择合适缩放
-    public func reset_view(state: EditorState)=> void
+    pub func reset_view(state: EditorState)=> void
     {
         let (w, h, _, _) = state.m_context->unwrap().m_map->size();
         let avail = GetContentRegionAvail();

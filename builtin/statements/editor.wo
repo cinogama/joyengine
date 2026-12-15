@@ -53,7 +53,7 @@ namespace jeapi
             mouse_on_canvas_pos_when_context_menu_before_opened: mut (real, real),
         }
         {
-            public func save_extra_data(self: GraphEditor)=> toml::Toml
+            pub func save_extra_data(self: GraphEditor)=> toml::Toml
             {
                 let result = toml::new_table();
                 
@@ -81,7 +81,7 @@ namespace jeapi
                     SubTree(NodeTree),
                 }
                 
-                public func create(names: array<string>)
+                pub func create(names: array<string>)
                 {
                     let self = NodeTree{
                         tree = {}mut,
@@ -197,7 +197,7 @@ namespace jeapi
                 }
             }
             
-            public func create(graph_context: GraphContext, extra_data: option<toml::Toml>)
+            pub func create(graph_context: GraphContext, extra_data: option<toml::Toml>)
             {
                 let self = GraphEditor{
                     graph_context = graph_context,
@@ -895,7 +895,7 @@ namespace jeapi
                     editor_context->reset_edit_state_after_edit_if_context_menu_closed();
                 }
             }
-            public func Edit(label: string, editor_context: GraphEditor)
+            pub func Edit(label: string, editor_context: GraphEditor)
             {
                 let mouse_pos_in_viewport = GetMousePos();
                 

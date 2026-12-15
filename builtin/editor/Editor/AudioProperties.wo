@@ -56,7 +56,7 @@ namespace JEEditor::Editor
         m_cache_ready: mutable<option<bool>>,
     }
     {
-        public func create(path: path_t)=> AudioProperties
+        pub func create(path: path_t)=> AudioProperties
             where require!(AudioProperties: Windows::IWindows);
         {
             let runtime_path = ResourcePath::toRuntimeResourcePath(path);
@@ -191,23 +191,23 @@ namespace JEEditor::Editor
                 return "vorbis";
             return "none";
         }
-        public func showAudioProperties(path: path_t)
+        pub func showAudioProperties(path: path_t)
         {
             do Windows::show(create(path));
         }
-        public func getTitle(self: AudioProperties)=> string
+        pub func getTitle(self: AudioProperties)=> string
         {
             // $ID 让多个音频的属性窗口可以同时打开（见 Windows::show）。
             return F"音频属性: {filename(self.m_path)} $ID";
         }
-        public func getAttrib(_: AudioProperties)=> WindowsAttribute
+        pub func getAttrib(_: AudioProperties)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
                 ;
         }
-        public func getSizeConstraints(_: AudioProperties)=> SizeConstraints
+        pub func getSizeConstraints(_: AudioProperties)=> SizeConstraints
         {
             return SizeConstraints::Limited(((460., 480.), (1000., 900.)));
         }
@@ -471,7 +471,7 @@ namespace JEEditor::Editor
                 // 长高（窗口只在头两帧自适应尺寸）
                 Dummy((0., GetTextLineHeight()));
         }
-        public func run(self: AudioProperties)=> bool
+        pub func run(self: AudioProperties)=> bool
         {
             Theme::assetFileHeader(Icons::MUSIC,
                 filename(self.m_path), self.m_runtime_path,

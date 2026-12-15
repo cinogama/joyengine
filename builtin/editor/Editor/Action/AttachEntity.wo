@@ -52,7 +52,7 @@ namespace JEEditor::Editor::Action
         // 拒绝挂接：自己挂自己、已是其直接子（is_child_of 只比一层，
         // 含 parent_uid 已指向该父的情况）、父是子的后代（会成环，
         // 变换系统将停止更新两者的 Translation）、实体缺调试 EUID
-        public func try_create(
+        pub func try_create(
             w: WorldEditorViewport,
             child: entity,
             parent: entity)=> option<AttachEntity>
@@ -108,7 +108,7 @@ namespace JEEditor::Editor::Action
             };
         }
 
-        public func redo(self: AttachEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: AttachEntity, w: WorldEditorViewport)=> bool
         {
             return or(false) <| try!{
                 try! child = w->findListedEntityByEuid(self.m_child_eid);
@@ -132,7 +132,7 @@ namespace JEEditor::Editor::Action
             };
         }
 
-        public func undo(self: AttachEntity, w: WorldEditorViewport)=> bool
+        pub func undo(self: AttachEntity, w: WorldEditorViewport)=> bool
         {
             match (w->findListedEntityByEuid(self.m_child_eid))
             {
@@ -257,7 +257,7 @@ namespace JEEditor::Editor::Action
             }
         }
 
-        public func describe(self: AttachEntity)=> string
+        pub func describe(self: AttachEntity)=> string
         {
             let child_name = self.m_child_name->len > 0
                 ? self.m_child_name | "<匿名实体>";

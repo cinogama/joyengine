@@ -19,13 +19,13 @@ namespace JEEditor::Editor::Action
     // 修改实体的着色器列表（新增/移除/移动着色器 pass）。
     // 以旧/新两个完整列表保存快照，redo/undo 时整体写回；
     // 列表中的着色器句柄由引擎资源系统持有，被 Action 引用期间不会失效。
-    protected using ModifyEntityShaders = struct{
+    internal using ModifyEntityShaders = struct{
         m_eid: entity::internal::euid_t,
         m_old_shaders: array<shader>,
         m_new_shaders: array<shader>,
     }
     {
-        public func create(
+        pub func create(
             eid: entity::internal::euid_t,
             old_shaders: array<shader>,
             new_shaders: array<shader>)=> ModifyEntityShaders
@@ -58,15 +58,15 @@ namespace JEEditor::Editor::Action
             }
             return false;
         }
-        public func redo(self: ModifyEntityShaders, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyEntityShaders, w: WorldEditorViewport)=> bool
         {
             return applyShaders(w, self.m_eid, self.m_new_shaders);
         }
-        public func undo(self: ModifyEntityShaders, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyEntityShaders, w: WorldEditorViewport)=> bool
         {
             return applyShaders(w, self.m_eid, self.m_old_shaders);
         }
-        public func describe(_: ModifyEntityShaders)=> string
+        pub func describe(_: ModifyEntityShaders)=> string
         {
             return "修改实体着色器列表";
         }

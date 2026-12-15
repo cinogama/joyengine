@@ -49,7 +49,7 @@ namespace JEEditor::Editor
         m_dirty: mut bool,
     }
     {
-        public func create(path: path_t)=> TextureProperties
+        pub func create(path: path_t)=> TextureProperties
             where require!(TextureProperties: Windows::IWindows);
         {
             let runtime_path = ResourcePath::toRuntimeResourcePath(path);
@@ -89,23 +89,23 @@ namespace JEEditor::Editor
             }
             return texture_color_space::SRGB;
         }
-        public func showTextureProperties(path: path_t)
+        pub func showTextureProperties(path: path_t)
         {
             do Windows::show(create(path));
         }
-        public func getTitle(self: TextureProperties)=> string
+        pub func getTitle(self: TextureProperties)=> string
         {
             // $ID 让多张图片的属性窗口可以同时打开（见 Windows::show）。
             return F"图片属性: {filename(self.m_path)} $ID";
         }
-        public func getAttrib(_: TextureProperties)=> WindowsAttribute
+        pub func getAttrib(_: TextureProperties)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
                 ;
         }
-        public func getSizeConstraints(_: TextureProperties)=> SizeConstraints
+        pub func getSizeConstraints(_: TextureProperties)=> SizeConstraints
         {
             return SizeConstraints::Limited(((460., 520.), (1000., 1000.)));
         }
@@ -277,7 +277,7 @@ namespace JEEditor::Editor
                 // 长高（窗口只在头两帧自适应尺寸）
                 Dummy((0., GetTextLineHeight()));
         }
-        public func run(self: TextureProperties)=> bool
+        pub func run(self: TextureProperties)=> bool
         {
             Theme::assetFileHeader(Icons::TEXTURE,
                 filename(self.m_path), self.m_runtime_path,

@@ -269,13 +269,13 @@ func real_at_array(values: array<real>, index: int)=> real
 }
 
 using KeySource = struct{
-    public time: real,
-    public interp: int,
-    public tangent: int,
-    public value: Toml,
-    public channels: array<real>,
-    public free_in: array<real>,
-    public free_out: array<real>,
+    pub time: real,
+    pub interp: int,
+    pub tangent: int,
+    pub value: Toml,
+    pub channels: array<real>,
+    pub free_in: array<real>,
+    pub free_out: array<real>,
 };
 
 // 解析并校验一条轨道的关键帧，按时间升序返回；出错时记录日志并返回 none

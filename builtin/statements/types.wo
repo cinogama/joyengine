@@ -13,8 +13,8 @@ namespace void
 {
     namespace node_editor
     {
-        public let name = "void";
-        public let color = 0xAAAAAAFF;  // RRGGBBAA
+        pub let name = "void";
+        pub let color = 0xAAAAAAFF;  // RRGGBBAA
     }
 }
 
@@ -22,10 +22,10 @@ namespace int
 {
     namespace node_editor
     {
-        public let name = "int";
-        public let color = 0xAAFFAAFF;  // RRGGBBAA
+        pub let name = "int";
+        pub let color = 0xAAFFAAFF;  // RRGGBBAA
         
-        public func edit(self: int, uid: guid::GUID)=> option<int>
+        pub func edit(self: int, uid: guid::GUID)=> option<int>
         {
             SetNextItemWidth(175.);
             return InputInt(F"##{uid as string}", self);
@@ -37,10 +37,10 @@ namespace real
 {
     namespace node_editor
     {
-        public let name = "real";
-        public let color = 0xAAAAFFAA;  // RRGGBBAA
+        pub let name = "real";
+        pub let color = 0xAAAAFFAA;  // RRGGBBAA
         
-        public func edit(self: real, uid: guid::GUID)=> option<real>
+        pub func edit(self: real, uid: guid::GUID)=> option<real>
         {
             SetNextItemWidth(175.);
             return InputFloat(F"##{uid as string}", self);
@@ -52,19 +52,19 @@ namespace vec2
 {
     namespace node_editor
     {
-        public let name = "vec2";
-        public let color = 0xFFAFAFFF;  // RRGGBBAA
+        pub let name = "vec2";
+        pub let color = 0xFFAFAFFF;  // RRGGBBAA
         
-        public func edit(self: vec2, uid: guid::GUID)=> option<vec2>
+        pub func edit(self: vec2, uid: guid::GUID)=> option<vec2>
         {
             SetNextItemWidth(175.);
             return InputFloat2(F"##{uid as string}", self...)->> \v = v as vec2;;
         }
-        public func save(self: vec2)=> string
+        pub func save(self: vec2)=> string
         {
             return [self.0, self.1]->serialize->unwrap;
         }
-        public func restore(str: string)=> vec2
+        pub func restore(str: string)=> vec2
         {
             return array::deserialize(str)
                 =>> \arr = arr as dynamic->trycast:<array<real>>();
@@ -80,19 +80,19 @@ namespace vec3
 {
     namespace node_editor
     {
-        public let name = "vec3";
-        public let color = 0xFFAF5FFF;  // RRGGBBAA
+        pub let name = "vec3";
+        pub let color = 0xFFAF5FFF;  // RRGGBBAA
         
-        public func edit(self: vec3, uid: guid::GUID)=> option<vec3>
+        pub func edit(self: vec3, uid: guid::GUID)=> option<vec3>
         {
             SetNextItemWidth(175.);
             return InputFloat3(F"##{uid as string}", self...)->> \v = v as vec3;;
         }
-        public func save(self: vec3)=> string
+        pub func save(self: vec3)=> string
         {
             return [self.0, self.1, self.2]->serialize->unwrap;
         }
-        public func restore(str: string)=> vec3
+        pub func restore(str: string)=> vec3
         {
             return array::deserialize(str)
                 =>> \arr = arr as dynamic->trycast:<array<real>>();
@@ -108,19 +108,19 @@ namespace vec4
 {
     namespace node_editor
     {
-        public let name = "vec4";
-        public let color = 0xFFAF00FF;  // RRGGBBAA
+        pub let name = "vec4";
+        pub let color = 0xFFAF00FF;  // RRGGBBAA
         
-        public func edit(self: vec4, uid: guid::GUID)=> option<vec4>
+        pub func edit(self: vec4, uid: guid::GUID)=> option<vec4>
         {
             SetNextItemWidth(175.);
             return InputFloat4(F"##{uid as string}", self...)->> \v = v as vec4;;
         }
-        public func save(self: vec4)=> string
+        pub func save(self: vec4)=> string
         {
             return [self.0, self.1, self.2, self.3]->serialize->unwrap;
         }
-        public func restore(str: string)=> vec4
+        pub func restore(str: string)=> vec4
         {
             return array::deserialize(str)
                 =>> \arr = arr as dynamic->trycast:<array<real>>();
@@ -136,21 +136,21 @@ namespace color
 {
     namespace node_editor
     {
-        public let name = "color";
-        public let color = 0xFFAF5FFF;  // RRGGBBAA
+        pub let name = "color";
+        pub let color = 0xFFAF5FFF;  // RRGGBBAA
         
-        public func edit(self: color, uid: guid::GUID)=> option<color>
+        pub func edit(self: color, uid: guid::GUID)=> option<color>
         {
             SetNextItemWidth(175.);
             let display = self->to_srgb;
             return ColorEdit4(F"##{uid as string}", display)
                 ->> \picked = color::from_srgb(picked);;
         }
-        public func save(self: color)=> string
+        pub func save(self: color)=> string
         {
             return [self.0, self.1, self.2, self.3]->serialize->unwrap;
         }
-        public func restore(str: string)=> color
+        pub func restore(str: string)=> color
         {
             return array::deserialize(str)
                 =>> \arr = arr as dynamic->trycast:<array<real>>();
@@ -166,19 +166,19 @@ namespace ivec2
 {
     namespace node_editor
     {
-        public let name = "ivec2";
-        public let color = 0xAAFFAFFF;  // RRGGBBAA
+        pub let name = "ivec2";
+        pub let color = 0xAAFFAFFF;  // RRGGBBAA
         
-        public func edit(self: ivec2, uid: guid::GUID)=> option<ivec2>
+        pub func edit(self: ivec2, uid: guid::GUID)=> option<ivec2>
         {
             SetNextItemWidth(175.);
             return InputInt2(F"##{uid as string}", self...)->> \v = v as ivec2;;
         }
-        public func save(self: ivec2)=> string
+        pub func save(self: ivec2)=> string
         {
             return [self.0, self.1]->serialize->unwrap;
         }
-        public func restore(str: string)=> ivec2
+        pub func restore(str: string)=> ivec2
         {
             return array::deserialize(str)
                 =>> \arr = arr as dynamic->trycast:<array<int>>();
@@ -194,10 +194,10 @@ namespace string
 {
     namespace node_editor
     {
-        public let name = "string";
-        public let color = 0xFFFFAFAF;  // RRGGBBAA
+        pub let name = "string";
+        pub let color = 0xFFFFAFAF;  // RRGGBBAA
         
-        public func edit(self: string, uid: guid::GUID)=> option<string>
+        pub func edit(self: string, uid: guid::GUID)=> option<string>
         {
             SetNextItemWidth(175.);
             return InputText(F"##{uid as string}", self);
@@ -209,10 +209,10 @@ namespace bool
 {
     namespace node_editor
     {
-        public let name = "bool";
-        public let color = 0xFFFFD7FF;  // RRGGBBAA
+        pub let name = "bool";
+        pub let color = 0xFFFFD7FF;  // RRGGBBAA
         
-        public func edit(self: bool, uid: guid::GUID)=> option<bool>
+        pub func edit(self: bool, uid: guid::GUID)=> option<bool>
         {
             return CheckBox(F"##{uid as string}", self);
         }

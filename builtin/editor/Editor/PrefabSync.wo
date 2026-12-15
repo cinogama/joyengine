@@ -89,7 +89,7 @@ namespace JEEditor::Editor::PrefabSync
         // 数据快照依赖写盘前的文件内容。遍历所有视口，把直属路径在
         // 目标变体链上的实体登记进上下文（按直属路径去重快照）；直属
         // 文件不可读的路径不登记，其实例不参与本次同步
-        public func beginSync(updated_path: string)=> PrefabSyncContext
+        pub func beginSync(updated_path: string)=> PrefabSyncContext
         {
             let target_lower = updated_path->lower;
             let ctx = PrefabSyncContext{
@@ -127,7 +127,7 @@ namespace JEEditor::Editor::PrefabSync
         // 预设体新值、改写保留（名称与局部变换随补丁保留）；按视口
         // 分组提交可撤销的 SyncPrefabInstances：撤销回滚该视口的实例
         // 数据、不影响预设体文件，重做套回新数据
-        public func commitSync(ctx: PrefabSyncContext)=> void
+        pub func commitSync(ctx: PrefabSyncContext)=> void
         {
             let target_lower = ctx.m_updated_path->lower;
 

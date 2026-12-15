@@ -78,7 +78,7 @@ namespace JEEditor::Editor
         
         // 历史记录格式：每行一个绝对路径（路径中不可能包含换行符），
         // 按最近打开优先排序，即首行是最近一次打开的工作目录。
-        public func loadHistory()=> array<string>
+        pub func loadHistory()=> array<string>
         {
             match (file::cache::readall(historyFileBase()))
             {
@@ -98,7 +98,7 @@ namespace JEEditor::Editor
             }
         }
         
-        public func saveHistory(history: array<string>)=> void
+        pub func saveHistory(history: array<string>)=> void
         {
             let mut content = "";
             for (let path : history)
@@ -116,7 +116,7 @@ namespace JEEditor::Editor
         // s_history_limit 条，然后落盘。
         let s_history_limit = 16;
         
-        public func recordOpened(path: path_t)=> void
+        pub func recordOpened(path: path_t)=> void
         {
             let mut updated = []mut: vec<string>;
             updated->add(path->to_string);
@@ -174,7 +174,7 @@ namespace JEEditor::Editor
             return drives->to_array;
         }
         
-        public func create()=> ProjectOpen
+        pub func create()=> ProjectOpen
             where require!(ProjectOpen: IWindows);
         {
             let current = workpath();
@@ -189,27 +189,27 @@ namespace JEEditor::Editor
             };
         }
         
-        public func showProjectOpen()
+        pub func showProjectOpen()
         {
             do show(create());
         }
         
-        public func getTitle(_: ProjectOpen)=> string
+        pub func getTitle(_: ProjectOpen)=> string
         {
             return "项目";
         }
-        public func getAttrib(_: ProjectOpen)=> WindowsAttribute
+        pub func getAttrib(_: ProjectOpen)=> WindowsAttribute
         {
             return WindowsAttribute::ImGuiWindowFlags_NoDocking
                 + WindowsAttribute::ImGuiWindowFlags_NoCollapse
                 + WindowsAttribute::ImGuiWindowFlags_NoSavedSettings
                 ;
         }
-        public func isModal(_: ProjectOpen)=> bool
+        pub func isModal(_: ProjectOpen)=> bool
         {
             return true;
         }
-        public func getShortcut(self: ProjectOpen)=> option<Shortcut>
+        pub func getShortcut(self: ProjectOpen)=> option<Shortcut>
         {
             return option::value <|
                 Shortcut::begin()
@@ -388,7 +388,7 @@ namespace JEEditor::Editor
             self.m_close_way = CloseWay::OPENED_A_PATH;
         }
         
-        public func onClose(self: ProjectOpen)
+        pub func onClose(self: ProjectOpen)
         {
             if (self.m_close_way == CloseWay::OPENED_A_PATH)
             {
@@ -406,7 +406,7 @@ namespace JEEditor::Editor
             }
         }
         
-        public func run(self: ProjectOpen)=> bool
+        pub func run(self: ProjectOpen)=> bool
         {
             self->drawHeader();
             Separator();

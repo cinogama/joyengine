@@ -104,7 +104,7 @@ namespace JEEditor::Editor::TilemapEditor
         SameLine();
     }
 
-    public func draw_toolbar(state: EditorState, ctx: TilemapContext)=> void
+    pub func draw_toolbar(state: EditorState, ctx: TilemapContext)=> void
     {
         do toolbar_button(state, tool::PENCIL);
         do toolbar_button(state, tool::RECT);
@@ -200,7 +200,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 地图编辑器窗口布局（上下文必在；图集编辑器走 render_tileset）
-    public func render_main(state: EditorState)=> void
+    pub func render_main(state: EditorState)=> void
     {
         match (state.m_context)
         {
@@ -213,7 +213,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 图集编辑器窗口布局：左调色板 + 右属性页（选中瓦片 / 图集设置）
-    public func render_tileset(state: EditorState)=> void
+    pub func render_tileset(state: EditorState)=> void
     {
         let avail = GetContentRegionAvail();
         if (BeginChildSize("##ts_left", 380., avail[1]))

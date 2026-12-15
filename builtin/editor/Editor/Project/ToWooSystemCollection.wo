@@ -11,9 +11,9 @@ namespace JEEditor::Editor::Project
 {
     namespace ToWooSystemCollection
     {
-        public let SUFFIX = ".je4system.wo";
+        pub let SUFFIX = ".je4system.wo";
 
-        public func create(paths: array<path_t>)
+        pub func create(paths: array<path_t>)
         {
             return ToWooCollectionTemplate::create:<{SUFFIX}, {update_system}>(paths);
         }
@@ -21,6 +21,6 @@ namespace JEEditor::Editor::Project
 
     using ToWooSystemCollection;
 
-    protected alias ToWooSystemCollection = 
+    internal alias ToWooSystemCollection = 
         ToWooCollectionTemplate<{SUFFIX}, {update_system}>;
 }

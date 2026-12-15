@@ -10,22 +10,22 @@ let JE_LIGHT2D_DEFER_0 = 4;
 let __linear_clamp = Sampler2D::create(LINEAR, LINEAR, LINEAR, CLAMP, CLAMP);
 
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_RESOLUTION = vec2!(1., 1.);
+    pub let JE_LIGHT2D_RESOLUTION = vec2!(1., 1.);
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_DECAY = vec1!(1.);
+    pub let JE_LIGHT2D_DECAY = vec1!(1.);
     
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_Albedo =
+    pub let JE_LIGHT2D_Albedo =
         texture2d::uniform(JE_LIGHT2D_DEFER_0 + 0, __linear_clamp);
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_SelfLuminescence =
+    pub let JE_LIGHT2D_SelfLuminescence =
         texture2d::uniform(JE_LIGHT2D_DEFER_0 + 1, __linear_clamp);
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_VSpacePosition =
+    pub let JE_LIGHT2D_VSpacePosition =
         texture2d::uniform(JE_LIGHT2D_DEFER_0 + 2, __linear_clamp);
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_VSpaceNormalize =
+    pub let JE_LIGHT2D_VSpaceNormalize =
         texture2d::uniform(JE_LIGHT2D_DEFER_0 + 3, __linear_clamp);
 WOSHADER_UNIFORM!
-    public let JE_LIGHT2D_Shadow =
+    pub let JE_LIGHT2D_Shadow =
         texture2d::uniform(JE_LIGHT2D_DEFER_0 + 4, __linear_clamp);

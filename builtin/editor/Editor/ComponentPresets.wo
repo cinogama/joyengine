@@ -21,71 +21,71 @@ EntityClipboard 的实体预设）在初始化时引用这里的常量，若本�
 namespace JEEditor::Editor::ComponentPresets
 {
     // ===== 共享的组件类型名列表 =====
-    public let BASE_TRANSFORM_COMPONENTS = [
+    pub let BASE_TRANSFORM_COMPONENTS = [
         "Transform::LocalPosition", "Transform::LocalRotation",
         "Transform::LocalScale", "Transform::LocalToWorld",
         "Transform::Translation",
     ];
 
-    public let UI_TRANSFORM_COMPONENTS = [
+    pub let UI_TRANSFORM_COMPONENTS = [
         "UserInterface::Element", "UserInterface::WorldLayout",
         "Transform::Translation",
     ];
 
-    public let BASE_RENDERER_COMPONENTS = [
+    pub let BASE_RENDERER_COMPONENTS = [
         "Renderer::Shape", "Renderer::Shaders", "Renderer::Textures2D",
     ];
 
-    public let LIGHT2D_POINT_COMPONENTS = [
+    pub let LIGHT2D_POINT_COMPONENTS = [
         "Light2D::Point", "Light2D::Gain", "Light2D::ShadowBuffer",
     ];
 
-    public let LIGHT2D_RANGE_COMPONENTS = [
+    pub let LIGHT2D_RANGE_COMPONENTS = [
         "Light2D::Range", "Light2D::Gain", "Light2D::ShadowBuffer",
     ];
 
-    public let LIGHT2D_PARALLEL_COMPONENTS = [
+    pub let LIGHT2D_PARALLEL_COMPONENTS = [
         "Light2D::Parallel", "Light2D::Gain", "Light2D::ShadowBuffer",
     ];
 
-    public let LIGHT2D_SHADOW_COMMON_COMPONENTS = [
+    pub let LIGHT2D_SHADOW_COMMON_COMPONENTS = [
         "Light2D::ShapeShadow", "Light2D::BlockShadow",
         "Light2D::SelfShadow", "Light2D::WallShadow",
     ];
 
-    public let CAMERA_PERSPECTIVE_COMPONENTS = [
+    pub let CAMERA_PERSPECTIVE_COMPONENTS = [
         "Camera::Projection", "Camera::PerspectiveProjection",
         "Camera::Viewport", "Camera::FrustumCulling",
     ];
 
-    public let CAMERA_ORTHO_COMPONENTS = [
+    pub let CAMERA_ORTHO_COMPONENTS = [
         "Camera::Projection", "Camera::OrthoProjection",
         "Camera::Viewport", "Camera::FrustumCulling",
     ];
 
-    public let PHYSICS2D_SCENE_COMPONENTS = [
+    pub let PHYSICS2D_SCENE_COMPONENTS = [
         "Physics2D::Scene",
     ];
 
     // 粒子模拟查询要求 Renderer::Shape（写入公告板网格），渲染还需
     // Shaders / Textures2D（粒子纹理绑在 Textures2D 的 pass 0）
-    public let PARTICLE_EMITTER_COMPONENTS = [
+    pub let PARTICLE_EMITTER_COMPONENTS = [
         "Particle::Emitter", "Renderer::Shape", "Renderer::Shaders",
         "Renderer::Textures2D",
     ];
 
     // 音频/声学场景：音源（Source + Spatial = 空间化）、听者与房间图
     //（ReverbZone 房间 + Portal 门洞）；只要非空间音源时移除 Spatial
-    public let AUDIO_SOURCE_COMPONENTS = ["Audio::Source", "Audio::Spatial"];
-    public let AUDIO_LISTENER_COMPONENTS = ["Audio::Listener"];
-    public let AUDIO_OCCLUDER_COMPONENTS = ["Audio::Occluder"];
-    public let AUDIO_REVERB_ROOM_COMPONENTS = ["Audio::ReverbZone"];
-    public let AUDIO_PORTAL_COMPONENTS = ["Audio::Portal"];
+    pub let AUDIO_SOURCE_COMPONENTS = ["Audio::Source", "Audio::Spatial"];
+    pub let AUDIO_LISTENER_COMPONENTS = ["Audio::Listener"];
+    pub let AUDIO_OCCLUDER_COMPONENTS = ["Audio::Occluder"];
+    pub let AUDIO_REVERB_ROOM_COMPONENTS = ["Audio::ReverbZone"];
+    pub let AUDIO_PORTAL_COMPONENTS = ["Audio::Portal"];
 
     // 常用组件组合表：(分组标题, [(组合名, [组件类型全名...])...])
     // 分组按“这组组件用来做什么”划分：渲染与 UI、动画/特效、光照、
     // 摄像机、物理、音频与房间；变换是最基础的通用组件，单独成组。
-    public let s_component_presets = [
+    pub let s_component_presets = [
         ("变换", [
             ("一般变换", BASE_TRANSFORM_COMPONENTS),
             ("UI变换", UI_TRANSFORM_COMPONENTS),
@@ -148,7 +148,7 @@ namespace JEEditor::Editor::ComponentPresets
     ];
 
     // 组合内组件名拼接为悬停提示文本（顿号分隔）
-    public func presetTipText(cnames: array<string>)=> string
+    pub func presetTipText(cnames: array<string>)=> string
     {
         let mut tip = "";
         for (let cname : cnames)

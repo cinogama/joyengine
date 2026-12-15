@@ -10,71 +10,71 @@ namespace je
         using effect<EffectT> = gchandle
         {
             using reverb = struct{
-                public density: mut real,
-                public diffusion: mut real,
-                public gain: mut real,
-                public gain_hf: mut real,
-                public decay_time: mut real,
-                public decay_hf_ratio: mut real,
-                public reflections_gain: mut real,
-                public reflections_delay: mut real,
-                public late_reverb_gain: mut real,
-                public late_reverb_delay: mut real,
-                public air_absorption_gain_hf: mut real,
-                public room_rolloff_factor: mut real,
-                public decay_hf_limit: mut bool,
+                pub density: mut real,
+                pub diffusion: mut real,
+                pub gain: mut real,
+                pub gain_hf: mut real,
+                pub decay_time: mut real,
+                pub decay_hf_ratio: mut real,
+                pub reflections_gain: mut real,
+                pub reflections_delay: mut real,
+                pub late_reverb_gain: mut real,
+                pub late_reverb_delay: mut real,
+                pub air_absorption_gain_hf: mut real,
+                pub room_rolloff_factor: mut real,
+                pub decay_hf_limit: mut bool,
             };
             using chorus = struct{
-                public waveform: mut waveform,
-                public phase: mut int,
-                public rate: mut real,
-                public depth: mut real,
-                public feedback: mut real,
-                public delay: mut real,
+                pub waveform: mut waveform,
+                pub phase: mut int,
+                pub rate: mut real,
+                pub depth: mut real,
+                pub feedback: mut real,
+                pub delay: mut real,
             }
             {
-                public enum waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
                 }
             }
             using distortion = struct{
-                public edge: mut real,
-                public gain: mut real,
-                public lowpass_cutoff: mut real,
-                public equalizer_center_freq: mut real,
-                public equalizer_bandwidth: mut real,
+                pub edge: mut real,
+                pub gain: mut real,
+                pub lowpass_cutoff: mut real,
+                pub equalizer_center_freq: mut real,
+                pub equalizer_bandwidth: mut real,
             };
             using echo = struct{
-                public delay: mut real,
-                public lr_delay: mut real,
-                public damping: mut real,
-                public feedback: mut real,
-                public spread: mut real,
+                pub delay: mut real,
+                pub lr_delay: mut real,
+                pub damping: mut real,
+                pub feedback: mut real,
+                pub spread: mut real,
             };
             using flanger = struct{
-                public waveform: mut waveform,
-                public phase: mut int,
-                public rate: mut real,
-                public depth: mut real,
-                public feedback: mut real,
-                public delay: mut real,
+                pub waveform: mut waveform,
+                pub phase: mut int,
+                pub rate: mut real,
+                pub depth: mut real,
+                pub feedback: mut real,
+                pub delay: mut real,
             }
             {
-                public enum waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
                 }
             }
             using frequency_shifter = struct{
-                public frequency: mut real,
-                public left_direction: mut direction,
-                public right_direction: mut direction,
+                pub frequency: mut real,
+                pub left_direction: mut direction,
+                pub right_direction: mut direction,
             }
             {
-                public enum direction
+                pub enum direction
                 {
                     DOWN = 0,
                     UP = 1,
@@ -82,15 +82,15 @@ namespace je
                 }
             }
             using vocal_morpher = struct{
-                public phoneme_a: mut phoneme,
-                public phoneme_a_coarse_tuning: mut int,
-                public phoneme_b: mut phoneme,
-                public phoneme_b_coarse_tuning: mut int,
-                public waveform: mut waveform,
-                public rate: mut real,
+                pub phoneme_a: mut phoneme,
+                pub phoneme_a_coarse_tuning: mut int,
+                pub phoneme_b: mut phoneme,
+                pub phoneme_b_coarse_tuning: mut int,
+                pub waveform: mut waveform,
+                pub rate: mut real,
             }
             {
-                public enum phoneme
+                pub enum phoneme
                 {
                     A = 0, E, I, O, U,
                     AA, AE, AH, AO,
@@ -98,7 +98,7 @@ namespace je
                     UH, UW,
                     B, D, F, G, J, K, L, M, N, P, R, S, T, V, Z,
                 }
-                public enum waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
@@ -106,16 +106,16 @@ namespace je
                 }
             }
             using pitch_shifter = struct{
-                public coarse_tune: mut int,
-                public fine_tune: mut int,
+                pub coarse_tune: mut int,
+                pub fine_tune: mut int,
             };
             using ring_modulator = struct{
-                public frequency: mut real,
-                public highpass_cutoff: mut real,
-                public waveform: mut waveform,
+                pub frequency: mut real,
+                pub highpass_cutoff: mut real,
+                pub waveform: mut waveform,
             }
             {
-                public enum waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     SAWTOOTH = 1,
@@ -123,53 +123,53 @@ namespace je
                 }
             }
             using autowah = struct{
-                public attack_time: mut real,
-                public release_time: mut real,
-                public resonance: mut real,
-                public peak_gain: mut real,
+                pub attack_time: mut real,
+                pub release_time: mut real,
+                pub resonance: mut real,
+                pub peak_gain: mut real,
             };
             using compressor = struct{
                 enable: mut bool,
             };
             using equalizer = struct{
-                public low_gain: mut real,
-                public low_cutoff: mut real,
-                public mid1_gain: mut real,
-                public mid1_center: mut real,
-                public mid1_width: mut real,
-                public mid2_gain: mut real,
-                public mid2_center: mut real,
-                public mid2_width: mut real,
-                public high_gain: mut real,
-                public high_cutoff: mut real,
+                pub low_gain: mut real,
+                pub low_cutoff: mut real,
+                pub mid1_gain: mut real,
+                pub mid1_center: mut real,
+                pub mid1_width: mut real,
+                pub mid2_gain: mut real,
+                pub mid2_center: mut real,
+                pub mid2_width: mut real,
+                pub high_gain: mut real,
+                pub high_cutoff: mut real,
             };
             using eaxreverb = struct{
-                public density: mut real,
-                public diffusion: mut real,
-                public gain: mut real,
-                public gain_hf: mut real,
-                public gain_lf: mut real,
-                public decay_time: mut real,
-                public decay_hf_ratio: mut real,
-                public decay_lf_ratio: mut real,
-                public reflections_gain: mut real,
-                public reflections_delay: mut real,
-                public reflections_pan: mut (real, real, real),
-                public late_reverb_gain: mut real,
-                public late_reverb_delay: mut real,
-                public late_reverb_pan: mut (real, real, real),
-                public echo_time: mut real,
-                public echo_depth: mut real,
-                public modulation_time: mut real,
-                public modulation_depth: mut real,
-                public air_absorption_gain_hf: mut real,
-                public hf_reference: mut real,
-                public lf_reference: mut real,
-                public room_rolloff_factor: mut real,
-                public decay_hf_limit: mut bool,
+                pub density: mut real,
+                pub diffusion: mut real,
+                pub gain: mut real,
+                pub gain_hf: mut real,
+                pub gain_lf: mut real,
+                pub decay_time: mut real,
+                pub decay_hf_ratio: mut real,
+                pub decay_lf_ratio: mut real,
+                pub reflections_gain: mut real,
+                pub reflections_delay: mut real,
+                pub reflections_pan: mut (real, real, real),
+                pub late_reverb_gain: mut real,
+                pub late_reverb_delay: mut real,
+                pub late_reverb_pan: mut (real, real, real),
+                pub echo_time: mut real,
+                pub echo_depth: mut real,
+                pub modulation_time: mut real,
+                pub modulation_depth: mut real,
+                pub air_absorption_gain_hf: mut real,
+                pub hf_reference: mut real,
+                pub lf_reference: mut real,
+                pub room_rolloff_factor: mut real,
+                pub decay_hf_limit: mut bool,
             };
             
-            private enum effect_kind
+            enum effect_kind
             {
                 REVERB,
                 CHORUS,
@@ -188,7 +188,7 @@ namespace je
                 UNKOWN,
             }
             
-            private let kind<EffectT> =
+            let kind<EffectT> =
                 std::type_traits::is_same:<EffectT, reverb> ? effect_kind::REVERB
                     | std::type_traits::is_same:<EffectT, chorus> ? effect_kind::CHORUS
                     | std::type_traits::is_same:<EffectT, distortion> ? effect_kind::DISTORTION
@@ -204,7 +204,7 @@ namespace je
                     | std::type_traits::is_same:<EffectT, eaxreverb> ? effect_kind::EAXREVERB
                     | effect_kind::UNKOWN;
                     
-            public func create<EffectT>()=> effect<EffectT>
+            pub func create<EffectT>()=> effect<EffectT>
                 where kind:<EffectT> != effect_kind::UNKOWN;
             {
                 extern("libjoyecs", "wojeapi_audio_effect_create")
@@ -212,18 +212,18 @@ namespace je
                     
                 return _create:<EffectT>(kind:<EffectT>);
             }
-            public func close<EffectT>(self: effect<EffectT>)=> bool
+            pub func close<EffectT>(self: effect<EffectT>)=> bool
             {
                 return self: gchandle->close();
             }
-            public func info<EffectT>(self: effect<EffectT>)=> EffectT
+            pub func info<EffectT>(self: effect<EffectT>)=> EffectT
             {
                 extern("libjoyecs", "wojeapi_audio_effect_info")
                     func _info<EffectT>(self: effect<EffectT>, kind: effect_kind)=> EffectT;
                     
                 return _info(self, kind:<EffectT>);
             }
-            public func update<EffectT>(self: effect<EffectT>, f: (EffectT)=> void)=> void
+            pub func update<EffectT>(self: effect<EffectT>, f: (EffectT)=> void)=> void
             {
                 extern("libjoyecs", "wojeapi_audio_effect_update")
                     func _update<EffectT>(self: effect<EffectT>, kind: effect_kind, info: EffectT)=> void;
@@ -237,18 +237,18 @@ namespace je
         using effect_slot = gchandle
         {
             using effect_slot_data_t = struct{
-                public gain: real,
+                pub gain: real,
             };
             
             extern("libjoyecs", "wojeapi_audio_effect_slot_create")
-                public func create() => effect_slot;
+                pub func create() => effect_slot;
                 
-            public func close(self: effect_slot)=> bool
+            pub func close(self: effect_slot)=> bool
             {
                 return self as gchandle->close();
             }
             
-            public func bind_effect<EffectT>(self: effect_slot, effect_instance: effect<EffectT>)=> void
+            pub func bind_effect<EffectT>(self: effect_slot, effect_instance: effect<EffectT>)=> void
             {
                 extern("libjoyecs", "wojeapi_audio_effect_slot_bind_effect")
                     func _bind_effect<EffectT>(self: effect_slot, effect_instance: effect<EffectT>, kind: effect::effect_kind)=> void;
@@ -257,9 +257,9 @@ namespace je
             }
             
             extern("libjoyecs", "wojeapi_audio_effect_slot_info")
-                public func info(self: effect_slot)=> effect_slot_data_t;
+                pub func info(self: effect_slot)=> effect_slot_data_t;
                 
-            public func update<EffectT>(self: effect_slot, f: (effect_slot_data_t)=> void)=> void
+            pub func update<EffectT>(self: effect_slot, f: (effect_slot_data_t)=> void)=> void
             {
                 extern("libjoyecs", "wojeapi_audio_effect_slot_update")
                     func _update(self: effect_slot, info: effect_slot_data_t)=> void;
@@ -272,7 +272,7 @@ namespace je
         
         using buffer = gchandle
         {
-            public enum format
+            pub enum format
             {
                 MONO8,
                 MONO16,
@@ -285,7 +285,7 @@ namespace je
             // 缓存载荷区的压缩编码（m_size / m_data 始终是解码后的 PCM）：
             // PCM 无压缩（无损档）/ ADPCM 有损约 4:1（解码为 16 位整数）/
             // VORBIS 有损约 8-12:1（解码为 32 位浮点，质量可配置）
-            public enum codec
+            pub enum codec
             {
                 PCM,
                 ADPCM,
@@ -293,16 +293,16 @@ namespace je
             }
 
             using buffer_data_t = struct{
-                public size: int,
-                public sample_rate: int,
-                public sample_size: int,
-                public byte_rate: int,
-                public format: format,
-                public codec: codec,
-                public streaming: bool,
+                pub size: int,
+                pub sample_rate: int,
+                pub sample_size: int,
+                pub byte_rate: int,
+                pub format: format,
+                pub codec: codec,
+                pub streaming: bool,
             };
 
-            public func close(self: buffer)=> bool
+            pub func close(self: buffer)=> bool
             {
                 return self as gchandle->close();
             }
@@ -311,15 +311,15 @@ namespace je
             // 解码源文件并生成，流式播放与压缩配置取自可选的 <路径>.je4audio）；
             // 相同路径且缓存内容一致的重复加载共享同一个缓冲区实例（引用计数）
             extern("libjoyecs", "wojeapi_audio_buffer_load")
-                public func load(path: string)=> option<buffer>;
+                pub func load(path: string)=> option<buffer>;
 
             extern("libjoyecs", "wojeapi_audio_buffer_info")
-                public func info(self: buffer)=> buffer_data_t;
+                pub func info(self: buffer)=> buffer_data_t;
         }
 
         using filter = gchandle
         {
-            public enum type
+            pub enum type
             {
                 LOWPASS,
                 HIGHPASS,
@@ -327,24 +327,24 @@ namespace je
             }
             
             using filter_data_t = struct{
-                public type: mut type,
-                public gain: mut real,
-                public gain_lf: mut real,
-                public gain_hf: mut real,
+                pub type: mut type,
+                pub gain: mut real,
+                pub gain_lf: mut real,
+                pub gain_hf: mut real,
             };
             
-            public func close(self: filter)=> bool
+            pub func close(self: filter)=> bool
             {
                 return self as gchandle->close();
             }
             
             extern("libjoyecs", "wojeapi_audio_filter_create")
-                public func create()=> filter;
+                pub func create()=> filter;
                 
             extern("libjoyecs", "wojeapi_audio_filter_info")
-                public func info(self: filter)=> filter_data_t;
+                pub func info(self: filter)=> filter_data_t;
                 
-            public func update(self: filter, f: (filter_data_t)=> void)=> void
+            pub func update(self: filter, f: (filter_data_t)=> void)=> void
             {
                 extern("libjoyecs", "wojeapi_audio_filter_update")
                     func _update(self: filter, info: filter_data_t)=> void;
@@ -357,47 +357,47 @@ namespace je
         
         using source = gchandle
         {
-            public enum state
+            pub enum state
             {
                 STOPPED,
                 PLAYING,
                 PAUSED,
             }
             using source_data_t = struct{
-                public loop: mut bool,
-                public gain: mut real,
-                public pitch: mut real,
-                public location: mut(real, real, real),
-                public velocity: mut(real, real, real),
+                pub loop: mut bool,
+                pub gain: mut real,
+                pub pitch: mut real,
+                pub location: mut(real, real, real),
+                pub velocity: mut(real, real, real),
                 // 距离衰减（仅对非 relative 声源生效）
-                public reference_distance: mut real,
-                public max_distance: mut real,
-                public rolloff: mut real,
-                public min_gain: mut real,
-                public max_gain: mut real,
+                pub reference_distance: mut real,
+                pub max_distance: mut real,
+                pub rolloff: mut real,
+                pub min_gain: mut real,
+                pub max_gain: mut real,
                 // true = 位置相对听众，不受距离衰减影响
-                public relative: mut bool,
+                pub relative: mut bool,
                 // 定向声源锥形参数；内外角默认 360°
-                public direction: mut(real, real, real),
-                public cone_inner_angle: mut real,
-                public cone_outer_angle: mut real,
-                public cone_outer_gain: mut real,
+                pub direction: mut(real, real, real),
+                pub cone_inner_angle: mut real,
+                pub cone_outer_angle: mut real,
+                pub cone_outer_gain: mut real,
                 // 空气吸收因子，0 = 关闭；需要 EFX
-                public air_absorption: mut real,
+                pub air_absorption: mut real,
             };
             
             extern("libjoyecs", "wojeapi_audio_source_create")
-                public func create()=> source;
+                pub func create()=> source;
                 
-            public func close(self: source)=> bool
+            pub func close(self: source)=> bool
             {
                 return self as gchandle->close();
             }
             
             extern("libjoyecs", "wojeapi_audio_source_info")
-                public func info(self: source)=> source_data_t;
+                pub func info(self: source)=> source_data_t;
                 
-            public func update(self: source, f: (source_data_t)=> void)=> void
+            pub func update(self: source, f: (source_data_t)=> void)=> void
             {
                 extern("libjoyecs", "wojeapi_audio_source_update")
                     func _update(self: source, info: source_data_t)=> void;
@@ -408,43 +408,43 @@ namespace je
             }
             
             extern("libjoyecs", "wojeapi_audio_source_play")
-                public func play(self: source)=> void;
+                pub func play(self: source)=> void;
                 
             extern("libjoyecs", "wojeapi_audio_source_stop")
-                public func stop(self: source)=> void;
+                pub func stop(self: source)=> void;
                 
             extern("libjoyecs", "wojeapi_audio_source_pause")
-                public func pause(self: source)=> void;
+                pub func pause(self: source)=> void;
                 
             extern("libjoyecs", "wojeapi_audio_source_set_buffer")
-                public func set_buffer(self: source, buffer: buffer)=> void;
+                pub func set_buffer(self: source, buffer: buffer)=> void;
                 
             extern("libjoyecs", "wojeapi_audio_source_set_filter")
-                public func set_filter(self: source, filter: option<filter>)=> void;
+                pub func set_filter(self: source, filter: option<filter>)=> void;
                 
             extern("libjoyecs", "wojeapi_audio_source_get_state")
-                public func get_state(self: source)=> state;
+                pub func get_state(self: source)=> state;
                 
             extern("libjoyecs", "wojeapi_audio_source_get_offset")
-                public func get_offset(self: source)=> int;
+                pub func get_offset(self: source)=> int;
                 
             extern("libjoyecs", "wojeapi_audio_source_set_offset")
-                public func set_offset(self: source, offset: int)=> void;
+                pub func set_offset(self: source, offset: int)=> void;
                 
             extern("libjoyecs", "wojeapi_audio_source_bind_effect_slot_and_filter")
-                public func bind_effect_slot_and_filter(
+                pub func bind_effect_slot_and_filter(
                     self: source, effect_slot: option<effect_slot>, filter: option<filter>, pass: int)=> void;
 
             // 设置声源所属的音量总线
             extern("libjoyecs", "wojeapi_audio_source_set_bus")
-                public func set_bus(self: source, bus: bus)=> void;
+                pub func set_bus(self: source, bus: bus)=> void;
 
             extern("libjoyecs", "wojeapi_audio_source_get_bus")
-                public func get_bus(self: source)=> bus;
+                pub func get_bus(self: source)=> bus;
         }
         namespace listener
         {
-            public enum distance_model
+            pub enum distance_model
             {
                 NONE = 0,
                 INVERSE,
@@ -456,20 +456,20 @@ namespace je
             }
 
             using listener_data_t = struct{
-                public gain: mut real,
-                public global_gain: mut real,
-                public location: mut (real, real, real),
-                public velocity: mut (real, real, real),
-                public forward: mut (real, real, real),
-                public upward: mut (real, real, real),
-                public distance_model: mut distance_model,
-                public doppler_factor: mut real,
+                pub gain: mut real,
+                pub global_gain: mut real,
+                pub location: mut (real, real, real),
+                pub velocity: mut (real, real, real),
+                pub forward: mut (real, real, real),
+                pub upward: mut (real, real, real),
+                pub distance_model: mut distance_model,
+                pub doppler_factor: mut real,
             };
             
             extern("libjoyecs", "wojeapi_audio_listener_info")
-                public func info()=> listener_data_t;
+                pub func info()=> listener_data_t;
                 
-            public func update(f: (listener_data_t)=> void)=> void
+            pub func update(f: (listener_data_t)=> void)=> void
             {
                 extern("libjoyecs", "wojeapi_audio_listener_update")
                     func _update(info: listener_data_t)=> void;
@@ -483,7 +483,7 @@ namespace je
         // ==================== 音量总线 ====================
         // 预设分组统一调音量；声源的最终增益为
         // 声源增益 × 总线增益 × 监听者增益。NONE 不经过总线（增益恒为 1.0）。
-        public enum bus
+        pub enum bus
         {
             NONE = 0,
             BGM,
@@ -500,28 +500,28 @@ namespace je
         namespace bus
         {
             extern("libjoyecs", "wojeapi_audio_bus_gain_get")
-                public func gain(self: bus)=> real;
+                pub func gain(self: bus)=> real;
 
             extern("libjoyecs", "wojeapi_audio_bus_gain_set")
-                public func set_gain(self: bus, gain: real)=> void;
+                pub func set_gain(self: bus, gain: real)=> void;
         }
 
         // ==================== 一次性播放 ====================
         // 适合脚步、金币、弹壳等事件音：不需要实体或声源句柄，播放结束
         // 后由引擎回收（同时最多 32 个，超出时回收最早的）。
         using oneshot_desc_t = struct{
-            public spatial: mut bool,
-            public location: mut(real, real, real),
-            public gain: mut real,
-            public pitch: mut real,
-            public reference_distance: mut real,
-            public max_distance: mut real,
-            public rolloff: mut real,
+            pub spatial: mut bool,
+            pub location: mut(real, real, real),
+            pub gain: mut real,
+            pub pitch: mut real,
+            pub reference_distance: mut real,
+            pub max_distance: mut real,
+            pub rolloff: mut real,
             // 1.0 = 不闷音；<1 时自动挂低通滤波器
-            public lowpass_hf: mut real,
+            pub lowpass_hf: mut real,
         };
 
-        public func oneshot_desc()=> oneshot_desc_t
+        pub func oneshot_desc()=> oneshot_desc_t
         {
             return oneshot_desc_t{
                 spatial = mut true,
@@ -539,13 +539,13 @@ namespace je
             func _play_oneshot(buffer: buffer, desc: oneshot_desc_t, bus: bus)=> bool;
 
         // 完整控制：NONE = 不经过总线
-        public func play_once_with(buffer: buffer, desc: oneshot_desc_t, bus: bus)=> bool
+        pub func play_once_with(buffer: buffer, desc: oneshot_desc_t, bus: bus)=> bool
         {
             return _play_oneshot(buffer, desc, bus);
         }
 
         // 非空间化（相对听众），适合 UI / 环境声
-        public func play_once(buffer: buffer)=> bool
+        pub func play_once(buffer: buffer)=> bool
         {
             let mut desc = oneshot_desc();
             desc.spatial = false;
@@ -553,7 +553,7 @@ namespace je
         }
 
         // 2D 位置播放（z=0），默认使用 SE 总线
-        public func play_once_at(buffer: buffer, x: real, y: real)=> bool
+        pub func play_once_at(buffer: buffer, x: real, y: real)=> bool
         {
             let mut desc = oneshot_desc();
             desc.location = (x, y, 0.);
@@ -561,7 +561,7 @@ namespace je
         }
 
         // 3D 位置播放
-        public func play_once_at_3d(buffer: buffer, x: real, y: real, z: real)=> bool
+        pub func play_once_at_3d(buffer: buffer, x: real, y: real, z: real)=> bool
         {
             let mut desc = oneshot_desc();
             desc.location = (x, y, z);

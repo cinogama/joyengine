@@ -34,7 +34,7 @@ namespace JEEditor::Editor::SystemShell
     }
 
     // 在系统文件管理器中打开当前项目目录。
-    public func revealProjectDir()=> void
+    pub func revealProjectDir()=> void
     {
         let current_os = platform::get_os();
         let current = workpath();
@@ -48,7 +48,7 @@ namespace JEEditor::Editor::SystemShell
     }
 
     // 用 VS Code 打开当前项目目录（code 不在 PATH 等启动失败的情况记日志）。
-    public func openProjectInVSCode()=> void
+    pub func openProjectInVSCode()=> void
     {
         shellDetached(F"code \"{workpath()->to_string}\"");
     }

@@ -56,7 +56,7 @@ namespace JEEditor::Editor::Diagnostics
             ? "Debug" | "Release";
     }
 
-    public func copyDiagnosticInfo()=> void
+    pub func copyDiagnosticInfo()=> void
     {
         let mut info = "";
         info += "===== JoyEngine Diagnostics =====\n";

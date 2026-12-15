@@ -46,7 +46,7 @@ namespace JEEditor::Editor::ComponentPresetMenu
 
     // 将组合内实体还缺少的组件作为一步可撤销操作批量添加；
     // 没有 EUID 的实体退化为逐个直接添加（无法支持撤销）
-    public func addPresetToEntity(
+    pub func addPresetToEntity(
         wctx: WorldEditorViewport, e: entity, cnames: array<string>)=> void
     {
         // 先结束可能进行中的编辑手势，再发布整组添加的操作
@@ -74,7 +74,7 @@ namespace JEEditor::Editor::ComponentPresetMenu
     // 全部已持有（或类型全部失效）的组合项禁用。供“添加组件”弹窗与
     // 实体右键菜单共用；点击子项只收起子菜单以上的弹窗层，调用方的
     // 外层弹窗/菜单保持打开，可连续添加多个组合
-    public func showAddPresetMenu(wctx: WorldEditorViewport, e: entity)=> void
+    pub func showAddPresetMenu(wctx: WorldEditorViewport, e: entity)=> void
     {
         for (let (group_title, presets) : s_component_presets)
         {

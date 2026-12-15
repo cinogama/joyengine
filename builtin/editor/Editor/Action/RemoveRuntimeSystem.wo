@@ -20,24 +20,24 @@ namespace JEEditor::Editor::Action
     // redo/undo 交换。
     using RemoveRuntimeSystem = AddRuntimeSystem
     {
-        public func create(systype: typeinfo)=> RemoveRuntimeSystem
+        pub func create(systype: typeinfo)=> RemoveRuntimeSystem
             where require!(RemoveRuntimeSystem: IAction);
         {
             return AddRuntimeSystem::create(systype)
                 as raw RemoveRuntimeSystem as RemoveRuntimeSystem;
         }
 
-        public func redo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> bool
         {
             return self as raw AddRuntimeSystem as AddRuntimeSystem->undo(w);
         }
 
-        public func undo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> bool
         {
             return self as raw AddRuntimeSystem as AddRuntimeSystem->redo(w);
         }
 
-        public func describe(self: RemoveRuntimeSystem)=> string
+        pub func describe(self: RemoveRuntimeSystem)=> string
         {
             return F"移除调试系统 {self.m_system_type_name}";
         }

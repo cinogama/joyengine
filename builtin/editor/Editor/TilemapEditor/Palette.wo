@@ -36,7 +36,7 @@ namespace JEEditor::Editor::TilemapEditor
     // ==================== 画笔选择与 UV 工具 ====================
 
     // 自动拼接类型的显示名
-    public func tile_kind_name(kind: int)=> string
+    pub func tile_kind_name(kind: int)=> string
     {
         if (kind == tilemap::tile_kind::PLAIN as int)
             return "普通";
@@ -50,7 +50,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 是否四象限类自动图块（XP 条带 / VX 2x3 块，均按 2x3 块对齐与覆盖）
-    public func is_quadrant_kind(kind: int)=> bool
+    pub func is_quadrant_kind(kind: int)=> bool
     {
         return kind == tilemap::tile_kind::RPGMAKER as int
             || kind == tilemap::tile_kind::RPGMAKER_VX as int;
@@ -65,7 +65,7 @@ namespace JEEditor::Editor::TilemapEditor
 
     // 选中某图集格为画笔；auto = 按自动拼接类型绘制（负值），
     // 否则按原样绘制（正值）
-    public func select_tile_brush(state: EditorState, ts_id: tilemap::Tileset,
+    pub func select_tile_brush(state: EditorState, ts_id: tilemap::Tileset,
         source_idx: int, cx: int, cy: int, auto_mode: bool)=> void
     {
         let tid = ts_id->tile_id_at(source_idx, cx, cy);
@@ -82,7 +82,7 @@ namespace JEEditor::Editor::TilemapEditor
     }
 
     // 当前选中瓦片是否属于该图集文档（切换页签后旧选择自动失效）
-    public func palette_tile_selected(state: EditorState,
+    pub func palette_tile_selected(state: EditorState,
         ts_id: tilemap::Tileset)=> bool
     {
         if (state.m_palette_tile <= 0)
@@ -110,7 +110,7 @@ namespace JEEditor::Editor::TilemapEditor
     // 图集源纹理网格格的引擎空间 UV，供 AddImageUV 使用：
     // 返回 (左, 下, 右, 上)；引擎 v 向上增长而图像行向下增长，
     // 故 v = 1 - 图像行分数
-    public func atlas_cell_uv(tex: texture2d, tile_px: int, ix: int, iy: int)
+    pub func atlas_cell_uv(tex: texture2d, tile_px: int, ix: int, iy: int)
         => (real, real, real, real)
     {
         let (tw, th) = tex->size();
@@ -123,7 +123,7 @@ namespace JEEditor::Editor::TilemapEditor
 
     // 调色板当前图集的文档句柄（图集模式直接用编辑对象；地图模式取
     // 当前页签的引用解析结果；无可用图集返回 none）
-    public func palette_tileset_doc(state: EditorState,
+    pub func palette_tileset_doc(state: EditorState,
         ctx: option<TilemapContext>)=> option<tilemap::Tileset>
     {
         match (state.m_tileset_only)
@@ -146,7 +146,7 @@ namespace JEEditor::Editor::TilemapEditor
 
     // ==================== 调色板入口 ====================
 
-    public func draw_palette(state: EditorState, ctx: option<TilemapContext>)=> void
+    pub func draw_palette(state: EditorState, ctx: option<TilemapContext>)=> void
     {
         match (ctx)
         {
@@ -319,7 +319,7 @@ namespace JEEditor::Editor::TilemapEditor
     // ==================== 瓦片网格视图 ====================
 
     // 全部自动图块（自动拼接类型非 PLAIN 的瓦片 id）
-    public func collect_auto_tiles(ts_id: tilemap::Tileset)=> vec<int>
+    pub func collect_auto_tiles(ts_id: tilemap::Tileset)=> vec<int>
     {
         let out = []mut: vec<int>;
         let total = ts_id->tile_count();
@@ -337,7 +337,7 @@ namespace JEEditor::Editor::TilemapEditor
     // 时选为"当前编辑的瓦片"。两种模式都支持按住拖动框选矩形：
     // 地图编辑器里框选即多格画笔块，图集编辑器里框选用于批量编辑
     // 瓦片属性（见 PropertyPanel 的 selected_tile_ids）。
-    public func draw_tile_grid(state: EditorState, ts_id: tilemap::Tileset,
+    pub func draw_tile_grid(state: EditorState, ts_id: tilemap::Tileset,
         brush: bool)=> void
     {
         if (state.m_palette_source < 0

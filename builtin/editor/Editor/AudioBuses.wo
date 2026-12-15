@@ -103,9 +103,9 @@ namespace JEEditor::Editor
         m_gains: mut vec<real>,
     }
     {
-        public let SINGLETON_LABEL = "audio_bus_settings";
+        pub let SINGLETON_LABEL = "audio_bus_settings";
 
-        public func createAndLoad(content: option<Toml>)=> AudioBusSettings
+        pub func createAndLoad(content: option<Toml>)=> AudioBusSettings
             where require!(AudioBusSettings: ISingleton);
         {
             let mut gains = []mut: vec<real>;
@@ -142,7 +142,7 @@ namespace JEEditor::Editor
             };
         }
 
-        public func save(self: AudioBusSettings)=> option<Toml>
+        pub func save(self: AudioBusSettings)=> option<Toml>
         {
             let data = new_table();
             for (let mut i = 0; i < s_audio_bus_rows->len; i += 1)
@@ -152,14 +152,14 @@ namespace JEEditor::Editor
         }
 
         // 把各总线增益提交给引擎：打开项目时的恢复与面板操作共用
-        public func applyGains(self: AudioBusSettings)=> void
+        pub func applyGains(self: AudioBusSettings)=> void
         {
             for (let mut i = 0; i < s_audio_bus_rows->len; i += 1)
                 je::audio::bus::set_gain(s_audio_bus_rows[i].m_bus, self.m_gains[i]);
         }
 
         // 设置第 row 条总线的增益并立即作用于引擎
-        public func setGain(self: AudioBusSettings, row: int, gain: real)=> void
+        pub func setGain(self: AudioBusSettings, row: int, gain: real)=> void
         {
             // vec 元素不可就地赋值，整表重建；总线只有 9 条，开销可忽略
             let updated = []mut: vec<real>;
@@ -171,7 +171,7 @@ namespace JEEditor::Editor
         }
 
         // 所有总线恢复为 100% 并立即作用于引擎
-        public func resetGains(self: AudioBusSettings)=> void
+        pub func resetGains(self: AudioBusSettings)=> void
         {
             self.m_gains = vec::create:<real>(s_audio_bus_rows->len, 1.);
             self->applyGains();
@@ -186,21 +186,21 @@ namespace JEEditor::Editor
 
         // 恢复上次保存的总线增益。设置文件在项目工作目录的 .temp 下，
         // 必须在 ProjectOpen 切换 cwd 之后调用（见 ProjectOpen::onClose）。
-        public func restoreAudioBusGains()
+        pub func restoreAudioBusGains()
         {
             do Singleton::apply:<AudioBusSettings>(
                 \settings = settings->applyGains(););
         }
 
-        public func isAudioBusesExist()
+        pub func isAudioBusesExist()
         {
             return s_audio_buses_window->is_value;
         }
-        public func showAudioBuses()
+        pub func showAudioBuses()
         {
             do show(create());
         }
-        public func closeAudioBuses()
+        pub func closeAudioBuses()
         {
             match (s_audio_buses_window)
             {
@@ -222,26 +222,26 @@ namespace JEEditor::Editor
             self.m_close = true;
         }
 
-        public func onCreate(self: AudioBuses)=> void
+        pub func onCreate(self: AudioBuses)=> void
         {
             s_audio_buses_window = option::value(self);
         }
-        public func onClose(_: AudioBuses)=> void
+        pub func onClose(_: AudioBuses)=> void
         {
             s_audio_buses_window = option::none;
         }
-        public func getTitle(_: AudioBuses)=> string
+        pub func getTitle(_: AudioBuses)=> string
         {
             return "音频总线";
         }
-        public func getSizeConstraints(_: AudioBuses)=> SizeConstraints
+        pub func getSizeConstraints(_: AudioBuses)=> SizeConstraints
         {
             return SizeConstraints::Limited(((400., 300.), (960., 1200.)));
         }
 
         // 每条总线一行：名称 + 0..100% 滑杆。拖动即写回单例并提交给引擎，
         // 无需额外的“应用”动作；退出编辑器时随 Singleton::saveAll 落盘。
-        public func run(self: AudioBuses)=> bool
+        pub func run(self: AudioBuses)=> bool
         {
             if (self.m_close)
                 return false;

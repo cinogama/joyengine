@@ -42,16 +42,16 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 数据值（与运行时 je_animation_value_t 对应；quat4 保存欧拉角）
     // ======================================================================
-    public enum DataValueType
+    pub enum DataValueType
     {
-        public INT,
-        public FLOAT,
-        public VEC2,
-        public VEC3,
-        public VEC4,
-        public QUAT4,
+        pub INT,
+        pub FLOAT,
+        pub VEC2,
+        pub VEC3,
+        pub VEC4,
+        pub QUAT4,
     }
-    public union DataValue
+    pub union DataValue
     {
         INT(int),
         FLOAT(real),
@@ -77,7 +77,7 @@ namespace JEEditor::Editor::Animation
             }
         }
 
-        public func input_data_value(
+        pub func input_data_value(
             label: string, value: DataValue, is_color: bool,
             on_change: (DataValue)=>void)
         {
@@ -175,7 +175,7 @@ namespace JEEditor::Editor::Animation
         }
 
         // 每通道数值（INT/FLOAT 单通道；用于曲线视图与切线计算）
-        public func channel_count(self: DataValue)=> int
+        pub func channel_count(self: DataValue)=> int
         {
             match (self)
             {
@@ -189,7 +189,7 @@ namespace JEEditor::Editor::Animation
         }
 
         // 取第 c 个通道的数值（QUAT4 为欧拉角通道）
-        public func channel(self: DataValue, c: int)=> real
+        pub func channel(self: DataValue, c: int)=> real
         {
             match (self)
             {
@@ -203,7 +203,7 @@ namespace JEEditor::Editor::Animation
         }
 
         // 写第 c 个通道（其余通道保持不变），返回新值
-        public func with_channel(self: DataValue, c: int, v: real)=> DataValue
+        pub func with_channel(self: DataValue, c: int, v: real)=> DataValue
         {
             match (self)
             {
@@ -239,7 +239,7 @@ namespace JEEditor::Editor::Animation
     // 插值 / 采样
     // ======================================================================
     // 数值插值（QUAT4 为 slerp，INT 线性后取整）；调用方保证 a、b 同类型
-    public func interp_data_value(a: DataValue, b: DataValue, t: real)=> DataValue
+    pub func interp_data_value(a: DataValue, b: DataValue, t: real)=> DataValue
     {
         match (a)
         {
@@ -268,28 +268,28 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 轨道 / 事件 / 动作
     // ======================================================================
-    public enum InterpMode
+    pub enum InterpMode
     {
-        public CONSTANT,
-        public LINEAR,
-        public HERMITE,
+        pub CONSTANT,
+        pub LINEAR,
+        pub HERMITE,
     }
     namespace InterpMode
     {
-        public func to_string(self: InterpMode)=> string
+        pub func to_string(self: InterpMode)=> string
         {
             if (self == InterpMode::CONSTANT) return "constant";
             if (self == InterpMode::HERMITE) return "hermite";
             return "linear";
         }
-        public func from_string(s: string)=> InterpMode
+        pub func from_string(s: string)=> InterpMode
         {
             if (s == "constant") return InterpMode::CONSTANT;
             if (s == "hermite") return InterpMode::HERMITE;
             return InterpMode::LINEAR;
         }
         // 该插值方式是否可用于给定值类型（与运行时加载校验一致）
-        public func allowed_for(self: InterpMode, t: DataValueType)=> bool
+        pub func allowed_for(self: InterpMode, t: DataValueType)=> bool
         {
             if (self == InterpMode::CONSTANT || self == InterpMode::LINEAR)
                 return true;
@@ -301,21 +301,21 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public enum TangentMode
+    pub enum TangentMode
     {
-        public AUTO,
-        public LINEAR,
-        public FREE,
+        pub AUTO,
+        pub LINEAR,
+        pub FREE,
     }
     namespace TangentMode
     {
-        public func to_string(self: TangentMode)=> string
+        pub func to_string(self: TangentMode)=> string
         {
             if (self == TangentMode::FREE) return "free";
             if (self == TangentMode::LINEAR) return "linear";
             return "auto";
         }
-        public func from_string(s: string)=> TangentMode
+        pub func from_string(s: string)=> TangentMode
         {
             if (s == "free") return TangentMode::FREE;
             if (s == "linear") return TangentMode::LINEAR;
@@ -323,21 +323,21 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public enum LoopMode
+    pub enum LoopMode
     {
-        public NONE,
-        public REPEAT,
-        public PINGPONG,
+        pub NONE,
+        pub REPEAT,
+        pub PINGPONG,
     }
     namespace LoopMode
     {
-        public func to_string(self: LoopMode)=> string
+        pub func to_string(self: LoopMode)=> string
         {
             if (self == LoopMode::REPEAT) return "loop";
             if (self == LoopMode::PINGPONG) return "pingpong";
             return "none";
         }
-        public func from_string(s: string)=> LoopMode
+        pub func from_string(s: string)=> LoopMode
         {
             if (s == "loop") return LoopMode::REPEAT;
             if (s == "pingpong") return LoopMode::PINGPONG;
@@ -347,16 +347,16 @@ namespace JEEditor::Editor::Animation
 
     // 关键帧。切线只对 FREE 模式有意义；AUTO/LINEAR 在采样时即时计算
     //（与缓存生成器的烘焙规则一致，见 je::animation::curve）。
-    public using Keyframe = struct{
-        protected m_time: mut real,
-        protected m_value: mut DataValue,
-        protected m_interp: mut InterpMode,
-        protected m_tangent_mode: mut TangentMode,
-        protected m_free_in: vec<real>,   // 每通道入导数
-        protected m_free_out: vec<real>,  // 每通道出导数
+    pub using Keyframe = struct{
+        internal m_time: mut real,
+        internal m_value: mut DataValue,
+        internal m_interp: mut InterpMode,
+        internal m_tangent_mode: mut TangentMode,
+        internal m_free_in: vec<real>,   // 每通道入导数
+        internal m_free_out: vec<real>,  // 每通道出导数
     }
     {
-        public func dup(self: Keyframe)=> Keyframe
+        pub func dup(self: Keyframe)=> Keyframe
         {
             return Keyframe{
                 m_time = mut self.m_time,
@@ -369,14 +369,14 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public union TrackTarget
+    pub union TrackTarget
     {
         Member((string, string)),  // (组件类型名, 成员名)
         Uniform(string),
     }
     namespace TrackTarget
     {
-        public func label(t: TrackTarget)=> string
+        pub func label(t: TrackTarget)=> string
         {
             match (t)
             {
@@ -386,13 +386,13 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public using Track = struct{
-        protected m_target: TrackTarget,
-        protected m_additive: mut bool,
-        protected m_keys: vec<Keyframe>,
+    pub using Track = struct{
+        internal m_target: TrackTarget,
+        internal m_additive: mut bool,
+        internal m_keys: vec<Keyframe>,
     }
     {
-        public func dup(self: Track)=> Track
+        pub func dup(self: Track)=> Track
         {
             return Track{
                 m_target = self.m_target,
@@ -401,11 +401,11 @@ namespace JEEditor::Editor::Animation
             };
         }
 
-        public func value_type(self: Track)=> option<DataValueType>
+        pub func value_type(self: Track)=> option<DataValueType>
         {
             return self.m_keys->front->map(\k = value_type_of(k.m_value););
         }
-        public func value_is_color(self: Track)=> bool
+        pub func value_is_color(self: Track)=> bool
         {
             match (self.m_target)
             {
@@ -413,7 +413,7 @@ namespace JEEditor::Editor::Animation
                 Uniform(_)? return false;
             }
         }
-        public func interp_allowed(self: Track, mode: InterpMode)=> bool
+        pub func interp_allowed(self: Track, mode: InterpMode)=> bool
         {
             return self->value_type
                 ->map(\t = mode->allowed_for(t);)
@@ -421,7 +421,7 @@ namespace JEEditor::Editor::Animation
         }
 
         // 按时间排序（保持同刻关键帧的相对次序）
-        public func sort_keys(self: Track)=> void
+        pub func sort_keys(self: Track)=> void
         {
             let sorted = std::sort(self.m_keys->to_array,
                 \a, b = a.m_time < b.m_time;);
@@ -430,7 +430,7 @@ namespace JEEditor::Editor::Animation
         }
 
         // 关键帧 index 在通道 channel 上的 (入导数, 出导数)
-        public func tangents_of(
+        pub func tangents_of(
             self: Track, index: int, channel: int)=> (real, real)
         {
             let key = self.m_keys[index];
@@ -450,7 +450,7 @@ namespace JEEditor::Editor::Animation
 
         // 采样通道 channel 在时刻 t 的数值（QUAT4 通道为欧拉角线性近似，
         // 预览用途；整体采样用 sample_track 保证 slerp）
-        public func sample_channel(self: Track, channel: int, t: real)=> real
+        pub func sample_channel(self: Track, channel: int, t: real)=> real
         {
             return self->sample_channel_impl(channel, t);
         }
@@ -492,7 +492,7 @@ namespace JEEditor::Editor::Animation
         }
 
         // 整条轨道在时刻 t 的值（QUAT4 走 slerp）
-        public func sample_track(self: Track, t: real)=> option<DataValue>
+        pub func sample_track(self: Track, t: real)=> option<DataValue>
         {
             let keys = self.m_keys;
             let n = keys->len;
@@ -533,12 +533,12 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public using AnimationEvent = struct{
-        protected m_time: mut real,
-        protected m_name: mut string,
+    pub using AnimationEvent = struct{
+        internal m_time: mut real,
+        internal m_name: mut string,
     }
     {
-        public func dup(self: AnimationEvent)=> AnimationEvent
+        pub func dup(self: AnimationEvent)=> AnimationEvent
         {
             return AnimationEvent{
                 m_time = mut self.m_time,
@@ -547,14 +547,14 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public using ActionData = struct{
-        protected m_loop_mode: mut LoopMode,
-        protected m_duration: mut real,   // <=0 表示取内容最大时间
-        protected m_tracks: vec<Track>,
-        protected m_events: vec<AnimationEvent>,
+    pub using ActionData = struct{
+        internal m_loop_mode: mut LoopMode,
+        internal m_duration: mut real,   // <=0 表示取内容最大时间
+        internal m_tracks: vec<Track>,
+        internal m_events: vec<AnimationEvent>,
     }
     {
-        public func dup(self: ActionData)=> ActionData
+        pub func dup(self: ActionData)=> ActionData
         {
             return ActionData{
                 m_loop_mode = mut self.m_loop_mode,
@@ -564,7 +564,7 @@ namespace JEEditor::Editor::Animation
             };
         }
 
-        public func duration(self: ActionData)=> real
+        pub func duration(self: ActionData)=> real
         {
             if (self.m_duration > 0.)
                 return self.m_duration;
@@ -585,7 +585,7 @@ namespace JEEditor::Editor::Animation
     // 类型辅助（与旧编辑器一致）
     // ======================================================================
     // 把 je::typeinfo 映射为对应的默认 DataValue（添加轨道时使用）
-    public func default_data_value_for_type(t: je::typeinfo)=> DataValue
+    pub func default_data_value_for_type(t: je::typeinfo)=> DataValue
     {
         if (t == je::typeinfo::int)
             return DataValue::INT(0);
@@ -601,7 +601,7 @@ namespace JEEditor::Editor::Animation
             return DataValue::QUAT4((0., 0., 0.));
         return DataValue::INT(0);
     }
-    public func type_is_animatable(t: je::typeinfo)=> bool
+    pub func type_is_animatable(t: je::typeinfo)=> bool
     {
         return t == je::typeinfo::int
             || t == je::typeinfo::float
@@ -611,7 +611,7 @@ namespace JEEditor::Editor::Animation
             || t == color::type::typeinfo
             || t == je::typeinfo::quat;
     }
-    public func type_is_color(t: je::typeinfo)=> bool
+    pub func type_is_color(t: je::typeinfo)=> bool
     {
         return t == color::type::typeinfo;
     }
@@ -619,7 +619,7 @@ namespace JEEditor::Editor::Animation
     // 组件成员是否为 color 类型。动画文件只存 VEC4 数值，编辑器据此决定
     // 用颜色选择器还是原始数值编辑；类型系统在会话内不变，结果做缓存。
     let mut s_component_member_is_color = {}mut: map<string, bool>;
-    public func component_member_is_color(
+    pub func component_member_is_color(
         comp_name: string, member_name: string)=> bool
     {
         let key = comp_name + "." + member_name;
@@ -857,14 +857,14 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // AnimationContext
     // ======================================================================
-    public using AnimationContext = struct{
-        protected m_actions: map<string, ActionData>,
-        protected m_path: fsys::path_t,
+    pub using AnimationContext = struct{
+        internal m_actions: map<string, ActionData>,
+        internal m_path: fsys::path_t,
         // 当前编辑的动作名（编辑期选择状态）
-        protected m_selected_action: mut string,
+        internal m_selected_action: mut string,
     }
     {
-        public func create(path: fsys::path_t)
+        pub func create(path: fsys::path_t)
         {
             return AnimationContext{
                 m_actions = {}mut,
@@ -875,7 +875,7 @@ namespace JEEditor::Editor::Animation
         // 从 TOML 读取动画集；无法解析或版本不支持时返回错误。
         // 结构上缺失的字段按空值处理（手写 TOML 也能打开），
         // 未知类型的关键帧跳过。
-        public func open(path: fsys::path_t)=> result<AnimationContext, string>
+        pub func open(path: fsys::path_t)=> result<AnimationContext, string>
         {
             let mut loaded = option::none: option<Toml>;
             match (toml::load(path))
@@ -923,7 +923,7 @@ namespace JEEditor::Editor::Animation
             }
             return result::ok(self);
         }
-        public func save(self: AnimationContext)=> bool
+        pub func save(self: AnimationContext)=> bool
         {
             let root = toml::new_table();
 
@@ -974,13 +974,13 @@ namespace JEEditor::Editor::Animation
         }
 
         // 取当前编辑的动作（map 值为引用语义，外部修改会写回）
-        public func current_action(self: AnimationContext)=> option<ActionData>
+        pub func current_action(self: AnimationContext)=> option<ActionData>
         {
             return self.m_actions->get(self.m_selected_action);
         }
 
         // 取文件中的全部动作名（供 Inspector 的自动播放下拉列举可选动作）
-        public func action_names(self: AnimationContext)=> array<string>
+        pub func action_names(self: AnimationContext)=> array<string>
         {
             return self.m_actions->keys;
         }
@@ -991,7 +991,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 解析时刻 t 的 Renderer::Textures2D::offset/tiling 轨道采样，
     // 得到引擎 UV 空间的 uv0/uv1；找不到轨道时返回 none。
-    public func frame_uv_at(action: ActionData, t: real)=> option<((real, real), (real, real))>
+    pub func frame_uv_at(action: ActionData, t: real)=> option<((real, real), (real, real))>
     {
         let mut offset = (0., 0.);
         let mut tiling = (1., 1.);

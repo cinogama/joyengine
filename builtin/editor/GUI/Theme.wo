@@ -25,45 +25,45 @@ namespace JEEditor::GUI::Theme
     // ---- 语义色（RGBA 0..255，可直接用于 TextColored / PushStyleColor）----
 
     // 品牌橙：主操作、当前选中、激活模式
-    public let ACCENT = (219, 134, 63, 255);
-    public let ACCENT_HOVER = (241, 157, 89, 255);
-    public let ACCENT_ACTIVE = (190, 113, 50, 255);
-    public let ACCENT_TEXT = (242, 176, 109, 255);
-    public let ACCENT_SOFT = (219, 134, 63, 44);
-    public let ACCENT_SOFT_HOVER = (219, 134, 63, 72);
-    public let ACCENT_SOFT_ACTIVE = (219, 134, 63, 104);
+    pub let ACCENT = (219, 134, 63, 255);
+    pub let ACCENT_HOVER = (241, 157, 89, 255);
+    pub let ACCENT_ACTIVE = (190, 113, 50, 255);
+    pub let ACCENT_TEXT = (242, 176, 109, 255);
+    pub let ACCENT_SOFT = (219, 134, 63, 44);
+    pub let ACCENT_SOFT_HOVER = (219, 134, 63, 72);
+    pub let ACCENT_SOFT_ACTIVE = (219, 134, 63, 104);
 
     // 信息蓝：命名空间、分组标题等“说明性”强调
-    public let INFO = (100, 160, 230, 255);
-    public let INFO_SOFT = (100, 160, 230, 44);
+    pub let INFO = (100, 160, 230, 255);
+    pub let INFO_SOFT = (100, 160, 230, 44);
 
     // 状态色
-    public let SUCCESS = (110, 200, 130, 255);
-    public let WARNING = (240, 200, 80, 255);
-    public let DANGER = (235, 95, 95, 255);
-    public let DANGER_HOVER = (250, 120, 120, 255);
-    public let DANGER_ACTIVE = (200, 70, 70, 255);
+    pub let SUCCESS = (110, 200, 130, 255);
+    pub let WARNING = (240, 200, 80, 255);
+    pub let DANGER = (235, 95, 95, 255);
+    pub let DANGER_HOVER = (250, 120, 120, 255);
+    pub let DANGER_ACTIVE = (200, 70, 70, 255);
 
     // 文本层级
-    public let TEXT = (220, 221, 225, 255);
-    public let TEXT_MUTED = (150, 152, 158, 255);
-    public let TEXT_FAINT = (108, 110, 116, 255);
-    public let TEXT_ON_ACCENT = (28, 22, 16, 255);
-    public let TEXT_ON_DANGER = (255, 245, 245, 255);
+    pub let TEXT = (220, 221, 225, 255);
+    pub let TEXT_MUTED = (150, 152, 158, 255);
+    pub let TEXT_FAINT = (108, 110, 116, 255);
+    pub let TEXT_ON_ACCENT = (28, 22, 16, 255);
+    pub let TEXT_ON_DANGER = (255, 245, 245, 255);
 
     // 面板与卡片
-    public let PANEL_BG = (27, 28, 32, 255);
-    public let SURFACE_BG = (32, 33, 38, 255);
-    public let CARD_BG = (38, 40, 45, 255);
-    public let CARD_BG_HOVER = (47, 50, 56, 255);
-    public let SEPARATOR = (150, 152, 158, 44);
-    public let BORDER = (255, 255, 255, 26);
-    public let BORDER_STRONG = (255, 255, 255, 48);
+    pub let PANEL_BG = (27, 28, 32, 255);
+    pub let SURFACE_BG = (32, 33, 38, 255);
+    pub let CARD_BG = (38, 40, 45, 255);
+    pub let CARD_BG_HOVER = (47, 50, 56, 255);
+    pub let SEPARATOR = (150, 152, 158, 44);
+    pub let BORDER = (255, 255, 255, 26);
+    pub let BORDER_STRONG = (255, 255, 255, 48);
 
     // ---- 颜色工具 ----
 
     // RGBA 0..255 -> ImGui 风格浮点色
-    public func asStyleColor(c: Color32RGBA)=> (real, real, real, real)
+    pub func asStyleColor(c: Color32RGBA)=> (real, real, real, real)
     {
         return (
             c.0 as real / 255.,
@@ -73,7 +73,7 @@ namespace JEEditor::GUI::Theme
     }
 
     // 按 t 在两个颜色间线性混合，alpha 由调用方指定（0..255）
-    public func mixColor(
+    pub func mixColor(
         c0: Color32RGBA, c1: Color32RGBA, t: real, alpha: int)=> Color32RGBA
     {
         return (
@@ -84,7 +84,7 @@ namespace JEEditor::GUI::Theme
     }
 
     // 在面板背景上叠加一层强调色（用于选中行、激活按钮底色）
-    public func tintOnPanel(color: Color32RGBA, t: real, alpha: int)=> Color32RGBA
+    pub func tintOnPanel(color: Color32RGBA, t: real, alpha: int)=> Color32RGBA
     {
         return mixColor(PANEL_BG, color, t, alpha);
     }
@@ -96,7 +96,7 @@ namespace JEEditor::GUI::Theme
     // GetStyle() 还没有上下文会崩溃；因此编辑器入口只调用
     // ensureApplied，由 GUI 协程（Windows / Statebar）在首帧内触发。
     let mut s_applied = false;
-    public func ensureApplied()
+    pub func ensureApplied()
     {
         if (s_applied)
             return;
@@ -106,7 +106,7 @@ namespace JEEditor::GUI::Theme
 
     // 只设置颜色；圆角/间距等 StyleVar 由 pushWindowStyle 按窗口作用域
     // 压栈，避免影响引擎内嵌的其他 ImGui 使用方。
-    public func apply()
+    pub func apply()
     {
         SetStyleColor(ImGuiCol::ImGuiCol_Text, asStyleColor(TEXT));
         SetStyleColor(ImGuiCol::ImGuiCol_TextDisabled, asStyleColor(TEXT_MUTED));
@@ -183,18 +183,18 @@ namespace JEEditor::GUI::Theme
     // ---- 窗口级样式 ----
 
     // 底部状态栏：比常规窗口更深、更贴近屏幕边缘，弱化存在感但仍可读。
-    public func pushStatusBarStyle()
+    pub func pushStatusBarStyle()
     {
         PushStyleColor(ImGuiCol::ImGuiCol_WindowBg, (22, 23, 27, 245));
         PushStyleColor(ImGuiCol::ImGuiCol_Border, SEPARATOR);
     }
-    public func popStatusBarStyle()
+    pub func popStatusBarStyle()
     {
         PopStyleColor(2);
     }
 
     // 打开窗口前压栈、窗口 End 后弹栈：统一内边距、控件间距与圆角。
-    public func pushWindowStyle()
+    pub func pushWindowStyle()
     {
         PushStyleVec2(StyleVar::ImGuiStyleVar_WindowPadding, (10., 10.));
         PushStyleVec2(StyleVar::ImGuiStyleVar_ItemSpacing, (8., 6.));
@@ -207,25 +207,25 @@ namespace JEEditor::GUI::Theme
         PushStyleReal(StyleVar::ImGuiStyleVar_ScrollbarRounding, 8.);
         PushStyleReal(StyleVar::ImGuiStyleVar_ScrollbarSize, 12.);
     }
-    public func popWindowStyle()
+    pub func popWindowStyle()
     {
         PopStyleVar(10);
     }
 
     // ---- 按钮 ----
 
-    public func pushPrimaryButtonStyle()
+    pub func pushPrimaryButtonStyle()
     {
         PushStyleColor(ImGuiCol::ImGuiCol_Button, ACCENT);
         PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, ACCENT_HOVER);
         PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, ACCENT_ACTIVE);
         PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_ON_ACCENT);
     }
-    public func popPrimaryButtonStyle()
+    pub func popPrimaryButtonStyle()
     {
         PopStyleColor(4);
     }
-    public func primaryButton(label: string, size: ImVec2)=> bool
+    pub func primaryButton(label: string, size: ImVec2)=> bool
     {
         pushPrimaryButtonStyle();
         let clicked = ButtonSize(label, size);
@@ -233,7 +233,7 @@ namespace JEEditor::GUI::Theme
         return clicked;
     }
 
-    public func pushGhostButtonStyle()
+    pub func pushGhostButtonStyle()
     {
         PushStyleColor(ImGuiCol::ImGuiCol_Button, (0, 0, 0, 0));
         PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, ACCENT_SOFT_HOVER);
@@ -242,12 +242,12 @@ namespace JEEditor::GUI::Theme
         PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT);
         PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 1.);
     }
-    public func popGhostButtonStyle()
+    pub func popGhostButtonStyle()
     {
         PopStyleColor(5);
         PopStyleVar(1);
     }
-    public func ghostButton(label: string, size: ImVec2)=> bool
+    pub func ghostButton(label: string, size: ImVec2)=> bool
     {
         pushGhostButtonStyle();
         let clicked = ButtonSize(label, size);
@@ -255,21 +255,21 @@ namespace JEEditor::GUI::Theme
         return clicked;
     }
 
-    public func pushDangerButtonStyle()
+    pub func pushDangerButtonStyle()
     {
         PushStyleColor(ImGuiCol::ImGuiCol_Button, DANGER);
         PushStyleColor(ImGuiCol::ImGuiCol_ButtonHovered, DANGER_HOVER);
         PushStyleColor(ImGuiCol::ImGuiCol_ButtonActive, DANGER_ACTIVE);
         PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_ON_DANGER);
     }
-    public func popDangerButtonStyle()
+    pub func popDangerButtonStyle()
     {
         PopStyleColor(4);
     }
 
     // 工具栏/分段控件按钮：激活项用橙色浅底 + 橙字，未激活项融入背景。
     // 与 pushToolbarToggleStyle 成对使用。
-    public func pushToolbarToggleStyle(active: bool)
+    pub func pushToolbarToggleStyle(active: bool)
     {
         if (active)
         {
@@ -290,12 +290,12 @@ namespace JEEditor::GUI::Theme
             PushStyleReal(StyleVar::ImGuiStyleVar_FrameBorderSize, 0.);
         }
     }
-    public func popToolbarToggleStyle()
+    pub func popToolbarToggleStyle()
     {
         PopStyleColor(5);
         PopStyleVar(1);
     }
-    public func toolbarToggle(label: string, active: bool)=> bool
+    pub func toolbarToggle(label: string, active: bool)=> bool
     {
         pushToolbarToggleStyle(active);
         let clicked = ButtonSize(label, (0., 0.));
@@ -304,7 +304,7 @@ namespace JEEditor::GUI::Theme
     }
 
     // 日志等级筛选芯片：彩色圆点 + 文本，激活时用等级色浅底。
-    public func levelChip(label: string, active: bool, color: Color32RGBA)=> bool
+    pub func levelChip(label: string, active: bool, color: Color32RGBA)=> bool
     {
         PushStyleColor(ImGuiCol::ImGuiCol_Button,
             active ? mixColor(PANEL_BG, color, 0.30, 255) | (0, 0, 0, 0));
@@ -326,7 +326,7 @@ namespace JEEditor::GUI::Theme
 
     // 视口悬浮控件（复选框/单选框）：压在明亮的 3D 画面上也能读出
     // 控件边界；激活态用品牌橙，和编辑器的选中语义一致。
-    public func pushOverlayControlStyle()
+    pub func pushOverlayControlStyle()
     {
         PushStyleColor(ImGuiCol::ImGuiCol_FrameBg, (18, 19, 23, 175));
         PushStyleColor(ImGuiCol::ImGuiCol_FrameBgHovered, (42, 45, 52, 225));
@@ -334,7 +334,7 @@ namespace JEEditor::GUI::Theme
         PushStyleColor(ImGuiCol::ImGuiCol_CheckMark, ACCENT_TEXT);
         PushStyleColor(ImGuiCol::ImGuiCol_Text, (238, 238, 242, 255));
     }
-    public func popOverlayControlStyle()
+    pub func popOverlayControlStyle()
     {
         PopStyleColor(5);
     }
@@ -348,7 +348,7 @@ namespace JEEditor::GUI::Theme
     // 展示用的 path 通常是较短的运行时形式）。
     // 图标是可缺失的（GUI::Icons 由纹理加载而来）：缺失时头部退化为
     // 纯文字的标题与路径，排版不塌。
-    public func assetFileHeader(
+    pub func assetFileHeader(
         icon: option<texture2d>, title: string,
         path: string, full_path: string)=> void
     {
@@ -389,7 +389,7 @@ namespace JEEditor::GUI::Theme
     }
 
     // 面板标题：橙色主标题 + 右侧弱化说明，底部一条橙色细线。
-    public func panelHeader(title: string, detail: string)=> void
+    pub func panelHeader(title: string, detail: string)=> void
     {
         TextColored(ACCENT_TEXT, title);
         if (detail->len > 0)
@@ -404,7 +404,7 @@ namespace JEEditor::GUI::Theme
     }
 
     // 小节标题：统一 SeparatorText 的字色与分隔线强度。
-    public func sectionLabel(label: string)=> void
+    pub func sectionLabel(label: string)=> void
     {
         PushStyleColor(ImGuiCol::ImGuiCol_Text, TEXT_MUTED);
         PushStyleColor(ImGuiCol::ImGuiCol_Separator, SEPARATOR);
@@ -415,7 +415,7 @@ namespace JEEditor::GUI::Theme
     }
 
     // 空状态：标题 + 一句可执行的提示，整体略缩进，避免与真实内容混淆。
-    public func emptyState(title: string, hint: string)=> void
+    pub func emptyState(title: string, hint: string)=> void
     {
         Spacing();
         Indent(10.);
@@ -429,19 +429,19 @@ namespace JEEditor::GUI::Theme
     }
 
     // 弱化的辅助统计文本（如 “12 个实体 / 3 个可见”）
-    public func statText(text: string)=> void
+    pub func statText(text: string)=> void
     {
         TextColored(TEXT_MUTED, text);
     }
 
     // 高亮的计数徽标（橙色文字，用于主按钮旁的即时反馈）
-    public func countBadge(count: int, unit: string)=> void
+    pub func countBadge(count: int, unit: string)=> void
     {
         TextColored(ACCENT_TEXT, F"{count} {unit}");
     }
 
     // 一行工具栏的分隔竖线（前后自动留出间距）
-    public func toolbarSeparator()=> void
+    pub func toolbarSeparator()=> void
     {
         SameLine();
         PushStyleColor(ImGuiCol::ImGuiCol_Separator, BORDER_STRONG);

@@ -63,15 +63,15 @@ namespace JEEditor::Editor
         // 常用组件组合表（分组/组合/组件全名）共享自 ComponentPresets.wo，
         // 同时供“添加组件”弹窗与实体右键菜单使用
 
-        public func isEntityListExist()
+        pub func isEntityListExist()
         {
             return s_entitylist_singleton->is_value;
         }
-        public func showEntityList()
+        pub func showEntityList()
         {
             do show(create());
         }
-        public func closeEntityList()
+        pub func closeEntityList()
         {
             match (s_entitylist_singleton)
             {
@@ -92,19 +92,19 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func onCreate(self: EntityList)=> void
+        pub func onCreate(self: EntityList)=> void
         {
             s_entitylist_singleton = option::value(self);
         }
-        public func onClose(_: EntityList)=> void
+        pub func onClose(_: EntityList)=> void
         {
             s_entitylist_singleton = option::none;
         }
-        public func getTitle(_: EntityList)=> string
+        pub func getTitle(_: EntityList)=> string
         {
             return "实体列表";
         }
-        public func getSizeConstraints(_: EntityList)=> SizeConstraints
+        pub func getSizeConstraints(_: EntityList)=> SizeConstraints
         {
             return SizeConstraints::Limited(((300., 200.), (400., 4096.)));
         }
@@ -632,7 +632,7 @@ namespace JEEditor::Editor
             else
                 Text(F"已勾选 {s_new_entity_selected->len} 个组件");
         }
-        public func run(self: EntityList)=> bool
+        pub func run(self: EntityList)=> bool
         {
             match (WorldEditorViewport::getLastFocused())
             {

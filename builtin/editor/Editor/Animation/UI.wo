@@ -241,7 +241,7 @@ namespace JEEditor::Editor::Animation
         return ctx.m_actions->keys;
     }
 
-    public func _render_toolbar(state: EditorState) => void
+    pub func _render_toolbar(state: EditorState) => void
     {
         let ctx = state.m_context;
         let names = action_names_of(ctx);
@@ -335,7 +335,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public func try_save(state: EditorState) => void
+    pub func try_save(state: EditorState) => void
     {
         do state->flush_value_edit;
         if (state.m_context->save())
@@ -356,7 +356,7 @@ namespace JEEditor::Editor::Animation
     }
 
     // 新建动作（输入对话框）
-    public func ask_new_action(state: EditorState) => void
+    pub func ask_new_action(state: EditorState) => void
     {
         do InputBox::show("新建动作", "请输入动作名称", "NewAction")
             ->then(func(name)
@@ -383,7 +383,7 @@ namespace JEEditor::Editor::Animation
     }
 
     // 左侧：动作列表
-    public func _render_action_panel(state: EditorState) => void
+    pub func _render_action_panel(state: EditorState) => void
     {
         let ctx = state.m_context;
         Theme::sectionLabel(F"动作（{ctx.m_actions->len}）");
@@ -507,7 +507,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    public func import_action(state: EditorState) => void
+    pub func import_action(state: EditorState) => void
     {
         do InputBox::show("导入动作", "输入 .je4animation 文件路径", "")
             ->then(func(p)
@@ -535,7 +535,7 @@ namespace JEEditor::Editor::Animation
     }
 
     // ---- 中央区：预览 + 时间轴 ----
-    public func _render_center(state: EditorState, action: ActionData) => void
+    pub func _render_center(state: EditorState, action: ActionData) => void
     {
         let avail = GetContentRegionAvail();
 
@@ -620,7 +620,7 @@ namespace JEEditor::Editor::Animation
     }
 
     // 没有动作时的中央区占位
-    public func _render_center_empty(state: EditorState) => void
+    pub func _render_center_empty(state: EditorState) => void
     {
         let avail = GetContentRegionAvail();
         let hint = "请先新建或选择一个动作";
@@ -2033,7 +2033,7 @@ namespace JEEditor::Editor::Animation
     }
 
     // 精灵图切片弹窗：按网格生成 offset/tiling 两条 constant 轨道
-    public func render_spritesheet_popup(state: EditorState, action: ActionData) => void
+    pub func render_spritesheet_popup(state: EditorState, action: ActionData) => void
     {
         if (BeginPopup("##spritesheet_popup"))
         {
@@ -2128,7 +2128,7 @@ namespace JEEditor::Editor::Animation
     }
 
     // ---- 右侧：属性面板 ----
-    public func _render_properties(state: EditorState, action: ActionData) => void
+    pub func _render_properties(state: EditorState, action: ActionData) => void
     {
         // 每帧重新统计：只有当前仍激活的输入框才阻止选区切换
         state.m_value_edit_active = false;
@@ -2138,7 +2138,7 @@ namespace JEEditor::Editor::Animation
         do render_event_list(state, action);
     }
 
-    public func _render_properties_empty(state: EditorState) => void
+    pub func _render_properties_empty(state: EditorState) => void
     {
         state.m_value_edit_active = false;
         SeparatorText("属性");

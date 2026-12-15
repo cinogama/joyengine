@@ -385,8 +385,8 @@ namespace JEGaming::Saving::Entity
         return any_change ? option::value(result) | option::none;
     }
     
-    // public：编辑器侧 save_prefab 落盘预设体变体时复用此差异。
-    public func diff(entity_dat: Toml, prefab_entity_dat: Toml)=> Toml
+    // pub：编辑器侧 save_prefab 落盘预设体变体时复用此差异。
+    pub func diff(entity_dat: Toml, prefab_entity_dat: Toml)=> Toml
     {
         let diff_dat = new_table();
         
@@ -444,7 +444,7 @@ namespace JEGaming::Saving::Entity
         return diff_dat;
     }
     
-    public func apply(modifing_exist_dat: Toml, patching_dat: Toml)
+    pub func apply(modifing_exist_dat: Toml, patching_dat: Toml)
     {
         // 1. Name - always take from patch.
         modifing_exist_dat->set("name", patching_dat["name"]);
@@ -558,7 +558,7 @@ namespace JEGaming::Saving::Entity
         }
     }
     
-    public func load(engine_path: string)=> option<Toml>
+    pub func load(engine_path: string)=> option<Toml>
     {
         try! prefab_content = file::readall(engine_path);
         try! mut prefab_dat = parse(prefab_content)->okay;
@@ -618,12 +618,12 @@ namespace JEGaming::Saving::Entity
     }
     
     // 与 save_full 同为完整数据，供编辑器侧（JEEditor::Saving::Entity）转发使用
-    public func save_full(e: entity)=> Toml
+    pub func save_full(e: entity)=> Toml
     {
         return saveFull(e);
     }
     
-    public func save(e: entity)=> Toml
+    pub func save(e: entity)=> Toml
     {
         let toml = saveFull(e);
         
@@ -752,7 +752,7 @@ namespace JEGaming::Saving::Entity
     //   移除。
     // 序列化数据不含 Editor:: 组件，移除判定不会波及编辑器内部组件；
     // 与 restore 一致，无路径的 builtin 着色器/模型不参与序列化。
-    public func refresh(w: world, e: entity, old_dat: Toml, new_dat: Toml)=> void
+    pub func refresh(w: world, e: entity, old_dat: Toml, new_dat: Toml)=> void
     {
         let universe = option::value(w->get_universe);
         
@@ -861,7 +861,7 @@ namespace JEGaming::Saving::Entity
         }
     }
     
-    private func _restore(w: world, edat: Toml, creator: (world, array<typeinfo>)=> option<entity>)=> option<entity>
+    func _restore(w: world, edat: Toml, creator: (world, array<typeinfo>)=> option<entity>)=> option<entity>
     {
         let component_dats =
             edat->get("components")=>> \v = v->as_table;->or({})->iter
@@ -932,11 +932,11 @@ namespace JEGaming::Saving::Entity
         return_value! e;
     }
 
-    public func restore(w: world, edat: Toml)=> option<entity>
+    pub func restore(w: world, edat: Toml)=> option<entity>
     {
         return _restore(w, edat, world::add_entity);
     }
-    public func restorePrefab(w: world, edat: Toml)=> option<entity>
+    pub func restorePrefab(w: world, edat: Toml)=> option<entity>
     {
         return _restore(w, edat, world::add_prefab);
     }

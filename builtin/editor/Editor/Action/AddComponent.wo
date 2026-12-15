@@ -19,12 +19,12 @@ namespace JEEditor::Editor::Action
     // 为实体添加组件；undo 时移除该组件。
     // 只保存组件类型名，redo/undo 执行时再通过 typeinfo::load 加载，
     // 避免 typeinfo 句柄在类型热重载等情况下失效。
-    protected using AddComponent = struct{
+    internal using AddComponent = struct{
         m_eid: entity::internal::euid_t,
         m_component_type_name: string,
     }
     {
-        public func try_create(e: entity, ctype: typeinfo)=> option<AddComponent>
+        pub func try_create(e: entity, ctype: typeinfo)=> option<AddComponent>
             where require!(AddComponent: IAction);
         {
             return try!{
@@ -39,7 +39,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已存在时视为成功（幂等），避免撤销/重做交错时重复添加
-        public func redo(self: AddComponent, w: WorldEditorViewport)=> bool
+        pub func redo(self: AddComponent, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -66,7 +66,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已不存在时视为成功（幂等）
-        public func undo(self: AddComponent, w: WorldEditorViewport)=> bool
+        pub func undo(self: AddComponent, w: WorldEditorViewport)=> bool
         {
             for (let e : w->getEntitySelector())
             {
@@ -92,7 +92,7 @@ namespace JEEditor::Editor::Action
             return false;
         }
 
-        public func describe(self: AddComponent)=> string
+        pub func describe(self: AddComponent)=> string
         {
             return F"添加组件 {self.m_component_type_name}";
         }

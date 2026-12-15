@@ -19,13 +19,13 @@ namespace JEEditor::Editor::Action
     // 修改实体绑定的模型（Renderer::Shape 持有的顶点资源）。
     // 以旧/新两个顶点快照保存；顶点句柄由引擎资源系统持有，
     // 被 Action 引用期间不会失效，撤销时可直接恢复绑定。
-    protected using ModifyEntityShape = struct{
+    internal using ModifyEntityShape = struct{
         m_eid: entity::internal::euid_t,
         m_old_shape: option<vertex>,
         m_new_shape: option<vertex>,
     }
     {
-        public func create(
+        pub func create(
             eid: entity::internal::euid_t,
             old_shape: option<vertex>,
             new_shape: option<vertex>)=> ModifyEntityShape
@@ -58,15 +58,15 @@ namespace JEEditor::Editor::Action
             }
             return false;
         }
-        public func redo(self: ModifyEntityShape, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyEntityShape, w: WorldEditorViewport)=> bool
         {
             return applyShape(w, self.m_eid, self.m_new_shape);
         }
-        public func undo(self: ModifyEntityShape, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyEntityShape, w: WorldEditorViewport)=> bool
         {
             return applyShape(w, self.m_eid, self.m_old_shape);
         }
-        public func describe(_: ModifyEntityShape)=> string
+        pub func describe(_: ModifyEntityShape)=> string
         {
             return "修改实体模型";
         }

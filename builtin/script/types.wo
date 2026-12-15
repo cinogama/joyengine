@@ -18,11 +18,11 @@ namespace bool
 {
     using parser = void
     {
-        public extern func saving(val: bool)=> string
+        pub extern func saving(val: bool)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> bool
+        pub extern func restoring(dat: string)=> bool
         {
             return dat as bool;
         }
@@ -32,11 +32,11 @@ namespace uint8
 {
     using parser = void
     {
-        public extern func saving(val: uint8)=> string
+        pub extern func saving(val: uint8)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> uint8
+        pub extern func restoring(dat: string)=> uint8
         {
             return dat as uint8;
         }
@@ -46,11 +46,11 @@ namespace uint16
 {
     using parser = void
     {
-        public extern func saving(val: uint16)=> string
+        pub extern func saving(val: uint16)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> uint16
+        pub extern func restoring(dat: string)=> uint16
         {
             return dat as uint16;
         }
@@ -60,11 +60,11 @@ namespace uint32
 {
     using parser = void
     {
-        public extern func saving(val: uint32)=> string
+        pub extern func saving(val: uint32)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> uint32
+        pub extern func restoring(dat: string)=> uint32
         {
             return dat as uint32;
         }
@@ -74,11 +74,11 @@ namespace uint64
 {
     using parser = void
     {
-        public extern func saving(val: uint64)=> string
+        pub extern func saving(val: uint64)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> uint64
+        pub extern func restoring(dat: string)=> uint64
         {
             return dat as uint64;
         }
@@ -88,11 +88,11 @@ namespace int8
 {
     using parser = void
     {
-        public extern func saving(val: int8)=> string
+        pub extern func saving(val: int8)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> int8
+        pub extern func restoring(dat: string)=> int8
         {
             return dat as int8;
         }
@@ -102,11 +102,11 @@ namespace int16
 {
     using parser = void
     {
-        public extern func saving(val: int16)=> string
+        pub extern func saving(val: int16)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> int16
+        pub extern func restoring(dat: string)=> int16
         {
             return dat as int16;
         }
@@ -116,11 +116,11 @@ namespace int32
 {
     using parser = void
     {
-        public extern func saving(val: int32)=> string
+        pub extern func saving(val: int32)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> int32
+        pub extern func restoring(dat: string)=> int32
         {
             return dat as int32;
         }
@@ -130,11 +130,11 @@ namespace int64
 {
     using parser = void
     {
-        public extern func saving(val: int64)=> string
+        pub extern func saving(val: int64)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> int64
+        pub extern func restoring(dat: string)=> int64
         {
             return dat as int64;
         }
@@ -144,11 +144,11 @@ namespace float
 {
     using parser = void
     {
-        public extern func saving(val: float)=> string
+        pub extern func saving(val: float)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> float
+        pub extern func restoring(dat: string)=> float
         {
             return dat as float;
         }
@@ -158,11 +158,11 @@ namespace real
 {
     using parser = void
     {
-        public extern func saving(val: real)=> string
+        pub extern func saving(val: real)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> real
+        pub extern func restoring(dat: string)=> real
         {
             return dat as real;
         }
@@ -172,11 +172,11 @@ namespace ivec2
 {
     using parser = void
     {
-        public extern func saving(val: ivec2)=> string
+        pub extern func saving(val: ivec2)=> string
         {
             return [val.0, val.1]->serialize->or("[0,0]");
         }
-        public extern func restoring(dat: string)=> ivec2
+        pub extern func restoring(dat: string)=> ivec2
         {
             let data = dat->array::deserialize->or([0 as dynamic, 0 as dynamic])->> \x = x as int;;
             return (data->get_or(0, 0), data->get_or(1, 0)) as ivec2;
@@ -187,11 +187,11 @@ namespace vec2
 {
     using parser = void
     {
-        public extern func saving(val: vec2)=> string
+        pub extern func saving(val: vec2)=> string
         {
             return [val.0, val.1]->serialize->or("[0,0]");
         }
-        public extern func restoring(dat: string)=> vec2
+        pub extern func restoring(dat: string)=> vec2
         {
             let data = dat->array::deserialize->or([0 as dynamic, 0 as dynamic])->> \x = x as real;;
             return (data->get_or(0, 0.), data->get_or(1, 0.)) as vec2;
@@ -202,11 +202,11 @@ namespace vec3
 {
     using parser = void
     {
-        public extern func saving(val: vec3)=> string
+        pub extern func saving(val: vec3)=> string
         {
             return [val.0, val.1, val.2]->serialize->or("[0,0,0]");
         }
-        public extern func restoring(dat: string)=> vec3
+        pub extern func restoring(dat: string)=> vec3
         {
             let data = dat->array::deserialize->or([0 as dynamic, 0 as dynamic, 0 as dynamic])->> \x = x as real;;
             return (data->get_or(0, 0.), data->get_or(1, 0.), data->get_or(2, 0.)) as vec3;
@@ -217,11 +217,11 @@ namespace vec4
 {
     using parser = void
     {
-        public extern func saving(val: vec4)=> string
+        pub extern func saving(val: vec4)=> string
         {
             return [val.0, val.1, val.2, val.3]->serialize->or("[0,0,0,0]");
         }
-        public extern func restoring(dat: string)=> vec4
+        pub extern func restoring(dat: string)=> vec4
         {
             let data = dat->array::deserialize->or([0 as dynamic, 0 as dynamic, 0 as dynamic, 0 as dynamic])->> \x = x as real;;
             return (data->get_or(0, 0.), data->get_or(1, 0.), data->get_or(2, 0.), data->get_or(3, 0.)) as vec4;
@@ -234,11 +234,11 @@ namespace color
 {
     using parser = void
     {
-        public extern func saving(val: color)=> string
+        pub extern func saving(val: color)=> string
         {
             return [val.0, val.1, val.2, val.3]->serialize->or("[0,0,0,1]");
         }
-        public extern func restoring(dat: string)=> color
+        pub extern func restoring(dat: string)=> color
         {
             let data = dat->array::deserialize->or([0 as dynamic, 0 as dynamic, 0 as dynamic, 1 as dynamic])->> \x = x as real;;
             return (data->get_or(0, 0.), data->get_or(1, 0.), data->get_or(2, 0.), data->get_or(3, 1.)) as color;
@@ -249,11 +249,11 @@ namespace quat
 {
     using parser = void
     {
-        public extern func saving(val: quat)=> string
+        pub extern func saving(val: quat)=> string
         {
             return [val.0, val.1, val.2, val.3]->serialize->or("[0,0,0,0]");
         }
-        public extern func restoring(dat: string)=> quat
+        pub extern func restoring(dat: string)=> quat
         {
             let data = dat->array::deserialize->or([0 as dynamic, 0 as dynamic, 0 as dynamic, 0 as dynamic])->> \x = x as real;;
             return (data->get_or(0, 0.), data->get_or(1, 0.), data->get_or(2, 0.), data->get_or(3, 0.)) as quat;
@@ -266,7 +266,7 @@ namespace Physics2D::vertex_list
 {
     using parser = void
     {
-        public extern func saving(val: Physics2D::vertex_list)=> string
+        pub extern func saving(val: Physics2D::vertex_list)=> string
         {
             let dat = []mut: vec<real>;
             for (let p : val as array<vec2>)
@@ -276,7 +276,7 @@ namespace Physics2D::vertex_list
             }
             return dat->serialize->or("[]");
         }
-        public extern func restoring(dat: string)=> Physics2D::vertex_list
+        pub extern func restoring(dat: string)=> Physics2D::vertex_list
         {
             let data = dat->array::deserialize->or([0. as dynamic, 0. as dynamic])->> \x = x as real;;
             let result = []mut: vec<vec2>;
@@ -292,7 +292,7 @@ namespace Light2D::BlockShadow::block_mesh
 {
     using parser = void
     {
-        public extern func saving(val: Light2D::BlockShadow::block_mesh)=> string
+        pub extern func saving(val: Light2D::BlockShadow::block_mesh)=> string
         {
             let dat = []mut: vec<real>;
             for (let p : val as array<vec2>)
@@ -302,7 +302,7 @@ namespace Light2D::BlockShadow::block_mesh
             }
             return dat->serialize->or("[]");
         }
-        public extern func restoring(dat: string)=> Light2D::BlockShadow::block_mesh
+        pub extern func restoring(dat: string)=> Light2D::BlockShadow::block_mesh
         {
             let data = dat->array::deserialize->or([0. as dynamic, 0. as dynamic])->> \x = x as real;;
             let result = []mut: vec<vec2>;
@@ -320,7 +320,7 @@ namespace Light2D::Range::light_shape
 {
     using parser = void
     {
-        public extern func saving(val: Light2D::Range::light_shape)=> string
+        pub extern func saving(val: Light2D::Range::light_shape)=> string
         {
             let dat = []mut: vec<real>;
             dat->add(val.m_point_count as real);
@@ -333,7 +333,7 @@ namespace Light2D::Range::light_shape
             }
             return dat->serialize->or("[]");
         }
-        public extern func restoring(dat: string)=> Light2D::Range::light_shape
+        pub extern func restoring(dat: string)=> Light2D::Range::light_shape
         {
             let data = dat->array::deserialize->or([0. as dynamic])->> \x = x as real;;
             let mut pc = data->get_or(0, 0.) as int;
@@ -365,7 +365,7 @@ namespace Animation::Animator::animation_binding
 {
     using parser = void
     {
-        public extern func saving(val: Animation::Animator::animation_binding)=> string
+        pub extern func saving(val: Animation::Animator::animation_binding)=> string
         {
             let mut action = "";
             match (val.m_action)
@@ -375,7 +375,7 @@ namespace Animation::Animator::animation_binding
             }
             return [val.m_path, action]->serialize->or("[]");
         }
-        public extern func restoring(dat: string)=> Animation::Animator::animation_binding
+        pub extern func restoring(dat: string)=> Animation::Animator::animation_binding
         {
             let data = dat->array::deserialize->or([])->> \x = x as string;;
             let action = data->get_or(1, "");
@@ -393,7 +393,7 @@ namespace Particle::color_gradient
 {
     using parser = void
     {
-        public extern func saving(val: Particle::color_gradient)=> string
+        pub extern func saving(val: Particle::color_gradient)=> string
         {
             let times = (val.m_times)->to_vec;
             let colors = (val.m_colors)->to_vec;
@@ -410,7 +410,7 @@ namespace Particle::color_gradient
             }
             return dat->serialize->or("[]");
         }
-        public extern func restoring(dat: string)=> Particle::color_gradient
+        pub extern func restoring(dat: string)=> Particle::color_gradient
         {
             let data = dat->array::deserialize->or([0. as dynamic])->> \x = x as real;;
             let mut count = data->get_or(0, 0.) as int;
@@ -442,7 +442,7 @@ namespace Particle::scalar_curve
 {
     using parser = void
     {
-        public extern func saving(val: Particle::scalar_curve)=> string
+        pub extern func saving(val: Particle::scalar_curve)=> string
         {
             let dat = []mut: vec<real>;
             let keys = (val.m_keys)->to_vec;
@@ -454,7 +454,7 @@ namespace Particle::scalar_curve
             }
             return dat->serialize->or("[]");
         }
-        public extern func restoring(dat: string)=> Particle::scalar_curve
+        pub extern func restoring(dat: string)=> Particle::scalar_curve
         {
             let data = dat->array::deserialize->or([0. as dynamic])->> \x = x as real;;
             let mut count = data->get_or(0, 0.) as int;
@@ -480,11 +480,11 @@ namespace Particle::Emitter::shape_type
 {
     using parser = void
     {
-        public extern func saving(val: Particle::Emitter::shape_type)=> string
+        pub extern func saving(val: Particle::Emitter::shape_type)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> Particle::Emitter::shape_type
+        pub extern func restoring(dat: string)=> Particle::Emitter::shape_type
         {
             return dat as int as Particle::Emitter::shape_type;
         }
@@ -496,11 +496,11 @@ namespace Particle::Emitter::simulation_space_type
 {
     using parser = void
     {
-        public extern func saving(val: Particle::Emitter::simulation_space_type)=> string
+        pub extern func saving(val: Particle::Emitter::simulation_space_type)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> Particle::Emitter::simulation_space_type
+        pub extern func restoring(dat: string)=> Particle::Emitter::simulation_space_type
         {
             return dat as int as Particle::Emitter::simulation_space_type;
         }
@@ -512,11 +512,11 @@ namespace Audio::Listener::distance_model
 {
     using parser = void
     {
-        public extern func saving(val: Audio::Listener::distance_model)=> string
+        pub extern func saving(val: Audio::Listener::distance_model)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> Audio::Listener::distance_model
+        pub extern func restoring(dat: string)=> Audio::Listener::distance_model
         {
             return dat as int as Audio::Listener::distance_model;
         }
@@ -528,11 +528,11 @@ namespace Audio::Source::bus
 {
     using parser = void
     {
-        public extern func saving(val: Audio::Source::bus)=> string
+        pub extern func saving(val: Audio::Source::bus)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> Audio::Source::bus
+        pub extern func restoring(dat: string)=> Audio::Source::bus
         {
             return dat as int as Audio::Source::bus;
         }
@@ -544,11 +544,11 @@ namespace Audio::ReverbZone::preset
 {
     using parser = void
     {
-        public extern func saving(val: Audio::ReverbZone::preset)=> string
+        pub extern func saving(val: Audio::ReverbZone::preset)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> Audio::ReverbZone::preset
+        pub extern func restoring(dat: string)=> Audio::ReverbZone::preset
         {
             return dat as int as Audio::ReverbZone::preset;
         }
@@ -558,11 +558,11 @@ namespace file_resource
 {
     using parser = void
     {
-        public extern func saving(val: file_resource)=> string
+        pub extern func saving(val: file_resource)=> string
         {
             return val.path->or("");
         }
-        public extern func restoring(dat: string)=> file_resource
+        pub extern func restoring(dat: string)=> file_resource
         {
             if (dat == "")
                 return file_resource{ path = option::none };
@@ -575,11 +575,11 @@ namespace uuid
 {
     using parser = void
     {
-        public extern func saving(val: uuid)=> string
+        pub extern func saving(val: uuid)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> uuid
+        pub extern func restoring(dat: string)=> uuid
         {
             return dat as uuid;
         }
@@ -589,11 +589,11 @@ namespace string
 {
     using parser = void
     {
-        public extern func saving(val: string)=> string
+        pub extern func saving(val: string)=> string
         {
             return val as string;
         }
-        public extern func restoring(dat: string)=> string
+        pub extern func restoring(dat: string)=> string
         {
             return dat as string;
         }
@@ -604,11 +604,11 @@ namespace UserInterface::Element::alignment
 {
     using parser = void
     {
-        public extern func saving(val: UserInterface::Element::alignment)=> string
+        pub extern func saving(val: UserInterface::Element::alignment)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> UserInterface::Element::alignment
+        pub extern func restoring(dat: string)=> UserInterface::Element::alignment
         {
             return dat as int as UserInterface::Element::alignment;
         }
@@ -619,11 +619,11 @@ namespace UserInterface::Element::ratio_unit
 {
     using parser = void
     {
-        public extern func saving(val: UserInterface::Element::ratio_unit)=> string
+        pub extern func saving(val: UserInterface::Element::ratio_unit)=> string
         {
             return val as int as string;
         }
-        public extern func restoring(dat: string)=> UserInterface::Element::ratio_unit
+        pub extern func restoring(dat: string)=> UserInterface::Element::ratio_unit
         {
             return dat as int as UserInterface::Element::ratio_unit;
         }

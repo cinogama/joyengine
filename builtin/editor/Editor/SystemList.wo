@@ -61,15 +61,15 @@ namespace JEEditor::Editor
         let RUNTIME_GROUP_ACCENT = (0.42, 0.62, 0.95, 1.);
         let DEBUG_GROUP_ACCENT = (0.90, 0.75, 0.31, 1.);
 
-        public func isSystemListExist()
+        pub func isSystemListExist()
         {
             return s_systemlist_singleton->is_value;
         }
-        public func showSystemList()
+        pub func showSystemList()
         {
             do show(create());
         }
-        public func closeSystemList()
+        pub func closeSystemList()
         {
             match (s_systemlist_singleton)
             {
@@ -90,19 +90,19 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func onCreate(self: SystemList)=> void
+        pub func onCreate(self: SystemList)=> void
         {
             s_systemlist_singleton = option::value(self);
         }
-        public func onClose(_: SystemList)=> void
+        pub func onClose(_: SystemList)=> void
         {
             s_systemlist_singleton = option::none;
         }
-        public func getTitle(_: SystemList)=> string
+        pub func getTitle(_: SystemList)=> string
         {
             return "系统列表";
         }
-        public func getSizeConstraints(_: SystemList)=> SizeConstraints
+        pub func getSizeConstraints(_: SystemList)=> SizeConstraints
         {
             return SizeConstraints::Limited(((260., 200.), (420., 4096.)));
         }
@@ -447,7 +447,7 @@ namespace JEEditor::Editor
             }
         }
 
-        public func run(self: SystemList)=> bool
+        pub func run(self: SystemList)=> bool
         {
             match (WorldEditorViewport::getLastFocused())
             {

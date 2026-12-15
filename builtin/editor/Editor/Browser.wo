@@ -72,9 +72,9 @@ namespace JEEditor::Editor
         m_path: fsys::path_t,
     }
     {
-        public let type = "JE_EDITOR_BROWSER_FILE_PATH";
+        pub let type = "JE_EDITOR_BROWSER_FILE_PATH";
         
-        public func create(p: fsys::path_t)=> FilePayload
+        pub func create(p: fsys::path_t)=> FilePayload
             where require!(FilePayload : Drag::IDragPayload);
         {
             return FilePayload{
@@ -82,20 +82,20 @@ namespace JEEditor::Editor
             };
         }
         
-        public func restore(data: string) => option<FilePayload>
+        pub func restore(data: string) => option<FilePayload>
         {
             return option::value(FilePayload::create(normalize(data)));
         }
-        public func dump(self: FilePayload) => string
+        pub func dump(self: FilePayload) => string
         {
             return self.m_path->to_string;
         }
-        public func tips(self: FilePayload) => string
+        pub func tips(self: FilePayload) => string
         {
             return F"移动: {filename(self.m_path)}";
         }
         // 被拖拽文件的路径（字段私有，供视口等接收方读取）
-        public func path(self: FilePayload)=> fsys::path_t
+        pub func path(self: FilePayload)=> fsys::path_t
         {
             return self.m_path;
         }
@@ -108,9 +108,9 @@ namespace JEEditor::Editor
         m_viewport: WorldEditorViewport,
     }
     {
-        public let type = "JE_EDITOR_BROWSER_SAVING_REQUEST";
+        pub let type = "JE_EDITOR_BROWSER_SAVING_REQUEST";
         
-        public func create(viewport: WorldEditorViewport)=> SavingRequestPayload
+        pub func create(viewport: WorldEditorViewport)=> SavingRequestPayload
             where require!(SavingRequestPayload : Drag::IDragPayload);
         {
             return SavingRequestPayload{
@@ -118,7 +118,7 @@ namespace JEEditor::Editor
             };
         }
         
-        public func restore(data: string) => option<SavingRequestPayload>
+        pub func restore(data: string) => option<SavingRequestPayload>
         {
             match (WorldEditorViewport::findWorldEditorViewportByTitle(data))
             {
@@ -128,11 +128,11 @@ namespace JEEditor::Editor
                     return option::value(SavingRequestPayload::create(viewport));
             }
         }
-        public func dump(self: SavingRequestPayload) => string
+        pub func dump(self: SavingRequestPayload) => string
         {
             return self.m_viewport->getTitle;
         }
-        public func tips(self: SavingRequestPayload) => string
+        pub func tips(self: SavingRequestPayload) => string
         {
             return F"保存: {self.m_viewport->getName}.je4world";
         }
@@ -153,12 +153,12 @@ namespace JEEditor::Editor
     }
     {
         // ImGui 载荷类型名上限 32 字符（ImGuiPayload::DataType 为 char[33]）
-        public let type = "JE_EDITOR_ENTITY_SAVING_REQUEST";
+        pub let type = "JE_EDITOR_ENTITY_SAVING_REQUEST";
         
         let mut s_pending_dragging =
             option::none: option<(entity::internal::euid_t, string)>;
             
-        public func create(
+        pub func create(
             viewport: WorldEditorViewport,
             euid: entity::internal::euid_t,
             entity_name: string)=> EntitySavingRequestPayload
@@ -171,7 +171,7 @@ namespace JEEditor::Editor
             };
         }
         
-        public func restore(data: string) => option<EntitySavingRequestPayload>
+        pub func restore(data: string) => option<EntitySavingRequestPayload>
         {
             match (WorldEditorViewport::findWorldEditorViewportByTitle(data))
             {
@@ -193,18 +193,18 @@ namespace JEEditor::Editor
         }
         
         // 被拖拽实体的调试 EUID（字段私有，供实体列表等接收方读取）
-        public func dragged_euid(self: EntitySavingRequestPayload)=> entity::internal::euid_t
+        pub func dragged_euid(self: EntitySavingRequestPayload)=> entity::internal::euid_t
         {
             return self.m_euid;
         }
-        public func dump(self: EntitySavingRequestPayload) => string
+        pub func dump(self: EntitySavingRequestPayload) => string
         {
             // 只在成为拖拽源的项上被调用（拖拽期间每帧一次，幂等覆盖）
             s_pending_dragging =
                 option::value((self.m_euid, self.m_entity_name));
             return self.m_viewport->getTitle;
         }
-        public func tips(self: EntitySavingRequestPayload) => string
+        pub func tips(self: EntitySavingRequestPayload) => string
         {
             return F"保存预设体: {self.m_entity_name}.je4entity";
         }
@@ -245,15 +245,15 @@ namespace JEEditor::Editor
         let mut s_browser_singleton = option::none: option<Browser>;
         // 待消费的定位请求（见 requestNavigateTo）
         let mut s_pending_navigate = option::none: option<fsys::path_t>;
-        public func isBrowserExist()
+        pub func isBrowserExist()
         {
             return s_browser_singleton->is_value;
         }
-        public func showBrowser()
+        pub func showBrowser()
         {
             do show(create());
         }
-        public func closeBrowser()
+        pub func closeBrowser()
         {
             match (s_browser_singleton)
             {
@@ -266,7 +266,7 @@ namespace JEEditor::Editor
         // 路径。浏览器窗口经协程创建，showBrowser 返回时 onCreate 尚未
         // 执行、单例未就绪，不能立即取实例导航：请求一律先暂存，由浏览器
         // 首帧（或已打开时的下一帧）run() 统一消费。
-        public func requestNavigateTo(path: fsys::path_t)=> void
+        pub func requestNavigateTo(path: fsys::path_t)=> void
         {
             s_pending_navigate = option::value(path);
             if (s_browser_singleton->is_none)
@@ -426,7 +426,7 @@ namespace JEEditor::Editor
             }
         }
         
-        public func create()=> Browser
+        pub func create()=> Browser
             where require!(Browser: IWindows);
         {
             let root = workpath();
@@ -455,15 +455,15 @@ namespace JEEditor::Editor
         {
             self.m_close = true;
         }
-        public func getTitle(_: Browser)=> string
+        pub func getTitle(_: Browser)=> string
         {
             return "项目资源管理器";
         }
-        public func getSizeConstraints(_: Browser)=> SizeConstraints
+        pub func getSizeConstraints(_: Browser)=> SizeConstraints
         {
             return SizeConstraints::Limited(((600., 200.), (4096., 4096.)));
         }
-        public func getMenu(self: Browser)=> option<Menu>
+        pub func getMenu(self: Browser)=> option<Menu>
         {
             return option::value <|
                 Menu::create("")
@@ -475,7 +475,7 @@ namespace JEEditor::Editor
                     -> endMenu
                     ;
         }
-        public func getShortcut(self: Browser)=> option<Shortcut>
+        pub func getShortcut(self: Browser)=> option<Shortcut>
         {
             return option::value <|
                 Shortcut::begin()
@@ -484,15 +484,15 @@ namespace JEEditor::Editor
                         \= self->toggleShowHidden();)
                         ->finish();
         }
-        public func onCreate(self: Browser)=> void
+        pub func onCreate(self: Browser)=> void
         {
             s_browser_singleton = option::value(self);
         }
-        public func onClose(_: Browser)=> void
+        pub func onClose(_: Browser)=> void
         {
             s_browser_singleton = option::none;
         }
-        public func run(self: Browser)=> bool
+        pub func run(self: Browser)=> bool
         {
             // 消费外部请求的定位（见 requestNavigateTo）
             match (s_pending_navigate)

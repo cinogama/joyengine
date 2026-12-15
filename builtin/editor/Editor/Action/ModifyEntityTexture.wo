@@ -19,14 +19,14 @@ namespace JEEditor::Editor::Action
     // 修改实体某个纹理通道绑定的纹理（绑定/替换/解绑）。
     // 以旧/新纹理快照保存；纹理句柄由引擎资源系统持有，
     // 被 Action 引用期间不会失效，撤销时可直接恢复绑定。
-    protected using ModifyEntityTexture = struct{
+    internal using ModifyEntityTexture = struct{
         m_eid: entity::internal::euid_t,
         m_pass: int,
         m_old_texture: option<texture2d>,
         m_new_texture: option<texture2d>,
     }
     {
-        public func create(
+        pub func create(
             eid: entity::internal::euid_t,
             pass: int,
             old_texture: option<texture2d>,
@@ -62,15 +62,15 @@ namespace JEEditor::Editor::Action
             }
             return false;
         }
-        public func redo(self: ModifyEntityTexture, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyEntityTexture, w: WorldEditorViewport)=> bool
         {
             return applyTexture(w, self.m_eid, self.m_pass, self.m_new_texture);
         }
-        public func undo(self: ModifyEntityTexture, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyEntityTexture, w: WorldEditorViewport)=> bool
         {
             return applyTexture(w, self.m_eid, self.m_pass, self.m_old_texture);
         }
-        public func describe(self: ModifyEntityTexture)=> string
+        pub func describe(self: ModifyEntityTexture)=> string
         {
             return F"修改实体纹理（通道 {self.m_pass}）";
         }
