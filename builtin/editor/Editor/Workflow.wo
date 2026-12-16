@@ -24,6 +24,7 @@ using je::gui;
 using fsys;
 using iterator;
 using toml;
+using dumpling;
 using JEEditor::GUI;
 using JEEditor::GUI::Windows;
 using JEEditor::GUI::Menu;
@@ -344,11 +345,11 @@ namespace JEEditor::Editor
         {
             let editor_entry = workflow_dir / "editor.wo";
 
-            try! _ = bind(\r = r;) <| dumpling::dispatch(
+            try! _ = bind(\r = r;) <| dispatch(
                 func()
                 {
                     return or_map(\e = e->to_string;) <|
-                        dumpling::Program::load(editor_entry, false);
+                        Program::load(editor_entry, Program::DebugLevel::DEFAULT, false);
                 });
             return_ok!;
         }
