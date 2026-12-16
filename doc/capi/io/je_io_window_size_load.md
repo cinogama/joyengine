@@ -1,9 +1,9 @@
-# je_io_window_size_get
+# je_io_window_size_load
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_size_get(int* out_x, int* out_y);
+JE_API void je_io_window_size_load(int* out_x, int* out_y);
 ```
 
 ## 描述
@@ -25,11 +25,11 @@ JE_API void je_io_window_size_get(int* out_x, int* out_y);
 
 ```cpp
 int width, height;
-je_io_window_size_get(&width, &height);
+je_io_window_size_load(&width, &height);
 // width 和 height 现在包含窗口的尺寸
 ```
 
 ## 相关接口
 
-- [je_io_window_size_update](je_io_window_size_update.md) - 更新窗口大小状态
-- [je_io_window_size_set](je_io_window_size_set.md) - 请求调整窗口大小
+- [je_io_window_size_deploy](je_io_window_size_deploy.md) - 更新窗口大小状态
+- [je_io_window_size_update_request](je_io_window_size_update_request.md) - 请求调整窗口大小

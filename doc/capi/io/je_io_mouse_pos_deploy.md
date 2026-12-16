@@ -1,9 +1,9 @@
-# je_io_mouse_pos_update
+# je_io_mouse_pos_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_mouse_pos_update(size_t group, int x, int y);
+JE_API void je_io_mouse_pos_deploy(size_t group, int x, int y);
 ```
 
 ## 描述
@@ -26,10 +26,10 @@ JE_API void je_io_mouse_pos_update(size_t group, int x, int y);
 
 ```cpp
 // 更新主鼠标（group 0）的位置
-je_io_mouse_pos_update(0, 100, 200);
+je_io_mouse_pos_deploy(0, 100, 200);
 
 // 更新第二个触摸点的位置
-je_io_mouse_pos_update(1, 300, 400);
+je_io_mouse_pos_deploy(1, 300, 400);
 ```
 
 ## 注意事项
@@ -40,5 +40,5 @@ je_io_mouse_pos_update(1, 300, 400);
 
 ## 相关接口
 
-- [je_io_mouse_pos_get](je_io_mouse_pos_get.md) - 获取鼠标的坐标
-- [je_io_mouse_state_update](je_io_mouse_state_update.md) - 更新鼠标按键状态
+- [je_io_mouse_pos_load](je_io_mouse_pos_load.md) - 获取鼠标的坐标
+- [je_io_mouse_state_deploy](je_io_mouse_state_deploy.md) - 更新鼠标按键状态

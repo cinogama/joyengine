@@ -204,7 +204,7 @@ namespace jeecs::graphic::api::dx11
             return;
 
         int w, h;
-        je_io_window_size_get(&w, &h);
+        je_io_window_size_load(&w, &h);
 
         if (w == 0 || h == 0)
             return;
@@ -358,7 +358,7 @@ namespace jeecs::graphic::api::dx11
         context->m_interface->create_interface(config);
 
         int initial_window_width = 0, initial_window_height = 0;
-        je_io_window_size_get(&initial_window_width, &initial_window_height);
+        je_io_window_size_load(&initial_window_width, &initial_window_height);
         assert(initial_window_width > 0 && initial_window_height > 0);
         context->RESOLUTION_WIDTH = (size_t)initial_window_width;
         context->RESOLUTION_HEIGHT = (size_t)initial_window_height;

@@ -289,7 +289,7 @@ namespace jeecs::graphic
                 _m_recorded_width = width;
                 _m_recorded_height = height;
 
-                je_io_window_size_update(static_cast<int>(width), static_cast<int>(height));
+                je_io_window_size_deploy(static_cast<int>(width), static_cast<int>(height));
 
                 _window_size_resized = true;
             }

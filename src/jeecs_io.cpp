@@ -106,11 +106,11 @@ namespace jeecs::io
     }
 }
 
-void je_io_key_state_update(je_keycode_t keycode, bool keydown)
+void je_io_key_state_deploy(je_keycode_t keycode, bool keydown)
 {
     _state._key_states[(uint16_t)keycode] = keydown;
 }
-void je_io_mouse_pos_update(size_t group, int x, int y)
+void je_io_mouse_pos_deploy(size_t group, int x, int y)
 {
     if (group < input::MAX_MOUSE_GROUP_COUNT)
     {
@@ -119,7 +119,7 @@ void je_io_mouse_pos_update(size_t group, int x, int y)
         mouse_stat._pos_y = y;
     }
 }
-void je_io_wheel_update(size_t group, float x, float y)
+void je_io_wheel_deploy(size_t group, float x, float y)
 {
     if (group < input::MAX_MOUSE_GROUP_COUNT)
     {
@@ -128,7 +128,7 @@ void je_io_wheel_update(size_t group, float x, float y)
         mouse_stat._wheel_y = y;
     }
 }
-void je_io_window_size_update(int x, int y)
+void je_io_window_size_deploy(int x, int y)
 {
     lock_guard g(_state._window_mx);
 
@@ -149,23 +149,23 @@ void je_io_window_size_update(int x, int y)
         _state._requested_windows_height = y;
     }
 }
-void je_io_window_pos_update(int x, int y)
+void je_io_window_pos_deploy(int x, int y)
 {
     lock_guard g(_state._window_mx);
     _state._windows_pos_x = x;
     _state._windows_pos_y = y;
 }
-void je_io_mouse_lock_set(bool lock)
+void je_io_mouse_lock_update_request(bool lock)
 {
     _state._shoudle_lock_mouse = lock;
 }
 
-bool je_io_key_down_get(je_keycode_t keycode)
+bool je_io_key_down_load(je_keycode_t keycode)
 {
     return _state._key_states[(uint16_t)keycode];
 }
 
-void je_io_mouse_pos_get(size_t group, int *out_x, int *out_y)
+void je_io_mouse_pos_load(size_t group, int *out_x, int *out_y)
 {
     if (group < input::MAX_MOUSE_GROUP_COUNT)
     {
@@ -179,7 +179,7 @@ void je_io_mouse_pos_get(size_t group, int *out_x, int *out_y)
         *out_y = 0;
     }
 }
-void je_io_wheel_get(size_t group, float *out_x, float *out_y)
+void je_io_wheel_load(size_t group, float *out_x, float *out_y)
 {
     if (group < input::MAX_MOUSE_GROUP_COUNT)
     {
@@ -193,23 +193,23 @@ void je_io_wheel_get(size_t group, float *out_x, float *out_y)
         *out_y = 0.0f;
     }
 }
-bool je_io_mouse_lock_get()
+bool je_io_mouse_lock_load()
 {
     return _state._shoudle_lock_mouse;
 }
-void je_io_window_size_get(int *out_x, int *out_y)
+void je_io_window_size_load(int *out_x, int *out_y)
 {
     lock_guard g(_state._window_mx);
     *out_x = _state._windows_width;
     *out_y = _state._windows_height;
 }
-void je_io_window_pos_get(int *out_x, int *out_y)
+void je_io_window_pos_load(int *out_x, int *out_y)
 {
     lock_guard g(_state._window_mx);
     *out_x = _state._windows_pos_x;
     *out_y = _state._windows_pos_y;
 }
-void je_io_window_size_set(int x, int y)
+void je_io_window_size_update_request(int x, int y)
 {
     lock_guard g(_state._window_mx);
     _state._requested_windows_width = x;
@@ -217,14 +217,14 @@ void je_io_window_size_set(int x, int y)
     _state._should_update_window = true;
 }
 
-void je_io_window_title_set(const char *title)
+void je_io_window_title_update_request(const char *title)
 {
     lock_guard g(_state._window_mx);
     _state._window_title = title;
     _state._should_update_window = true;
 }
 
-const char *je_io_window_title_get()
+const char *je_io_window_title_load()
 {
     thread_local string window_title_snapshot;
     lock_guard g(_state._window_mx);
@@ -232,13 +232,13 @@ const char *je_io_window_title_get()
     return window_title_snapshot.c_str();
 }
 
-void je_io_window_state_set(je_io_window_state_t state)
+void je_io_window_state_update_request(je_io_window_state_t state)
 {
     lock_guard g(_state._window_mx);
     _state._requested_window_state = state;
     _state._should_update_window = true;
 }
-void je_io_window_state_update(je_io_window_state_t state)
+void je_io_window_state_deploy(je_io_window_state_t state)
 {
     lock_guard g(_state._window_mx);
 
@@ -252,25 +252,25 @@ void je_io_window_state_update(je_io_window_state_t state)
     if (!_state._should_update_window || request_was_actual)
         _state._requested_window_state = state;
 }
-je_io_window_state_t je_io_window_state_get()
+je_io_window_state_t je_io_window_state_load()
 {
     lock_guard g(_state._window_mx);
     return _state._window_state;
 }
 
-void je_io_window_resizable_set(bool resizable)
+void je_io_window_resizable_update_request(bool resizable)
 {
     lock_guard g(_state._window_mx);
     _state._window_resizable = resizable;
     _state._should_update_window = true;
 }
-bool je_io_window_resizable_get()
+bool je_io_window_resizable_load()
 {
     lock_guard g(_state._window_mx);
     return _state._window_resizable;
 }
 
-bool je_io_window_fetch_update(je_io_window_update_t *out_update)
+bool je_io_window_fetch_update_request(je_io_window_update_t *out_update)
 {
     thread_local string requested_title_snapshot;
     lock_guard g(_state._window_mx);
@@ -287,14 +287,14 @@ bool je_io_window_fetch_update(je_io_window_update_t *out_update)
     return has_update;
 }
 
-bool je_io_mouse_state_get(size_t group, je_mousecode_t key)
+bool je_io_mouse_state_load(size_t group, je_mousecode_t key)
 {
     if (group < input::MAX_MOUSE_GROUP_COUNT)
         return _state._mouses[group]._key_states[(size_t)key];
     return false;
 }
 
-void je_io_mouse_state_update(size_t group, je_mousecode_t key, bool keydown)
+void je_io_mouse_state_deploy(size_t group, je_mousecode_t key, bool keydown)
 {
     if (group < input::MAX_MOUSE_GROUP_COUNT)
         _state._mouses[group]._key_states[(size_t)key] = keydown;
@@ -388,7 +388,7 @@ const char *je_io_gamepad_guid(je_io_gamepad_handle_t gamepad)
 {
     return gamepad->_guid.c_str();
 }
-size_t je_io_gamepad_get(size_t count, /* OPTIONAL: If count == 0 */ je_io_gamepad_handle_t *out_gamepads)
+size_t je_io_gamepad_load(size_t count, /* OPTIONAL: If count == 0 */ je_io_gamepad_handle_t *out_gamepads)
 {
     shared_lock g(_state._gamepads_mx);
 
@@ -414,7 +414,7 @@ bool je_io_gamepad_is_active(
 
     return gamepad->_enabled;
 }
-bool je_io_gamepad_button_down_get(
+bool je_io_gamepad_button_down_load(
     je_io_gamepad_handle_t gamepad, je_gamepadcode_t code)
 {
     if (!gamepad->_enabled)
@@ -422,7 +422,7 @@ bool je_io_gamepad_button_down_get(
 
     return gamepad->_key_states[(size_t)code];
 }
-void je_io_gamepad_button_state_update(
+void je_io_gamepad_button_state_deploy(
     je_io_gamepad_handle_t gamepad, je_gamepadcode_t code, bool down)
 {
     if (!gamepad->_enabled)
@@ -435,7 +435,7 @@ void je_io_gamepad_button_state_update(
         gamepad->_last_update_time = je_clock_time_stamp();
 }
 
-void je_io_gamepad_stick_get(
+void je_io_gamepad_stick_load(
     je_io_gamepad_handle_t gamepad, je_joystickcode_t stickid, float *out_x, float *out_y)
 {
     if (!gamepad->_enabled)
@@ -448,7 +448,7 @@ void je_io_gamepad_stick_get(
     *out_x = stick._position.x;
     *out_y = stick._position.y;
 }
-void je_io_gamepad_stick_update(
+void je_io_gamepad_stick_deploy(
     je_io_gamepad_handle_t gamepad, je_joystickcode_t stickid, float x, float y)
 {
     if (!gamepad->_enabled)
@@ -470,7 +470,7 @@ void je_io_gamepad_stick_update(
     }
 }
 
-void je_io_gamepad_stick_deadzone_set(
+void je_io_gamepad_stick_deadzone_update_request(
     je_io_gamepad_handle_t gamepad, je_joystickcode_t stickid, float deadzone)
 {
     if (!gamepad->_enabled)

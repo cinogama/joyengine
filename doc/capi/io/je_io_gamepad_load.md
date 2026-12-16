@@ -1,9 +1,9 @@
-# je_io_gamepad_get
+# je_io_gamepad_load
 
 ## 函数签名
 
 ```cpp
-JE_API size_t je_io_gamepad_get(size_t count, je_io_gamepad_handle_t* out_gamepads);
+JE_API size_t je_io_gamepad_load(size_t count, je_io_gamepad_handle_t* out_gamepads);
 ```
 
 ## 描述
@@ -27,11 +27,11 @@ JE_API size_t je_io_gamepad_get(size_t count, je_io_gamepad_handle_t* out_gamepa
 
 ```cpp
 // 先获取手柄数量
-size_t count = je_io_gamepad_get(0, nullptr);
+size_t count = je_io_gamepad_load(0, nullptr);
 
 // 分配数组并获取所有手柄句柄
 je_io_gamepad_handle_t* gamepads = new je_io_gamepad_handle_t[count];
-size_t actual = je_io_gamepad_get(count, gamepads);
+size_t actual = je_io_gamepad_load(count, gamepads);
 
 for (size_t i = 0; i < actual; ++i) {
     const char* name = je_io_gamepad_name(gamepads[i]);

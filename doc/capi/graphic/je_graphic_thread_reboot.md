@@ -42,7 +42,7 @@ new_config.m_msaa = 8;
 je_graphic_thread_reboot(ctx, &new_config);
 
 // 窗口状态切换不需要重启：
-// je_io_window_state_set(JE_IO_WINDOW_STATE_FULLSCREEN);
+// je_io_window_state_update_request(JE_IO_WINDOW_STATE_FULLSCREEN);
 ```
 
 ## 注意事项
@@ -54,4 +54,4 @@ je_graphic_thread_reboot(ctx, &new_config);
 ## 相关接口
 
 - [je_graphic_thread_start](je_graphic_thread_start.md) - 创建图形线程
-- [je_io_window_state_set](../io/je_io_window_state_set.md) - 请求切换窗口状态
+- [je_io_window_state_update_request](../io/je_io_window_state_update_request.md) - 请求切换窗口状态

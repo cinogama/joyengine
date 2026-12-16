@@ -43,8 +43,8 @@ config.m_msaa = 4;
 config.m_fps = 0;
 
 // 窗口属性通过 je_io_window_* 预设或运行时修改，不需要通过图形配置传入
-je_io_window_size_set(1920, 1080);
-je_io_window_state_set(JE_IO_WINDOW_STATE_MAXIMIZED);
+je_io_window_size_update_request(1920, 1080);
+je_io_window_state_update_request(JE_IO_WINDOW_STATE_MAXIMIZED);
 
 jeecs::graphic_uhost* host = je_graphic_uhost_get_or_create_for_universe(universe, &config);
 ```

@@ -1,9 +1,9 @@
-# je_io_mouse_state_update
+# je_io_mouse_state_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_mouse_state_update(size_t group, jeecs::input::mousecode key, bool keydown);
+JE_API void je_io_mouse_state_deploy(size_t group, jeecs::input::mousecode key, bool keydown);
 ```
 
 ## 描述
@@ -26,10 +26,10 @@ JE_API void je_io_mouse_state_update(size_t group, jeecs::input::mousecode key, 
 
 ```cpp
 // 更新主鼠标左键为按下状态
-je_io_mouse_state_update(0, jeecs::input::mousecode::LEFT, true);
+je_io_mouse_state_deploy(0, jeecs::input::mousecode::LEFT, true);
 
 // 更新主鼠标左键为释放状态
-je_io_mouse_state_update(0, jeecs::input::mousecode::LEFT, false);
+je_io_mouse_state_deploy(0, jeecs::input::mousecode::LEFT, false);
 ```
 
 ## 注意事项
@@ -39,5 +39,5 @@ je_io_mouse_state_update(0, jeecs::input::mousecode::LEFT, false);
 
 ## 相关接口
 
-- [je_io_mouse_state_get](je_io_mouse_state_get.md) - 获取鼠标的按键状态
-- [je_io_mouse_pos_update](je_io_mouse_pos_update.md) - 更新鼠标位置
+- [je_io_mouse_state_load](je_io_mouse_state_load.md) - 获取鼠标的按键状态
+- [je_io_mouse_pos_deploy](je_io_mouse_pos_deploy.md) - 更新鼠标位置

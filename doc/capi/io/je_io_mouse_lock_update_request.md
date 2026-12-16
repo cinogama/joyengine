@@ -1,9 +1,9 @@
-# je_io_mouse_lock_set
+# je_io_mouse_lock_update_request
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_mouse_lock_set(bool lock);
+JE_API void je_io_mouse_lock_update_request(bool lock);
 ```
 
 ## 描述
@@ -24,10 +24,10 @@ JE_API void je_io_mouse_lock_set(bool lock);
 
 ```cpp
 // 锁定鼠标（用于第一人称视角控制）
-je_io_mouse_lock_set(true);
+je_io_mouse_lock_update_request(true);
 
 // 解锁鼠标
-je_io_mouse_lock_set(false);
+je_io_mouse_lock_update_request(false);
 ```
 
 ## 注意事项
@@ -37,4 +37,4 @@ je_io_mouse_lock_set(false);
 
 ## 相关接口
 
-- [je_io_mouse_lock_get](je_io_mouse_lock_get.md) - 获取当前是否应该锁定鼠标
+- [je_io_mouse_lock_load](je_io_mouse_lock_load.md) - 获取当前是否应该锁定鼠标

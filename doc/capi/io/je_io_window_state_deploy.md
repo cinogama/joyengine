@@ -1,9 +1,9 @@
-# je_io_window_state_update
+# je_io_window_state_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_state_update(je_io_window_state_t state);
+JE_API void je_io_window_state_deploy(je_io_window_state_t state);
 ```
 
 ## 描述
@@ -24,7 +24,7 @@ JE_API void je_io_window_state_update(je_io_window_state_t state);
 
 ```cpp
 // 窗口进入最大化后报告实际状态
-je_io_window_state_update(JE_IO_WINDOW_STATE_MAXIMIZED);
+je_io_window_state_deploy(JE_IO_WINDOW_STATE_MAXIMIZED);
 ```
 
 ## 注意事项
@@ -34,6 +34,6 @@ je_io_window_state_update(JE_IO_WINDOW_STATE_MAXIMIZED);
 
 ## 相关接口
 
-- [je_io_window_state_get](je_io_window_state_get.md) - 获取窗口当前状态
-- [je_io_window_state_set](je_io_window_state_set.md) - 请求切换窗口状态
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
+- [je_io_window_state_load](je_io_window_state_load.md) - 获取窗口当前状态
+- [je_io_window_state_update_request](je_io_window_state_update_request.md) - 请求切换窗口状态
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求

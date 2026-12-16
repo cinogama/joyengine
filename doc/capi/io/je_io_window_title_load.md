@@ -1,9 +1,9 @@
-# je_io_window_title_get
+# je_io_window_title_load
 
 ## 函数签名
 
 ```cpp
-JE_API const char* je_io_window_title_get();
+JE_API const char* je_io_window_title_load();
 ```
 
 ## 描述
@@ -19,7 +19,7 @@ JE_API const char* je_io_window_title_get();
 ## 用法示例
 
 ```cpp
-const char* title = je_io_window_title_get();
+const char* title = je_io_window_title_load();
 ```
 
 ## 注意事项
@@ -29,5 +29,5 @@ const char* title = je_io_window_title_get();
 
 ## 相关接口
 
-- [je_io_window_title_set](je_io_window_title_set.md) - 请求调整窗口标题
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
+- [je_io_window_title_update_request](je_io_window_title_update_request.md) - 请求调整窗口标题
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求

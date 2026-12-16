@@ -1,9 +1,9 @@
-# je_io_mouse_pos_get
+# je_io_mouse_pos_load
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_mouse_pos_get(size_t group, int* out_x, int* out_y);
+JE_API void je_io_mouse_pos_load(size_t group, int* out_x, int* out_y);
 ```
 
 ## 描述
@@ -26,15 +26,15 @@ JE_API void je_io_mouse_pos_get(size_t group, int* out_x, int* out_y);
 
 ```cpp
 int mouseX, mouseY;
-je_io_mouse_pos_get(0, &mouseX, &mouseY);
+je_io_mouse_pos_load(0, &mouseX, &mouseY);
 // mouseX 和 mouseY 现在包含主鼠标的坐标
 ```
 
 ## 注意事项
 
 - group 参数支持多点触控场景
-- 坐标值通过 `je_io_mouse_pos_update` 设置
+- 坐标值通过 `je_io_mouse_pos_deploy` 设置
 
 ## 相关接口
 
-- [je_io_mouse_pos_update](je_io_mouse_pos_update.md) - 更新鼠标位置
+- [je_io_mouse_pos_deploy](je_io_mouse_pos_deploy.md) - 更新鼠标位置

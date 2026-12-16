@@ -32,7 +32,7 @@ namespace jeecs::io
             if (input::keydown(vgamepad.left_stick_up_left_down_right[3]))
                 left_stick_x += 1.f;
 
-            je_io_gamepad_stick_update(
+            je_io_gamepad_stick_deploy(
                 vgamepad.gamepad, JE_JOY_L, left_stick_x, left_stick_y);
 
             std::unordered_map<je_gamepadcode_t, bool> key_state;
@@ -43,7 +43,7 @@ namespace jeecs::io
 
             for (auto& [gp, state] : key_state)
             {
-                je_io_gamepad_button_state_update(vgamepad.gamepad, gp, state);
+                je_io_gamepad_button_state_deploy(vgamepad.gamepad, gp, state);
             }
         }
     }

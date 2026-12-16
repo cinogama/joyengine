@@ -1,9 +1,9 @@
-# je_io_gamepad_button_down_get
+# je_io_gamepad_button_down_load
 
 ## 函数签名
 
 ```cpp
-JE_API bool je_io_gamepad_button_down_get(
+JE_API bool je_io_gamepad_button_down_load(
     je_io_gamepad_handle_t gamepad, jeecs::input::gamepadcode code);
 ```
 
@@ -28,12 +28,12 @@ JE_API bool je_io_gamepad_button_down_get(
 
 ```cpp
 // 检查 A 按钮是否被按下
-if (je_io_gamepad_button_down_get(gamepad, jeecs::input::gamepadcode::A)) {
+if (je_io_gamepad_button_down_load(gamepad, jeecs::input::gamepadcode::A)) {
     // A 按钮被按下
 }
 
 // 检查开始按钮
-if (je_io_gamepad_button_down_get(gamepad, jeecs::input::gamepadcode::START)) {
+if (je_io_gamepad_button_down_load(gamepad, jeecs::input::gamepadcode::START)) {
     // 暂停游戏
 }
 ```
@@ -45,5 +45,5 @@ if (je_io_gamepad_button_down_get(gamepad, jeecs::input::gamepadcode::START)) {
 
 ## 相关接口
 
-- [je_io_gamepad_button_state_update](je_io_gamepad_button_state_update.md) - 更新手柄按键状态
+- [je_io_gamepad_button_state_deploy](je_io_gamepad_button_state_deploy.md) - 更新手柄按键状态
 - [je_io_gamepad_close](je_io_gamepad_close.md) - 关闭虚拟手柄实例

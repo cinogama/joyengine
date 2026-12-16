@@ -1,9 +1,9 @@
-# je_io_wheel_update
+# je_io_wheel_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_wheel_update(size_t group, float x, float y);
+JE_API void je_io_wheel_deploy(size_t group, float x, float y);
 ```
 
 ## 描述
@@ -26,7 +26,7 @@ JE_API void je_io_wheel_update(size_t group, float x, float y);
 
 ```cpp
 // 更新主鼠标滚轮，垂直方向滚动 1 单位
-je_io_wheel_update(0, 0.0f, 1.0f);
+je_io_wheel_deploy(0, 0.0f, 1.0f);
 ```
 
 ## 注意事项
@@ -35,4 +35,4 @@ je_io_wheel_update(0, 0.0f, 1.0f);
 
 ## 相关接口
 
-- [je_io_wheel_get](je_io_wheel_get.md) - 获取鼠标滚轮的计数
+- [je_io_wheel_load](je_io_wheel_load.md) - 获取鼠标滚轮的计数

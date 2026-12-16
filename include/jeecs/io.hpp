@@ -201,11 +201,11 @@ typedef enum je_io_window_state_t {
 
 /*
 je_io_window_update_t [类型]
-窗口属性更新请求快照，由 je_io_window_fetch_update 填充
+窗口属性更新请求快照，由 je_io_window_fetch_update_request 填充
     * 窗口尺寸、标题、状态和是否可调整大小共用一个更新标记，
       任意一项被请求更新时该标记置位，由图形后端一次性取走全部属性
     * m_title 指向线程局部的字符串副本，仅在当前线程内有效，
-      直到下一次调用 je_io_window_fetch_update 或 je_io_window_title_get
+      直到下一次调用 je_io_window_fetch_update_request 或 je_io_window_title_load
 */
 typedef struct je_io_window_update_t
 {
@@ -218,156 +218,156 @@ typedef struct je_io_window_update_t
 JE_FORCE_CAPI
 
 /*
-je_io_key_state_update [基本接口]
+je_io_key_state_deploy [基本接口]
 更新指定键的状态信息
 */
-JE_API void je_io_key_state_update(je_keycode_t keycode, bool keydown);
+JE_API void je_io_key_state_deploy(je_keycode_t keycode, bool keydown);
 
 /*
-je_io_mouse_pos_update [基本接口]
+je_io_mouse_pos_deploy [基本接口]
 更新鼠标（或触摸位置点）的坐标
     * 此操作`不会`影响光标的实际位置
 */
-JE_API void je_io_mouse_pos_update(size_t group, int x, int y);
+JE_API void je_io_mouse_pos_deploy(size_t group, int x, int y);
 
 /*
-je_io_mouse_state_update [基本接口]
+je_io_mouse_state_deploy [基本接口]
 更新鼠标（或触摸点）的状态
 */
-JE_API void je_io_mouse_state_update(size_t group, je_mousecode_t key, bool keydown);
+JE_API void je_io_mouse_state_deploy(size_t group, je_mousecode_t key, bool keydown);
 
 /*
-je_io_window_size_update [基本接口]
+je_io_window_size_deploy [基本接口]
 更新窗口大小
     * 此操作`不会`影响窗口的实际大小
 */
-JE_API void je_io_window_size_update(int x, int y);
+JE_API void je_io_window_size_deploy(int x, int y);
 
 /*
-je_io_window_pos_update [基本接口]
+je_io_window_pos_deploy [基本接口]
 更新窗口位置
     * 此操作`不会`影响窗口的实际位置
 */
-JE_API void je_io_window_pos_update(int x, int y);
+JE_API void je_io_window_pos_deploy(int x, int y);
 
 /*
-je_io_wheel_update [基本接口]
+je_io_wheel_deploy [基本接口]
 更新鼠标滚轮的计数
 */
-JE_API void je_io_wheel_update(size_t group, float x, float y);
+JE_API void je_io_wheel_deploy(size_t group, float x, float y);
 
 /*
-je_io_key_down_get [基本接口]
+je_io_key_down_load [基本接口]
 获取指定的按键是否被按下
 */
-JE_API bool je_io_key_down_get(je_keycode_t keycode);
+JE_API bool je_io_key_down_load(je_keycode_t keycode);
 
 /*
-je_io_mouse_pos_get [基本接口]
+je_io_mouse_pos_load [基本接口]
 获取鼠标的坐标
 */
-JE_API void je_io_mouse_pos_get(size_t group, int* out_x, int* out_y);
+JE_API void je_io_mouse_pos_load(size_t group, int* out_x, int* out_y);
 
 /*
-je_io_mouse_state_get [基本接口]
+je_io_mouse_state_load [基本接口]
 获取鼠标的按键状态
 */
-JE_API bool je_io_mouse_state_get(size_t group, je_mousecode_t key);
+JE_API bool je_io_mouse_state_load(size_t group, je_mousecode_t key);
 
 /*
-je_io_window_size_get [基本接口]
+je_io_window_size_load [基本接口]
 获取窗口的大小
     * 在窗口创建前调用时返回默认/上一次已知的窗口大小
 */
-JE_API void je_io_window_size_get(int* out_x, int* out_y);
+JE_API void je_io_window_size_load(int* out_x, int* out_y);
 
 /*
-je_io_window_pos_get [基本接口]
+je_io_window_pos_load [基本接口]
 获取窗口的位置
 */
-JE_API void je_io_window_pos_get(int* out_x, int* out_y);
+JE_API void je_io_window_pos_load(int* out_x, int* out_y);
 
 /*
-je_io_wheel_get [基本接口]
+je_io_wheel_load [基本接口]
 获取鼠标滚轮的计数
 */
-JE_API void je_io_wheel_get(size_t group, float* out_x, float* out_y);
+JE_API void je_io_wheel_load(size_t group, float* out_x, float* out_y);
 
 /*
-je_io_mouse_lock_set [基本接口]
+je_io_mouse_lock_update_request [基本接口]
 设置是否需要将鼠标锁定
 */
-JE_API void je_io_mouse_lock_set(bool lock);
+JE_API void je_io_mouse_lock_update_request(bool lock);
 
 /*
-je_io_mouse_lock_get [基本接口]
+je_io_mouse_lock_load [基本接口]
 获取当前是否应该锁定鼠标
 */
-JE_API bool je_io_mouse_lock_get();
+JE_API bool je_io_mouse_lock_load();
 
 /*
-je_io_window_size_set [基本接口]
+je_io_window_size_update_request [基本接口]
 请求对窗口大小进行调整
     * 可在窗口创建前调用以指定初始窗口大小，也可在运行时调用；
         运行时不会重建窗口或重启图形线程
-    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update_request 取走
 */
-JE_API void je_io_window_size_set(int x, int y);
+JE_API void je_io_window_size_update_request(int x, int y);
 
 /*
-je_io_window_title_set [基本接口]
+je_io_window_title_update_request [基本接口]
 请求对窗口标题进行调整
     * 可在窗口创建前调用以指定初始标题，也可在运行时调用
-    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update_request 取走
 */
-JE_API void je_io_window_title_set(const char* title);
+JE_API void je_io_window_title_update_request(const char* title);
 
 /*
-je_io_window_title_get [基本接口]
+je_io_window_title_load [基本接口]
 获取当前窗口标题
     * 尚未设置时返回空字符串
     * 返回的指针在下次调用此函数前有效，仅在当前线程内可用
 */
-JE_API const char* je_io_window_title_get();
+JE_API const char* je_io_window_title_load();
 
 /*
-je_io_window_state_set [基本接口]
+je_io_window_state_update_request [基本接口]
 请求将窗口切换到指定状态
     * 可在窗口创建前调用以指定初始状态，也可在运行时调用；
         运行时不会重建窗口或重启图形线程
-    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update_request 取走
 */
-JE_API void je_io_window_state_set(je_io_window_state_t state);
+JE_API void je_io_window_state_update_request(je_io_window_state_t state);
 
 /*
-je_io_window_state_update [基本接口]
+je_io_window_state_deploy [基本接口]
 更新窗口的当前实际状态
     * 此操作不会改变窗口状态，仅由图形后端报告窗口状态变化
 */
-JE_API void je_io_window_state_update(je_io_window_state_t state);
+JE_API void je_io_window_state_deploy(je_io_window_state_t state);
 
 /*
-je_io_window_state_get [基本接口]
+je_io_window_state_load [基本接口]
 获取窗口的当前实际状态
 */
-JE_API je_io_window_state_t je_io_window_state_get();
+JE_API je_io_window_state_t je_io_window_state_load();
 
 /*
-je_io_window_resizable_set [基本接口]
+je_io_window_resizable_update_request [基本接口]
 请求是否允许用户调整窗口大小
     * 可在窗口创建前调用，也可在运行时调用
-    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update_request 取走
 */
-JE_API void je_io_window_resizable_set(bool resizable);
+JE_API void je_io_window_resizable_update_request(bool resizable);
 
 /*
-je_io_window_resizable_get [基本接口]
+je_io_window_resizable_load [基本接口]
 获取当前窗口是否允许用户调整大小
 */
-JE_API bool je_io_window_resizable_get();
+JE_API bool je_io_window_resizable_load();
 
 /*
-je_io_window_fetch_update [基本接口]
+je_io_window_fetch_update_request [基本接口]
 获取当前是否有待处理的窗口属性更新请求，并填充窗口属性快照
     * 供图形后端在创建窗口时及主循环中调用
     * 窗口尺寸、标题、状态和是否可调整大小共用一个更新标记；
@@ -375,7 +375,7 @@ je_io_window_fetch_update [基本接口]
     * 无论是否返回 true，out_update 都会填入当前窗口属性请求快照；
       返回 true 表示自上次调用后至少有一项属性被请求更新
 */
-JE_API bool je_io_window_fetch_update(je_io_window_update_t* out_update);
+JE_API bool je_io_window_fetch_update_request(je_io_window_update_t* out_update);
 
 /*
 je_io_gamepad_handle_t [类型]
@@ -414,13 +414,13 @@ je_io_gamepad_guid [基本接口]
 */
 JE_API const char* je_io_gamepad_guid(je_io_gamepad_handle_t gamepad);
 /*
-je_io_gamepad_get [基本接口]
+je_io_gamepad_load [基本接口]
 获取所有虚拟手柄的句柄
     * count 用于指示传入的out_gamepads可容纳的最大数量，如果实际手柄数量大于count，
         则只返回前count个句柄；如果实际手柄数量小于count，则返回实际数量。
     * 作为特例，当 count 为 0 时，out_gamepads 可以为 nullptr，此时函数返回实际手柄数量。
 */
-JE_API size_t je_io_gamepad_get(size_t count, /* OPTIONAL: If count == 0 */ je_io_gamepad_handle_t* out_gamepads);
+JE_API size_t je_io_gamepad_load(size_t count, /* OPTIONAL: If count == 0 */ je_io_gamepad_handle_t* out_gamepads);
 
 /*
 je_io_gamepad_is_active [基本接口]
@@ -439,7 +439,7 @@ JE_API bool je_io_gamepad_is_active(
     je_io_gamepad_handle_t gamepad,
     /* OPTIONAL */ je_timestamp_ms_t* out_last_pushed_time_may_null);
 /*
-je_io_gamepad_button_down_get [基本接口]
+je_io_gamepad_button_down_load [基本接口]
 获取指定虚拟手柄的指定按键是否被按下
     * code 是一个枚举值，用于指示按键的类型
     * 若指定的按键不存在，则始终返回 false
@@ -447,23 +447,23 @@ je_io_gamepad_button_down_get [基本接口]
 参见：
     je_io_gamepad_close
 */
-JE_API bool je_io_gamepad_button_down_get(
+JE_API bool je_io_gamepad_button_down_load(
     je_io_gamepad_handle_t gamepad, je_gamepadcode_t code);
 /*
-je_io_gamepad_button_state_update [基本接口]
-更新指定的虚拟手柄按键状态，可以被 je_io_gamepad_button_down_get 获取
+je_io_gamepad_button_state_deploy [基本接口]
+更新指定的虚拟手柄按键状态，可以被 je_io_gamepad_button_down_load 获取
     * code 是一个枚举值，用于指示按键的类型
     * 不允许对已经断开（je_io_gamepad_close）的手柄进行此操作
     * 如果输入坐标的模长大于1，坐标将被归一化
 参见：
-    je_io_gamepad_button_down_get
+    je_io_gamepad_button_down_load
     je_io_gamepad_close
 */
-JE_API void je_io_gamepad_button_state_update(
+JE_API void je_io_gamepad_button_state_deploy(
     je_io_gamepad_handle_t gamepad, je_gamepadcode_t code, bool down);
 
 /*
-je_io_gamepad_stick_get [基本接口]
+je_io_gamepad_stick_load [基本接口]
 获取指定虚拟手柄的指定摇杆的坐标
     * stickid 是一个枚举值，用于指示摇杆的类型
     * out_x 和 out_y 用于接收摇杆的坐标，坐标的模长取值范围是 [0, 1]
@@ -472,10 +472,10 @@ je_io_gamepad_stick_get [基本接口]
 参见：
     je_io_gamepad_close
 */
-JE_API void je_io_gamepad_stick_get(
+JE_API void je_io_gamepad_stick_load(
     je_io_gamepad_handle_t gamepad, je_joystickcode_t stickid, float* out_x, float* out_y);
 /*
-je_io_gamepad_stick_update [基本接口]
+je_io_gamepad_stick_deploy [基本接口]
 更新指定虚拟手柄的指定摇杆的坐标
     * stickid 是一个枚举值，用于指示摇杆的类型
     * x 和 y 是摇杆的坐标，应当确保坐标的模长不大于1
@@ -486,16 +486,16 @@ je_io_gamepad_stick_update [基本接口]
 参见：
     je_io_gamepad_close
 */
-JE_API void je_io_gamepad_stick_update(
+JE_API void je_io_gamepad_stick_deploy(
     je_io_gamepad_handle_t gamepad, je_joystickcode_t stickid, float x, float y);
 
 /*
-je_io_gamepad_stick_deadzone_set [基本接口]
+je_io_gamepad_stick_deadzone_update_request [基本接口]
 设置指定虚拟手柄的指定摇杆的死区
     * stickid 是一个枚举值，用于指示摇杆的类型
-    * 当设置摇杆的坐标（je_io_gamepad_stick_update）时，如果坐标的模长小于死区，则坐标将被视为0
+    * 当设置摇杆的坐标（je_io_gamepad_stick_deploy）时，如果坐标的模长小于死区，则坐标将被视为0
 */
-JE_API void je_io_gamepad_stick_deadzone_set(
+JE_API void je_io_gamepad_stick_deadzone_update_request(
     je_io_gamepad_handle_t gamepad, je_joystickcode_t stickid, float deadzone);
 typedef je_mousecode_t je_Mousecode;
 typedef je_keycode_t je_Keycode;

@@ -585,7 +585,7 @@ namespace jeecs::graphic::api::metal
         context->m_interface->create_interface(cfg);
 
         int initial_window_width = 0, initial_window_height = 0;
-        je_io_window_size_get(&initial_window_width, &initial_window_height);
+        je_io_window_size_load(&initial_window_width, &initial_window_height);
         assert(initial_window_width > 0 && initial_window_height > 0);
         context->m_render_states.m_screen_width = initial_window_width;
         context->m_render_states.m_screen_height = initial_window_height;
@@ -705,7 +705,7 @@ namespace jeecs::graphic::api::metal
         case basic_interface::update_result::PAUSE:
             return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
         case basic_interface::update_result::RESIZE:
-            je_io_window_size_get(
+            je_io_window_size_load(
                 &metal_context->m_render_states.m_screen_width,
                 &metal_context->m_render_states.m_screen_height);
             metal_context->m_metal_layer->setDrawableSize(

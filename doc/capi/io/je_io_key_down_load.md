@@ -1,9 +1,9 @@
-# je_io_key_down_get
+# je_io_key_down_load
 
 ## 函数签名
 
 ```cpp
-JE_API bool je_io_key_down_get(jeecs::input::keycode keycode);
+JE_API bool je_io_key_down_load(jeecs::input::keycode keycode);
 ```
 
 ## 描述
@@ -26,12 +26,12 @@ JE_API bool je_io_key_down_get(jeecs::input::keycode keycode);
 
 ```cpp
 // 检查空格键是否被按下
-if (je_io_key_down_get(jeecs::input::keycode::SPACE)) {
+if (je_io_key_down_load(jeecs::input::keycode::SPACE)) {
     // 空格键被按下
 }
 
 // 检查 W 键是否被按下
-if (je_io_key_down_get(jeecs::input::keycode::W)) {
+if (je_io_key_down_load(jeecs::input::keycode::W)) {
     // 向前移动
 }
 ```
@@ -43,4 +43,4 @@ if (je_io_key_down_get(jeecs::input::keycode::W)) {
 
 ## 相关接口
 
-- [je_io_key_state_update](je_io_key_state_update.md) - 更新按键状态
+- [je_io_key_state_deploy](je_io_key_state_deploy.md) - 更新按键状态

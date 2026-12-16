@@ -1,9 +1,9 @@
-# je_io_mouse_state_get
+# je_io_mouse_state_load
 
 ## 函数签名
 
 ```cpp
-JE_API bool je_io_mouse_state_get(size_t group, jeecs::input::mousecode key);
+JE_API bool je_io_mouse_state_load(size_t group, jeecs::input::mousecode key);
 ```
 
 ## 描述
@@ -27,7 +27,7 @@ JE_API bool je_io_mouse_state_get(size_t group, jeecs::input::mousecode key);
 
 ```cpp
 // 检查主鼠标左键是否被按下
-if (je_io_mouse_state_get(0, jeecs::input::mousecode::LEFT)) {
+if (je_io_mouse_state_load(0, jeecs::input::mousecode::LEFT)) {
     // 鼠标左键被按下
 }
 ```
@@ -38,4 +38,4 @@ if (je_io_mouse_state_get(0, jeecs::input::mousecode::LEFT)) {
 
 ## 相关接口
 
-- [je_io_mouse_state_update](je_io_mouse_state_update.md) - 更新鼠标按键状态
+- [je_io_mouse_state_deploy](je_io_mouse_state_deploy.md) - 更新鼠标按键状态

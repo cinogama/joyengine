@@ -51,9 +51,9 @@ typedef struct je_gl_interface_config_t {
 
 ```cpp
 // 预设初始窗口属性（可选）
-je_io_window_size_set(1280, 720);
-je_io_window_title_set("My Game");
-je_io_window_state_set(JE_IO_WINDOW_STATE_WINDOWED);
+je_io_window_size_update_request(1280, 720);
+je_io_window_title_update_request("My Game");
+je_io_window_state_update_request(JE_IO_WINDOW_STATE_WINDOWED);
 
 je_gl_interface_config_t config = {};
 config.m_msaa = 4;

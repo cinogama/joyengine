@@ -1,9 +1,9 @@
-# je_io_window_pos_update
+# je_io_window_pos_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_pos_update(int x, int y);
+JE_API void je_io_window_pos_deploy(int x, int y);
 ```
 
 ## 描述
@@ -25,7 +25,7 @@ JE_API void je_io_window_pos_update(int x, int y);
 
 ```cpp
 // 更新内部记录的窗口位置为 (100, 100)
-je_io_window_pos_update(100, 100);
+je_io_window_pos_deploy(100, 100);
 ```
 
 ## 注意事项
@@ -35,4 +35,4 @@ je_io_window_pos_update(100, 100);
 
 ## 相关接口
 
-- [je_io_window_pos_get](je_io_window_pos_get.md) - 获取窗口的位置
+- [je_io_window_pos_load](je_io_window_pos_load.md) - 获取窗口的位置

@@ -16,41 +16,41 @@ namespace jeecs
     {
         inline bool keydown(je_keycode_t key)
         {
-            return je_io_key_down_get(key);
+            return je_io_key_down_load(key);
         }
         inline bool mousedown(size_t group, je_mousecode_t key)
         {
-            return je_io_mouse_state_get(group, key);
+            return je_io_mouse_state_load(group, key);
         }
         inline math::vec2 wheel(size_t group)
         {
             float x, y;
-            je_io_wheel_get(group, &x, &y);
+            je_io_wheel_load(group, &x, &y);
             return { x, y };
         }
         inline math::ivec2 mousepos(size_t group)
         {
             int x, y;
-            je_io_mouse_pos_get(group, &x, &y);
+            je_io_mouse_pos_load(group, &x, &y);
             return { x, y };
         }
         inline math::vec2 mouseviewpos(size_t group)
         {
             int x, y, w, h;
-            je_io_mouse_pos_get(group, &x, &y);
-            je_io_window_size_get(&w, &h);
+            je_io_mouse_pos_load(group, &x, &y);
+            je_io_window_size_load(&w, &h);
             return { ((float)x / (float)w - 0.5f) * 2.0f, ((float)y / (float)h - 0.5f) * -2.0f };
         }
         inline math::ivec2 windowsize()
         {
             int x, y;
-            je_io_window_size_get(&x, &y);
+            je_io_window_size_load(&x, &y);
             return { x, y };
         }
         inline math::ivec2 windowpos()
         {
             int x, y;
-            je_io_window_pos_get(&x, &y);
+            je_io_window_pos_load(&x, &y);
             return { x, y };
         }
 
@@ -124,12 +124,12 @@ namespace jeecs
 
             bool button(je_gamepadcode_t button) const
             {
-                return je_io_gamepad_button_down_get(m_gamepad_handle, button);
+                return je_io_gamepad_button_down_load(m_gamepad_handle, button);
             }
             math::vec2 stick(je_joystickcode_t stick) const
             {
                 float x, y;
-                je_io_gamepad_stick_get(m_gamepad_handle, stick, &x, &y);
+                je_io_gamepad_stick_load(m_gamepad_handle, stick, &x, &y);
                 return { x, y };
             }
             bool actived(je_timestamp_ms_t* out_last_update_time_may_null) const
@@ -141,10 +141,10 @@ namespace jeecs
         private:
             static std::vector<je_io_gamepad_handle_t> _get_all_handle()
             {
-                size_t current_gamepad_count = je_io_gamepad_get(0, nullptr);
+                size_t current_gamepad_count = je_io_gamepad_load(0, nullptr);
                 std::vector<je_io_gamepad_handle_t> gamepad_handles(current_gamepad_count);
 
-                je_io_gamepad_get(current_gamepad_count, gamepad_handles.data());
+                je_io_gamepad_load(current_gamepad_count, gamepad_handles.data());
                 return gamepad_handles;
             }
 

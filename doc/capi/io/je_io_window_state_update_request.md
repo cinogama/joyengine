@@ -1,9 +1,9 @@
-# je_io_window_state_set
+# je_io_window_state_update_request
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_state_set(je_io_window_state_t state);
+JE_API void je_io_window_state_update_request(je_io_window_state_t state);
 ```
 
 ## 描述
@@ -36,19 +36,19 @@ typedef enum je_io_window_state_t {
 
 ```cpp
 // 编辑器启动时默认最大化
-je_io_window_state_set(JE_IO_WINDOW_STATE_MAXIMIZED);
+je_io_window_state_update_request(JE_IO_WINDOW_STATE_MAXIMIZED);
 
 // 运行时切换到无边框全屏
-je_io_window_state_set(JE_IO_WINDOW_STATE_FULLSCREEN);
+je_io_window_state_update_request(JE_IO_WINDOW_STATE_FULLSCREEN);
 
 // 运行时进入 macOS 原生全屏（独立 Space）
-je_io_window_state_set(JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE);
+je_io_window_state_update_request(JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE);
 ```
 
 ## 注意事项
 
 - 此函数发出状态切换请求并置位窗口共用更新标记，实际切换由图形后端在适当时机执行
-- 图形后端应通过 `je_io_window_fetch_update` 获取请求并执行
+- 图形后端应通过 `je_io_window_fetch_update_request` 获取请求并执行
 - 在窗口创建前调用时，请求会在创建窗口时作为初始状态生效
 - 无边框全屏（`FULLSCREEN`）与原生全屏（`FULLSCREEN_NATIVE`）在 macOS 上是不同行为：
   前者是覆盖屏幕的无边框窗口，不进入独立的全屏 Space；后者调用系统原生全屏，进入独立 Space
@@ -56,6 +56,6 @@ je_io_window_state_set(JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE);
 
 ## 相关接口
 
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
-- [je_io_window_state_update](je_io_window_state_update.md) - 报告窗口实际状态
-- [je_io_window_state_get](je_io_window_state_get.md) - 获取窗口当前状态
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求
+- [je_io_window_state_deploy](je_io_window_state_deploy.md) - 报告窗口实际状态
+- [je_io_window_state_load](je_io_window_state_load.md) - 获取窗口当前状态

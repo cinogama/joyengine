@@ -462,7 +462,7 @@ namespace jeecs::graphic::api::gl3
         int width = (int)context->RESOLUTION_WIDTH;
         int height = (int)context->RESOLUTION_HEIGHT;
         if (width <= 0 || height <= 0)
-            je_io_window_size_get(&width, &height);
+            je_io_window_size_load(&width, &height);
         if (width <= 0 || height <= 0)
             return false;
 
@@ -624,7 +624,7 @@ namespace jeecs::graphic::api::gl3
         case basic_interface::update_result::RESIZE:
         {
             int width, height;
-            je_io_window_size_get(&width, &height);
+            je_io_window_size_load(&width, &height);
 
             context->RESOLUTION_WIDTH = (size_t)width;
             context->RESOLUTION_HEIGHT = (size_t)height;

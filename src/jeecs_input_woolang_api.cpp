@@ -121,13 +121,13 @@ WOORT_API woort_api wojeapi_input_mouse_view_pos(void)
 
 WOORT_API woort_api wojeapi_input_set_lock_mouse(void)
 {
-    je_io_mouse_lock_set(woort_bool(0));
+    je_io_mouse_lock_update_request(woort_bool(0));
     return woort_ret_void();
 }
 
 WOORT_API woort_api wojeapi_input_get_lock_mouse(void)
 {
-    return woort_ret_bool(je_io_mouse_lock_get());
+    return woort_ret_bool(je_io_mouse_lock_load());
 }
 
 WOORT_API woort_api wojeapi_input_gamepad_button(void)
@@ -225,19 +225,19 @@ WOORT_API woort_api wojeapi_input_gamepad_last(void)
 
 WOORT_API woort_api wojeapi_input_update_window_size(void)
 {
-    je_io_window_size_set((int)woort_int(0), (int)woort_int(1));
+    je_io_window_size_update_request((int)woort_int(0), (int)woort_int(1));
     return woort_ret_void();
 }
 
 WOORT_API woort_api wojeapi_input_update_window_state(void)
 {
-    je_io_window_state_set((je_io_window_state_t)woort_int(0));
+    je_io_window_state_update_request((je_io_window_state_t)woort_int(0));
     return woort_ret_void();
 }
 
 WOORT_API woort_api wojeapi_input_update_window_title(void)
 {
-    je_io_window_title_set(woort_string(0));
+    je_io_window_title_update_request(woort_string(0));
     return woort_ret_void();
 }
 
@@ -248,7 +248,7 @@ WOORT_API woort_api wojeapi_input_update_mouse_state(void)
     auto key = (je_mousecode_t)woort_int(1);
     auto down = woort_bool(2);
 
-    je_io_mouse_state_update(group, key, down);
+    je_io_mouse_state_deploy(group, key, down);
 
     return woort_ret_void();
 }
@@ -256,7 +256,7 @@ WOORT_API woort_api wojeapi_input_update_mouse_state(void)
 WOORT_API woort_api wojeapi_input_update_wheel(void)
 {
     auto group = (size_t)woort_int(0);
-    je_io_wheel_update(group, woort_float(1), woort_float(2));
+    je_io_wheel_deploy(group, woort_float(1), woort_float(2));
 
     return woort_ret_void();
 }
@@ -266,7 +266,7 @@ WOORT_API woort_api wojeapi_input_update_key_state(void)
     auto key = (je_keycode_t)woort_int(0);
     auto down = woort_bool(1);
 
-    je_io_key_state_update(key, down);
+    je_io_key_state_deploy(key, down);
 
     return woort_ret_void();
 }

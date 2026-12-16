@@ -1,9 +1,9 @@
-# je_io_window_resizable_set
+# je_io_window_resizable_update_request
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_resizable_set(bool resizable);
+JE_API void je_io_window_resizable_update_request(bool resizable);
 ```
 
 ## 描述
@@ -24,15 +24,15 @@ JE_API void je_io_window_resizable_set(bool resizable);
 
 ```cpp
 // 禁止用户调整窗口大小
-je_io_window_resizable_set(false);
+je_io_window_resizable_update_request(false);
 ```
 
 ## 注意事项
 
 - 此函数发出设置请求并置位窗口共用更新标记，实际应用由图形后端在适当时机执行
-- 图形后端应通过 `je_io_window_fetch_update` 获取请求并执行
+- 图形后端应通过 `je_io_window_fetch_update_request` 获取请求并执行
 
 ## 相关接口
 
-- [je_io_window_resizable_get](je_io_window_resizable_get.md) - 获取当前是否允许调整大小
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
+- [je_io_window_resizable_load](je_io_window_resizable_load.md) - 获取当前是否允许调整大小
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求

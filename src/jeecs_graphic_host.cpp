@@ -253,7 +253,7 @@ struct je_graphic_uhost_t
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
         {
             int window_w = 0, window_h = 0;
-            je_io_window_size_get(&window_w, &window_h);
+            je_io_window_size_load(&window_w, &window_h);
 
             if (window_w > 0 && window_h > 0)
             {
@@ -320,8 +320,8 @@ struct je_graphic_uhost_t
         }
 
         // 窗口标题默认为当前图形 API 对应的引擎标题；若脚本已通过
-        // je_io_window_title_set 预设标题，则保留脚本设置的标题。
-        if (je_io_window_title_get()[0] == '\0')
+        // je_io_window_title_update_request 预设标题，则保留脚本设置的标题。
+        if (je_io_window_title_load()[0] == '\0')
         {
             const char* default_title;
             if (host_graphic_api == je_graphic_using_dx11_apis)
@@ -345,7 +345,7 @@ struct je_graphic_uhost_t
             else
                 default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Custom Graphic API)";
 
-            je_io_window_title_set(default_title);
+            je_io_window_title_update_request(default_title);
         }
 
         glthread = je_graphic_thread_start(

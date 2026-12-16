@@ -1,9 +1,9 @@
-# je_io_window_resizable_get
+# je_io_window_resizable_load
 
 ## 函数签名
 
 ```cpp
-JE_API bool je_io_window_resizable_get();
+JE_API bool je_io_window_resizable_load();
 ```
 
 ## 描述
@@ -19,7 +19,7 @@ JE_API bool je_io_window_resizable_get();
 ## 用法示例
 
 ```cpp
-if (!je_io_window_resizable_get()) {
+if (!je_io_window_resizable_load()) {
     // 当前窗口大小固定
 }
 ```
@@ -31,5 +31,5 @@ if (!je_io_window_resizable_get()) {
 
 ## 相关接口
 
-- [je_io_window_resizable_set](je_io_window_resizable_set.md) - 请求设置是否允许调整大小
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
+- [je_io_window_resizable_update_request](je_io_window_resizable_update_request.md) - 请求设置是否允许调整大小
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求

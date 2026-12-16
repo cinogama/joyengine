@@ -1,9 +1,9 @@
-# je_io_gamepad_stick_update
+# je_io_gamepad_stick_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_gamepad_stick_update(
+JE_API void je_io_gamepad_stick_deploy(
     je_io_gamepad_handle_t gamepad, jeecs::input::joystickcode stickid, float x, float y);
 ```
 
@@ -28,10 +28,10 @@ JE_API void je_io_gamepad_stick_update(
 
 ```cpp
 // 更新左摇杆位置
-je_io_gamepad_stick_update(gamepad, jeecs::input::joystickcode::L_STICK, 0.5f, 0.3f);
+je_io_gamepad_stick_deploy(gamepad, jeecs::input::joystickcode::L_STICK, 0.5f, 0.3f);
 
 // 更新左扳机键（LT）- 半按
-je_io_gamepad_stick_update(gamepad, jeecs::input::joystickcode::LT, 0.5f, 0.0f);
+je_io_gamepad_stick_deploy(gamepad, jeecs::input::joystickcode::LT, 0.5f, 0.0f);
 ```
 
 ## 注意事项
@@ -44,6 +44,6 @@ je_io_gamepad_stick_update(gamepad, jeecs::input::joystickcode::LT, 0.5f, 0.0f);
 
 ## 相关接口
 
-- [je_io_gamepad_stick_get](je_io_gamepad_stick_get.md) - 获取摇杆坐标
-- [je_io_gamepad_stick_deadzone_set](je_io_gamepad_stick_deadzone_set.md) - 设置摇杆死区
+- [je_io_gamepad_stick_load](je_io_gamepad_stick_load.md) - 获取摇杆坐标
+- [je_io_gamepad_stick_deadzone_update_request](je_io_gamepad_stick_deadzone_update_request.md) - 设置摇杆死区
 - [je_io_gamepad_close](je_io_gamepad_close.md) - 关闭虚拟手柄实例

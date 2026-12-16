@@ -134,30 +134,30 @@ namespace jeecs::graphic
 
                 using namespace jeecs::input;
 
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_A,     state.buttons[GLFW_GAMEPAD_BUTTON_A] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_B,     state.buttons[GLFW_GAMEPAD_BUTTON_B] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_X,     state.buttons[GLFW_GAMEPAD_BUTTON_X] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_Y,     state.buttons[GLFW_GAMEPAD_BUTTON_Y] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_LB,    state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_RB,    state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_LS,    state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_THUMB] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_RS,    state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_SELECT, state.buttons[GLFW_GAMEPAD_BUTTON_BACK] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_START, state.buttons[GLFW_GAMEPAD_BUTTON_START] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_GUIDE, state.buttons[GLFW_GAMEPAD_BUTTON_GUIDE] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_UP,    state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_DOWN,  state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_LEFT,  state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] != 0);
-                je_io_gamepad_button_state_update(handle, JE_GAMEPAD_RIGHT, state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_A,     state.buttons[GLFW_GAMEPAD_BUTTON_A] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_B,     state.buttons[GLFW_GAMEPAD_BUTTON_B] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_X,     state.buttons[GLFW_GAMEPAD_BUTTON_X] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_Y,     state.buttons[GLFW_GAMEPAD_BUTTON_Y] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_LB,    state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_BUMPER] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_RB,    state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_BUMPER] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_LS,    state.buttons[GLFW_GAMEPAD_BUTTON_LEFT_THUMB] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_RS,    state.buttons[GLFW_GAMEPAD_BUTTON_RIGHT_THUMB] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_SELECT, state.buttons[GLFW_GAMEPAD_BUTTON_BACK] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_START, state.buttons[GLFW_GAMEPAD_BUTTON_START] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_GUIDE, state.buttons[GLFW_GAMEPAD_BUTTON_GUIDE] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_UP,    state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_UP] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_DOWN,  state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_DOWN] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_LEFT,  state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_LEFT] != 0);
+                je_io_gamepad_button_state_deploy(handle, JE_GAMEPAD_RIGHT, state.buttons[GLFW_GAMEPAD_BUTTON_DPAD_RIGHT] != 0);
 
-                je_io_gamepad_stick_update(handle, JE_JOY_L,
+                je_io_gamepad_stick_deploy(handle, JE_JOY_L,
                     state.axes[GLFW_GAMEPAD_AXIS_LEFT_X], state.axes[GLFW_GAMEPAD_AXIS_LEFT_Y]);
-                je_io_gamepad_stick_update(handle, JE_JOY_R,
+                je_io_gamepad_stick_deploy(handle, JE_JOY_R,
                     state.axes[GLFW_GAMEPAD_AXIS_RIGHT_X], state.axes[GLFW_GAMEPAD_AXIS_RIGHT_Y]);
                 // Triggers are reported by GLFW in [0,1]; store as x-only per je_joystickcode_t semantics.
-                je_io_gamepad_stick_update(handle, JE_JOY_LT,
+                je_io_gamepad_stick_deploy(handle, JE_JOY_LT,
                     state.axes[GLFW_GAMEPAD_AXIS_LEFT_TRIGGER], 0.f);
-                je_io_gamepad_stick_update(handle, JE_JOY_RT,
+                je_io_gamepad_stick_deploy(handle, JE_JOY_RT,
                     state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], 0.f);
             }
         }
@@ -206,7 +206,7 @@ namespace jeecs::graphic
             int height = _m_windowed_height;
             if (width <= 0 || height <= 0)
             {
-                je_io_window_size_get(&width, &height);
+                je_io_window_size_load(&width, &height);
                 if (width <= 0 || height <= 0)
                 {
                     width = 640;
@@ -302,7 +302,7 @@ namespace jeecs::graphic
             {
                 _m_last_reported_state = state;
                 _m_state_reported = true;
-                je_io_window_state_update(state);
+                je_io_window_state_deploy(state);
             }
         }
         void _apply_window_state(je_io_window_state_t state)
@@ -419,7 +419,7 @@ namespace jeecs::graphic
         {
             glfw* context = static_cast<glfw*>(glfwGetWindowUserPointer(fw));
 
-            je_io_window_size_update(x, y);
+            je_io_window_size_deploy(x, y);
 
             if (x == 0 || y == 0)
                 context->_m_window_state_paused = true;
@@ -431,11 +431,11 @@ namespace jeecs::graphic
         {
             // glfw* context = reinterpret_cast<glfw*>(glfwGetWindowUserPointer(fw));
 
-            je_io_window_pos_update(x, y);
+            je_io_window_pos_deploy(x, y);
         }
         static void glfw_callback_mouse_pos_changed(GLFWwindow* fw, double x, double y)
         {
-            je_io_mouse_pos_update(0, (int)x, (int)y);
+            je_io_mouse_pos_deploy(0, (int)x, (int)y);
         }
         static void glfw_callback_mouse_key_clicked(GLFWwindow* fw, int key, int state, int mod)
         {
@@ -455,13 +455,13 @@ namespace jeecs::graphic
                 // do nothing.
                 return;
             }
-            je_io_mouse_state_update(0, code, state != 0);
+            je_io_mouse_state_deploy(0, code, state != 0);
         }
         static void glfw_callback_mouse_scroll_changed(GLFWwindow* fw, double xoffset, double yoffset)
         {
             float ox, oy;
-            je_io_wheel_get(0, &ox, &oy);
-            je_io_wheel_update(0, ox + (float)xoffset, oy + (float)yoffset);
+            je_io_wheel_load(0, &ox, &oy);
+            je_io_wheel_deploy(0, ox + (float)xoffset, oy + (float)yoffset);
         }
         static void glfw_callback_keyboard_stage_changed(GLFWwindow* fw, int key, int w, int stage, int v)
         {
@@ -572,7 +572,7 @@ namespace jeecs::graphic
                 break;
             }
 
-            je_io_key_state_update(code, stage != 0);
+            je_io_key_state_deploy(code, stage != 0);
         }
     public:
         glfw(interface_type type)
@@ -663,7 +663,7 @@ namespace jeecs::graphic
             auto* primary_monitor = glfwGetPrimaryMonitor();
 
             je_io_window_update_t initial_window = {};
-            (void)je_io_window_fetch_update(&initial_window);
+            (void)je_io_window_fetch_update_request(&initial_window);
 
             int interface_width = initial_window.m_width;
             int interface_height = initial_window.m_height;
@@ -801,7 +801,7 @@ namespace jeecs::graphic
         }
         virtual update_result update() override
         {
-            if (je_io_mouse_lock_get())
+            if (je_io_mouse_lock_load())
             {
                 if (_m_mouse_locked != mouse_lock_state_t::LOCKED)
                 {
@@ -819,7 +819,7 @@ namespace jeecs::graphic
             }
 
             je_io_window_update_t window_update = {};
-            if (je_io_window_fetch_update(&window_update))
+            if (je_io_window_fetch_update_request(&window_update))
             {
                 if (_m_applied_title != window_update.m_title)
                 {

@@ -1,9 +1,9 @@
-# je_io_key_state_update
+# je_io_key_state_deploy
 
 ## 函数签名
 
 ```c
-JE_API void je_io_key_state_update(jeecs::input::keycode keycode, bool keydown);
+JE_API void je_io_key_state_deploy(jeecs::input::keycode keycode, bool keydown);
 ```
 
 ## 描述
@@ -29,10 +29,10 @@ JE_API void je_io_key_state_update(jeecs::input::keycode keycode, bool keydown);
 
 ```cpp
 // 按下 A 键
-je_io_key_state_update(jeecs::input::keycode::A, true);
+je_io_key_state_deploy(jeecs::input::keycode::A, true);
 
 // 释放 A 键
-je_io_key_state_update(jeecs::input::keycode::A, false);
+je_io_key_state_deploy(jeecs::input::keycode::A, false);
 ```
 
 ## 注意事项
@@ -41,4 +41,4 @@ je_io_key_state_update(jeecs::input::keycode::A, false);
 
 ## 相关接口
 
-- [je_io_key_down_get](je_io_key_down_get.md) - 获取按键状态
+- [je_io_key_down_load](je_io_key_down_load.md) - 获取按键状态

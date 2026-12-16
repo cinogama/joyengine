@@ -1,9 +1,9 @@
-# je_io_window_size_update
+# je_io_window_size_deploy
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_size_update(int x, int y);
+JE_API void je_io_window_size_deploy(int x, int y);
 ```
 
 ## 描述
@@ -25,7 +25,7 @@ JE_API void je_io_window_size_update(int x, int y);
 
 ```cpp
 // 更新内部记录的窗口大小为 1920x1080
-je_io_window_size_update(1920, 1080);
+je_io_window_size_deploy(1920, 1080);
 ```
 
 ## 注意事项
@@ -36,6 +36,6 @@ je_io_window_size_update(1920, 1080);
 
 ## 相关接口
 
-- [je_io_window_size_get](je_io_window_size_get.md) - 获取窗口的大小
-- [je_io_window_size_set](je_io_window_size_set.md) - 请求调整窗口大小
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
+- [je_io_window_size_load](je_io_window_size_load.md) - 获取窗口的大小
+- [je_io_window_size_update_request](je_io_window_size_update_request.md) - 请求调整窗口大小
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求

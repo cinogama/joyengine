@@ -31,8 +31,8 @@ je_io_gamepad_close(gamepad);
 ## 注意事项
 
 - 关闭后，`je_io_gamepad_is_active` 将返回 false
-- 已关闭的手柄不允许执行 `je_io_gamepad_button_state_update` 和 `je_io_gamepad_stick_update` 操作
-- 对已关闭的手柄调用 `je_io_gamepad_button_down_get` 和 `je_io_gamepad_stick_get` 是合法的，但返回值固定为默认值
+- 已关闭的手柄不允许执行 `je_io_gamepad_button_state_deploy` 和 `je_io_gamepad_stick_deploy` 操作
+- 对已关闭的手柄调用 `je_io_gamepad_button_down_load` 和 `je_io_gamepad_stick_load` 是合法的，但返回值固定为默认值
 
 ## 相关接口
 

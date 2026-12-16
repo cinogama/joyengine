@@ -1,9 +1,9 @@
-# je_io_wheel_get
+# je_io_wheel_load
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_wheel_get(size_t group, float* out_x, float* out_y);
+JE_API void je_io_wheel_load(size_t group, float* out_x, float* out_y);
 ```
 
 ## 描述
@@ -26,10 +26,10 @@ JE_API void je_io_wheel_get(size_t group, float* out_x, float* out_y);
 
 ```cpp
 float wheelX, wheelY;
-je_io_wheel_get(0, &wheelX, &wheelY);
+je_io_wheel_load(0, &wheelX, &wheelY);
 // wheelY > 0 表示向上滚动，wheelY < 0 表示向下滚动
 ```
 
 ## 相关接口
 
-- [je_io_wheel_update](je_io_wheel_update.md) - 更新滚轮状态
+- [je_io_wheel_deploy](je_io_wheel_deploy.md) - 更新滚轮状态

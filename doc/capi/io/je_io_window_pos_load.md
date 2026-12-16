@@ -1,9 +1,9 @@
-# je_io_window_pos_get
+# je_io_window_pos_load
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_pos_get(int* out_x, int* out_y);
+JE_API void je_io_window_pos_load(int* out_x, int* out_y);
 ```
 
 ## 描述
@@ -25,10 +25,10 @@ JE_API void je_io_window_pos_get(int* out_x, int* out_y);
 
 ```cpp
 int posX, posY;
-je_io_window_pos_get(&posX, &posY);
+je_io_window_pos_load(&posX, &posY);
 // posX 和 posY 现在包含窗口的位置
 ```
 
 ## 相关接口
 
-- [je_io_window_pos_update](je_io_window_pos_update.md) - 更新窗口位置状态
+- [je_io_window_pos_deploy](je_io_window_pos_deploy.md) - 更新窗口位置状态

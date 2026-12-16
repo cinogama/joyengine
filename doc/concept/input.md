@@ -151,7 +151,7 @@ void MySystem::Update()
 
 * 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 update；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
 * 触摸平台：WebGL 与 Android 端把触摸点映射为鼠标组（单点用组 0，多点以触摸 id 为组号），同样走 update 接口；
-* 逆向通道：`je_io_window_size_set` / `je_io_window_title_set` / `je_io_window_state_set` / `je_io_window_resizable_set` 只更新请求值并置位共用的窗口更新标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `je_io_window_fetch_update` 一次性取走包含全部窗口属性的快照并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_update` 报告实际状态并可用 `je_io_window_state_get` 查询。鼠标锁定同理。
+* 逆向通道：`je_io_window_size_update_request` / `je_io_window_title_update_request` / `je_io_window_state_update_request` / `je_io_window_resizable_update_request` 只更新请求值并置位共用的窗口更新标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `je_io_window_fetch_update_request` 一次性取走包含全部窗口属性的快照并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_deploy` 报告实际状态并可用 `je_io_window_state_load` 查询。鼠标锁定同理。
 
 滚轮按事件累加：GLFW 滚轮回调先读旧值再加上本次增量，负值表示另一方向。
 
@@ -167,8 +167,8 @@ GLFW 后端为每个物理手柄创建一个虚拟手柄实例（以设备名与
 
 输入系统只实现 `StateUpdate`（第 2 阶段），早于脚本的 `UPDATE!`（第 3 阶段）与其它依赖输入的系统。对每个带 `Input::VirtualGamepad` 的实体：
 
-1. 读取 `left_stick_up_left_down_right` 中的四个键，按“上 +y、左 −x、下 −y、右 +x”合成左摇杆并写入 `je_io_gamepad_stick_update`（对角输入会被上述归一化处理为单位向量）；
-2. 遍历 `keymap`，把映射到的键盘按住状态**按手柄键聚合**（多个键盘键映射同一手柄键时取或）后写入 `je_io_gamepad_button_state_update`。
+1. 读取 `left_stick_up_left_down_right` 中的四个键，按“上 +y、左 −x、下 −y、右 +x”合成左摇杆并写入 `je_io_gamepad_stick_deploy`（对角输入会被上述归一化处理为单位向量）；
+2. 遍历 `keymap`，把映射到的键盘按住状态**按手柄键聚合**（多个键盘键映射同一手柄键时取或）后写入 `je_io_gamepad_button_state_deploy`。
 
 组件的拷贝与移动语义值得注意：拷贝构造会**创建新的手柄实例**（复制映射表），移动构造则转移句柄并把源置空；析构时关闭句柄。因此由[预制体](prefab.md)实例化出的每个实体都有独立的手柄。
 

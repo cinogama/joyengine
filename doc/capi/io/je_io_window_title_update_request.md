@@ -1,9 +1,9 @@
-# je_io_window_title_set
+# je_io_window_title_update_request
 
 ## 函数签名
 
 ```cpp
-JE_API void je_io_window_title_set(const char* title);
+JE_API void je_io_window_title_update_request(const char* title);
 ```
 
 ## 描述
@@ -24,18 +24,18 @@ JE_API void je_io_window_title_set(const char* title);
 
 ```cpp
 // 请求将窗口标题设置为 "My Game"
-je_io_window_title_set("My Game");
+je_io_window_title_update_request("My Game");
 
 // 设置带版本号的标题
-je_io_window_title_set("My Game v1.0.0");
+je_io_window_title_update_request("My Game v1.0.0");
 ```
 
 ## 注意事项
 
 - 此函数发出调整请求并置位窗口共用更新标记，实际调整由图形后端在适当时机执行
-- 图形后端应通过 `je_io_window_fetch_update` 获取请求并执行
+- 图形后端应通过 `je_io_window_fetch_update_request` 获取请求并执行
 
 ## 相关接口
 
-- [je_io_window_title_get](je_io_window_title_get.md) - 获取当前窗口标题
-- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
+- [je_io_window_title_load](je_io_window_title_load.md) - 获取当前窗口标题
+- [je_io_window_fetch_update_request](je_io_window_fetch_update_request.md) - 获取窗口属性更新请求
