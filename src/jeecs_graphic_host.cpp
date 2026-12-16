@@ -10,6 +10,8 @@
 #include "jeecs/prefix.hpp"
 #include "jeecs/version.hpp"
 
+#define JE_VERSION_WRAP(A, B, C) #A "." #B "." #C
+
 using namespace std;
 using namespace jeecs;
 
@@ -347,6 +349,7 @@ struct je_graphic_uhost_t
 
             je_io_window_title_update_request(default_title);
         }
+#undef JE_VERSION_WRAP
 
         glthread = je_graphic_thread_start(
             config,
