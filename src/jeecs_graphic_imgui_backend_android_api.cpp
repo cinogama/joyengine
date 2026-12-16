@@ -1,6 +1,5 @@
 #define JE_IMPL
 #include "jeecs/graphic.hpp"
-#include "jeecs/input.hpp"
 #include "jeecs/io.hpp"
 #include "jeecs/prefix.hpp"
 

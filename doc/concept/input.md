@@ -105,7 +105,7 @@ UPDATE!
 
 键盘与鼠标的其它查询：`input::mousedown(group, mousecode)`、`input::mousepos(group)`、`input::mouseviewpos(group)`、`input::wheel(group)`，以及窗口信息 `input::windowsize()` / `windowpos()`。
 
-#### C++（`jeecs::input`，头文件 `jeecs/input.hpp`）
+#### C++（`jeecs::input`，头文件 `jeecs/io.hpp`）
 
 C++ 侧提供同名内联函数与 `input::gamepad` 包装类；另有三个用于边沿检测的辅助宏 `is_up(state)`、`first_down(state)`、`double_click(state, interval)`——它们按调用点缓存上一帧状态，只在按键或鼠标状态的处理循环中使用：
 
@@ -143,14 +143,14 @@ void MySystem::Update()
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。IO 状态与虚拟手柄位于 `src/jeecs_io.cpp`（C ABI 见 `include/jeecs/io.hpp`），键盘鼠标事件的接入在 `src/jeecs_graphic_api_interface_glfw.hpp`（桌面）与 `android/`、`webgl/`（触摸），虚拟手柄系统位于 `src/jeecs_core_input_system.cpp` / `.hpp`，C++ 辅助位于 `include/jeecs/input.hpp`，Woolang 绑定见 `je/input.wo` 与 `src/jeecs_input_woolang_api.cpp`。
+> 本部分面向引擎维护者。IO 状态与虚拟手柄位于 `src/jeecs_io.cpp`（C ABI 与 C++ 辅助见 `include/jeecs/io.hpp`），键盘鼠标事件的接入在 `src/jeecs_graphic_api_interface_glfw.hpp`（桌面）与 `android/`、`webgl/`（触摸），虚拟手柄系统位于 `src/jeecs_core_input_system.cpp` / `.hpp`，Woolang 绑定见 `je/input.wo` 与 `src/jeecs_input_woolang_api.cpp`。
 
 ### 全局状态与状态更新
 
-`jeecs::io` 匿名命名空间中的 `GlobalState` 持有全部输入状态：按键状态表、16 组鼠标状态（按键、位置、滚轮）、窗口尺寸与位置、窗口状态与是否可调整大小、待处理的窗口标题/尺寸/状态/可调整大小请求，以及手柄实例列表。窗口相关字段由独立互斥锁保护（逻辑线程与图形线程会并发访问）。`je_io_*_update` 系列接口直接写这些字段——它们描述的是“引擎观察到的输入”，与真实设备解耦：
+`jeecs::io` 匿名命名空间中的 `GlobalState` 持有全部输入状态：按键状态表、16 组鼠标状态（按键、位置、滚轮）、窗口尺寸与位置、窗口状态与是否可调整大小、待处理的窗口标题/尺寸/状态/可调整大小请求，以及手柄实例列表。窗口相关字段由独立互斥锁保护（逻辑线程与图形线程会并发访问）。`je_io_*_deploy` 系列接口直接写这些字段——它们描述的是“引擎观察到的输入”，与真实设备解耦：
 
-* 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 update；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
-* 触摸平台：WebGL 与 Android 端把触摸点映射为鼠标组（单点用组 0，多点以触摸 id 为组号），同样走 update 接口；
+* 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 deploy；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
+* 触摸平台：WebGL 与 Android 端把触摸点映射为鼠标组（单点用组 0，多点以触摸 id 为组号），同样走 deploy 接口；
 * 逆向通道：`je_io_window_size_update_request` / `je_io_window_title_update_request` / `je_io_window_state_update_request` / `je_io_window_resizable_update_request` 只更新请求值并置位共用的窗口更新标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `je_io_window_fetch_update_request` 一次性取走包含全部窗口属性的快照并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_deploy` 报告实际状态并可用 `je_io_window_state_load` 查询。鼠标锁定同理。
 
 滚轮按事件累加：GLFW 滚轮回调先读旧值再加上本次增量，负值表示另一方向。
@@ -184,11 +184,10 @@ GLFW 后端为每个物理手柄创建一个虚拟手柄实例（以设备名与
 
 | 内容 | 位置 |
 | --- | --- |
-| 输入码枚举与 C ABI | `include/jeecs/io.hpp`（逐函数说明见 [doc/capi/io](../capi/io/)） |
+| 输入码枚举、C ABI 与 C++ 查询辅助 | `include/jeecs/io.hpp`（逐函数说明见 [doc/capi/io](../capi/io/)） |
 | 输入状态、虚拟手柄存储与更新 | `src/jeecs_io.cpp` |
 | VirtualGamepad 组件 | `include/jeecs/components.hpp`（`namespace Input`） |
 | 虚拟手柄输入系统 | `src/jeecs_core_input_system.cpp` / `.hpp` |
-| C++ 查询辅助、gamepad 类、边沿检测宏 | `include/jeecs/input.hpp` |
 | 键鼠事件接入（GLFW） | `src/jeecs_graphic_api_interface_glfw.hpp` |
 | 触摸/其它平台接入 | `webgl/main.cpp`、`android/app/src/main/cpp/main.cpp` |
 | Woolang 绑定 | `je/input.wo`、`je/impl.wo`、`src/jeecs_input_woolang_api.cpp` |

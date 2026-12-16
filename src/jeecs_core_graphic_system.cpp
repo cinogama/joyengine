@@ -5,7 +5,6 @@
 #include "jeecs/game.hpp"
 #include "jeecs/graphic.hpp"
 #include "jeecs/graphic.hpp"
-#include "jeecs/input.hpp"
 #include "jeecs/io.hpp"
 #include "jeecs/math.hpp"
 #include "jeecs/prefix.hpp"
