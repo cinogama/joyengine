@@ -307,7 +307,7 @@ JE_API void je_io_mouse_lock_update_request(bool lock);
 je_io_mouse_lock_load [基本接口]
 获取当前是否应该锁定鼠标
 */
-JE_API bool je_io_mouse_lock_load();
+JE_API bool je_io_mouse_lock_load(void);
 
 /*
 je_io_window_size_update_request [基本接口]
@@ -332,7 +332,7 @@ je_io_window_title_load [基本接口]
     * 尚未设置时返回空字符串
     * 返回的指针在下次调用此函数前有效，仅在当前线程内可用
 */
-JE_API const char* je_io_window_title_load();
+JE_API const char* je_io_window_title_load(void);
 
 /*
 je_io_window_state_update_request [基本接口]
@@ -354,7 +354,7 @@ JE_API void je_io_window_state_deploy(je_io_window_state_t state);
 je_io_window_state_load [基本接口]
 获取窗口的当前实际状态
 */
-JE_API je_io_window_state_t je_io_window_state_load();
+JE_API je_io_window_state_t je_io_window_state_load(void);
 
 /*
 je_io_window_resizable_update_request [基本接口]
@@ -368,7 +368,7 @@ JE_API void je_io_window_resizable_update_request(bool resizable);
 je_io_window_resizable_load [基本接口]
 获取当前窗口是否允许用户调整大小
 */
-JE_API bool je_io_window_resizable_load();
+JE_API bool je_io_window_resizable_load(void);
 
 /*
 je_io_window_fetch_update_request [基本接口]

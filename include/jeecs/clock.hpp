@@ -19,7 +19,7 @@ je_clock_sleep_suppression_get [基本接口]
 请参见：
     je_clock_sleep_suppression_set
 */
-JE_API double je_clock_sleep_suppression_get();
+JE_API double je_clock_sleep_suppression_get(void);
 
 /*
 je_clock_sleep_suppression_set [基本接口]
@@ -36,14 +36,14 @@ je_clock_time [基本接口]
 获取引擎的运行时间戳，单位是秒
 获取到的时间是引擎自启动到当前为止的时间
 */
-JE_API double je_clock_time();
+JE_API double je_clock_time(void);
 
 /*
 je_clock_time_stamp [基本接口]
 获取当前时间戳，单位是毫秒
     * 这个时间与 je_clock_time 获取到的时间不同，*不是* 引擎启动时起的计时
 */
-JE_API je_timestamp_ms_t je_clock_time_stamp();
+JE_API je_timestamp_ms_t je_clock_time_stamp(void);
 
 /*
 je_clock_sleep_until [基本接口]

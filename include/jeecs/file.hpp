@@ -116,7 +116,7 @@ je_file_user_path_assure [基本接口]
 请参见：
     je_file_user_path_set
 */
-JE_API bool je_file_user_path_assure();
+JE_API bool je_file_user_path_assure(void);
 
 /*
 je_fimg_default_archive_set [基本接口]
@@ -137,7 +137,7 @@ je_file_host_path_get [基本接口]
 请参见：
     je_file_host_path_set
 */
-JE_API const char* je_file_host_path_get();
+JE_API const char* je_file_host_path_get(void);
 
 /*
 je_file_runtime_path_get [基本接口]
@@ -147,7 +147,7 @@ je_file_runtime_path_get [基本接口]
 请参见：
     je_file_runtime_path_set
 */
-JE_API const char* je_file_runtime_path_get();
+JE_API const char* je_file_runtime_path_get(void);
 
 /*
 je_file_user_path_get [基本接口]
@@ -157,7 +157,7 @@ je_file_user_path_get [基本接口]
 请参见：
     je_file_user_path_set
 */
-JE_API const char* je_file_user_path_get();
+JE_API const char* je_file_user_path_get(void);
 
 /*
 je_file_native_operator_register [基本接口]
@@ -290,7 +290,7 @@ je_fimg_default_skip_extensions [基本接口]
 获取内置的“已压缩扩展名”列表，按逗号分隔
 用于编辑器初始化可编辑的跳过列表
 */
-JE_API const char* je_fimg_default_skip_extensions();
+JE_API const char* je_fimg_default_skip_extensions(void);
 
 /*
 je_fimg_writer_pack_file [基本接口]

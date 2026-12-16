@@ -602,7 +602,7 @@ typedef struct je_audio_filter_t
 je_audio_filter_create [基本接口]
 创建一个低通滤波器
 */
-JE_API je_audio_filter_t* je_audio_filter_create();
+JE_API je_audio_filter_t* je_audio_filter_create(void);
 
 /*
 je_audio_filter_update [基本接口]
@@ -625,7 +625,7 @@ je_audio_source_create [基本接口]
 参见：
     je_audio_source_close
 */
-JE_API je_audio_source_t* je_audio_source_create();
+JE_API je_audio_source_t* je_audio_source_create(void);
 
 /*
 je_audio_source_update [基本接口]
@@ -719,14 +719,14 @@ JE_API void je_audio_source_play_process_set(je_audio_source_t* source, size_t o
 je_audio_listener_get [基本接口]
 获取监听者的实例
 */
-JE_API je_audio_listener_t* je_audio_listener_get();
+JE_API je_audio_listener_t* je_audio_listener_get(void);
 
 /*
 je_audio_listener_update [基本接口]
 将对 je_audio_listener_t 的参数修改应用到实际的监听者上
     * 距离模型与多普勒系数是播放设备级状态，同样在此时提交
 */
-JE_API void je_audio_listener_update();
+JE_API void je_audio_listener_update(void);
 
 /*
 je_audio_bus_gain_get [基本接口]
@@ -785,7 +785,7 @@ je_audio_effect_slot_create [基本接口]
     * 一个效果槽可以被添加到多个声源上
     * 一个声源亦可附加多个效果槽，但通常会受到平台限制，单个声源只能附加 1-4 个效果槽
 */
-JE_API je_audio_effect_slot_t* je_audio_effect_slot_create();
+JE_API je_audio_effect_slot_t* je_audio_effect_slot_create(void);
 
 /*
 je_audio_effect_slot_bind [基本接口]
@@ -810,79 +810,79 @@ JE_API void je_audio_effect_slot_update(je_audio_effect_slot_t* slot);
 je_audio_effect_reverb_create [基本接口]
 创建一个混响效果实例
 */
-JE_API je_audio_effect_reverb_t* je_audio_effect_reverb_create();
+JE_API je_audio_effect_reverb_t* je_audio_effect_reverb_create(void);
 
 /*
 je_audio_effect_chorus_create [基本接口]
 创建一个合唱效果实例
 */
-JE_API je_audio_effect_chorus_t* je_audio_effect_chorus_create();
+JE_API je_audio_effect_chorus_t* je_audio_effect_chorus_create(void);
 
 /*
 je_audio_effect_distortion_create [基本接口]
 创建一个失真效果实例
 */
-JE_API je_audio_effect_distortion_t* je_audio_effect_distortion_create();
+JE_API je_audio_effect_distortion_t* je_audio_effect_distortion_create(void);
 
 /*
 je_audio_effect_echo_create [基本接口]
 创建一个回声效果实例
 */
-JE_API je_audio_effect_echo_t* je_audio_effect_echo_create();
+JE_API je_audio_effect_echo_t* je_audio_effect_echo_create(void);
 
 /*
 je_audio_effect_flanger_create [基本接口]
 创建一个镶边效果实例
 */
-JE_API je_audio_effect_flanger_t* je_audio_effect_flanger_create();
+JE_API je_audio_effect_flanger_t* je_audio_effect_flanger_create(void);
 
 /*
 je_audio_effect_frequency_shifter_create [基本接口]
 创建一个移频效果实例
 */
-JE_API je_audio_effect_frequency_shifter_t* je_audio_effect_frequency_shifter_create();
+JE_API je_audio_effect_frequency_shifter_t* je_audio_effect_frequency_shifter_create(void);
 
 /*
 je_audio_effect_vocal_morpher_create [基本接口]
 创建一个人声变形效果实例
 */
-JE_API je_audio_effect_vocal_morpher_t* je_audio_effect_vocal_morpher_create();
+JE_API je_audio_effect_vocal_morpher_t* je_audio_effect_vocal_morpher_create(void);
 
 /*
 je_audio_effect_pitch_shifter_create [基本接口]
 创建一个变调效果实例
 */
-JE_API je_audio_effect_pitch_shifter_t* je_audio_effect_pitch_shifter_create();
+JE_API je_audio_effect_pitch_shifter_t* je_audio_effect_pitch_shifter_create(void);
 
 /*
 je_audio_effect_ring_modulator_create [基本接口]
 创建一个环形调制效果实例
 */
-JE_API je_audio_effect_ring_modulator_t* je_audio_effect_ring_modulator_create();
+JE_API je_audio_effect_ring_modulator_t* je_audio_effect_ring_modulator_create(void);
 
 /*
 je_audio_effect_autowah_create [基本接口]
 创建一个自动哇音效果实例
 */
-JE_API je_audio_effect_autowah_t* je_audio_effect_autowah_create();
+JE_API je_audio_effect_autowah_t* je_audio_effect_autowah_create(void);
 
 /*
 je_audio_effect_compressor_create [基本接口]
 创建一个压缩效果实例
 */
-JE_API je_audio_effect_compressor_t* je_audio_effect_compressor_create();
+JE_API je_audio_effect_compressor_t* je_audio_effect_compressor_create(void);
 
 /*
 je_audio_effect_equalizer_create [基本接口]
 创建一个均衡效果实例
 */
-JE_API je_audio_effect_equalizer_t* je_audio_effect_equalizer_create();
+JE_API je_audio_effect_equalizer_t* je_audio_effect_equalizer_create(void);
 
 /*
 je_audio_effect_eax_reverb_create [基本接口]
 创建一个 EAX 混响效果实例
 */
-JE_API je_audio_effect_eax_reverb_t* je_audio_effect_eax_reverb_create();
+JE_API je_audio_effect_eax_reverb_t* je_audio_effect_eax_reverb_create(void);
 
 /*
 je_audio_effect_close [基本接口]
@@ -927,7 +927,7 @@ je_audio_devices_disconnect_all [基本接口]
 参见：
     je_audio_devices_enumerate_and_do
 */
-JE_API void je_audio_devices_disconnect_all();
+JE_API void je_audio_devices_disconnect_all(void);
 
 typedef je_audio_native_play_device_instance_t je_AudioNativePlayDeviceInstance;
 typedef je_audio_play_device_t je_AudioPlayDevice;

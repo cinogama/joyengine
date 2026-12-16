@@ -230,7 +230,7 @@ je_towoo_api_update [基本接口]
 请参见：
     je_type_info_t
 */
-JE_API void je_towoo_api_update();
+JE_API void je_towoo_api_update(void);
 
 /*
 je_towoo_system_register [基本接口]

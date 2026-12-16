@@ -51,14 +51,14 @@ JE_API void je_core_finish(void);
 je_build_version [基本接口]
 用于获取引擎编译时信息
 */
-JE_API const char* je_build_version();
+JE_API const char* je_build_version(void);
 
 /*
 je_build_commit [基本接口]
 用于获取当前引擎所在的提交哈希
 * 若使用的是手动构建的引擎，此函数将返回 "untracked"
 */
-JE_API const char* je_build_commit();
+JE_API const char* je_build_commit(void);
 /*
 je_core_main_script_entry [基本接口]
 运行入口脚本
@@ -66,7 +66,7 @@ je_core_main_script_entry [基本接口]
     * 先尝试加载游戏入口 @/builtin/main.wo（不带缓存）
     * 若游戏入口不存在，则带缓存地加载编辑器入口 @/builtin/editor/main.wo
 */
-JE_API bool je_core_main_script_entry();
+JE_API bool je_core_main_script_entry(void);
 typedef je_version_t je_Version;
 
 JE_FORCE_CAPI_END
