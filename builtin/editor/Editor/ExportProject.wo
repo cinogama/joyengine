@@ -1,7 +1,7 @@
 // 项目导出向导（文件 → 导出项目...）。
 //
 // 流程参照旧版 export_project.wo，但全部改用当前编辑器的 API：
-//   0 欢迎/确认  → 1 启动世界 → 2 分辨率 → 3 镜像分片大小 → 4 确认
+//   0 欢迎/确认  → 1 启动世界 → 2 分辨率 → 3 镜像分片大小 → 4 脚本调试信息 → 5 确认
 // 点击“开始打包”后向导关闭，打包在 ModulePrepare 的后台线程里进行，
 // 进度与错误显示在“项目导出”日志窗口中。
 //
@@ -59,6 +59,69 @@ using JEEditor::Singleton;
 
 namespace JEEditor::Editor
 {
+    // 导出时编译 Woolang 脚本的调试信息等级选项。
+    // m_key 是 .temp/export_settings.toml 中的取值，与枚举顺序解耦，
+    // 方便手工查看，也避免枚举顺序调整影响旧配置。
+    pub type ScriptDebugLevelOption: struct{
+        m_key: string,
+        m_label: string,
+        m_desc: string,
+        m_level: dumpling::Program::DebugLevel,
+    };
+
+    let k_default_script_debug_level = 1; // FUNCTIONS
+    let s_script_debug_level_options = [
+        ScriptDebugLevelOption{
+            m_key = "none",
+            m_label = "NONE（不保留调试信息）",
+            m_desc = "不保留函数名、源码位置和变量名，脚本体积最小，崩溃回溯只能显示未知帧。",
+            m_level = dumpling::Program::DebugLevel::NONE,
+        },
+        ScriptDebugLevelOption{
+            m_key = "functions",
+            m_label = "FUNCTIONS（函数名）",
+            m_desc = "保留函数名，崩溃回溯可指出栈帧所属函数，不含源码位置。",
+            m_level = dumpling::Program::DebugLevel::FUNCTIONS,
+        },
+        ScriptDebugLevelOption{
+            m_key = "locations",
+            m_label = "LOCATIONS（函数名与源码位置）",
+            m_desc = "保留函数名以及源码文件与行号，可在崩溃回溯中定位脚本位置。",
+            m_level = dumpling::Program::DebugLevel::LOCATIONS,
+        },
+        ScriptDebugLevelOption{
+            m_key = "full",
+            m_label = "FULL（完整调试信息）",
+            m_desc = "额外保留变量名与静态槽名，调试器可查看变量，脚本体积最大。",
+            m_level = dumpling::Program::DebugLevel::FULL,
+        },
+    ];
+
+    func scriptDebugLevelIndexFromKey(key: string)=> int
+    {
+        let lower = key->lower;
+        for (let mut i = 0; i < s_script_debug_level_options->len; i += 1)
+        {
+            if (s_script_debug_level_options[i].m_key == lower)
+                return i;
+        }
+        return k_default_script_debug_level;
+    }
+
+    func scriptDebugLevelLabels()=> array<string>
+    {
+        let mut labels = []mut: vec<string>;
+        for (let option : s_script_debug_level_options)
+            labels->add(option.m_label);
+
+        return labels->unsafe::asarray;
+    }
+
+    func scriptDebugLevelFromIndex(index: int)=> dumpling::Program::DebugLevel
+    {
+        return s_script_debug_level_options[index].m_level;
+    }
+
     // 导出设置会通过 Singleton 保存到项目的 .temp/export_settings.toml，
     // 下次打开导出向导时恢复。
     pub type ExportSettings: struct{
@@ -66,6 +129,7 @@ namespace JEEditor::Editor
         m_compression_level: mut int,
         m_min_compress_size_kb: mut int,
         m_skip_extensions: mut string,
+        m_script_debug_level: mut int,
     }
     {
         pub let SINGLETON_LABEL = "export_settings";
@@ -77,6 +141,7 @@ namespace JEEditor::Editor
             let mut level = 6;
             let mut min_kb = 1;
             let mut skip = je::impl::fimg_writer::default_skip_extensions();
+            let mut script_debug_level = k_default_script_debug_level;
 
             match (content)
             {
@@ -131,6 +196,19 @@ namespace JEEditor::Editor
                             }
                         }
                     }
+                    match (data->get("script_debug_level"))
+                    {
+                        none?;
+                        value(v)?
+                        {
+                            match (v->as_string)
+                            {
+                                none?;
+                                value(s)? script_debug_level =
+                                    scriptDebugLevelIndexFromKey(s);
+                            }
+                        }
+                    }
                 }
             }
 
@@ -146,6 +224,7 @@ namespace JEEditor::Editor
                 m_compression_level = mut level,
                 m_min_compress_size_kb = mut min_kb,
                 m_skip_extensions = mut skip,
+                m_script_debug_level = mut script_debug_level,
             };
         }
 
@@ -156,6 +235,8 @@ namespace JEEditor::Editor
             data->set("compression_level", self.m_compression_level);
             data->set("min_compress_size_kb", self.m_min_compress_size_kb);
             data->set("skip_extensions", self.m_skip_extensions);
+            data->set("script_debug_level",
+                s_script_debug_level_options[self.m_script_debug_level].m_key);
             return option::value(data);
         }
     }
@@ -171,6 +252,7 @@ namespace JEEditor::Editor
         m_compression_level: mut int,
         m_min_compress_size_kb: mut int,
         m_skip_extensions: mut string,
+        m_script_debug_level: mut int,
         m_closed: mut bool,
     }
     {
@@ -189,7 +271,7 @@ namespace JEEditor::Editor
         let k_content_width = 560.;
         let k_content_height = 320.;
 
-        let k_step_labels = ["准备", "启动世界", "画面", "镜像", "确认"];
+        let k_step_labels = ["准备", "启动世界", "画面", "镜像", "脚本", "确认"];
 
         // 导出任务的输入快照。打包在后台线程进行，不能再去读编辑器里的
         // Project/ToWoo 集合（它们可能被编辑操作并发修改），因此在这里
@@ -204,6 +286,7 @@ namespace JEEditor::Editor
             m_compression_level: int,
             m_min_compress_size_kb: int,
             m_skip_extensions: string,
+            m_script_debug_level: int,
             m_modules: array<(string, path_t)>,
             m_towoo_components: array<(string, path_t)>,
             m_towoo_systems: array<(string, path_t)>,
@@ -242,6 +325,7 @@ namespace JEEditor::Editor
                 m_compression_level = mut export_settings.m_compression_level,
                 m_min_compress_size_kb = mut export_settings.m_min_compress_size_kb,
                 m_skip_extensions = mut export_settings.m_skip_extensions,
+                m_script_debug_level = mut export_settings.m_script_debug_level,
                 m_closed = mut false,
             };
         }
@@ -291,6 +375,8 @@ namespace JEEditor::Editor
                 else if (self.m_step == 3)
                     self->drawImageSizeStep();
                 else if (self.m_step == 4)
+                    self->drawScriptStep();
+                else if (self.m_step == 5)
                     self->drawConfirmStep();
             }
             endStepCard();
@@ -670,6 +756,40 @@ namespace JEEditor::Editor
                 TextDisabled("压缩已关闭，资源将以原始大小写入镜像。");
         }
 
+        func drawScriptStep(self: ExportProject)
+        {
+            SeparatorText("Woolang 脚本");
+
+            TextDisabled("导出时会把项目脚本编译为字节码。");
+            TextDisabled("这里选择编译产物中保留的调试信息等级。");
+            Spacing();
+
+            TextDisabled("调试信息等级");
+            SetNextItemWidth(360.);
+            match (Combo("##EXPORT_SCRIPT_DEBUG_LEVEL", scriptDebugLevelLabels(),
+                    option::value(self.m_script_debug_level)))
+            {
+                none?;
+                value(index)?
+                {
+                    if (index >= 0 && index < s_script_debug_level_options->len)
+                        self.m_script_debug_level = index;
+                }
+            }
+            if (IsItemHovered())
+                do SetTooltip("调试信息越完整，脚本编译产物越大，运行期内存占用也越高。");
+
+            Spacing();
+            TextDisabled("当前等级");
+            Text(s_script_debug_level_options[self.m_script_debug_level].m_desc);
+            Spacing();
+
+            drawCallout([
+                "默认 FUNCTIONS：崩溃回溯能显示函数名，同时保持较小的脚本体积。",
+                "仅在需要源码行号或变量信息时，再提高调试信息等级。",
+            ], k_title_color);
+        }
+
         func drawConfirmStep(self: ExportProject)
         {
             SeparatorText("打包摘要");
@@ -684,6 +804,8 @@ namespace JEEditor::Editor
                 F"{self.m_resolution.0} × {self.m_resolution.1}");
             drawSummaryRow(label_x, label_w, "镜像分片",
                 F"{self.m_image_size_mb} MB");
+            drawSummaryRow(label_x, label_w, "脚本调试信息",
+                s_script_debug_level_options[self.m_script_debug_level].m_label);
 
             if (self.m_compress_enabled)
             {
@@ -742,7 +864,7 @@ namespace JEEditor::Editor
             let mut primary_label = "下一步";
             if (self.m_step == 0)
                 primary_label = "开始配置";
-            else if (self.m_step == 4)
+            else if (self.m_step == 5)
                 primary_label = "开始打包";
 
             // 主按钮右对齐：与左侧按钮同一行
@@ -750,7 +872,7 @@ namespace JEEditor::Editor
             setCursorX(start_x + width - primary_w);
             if (self->drawPrimaryButton(primary_label, (primary_w, button_height)))
             {
-                if (self.m_step == 4)
+                if (self.m_step == 5)
                     self->startExport();
                 else
                     self.m_step += 1;
@@ -954,6 +1076,7 @@ namespace JEEditor::Editor
                         m_compression_level = self.m_compression_level,
                         m_min_compress_size_kb = self.m_min_compress_size_kb,
                         m_skip_extensions = self.m_skip_extensions,
+                        m_script_debug_level = self.m_script_debug_level,
                         m_modules = proj->getDeclaredModules(),
                         m_towoo_components = existingEntries(
                             proj->getAllToWooComponentNameAndPath()),
@@ -971,6 +1094,7 @@ namespace JEEditor::Editor
                     s.m_compression_level = self.m_compression_level;
                     s.m_min_compress_size_kb = self.m_min_compress_size_kb;
                     s.m_skip_extensions = self.m_skip_extensions;
+                    s.m_script_debug_level = self.m_script_debug_level;
                 });
 
             do showModal(
@@ -1018,7 +1142,8 @@ namespace JEEditor::Editor
             try! _ = packScriptCaches(prepare, settings.m_working_path);
             try! _ = buildAndCopyModules(prepare, export_path, settings.m_modules);
             try! _ = packProjectFiles(
-                prepare, packer, settings.m_working_path, export_path);
+                prepare, packer, settings.m_working_path, export_path,
+                settings.m_script_debug_level);
             try! _ = packBootScript(prepare, packer, settings);
             try! _ = copyRuntimeFiles(prepare, export_path, settings);
             
@@ -1303,7 +1428,8 @@ namespace JEEditor::Editor
         // 运行时按源路径查找 <源>.je4cache，源文件缺失时跳过 CRC 校验。
         func packProjectFiles(prepare: ModulePrepare,
             packer: je::impl::fimg_writer,
-            working_path: path_t, export_path: path_t)
+            working_path: path_t, export_path: path_t,
+            script_debug_level: int)
         {
             prepare->postMessage("正在整理项目文件……");
             
@@ -1370,7 +1496,8 @@ namespace JEEditor::Editor
                     if (fname->end_with(".je.wo") || fname->end_with(".image.wo"))
                         continue;
                         
-                    match (dumpling::Program::dump_file(p))
+                    match (dumpling::Program::dump_file(
+                            p, scriptDebugLevelFromIndex(script_debug_level)))
                     {
                         ok(binary)?
                         {
@@ -1517,7 +1644,8 @@ namespace JEEditor::Editor
                 
             try! boot_binary = or_map(\e = e->to_string;) <|
                 dumpling::Program::dump_source(
-                    "@/builtin/main.wo", boot_source as buffer);
+                    "@/builtin/main.wo", boot_source as buffer,
+                    scriptDebugLevelFromIndex(settings.m_script_debug_level));
                     
             let builder = buffer::builder::create();
             builder->appendbuffer(boot_binary);
