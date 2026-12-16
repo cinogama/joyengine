@@ -30,11 +30,11 @@ je_io_window_size_set(1280, 720);
 
 ## 注意事项
 
-- 此函数发出调整请求，实际调整由图形后端在适当时机执行
-- 图形后端应通过 `je_io_window_size_fetch_update` 获取请求并执行
+- 此函数发出调整请求并置位窗口共用更新标记，实际调整由图形后端在适当时机执行
+- 图形后端应通过 `je_io_window_fetch_update` 获取请求并执行
 
 ## 相关接口
 
-- [je_io_window_size_fetch_update](je_io_window_size_fetch_update.md) - 获取窗口大小调整请求
+- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
 - [je_io_window_size_get](je_io_window_size_get.md) - 获取当前窗口大小
 - [je_io_window_size_update](je_io_window_size_update.md) - 更新窗口大小状态

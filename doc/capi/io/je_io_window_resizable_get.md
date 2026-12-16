@@ -32,4 +32,4 @@ if (!je_io_window_resizable_get()) {
 ## 相关接口
 
 - [je_io_window_resizable_set](je_io_window_resizable_set.md) - 请求设置是否允许调整大小
-- [je_io_window_resizable_fetch_update](je_io_window_resizable_fetch_update.md) - 获取窗口可调整大小设置请求
+- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求

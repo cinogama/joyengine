@@ -32,10 +32,10 @@ je_io_window_title_set("My Game v1.0.0");
 
 ## 注意事项
 
-- 此函数发出调整请求，实际调整由图形后端在适当时机执行
-- 图形后端应通过 `je_io_window_title_fetch_update` 获取请求并执行
+- 此函数发出调整请求并置位窗口共用更新标记，实际调整由图形后端在适当时机执行
+- 图形后端应通过 `je_io_window_fetch_update` 获取请求并执行
 
 ## 相关接口
 
 - [je_io_window_title_get](je_io_window_title_get.md) - 获取当前窗口标题
-- [je_io_window_title_fetch_update](je_io_window_title_fetch_update.md) - 获取窗口标题调整请求
+- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求

@@ -198,6 +198,23 @@ typedef enum je_io_window_state_t {
     JE_IO_WINDOW_STATE_FULLSCREEN,
     JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE,
 } je_io_window_state_t;
+
+/*
+je_io_window_update_t [类型]
+窗口属性更新请求快照，由 je_io_window_fetch_update 填充
+    * 窗口尺寸、标题、状态和是否可调整大小共用一个更新标记，
+      任意一项被请求更新时该标记置位，由图形后端一次性取走全部属性
+    * m_title 指向线程局部的字符串副本，仅在当前线程内有效，
+      直到下一次调用 je_io_window_fetch_update 或 je_io_window_title_get
+*/
+typedef struct je_io_window_update_t
+{
+    int m_width;
+    int m_height;
+    const char* m_title;
+    bool m_resizable;
+    je_io_window_state_t m_state;
+} je_io_window_update_t;
 JE_FORCE_CAPI
 
 /*
@@ -293,19 +310,15 @@ je_io_window_size_set [基本接口]
 请求对窗口大小进行调整
     * 可在窗口创建前调用以指定初始窗口大小，也可在运行时调用；
         运行时不会重建窗口或重启图形线程
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
 */
 JE_API void je_io_window_size_set(int x, int y);
-
-/*
-je_io_window_size_fetch_update [基本接口]
-获取当前窗口大小是否应该调整及调整的大小
-*/
-JE_API bool je_io_window_size_fetch_update(int* out_x, int* out_y);
 
 /*
 je_io_window_title_set [基本接口]
 请求对窗口标题进行调整
     * 可在窗口创建前调用以指定初始标题，也可在运行时调用
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
 */
 JE_API void je_io_window_title_set(const char* title);
 
@@ -318,16 +331,11 @@ je_io_window_title_get [基本接口]
 JE_API const char* je_io_window_title_get();
 
 /*
-je_io_window_title_fetch_update [基本接口]
-获取当前是否需要对窗口标题进行调整及调整之后的内容
-*/
-JE_API bool je_io_window_title_fetch_update(const char** out_title);
-
-/*
 je_io_window_state_set [基本接口]
 请求将窗口切换到指定状态
     * 可在窗口创建前调用以指定初始状态，也可在运行时调用；
         运行时不会重建窗口或重启图形线程
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
 */
 JE_API void je_io_window_state_set(je_io_window_state_t state);
 
@@ -345,15 +353,10 @@ je_io_window_state_get [基本接口]
 JE_API je_io_window_state_t je_io_window_state_get();
 
 /*
-je_io_window_state_fetch_update [基本接口]
-获取当前是否有窗口状态切换请求及目标状态
-*/
-JE_API bool je_io_window_state_fetch_update(je_io_window_state_t* out_state);
-
-/*
 je_io_window_resizable_set [基本接口]
 请求是否允许用户调整窗口大小
     * 可在窗口创建前调用，也可在运行时调用
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update 取走
 */
 JE_API void je_io_window_resizable_set(bool resizable);
 
@@ -364,10 +367,15 @@ je_io_window_resizable_get [基本接口]
 JE_API bool je_io_window_resizable_get();
 
 /*
-je_io_window_resizable_fetch_update [基本接口]
-获取当前是否有窗口可调整大小设置请求及目标值
+je_io_window_fetch_update [基本接口]
+获取当前是否有待处理的窗口属性更新请求，并填充窗口属性快照
+    * 供图形后端在创建窗口时及主循环中调用
+    * 窗口尺寸、标题、状态和是否可调整大小共用一个更新标记；
+      调用后清除该标记
+    * 无论是否返回 true，out_update 都会填入当前窗口属性请求快照；
+      返回 true 表示自上次调用后至少有一项属性被请求更新
 */
-JE_API bool je_io_window_resizable_fetch_update(bool* out_resizable);
+JE_API bool je_io_window_fetch_update(je_io_window_update_t* out_update);
 
 /*
 je_io_gamepad_handle_t [类型]
@@ -495,6 +503,7 @@ typedef je_gamepadcode_t je_Gamepadcode;
 typedef je_joystickcode_t je_Joystickcode;
 typedef je_io_gamepad_handle_t je_IoGamepadHandle;
 typedef je_io_window_state_t je_IoWindowState;
+typedef je_io_window_update_t je_IoWindowUpdate;
 
 JE_FORCE_CAPI_END
 #ifdef __cplusplus

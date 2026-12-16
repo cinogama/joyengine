@@ -36,4 +36,4 @@ je_io_window_state_update(JE_IO_WINDOW_STATE_MAXIMIZED);
 
 - [je_io_window_state_get](je_io_window_state_get.md) - 获取窗口当前状态
 - [je_io_window_state_set](je_io_window_state_set.md) - 请求切换窗口状态
-- [je_io_window_state_fetch_update](je_io_window_state_fetch_update.md) - 获取窗口状态切换请求
+- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求

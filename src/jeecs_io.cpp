@@ -58,34 +58,28 @@ namespace jeecs::io
 
             mutable shared_mutex _window_mx;
 
-            // 窗口的当前/上一次已知状态；默认对应引擎默认的 640x480 普通窗口
+            // 窗口的当前/上一次已知实际状态；默认对应引擎默认的 640x480 普通窗口
             int _windows_width;
             int _windows_height;
+            int _requested_windows_width;
+            int _requested_windows_height;
 
             int _windows_pos_x,
                 _windows_pos_y;
 
             bool _shoudle_lock_mouse;
 
-            bool _should_update_windowsize;
-            int _new_windows_width,
-                _new_windows_height;
-
             // bool _should_update_windowpos;
             // int _new_windows_pos_x,
             //     _new_windows_pos_y;
 
-            bool _should_update_windowtitle;
-            string _new_windowtitle;
             string _window_title;
-
             bool _window_resizable;
-            bool _should_update_windowresizable;
-            bool _new_window_resizable;
-
             je_io_window_state_t _window_state;
-            je_io_window_state_t _new_window_state;
-            bool _should_update_windowstate;
+            je_io_window_state_t _requested_window_state;
+
+            // 窗口尺寸/标题/状态/可调整大小共用的更新标记
+            bool _should_update_window;
 
             GlobalState()
                 : _gamepads_free_slot()
@@ -94,21 +88,16 @@ namespace jeecs::io
                 , _key_states{}
                 , _windows_width(640)
                 , _windows_height(480)
+                , _requested_windows_width(640)
+                , _requested_windows_height(480)
                 , _windows_pos_x(0)
                 , _windows_pos_y(0)
                 , _shoudle_lock_mouse(false)
-                , _should_update_windowsize(false)
-                , _new_windows_width(640)
-                , _new_windows_height(480)
-                , _should_update_windowtitle(false)
-                , _new_windowtitle()
                 , _window_title()
                 , _window_resizable(true)
-                , _should_update_windowresizable(false)
-                , _new_window_resizable(true)
                 , _window_state(JE_IO_WINDOW_STATE_WINDOWED)
-                , _new_window_state(JE_IO_WINDOW_STATE_WINDOWED)
-                , _should_update_windowstate(false)
+                , _requested_window_state(JE_IO_WINDOW_STATE_WINDOWED)
+                , _should_update_window(false)
             {
             }
         };
@@ -142,8 +131,23 @@ void je_io_wheel_update(size_t group, float x, float y)
 void je_io_window_size_update(int x, int y)
 {
     lock_guard g(_state._window_mx);
+
+    const int previous_width = _state._windows_width;
+    const int previous_height = _state._windows_height;
+    const bool request_was_actual =
+        _state._requested_windows_width == previous_width
+        && _state._requested_windows_height == previous_height;
+
     _state._windows_width = x;
     _state._windows_height = y;
+
+    // 若没有尚未应用的大小请求（或请求值本来就和实际值一致），
+    // 将请求值同步为实际值，避免外部调整窗口大小后重新套用旧尺寸
+    if (!_state._should_update_window || request_was_actual)
+    {
+        _state._requested_windows_width = x;
+        _state._requested_windows_height = y;
+    }
 }
 void je_io_window_pos_update(int x, int y)
 {
@@ -208,30 +212,16 @@ void je_io_window_pos_get(int *out_x, int *out_y)
 void je_io_window_size_set(int x, int y)
 {
     lock_guard g(_state._window_mx);
-    _state._new_windows_width = x;
-    _state._new_windows_height = y;
-    _state._should_update_windowsize = true;
-}
-bool je_io_window_size_fetch_update(int *out_x, int *out_y)
-{
-    lock_guard g(_state._window_mx);
-    if (_state._should_update_windowsize)
-    {
-        *out_x = _state._new_windows_width;
-        *out_y = _state._new_windows_height;
-
-        _state._should_update_windowsize = false;
-        return true;
-    }
-    return false;
+    _state._requested_windows_width = x;
+    _state._requested_windows_height = y;
+    _state._should_update_window = true;
 }
 
 void je_io_window_title_set(const char *title)
 {
     lock_guard g(_state._window_mx);
-    _state._new_windowtitle = title;
     _state._window_title = title;
-    _state._should_update_windowtitle = true;
+    _state._should_update_window = true;
 }
 
 const char *je_io_window_title_get()
@@ -242,70 +232,59 @@ const char *je_io_window_title_get()
     return window_title_snapshot.c_str();
 }
 
-bool je_io_window_title_fetch_update(const char **out_title)
-{
-    thread_local string requested_title_snapshot;
-    lock_guard g(_state._window_mx);
-    if (_state._should_update_windowtitle)
-    {
-        requested_title_snapshot = _state._new_windowtitle;
-        *out_title = requested_title_snapshot.c_str();
-        _state._should_update_windowtitle = false;
-        return true;
-    }
-    return false;
-}
-
 void je_io_window_state_set(je_io_window_state_t state)
 {
     lock_guard g(_state._window_mx);
-    _state._new_window_state = state;
-    _state._should_update_windowstate = true;
+    _state._requested_window_state = state;
+    _state._should_update_window = true;
 }
 void je_io_window_state_update(je_io_window_state_t state)
 {
     lock_guard g(_state._window_mx);
+
+    const bool request_was_actual =
+        _state._requested_window_state == _state._window_state;
+
     _state._window_state = state;
+
+    // 若没有尚未应用的状态切换请求（或请求值本来就和实际状态一致），
+    // 同步请求状态为实际状态（例如用户通过系统操作切换了窗口状态）
+    if (!_state._should_update_window || request_was_actual)
+        _state._requested_window_state = state;
 }
 je_io_window_state_t je_io_window_state_get()
 {
     lock_guard g(_state._window_mx);
     return _state._window_state;
 }
-bool je_io_window_state_fetch_update(je_io_window_state_t *out_state)
-{
-    lock_guard g(_state._window_mx);
-    if (_state._should_update_windowstate)
-    {
-        *out_state = _state._new_window_state;
-        _state._should_update_windowstate = false;
-        return true;
-    }
-    return false;
-}
 
 void je_io_window_resizable_set(bool resizable)
 {
     lock_guard g(_state._window_mx);
-    _state._new_window_resizable = resizable;
-    _state._should_update_windowresizable = true;
+    _state._window_resizable = resizable;
+    _state._should_update_window = true;
 }
 bool je_io_window_resizable_get()
 {
     lock_guard g(_state._window_mx);
     return _state._window_resizable;
 }
-bool je_io_window_resizable_fetch_update(bool *out_resizable)
+
+bool je_io_window_fetch_update(je_io_window_update_t *out_update)
 {
+    thread_local string requested_title_snapshot;
     lock_guard g(_state._window_mx);
-    if (_state._should_update_windowresizable)
-    {
-        *out_resizable = _state._new_window_resizable;
-        _state._window_resizable = _state._new_window_resizable;
-        _state._should_update_windowresizable = false;
-        return true;
-    }
-    return false;
+
+    out_update->m_width = _state._requested_windows_width;
+    out_update->m_height = _state._requested_windows_height;
+    requested_title_snapshot = _state._window_title;
+    out_update->m_title = requested_title_snapshot.c_str();
+    out_update->m_resizable = _state._window_resizable;
+    out_update->m_state = _state._requested_window_state;
+
+    const bool has_update = _state._should_update_window;
+    _state._should_update_window = false;
+    return has_update;
 }
 
 bool je_io_mouse_state_get(size_t group, je_mousecode_t key)

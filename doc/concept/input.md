@@ -151,7 +151,7 @@ void MySystem::Update()
 
 * 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 update；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
 * 触摸平台：WebGL 与 Android 端把触摸点映射为鼠标组（单点用组 0，多点以触摸 id 为组号），同样走 update 接口；
-* 逆向通道：`je_io_window_size_set` / `je_io_window_title_set` / `je_io_window_state_set` / `je_io_window_resizable_set` 只置请求标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `fetch_update` 取走并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_update` 报告实际状态并可用 `je_io_window_state_get` 查询。鼠标锁定同理。
+* 逆向通道：`je_io_window_size_set` / `je_io_window_title_set` / `je_io_window_state_set` / `je_io_window_resizable_set` 只更新请求值并置位共用的窗口更新标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `je_io_window_fetch_update` 一次性取走包含全部窗口属性的快照并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_update` 报告实际状态并可用 `je_io_window_state_get` 查询。鼠标锁定同理。
 
 滚轮按事件累加：GLFW 滚轮回调先读旧值再加上本次增量，负值表示另一方向。
 

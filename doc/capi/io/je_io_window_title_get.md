@@ -30,4 +30,4 @@ const char* title = je_io_window_title_get();
 ## 相关接口
 
 - [je_io_window_title_set](je_io_window_title_set.md) - 请求调整窗口标题
-- [je_io_window_title_fetch_update](je_io_window_title_fetch_update.md) - 获取窗口标题调整请求
+- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求

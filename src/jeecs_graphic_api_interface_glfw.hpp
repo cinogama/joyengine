@@ -49,6 +49,7 @@ namespace jeecs::graphic
         mouse_lock_state_t _m_mouse_locked;
         je_io_window_state_t _m_last_reported_state;
         bool _m_state_reported;
+        std::string _m_applied_title;
 
         // 原生全屏（macOS 独立 Space）状态；其他平台上保持 false
         bool _m_native_fullscreen;
@@ -272,6 +273,22 @@ namespace jeecs::graphic
             }
 #endif
         }
+        je_io_window_state_t _detect_window_state() const
+        {
+#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
+            if (_m_native_fullscreen)
+                return JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE;
+            if (glfwGetWindowMonitor(_m_windows) != nullptr)
+                return JE_IO_WINDOW_STATE_FULLSCREEN;
+            if (glfwGetWindowAttrib(_m_windows, GLFW_ICONIFIED) == GLFW_TRUE)
+                return JE_IO_WINDOW_STATE_MINIMIZED;
+            if (glfwGetWindowAttrib(_m_windows, GLFW_MAXIMIZED) == GLFW_TRUE)
+                return JE_IO_WINDOW_STATE_MAXIMIZED;
+            return JE_IO_WINDOW_STATE_WINDOWED;
+#else
+            return JE_IO_WINDOW_STATE_WINDOWED;
+#endif
+        }
         void _report_window_state()
         {
             if (_m_windows == nullptr)
@@ -279,33 +296,14 @@ namespace jeecs::graphic
 
 #if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
             _sync_native_fullscreen_state();
-
-            je_io_window_state_t state;
-            if (_m_native_fullscreen)
-                state = JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE;
-            else if (glfwGetWindowMonitor(_m_windows) != nullptr)
-                state = JE_IO_WINDOW_STATE_FULLSCREEN;
-            else if (glfwGetWindowAttrib(_m_windows, GLFW_ICONIFIED) == GLFW_TRUE)
-                state = JE_IO_WINDOW_STATE_MINIMIZED;
-            else if (glfwGetWindowAttrib(_m_windows, GLFW_MAXIMIZED) == GLFW_TRUE)
-                state = JE_IO_WINDOW_STATE_MAXIMIZED;
-            else
-                state = JE_IO_WINDOW_STATE_WINDOWED;
-
+#endif
+            const auto state = _detect_window_state();
             if (!_m_state_reported || state != _m_last_reported_state)
             {
                 _m_last_reported_state = state;
                 _m_state_reported = true;
                 je_io_window_state_update(state);
             }
-#else
-            if (!_m_state_reported || _m_last_reported_state != JE_IO_WINDOW_STATE_WINDOWED)
-            {
-                _m_last_reported_state = JE_IO_WINDOW_STATE_WINDOWED;
-                _m_state_reported = true;
-                je_io_window_state_update(_m_last_reported_state);
-            }
-#endif
         }
         void _apply_window_state(je_io_window_state_t state)
         {
@@ -584,6 +582,7 @@ namespace jeecs::graphic
             , _m_mouse_locked(mouse_lock_state_t::NO_SPECIFY)
             , _m_last_reported_state(JE_IO_WINDOW_STATE_WINDOWED)
             , _m_state_reported(false)
+            , _m_applied_title()
             , _m_native_fullscreen(false)
             , _m_native_fullscreen_confirmed(false)
             , _m_native_fullscreen_exiting(false)
@@ -663,28 +662,14 @@ namespace jeecs::graphic
 
             auto* primary_monitor = glfwGetPrimaryMonitor();
 
-            int interface_width = 640, interface_height = 480;
-            if (!je_io_window_size_fetch_update(&interface_width, &interface_height))
-                je_io_window_size_get(&interface_width, &interface_height);
+            je_io_window_update_t initial_window = {};
+            (void)je_io_window_fetch_update(&initial_window);
 
-            bool window_resizable;
-            bool requested_resizable = false;
-            if (je_io_window_resizable_fetch_update(&requested_resizable))
-                window_resizable = requested_resizable;
-            else
-                window_resizable = je_io_window_resizable_get();
-
-            je_io_window_state_t initial_state;
-            je_io_window_state_t requested_state;
-            if (je_io_window_state_fetch_update(&requested_state))
-                initial_state = requested_state;
-            else
-                initial_state = je_io_window_state_get();
-
-            std::string window_title = je_io_window_title_get();
-            const char* requested_title = nullptr;
-            if (je_io_window_title_fetch_update(&requested_title))
-                window_title = requested_title;
+            int interface_width = initial_window.m_width;
+            int interface_height = initial_window.m_height;
+            bool window_resizable = initial_window.m_resizable;
+            je_io_window_state_t initial_state = initial_window.m_state;
+            std::string window_title = initial_window.m_title;
 
 #if JE4_CURRENT_PLATFORM == JE4_PLATFORM_WEBGL
             assert(interface_width != 0 && interface_height != 0);
@@ -712,6 +697,7 @@ namespace jeecs::graphic
                 interface_height,
                 window_title.c_str(),
                 NULL, NULL);
+            _m_applied_title = window_title;
 
 #if JE4_CURRENT_PLATFORM == JE4_PLATFORM_WEBGL
             // Do nothing.
@@ -832,24 +818,56 @@ namespace jeecs::graphic
                 }
             }
 
-            int window_width, window_height;
-            if (je_io_window_size_fetch_update(&window_width, &window_height))
-                glfwSetWindowSize(_m_windows, window_width, window_height);
-
-            const char* title;
-            if (je_io_window_title_fetch_update(&title))
-                glfwSetWindowTitle(_m_windows, title);
+            je_io_window_update_t window_update = {};
+            if (je_io_window_fetch_update(&window_update))
+            {
+                if (_m_applied_title != window_update.m_title)
+                {
+                    glfwSetWindowTitle(_m_windows, window_update.m_title);
+                    _m_applied_title = window_update.m_title;
+                }
 
 #if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
-            bool window_resizable;
-            if (je_io_window_resizable_fetch_update(&window_resizable))
-                glfwSetWindowAttrib(_m_windows, GLFW_RESIZABLE,
-                    window_resizable ? GLFW_TRUE : GLFW_FALSE);
+                const bool current_resizable =
+                    glfwGetWindowAttrib(_m_windows, GLFW_RESIZABLE) == GLFW_TRUE;
+                if (current_resizable != window_update.m_resizable)
+                    glfwSetWindowAttrib(_m_windows, GLFW_RESIZABLE,
+                        window_update.m_resizable ? GLFW_TRUE : GLFW_FALSE);
 
-            je_io_window_state_t requested_state;
-            if (je_io_window_state_fetch_update(&requested_state))
-                _apply_window_state(requested_state);
+                const auto current_state = _detect_window_state();
+                const bool need_state_change =
+                    window_update.m_state != current_state;
+
+                auto apply_window_size = [this, &window_update]()
+                {
+                    int current_width = 0, current_height = 0;
+                    glfwGetWindowSize(_m_windows, &current_width, &current_height);
+                    if (window_update.m_width != current_width
+                        || window_update.m_height != current_height)
+                    {
+                        glfwSetWindowSize(
+                            _m_windows, window_update.m_width, window_update.m_height);
+                    }
+                };
+
+                if (need_state_change
+                    && window_update.m_state == JE_IO_WINDOW_STATE_WINDOWED)
+                {
+                    // 恢复普通窗口后再应用尺寸，避免尺寸被全屏/最大化状态吞掉
+                    _apply_window_state(window_update.m_state);
+                    apply_window_size();
+                }
+                else
+                {
+                    apply_window_size();
+                    if (need_state_change)
+                        _apply_window_state(window_update.m_state);
+                }
+#else
+                glfwSetWindowSize(
+                    _m_windows, window_update.m_width, window_update.m_height);
 #endif
+            }
 
             glfwPollEvents();
 #if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL

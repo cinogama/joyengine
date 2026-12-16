@@ -38,4 +38,4 @@ je_io_window_size_update(1920, 1080);
 
 - [je_io_window_size_get](je_io_window_size_get.md) - 获取窗口的大小
 - [je_io_window_size_set](je_io_window_size_set.md) - 请求调整窗口大小
-- [je_io_window_size_fetch_update](je_io_window_size_fetch_update.md) - 获取是否需要调整窗口大小
+- [je_io_window_fetch_update](je_io_window_fetch_update.md) - 获取窗口属性更新请求
