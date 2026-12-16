@@ -97,7 +97,7 @@
 
 ```
 builtin/editor/
- ├─ main.wo          启动：设置运行时路径、创建编辑器宇宙、注册 panic 钩子、启动窗口协程、打开项目窗口
+ ├─ main.wo          启动：设置运行时路径、创建编辑器宇宙、注册 panic 钩子、请求最大化窗口并开启图形管线、启动窗口协程、打开项目窗口
  ├─ GUI/             通用界面框架：窗口（IWindows 接口 + 协程）、菜单、状态栏、快捷键、拖放、对话框
  ├─ Singleton/       单例与持久化（编辑器宇宙等）
  └─ Editor/
@@ -116,7 +116,7 @@ builtin/editor/
 
 除与游戏相同的 `je` 系列模块外，编辑器还依赖两组接口：
 
-* `je::impl`：世界的全部实体与系统、实体 UID / 名字 / 父子关系 / 预制体路径、panic 钩子、运行时路径、窗口尺寸与标题、日志钩子、资源镜像打包器等，实现分散在各 `src/jeecs_*_woolang_api.cpp` 中；
+* `je::impl`：世界的全部实体与系统、实体 UID / 名字 / 父子关系 / 预制体路径、panic 钩子、运行时路径、窗口尺寸/标题/状态、日志钩子、资源镜像打包器等，实现分散在各 `src/jeecs_*_woolang_api.cpp` 中；
 * `je::towoo::unsafe::dynamic_parser`：类型扩展脚本的装载与调用。`update_types` / `update_editor` 分别编译 `types.wo` 与 `editor.wo`；`refresh` 遍历全部带脚本解析器的类型，在两份脚本中查找 `<类型名>::parser::saving`、`::restoring` 与 `::edit`；`save` / `restore` / `edit` 借类型的脚本解析器在 C++ 数据与 Woolang 值之间转换后调用它们。检视面板、撤销动作与世界存档都建立在这组接口之上。
 
 引擎核心另外注册了几个编辑器专用组件（`src/jeecs_core_editor_components.hpp`）：`Editor::Name`、`Editor::Invisible`（不在编辑器中显示、不被存档，如调试摄像机）、`Editor::EditorWalker`、`Editor::Prefab`（记录预制体路径）与 `Editor::EntityId`（调试用的实体编号）。

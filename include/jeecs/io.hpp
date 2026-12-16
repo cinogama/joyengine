@@ -176,6 +176,28 @@ typedef enum je_joystickcode_t {
 
     JE_JOY_COUNT,
 } je_joystickcode_t;
+
+/*
+je_io_window_state_t [枚举]
+窗口的显示状态/模式，窗口状态是窗口的持久属性，可在创建窗口前请求，
+也可在运行时切换，而不需要重建窗口或重启图形线程。
+    * JE_IO_WINDOW_STATE_WINDOWED：普通带边框窗口
+    * JE_IO_WINDOW_STATE_MAXIMIZED：最大化窗口，保留标题栏/菜单栏并占据工作区；
+        macOS 上对应 zoom（而非原生全屏 Space）
+    * JE_IO_WINDOW_STATE_MINIMIZED：最小化窗口
+    * JE_IO_WINDOW_STATE_FULLSCREEN：无边框全屏窗口，覆盖当前显示器并使用桌面分辨率，
+        不切换显示模式；macOS 上不会进入原生全屏 Space
+    * JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE：平台原生全屏；
+        macOS 上进入原生全屏 Space（NSWindow toggleFullScreen:）；
+        Windows/Linux 上退化为平台全屏（独占/监视器全屏，取决于后端实现）
+*/
+typedef enum je_io_window_state_t {
+    JE_IO_WINDOW_STATE_WINDOWED,
+    JE_IO_WINDOW_STATE_MAXIMIZED,
+    JE_IO_WINDOW_STATE_MINIMIZED,
+    JE_IO_WINDOW_STATE_FULLSCREEN,
+    JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE,
+} je_io_window_state_t;
 JE_FORCE_CAPI
 
 /*
@@ -238,6 +260,7 @@ JE_API bool je_io_mouse_state_get(size_t group, je_mousecode_t key);
 /*
 je_io_window_size_get [基本接口]
 获取窗口的大小
+    * 在窗口创建前调用时返回默认/上一次已知的窗口大小
 */
 JE_API void je_io_window_size_get(int* out_x, int* out_y);
 
@@ -268,6 +291,8 @@ JE_API bool je_io_mouse_lock_get();
 /*
 je_io_window_size_set [基本接口]
 请求对窗口大小进行调整
+    * 可在窗口创建前调用以指定初始窗口大小，也可在运行时调用；
+        运行时不会重建窗口或重启图形线程
 */
 JE_API void je_io_window_size_set(int x, int y);
 
@@ -280,14 +305,69 @@ JE_API bool je_io_window_size_fetch_update(int* out_x, int* out_y);
 /*
 je_io_window_title_set [基本接口]
 请求对窗口标题进行调整
+    * 可在窗口创建前调用以指定初始标题，也可在运行时调用
 */
 JE_API void je_io_window_title_set(const char* title);
+
+/*
+je_io_window_title_get [基本接口]
+获取当前窗口标题
+    * 尚未设置时返回空字符串
+    * 返回的指针在下次调用此函数前有效，仅在当前线程内可用
+*/
+JE_API const char* je_io_window_title_get();
 
 /*
 je_io_window_title_fetch_update [基本接口]
 获取当前是否需要对窗口标题进行调整及调整之后的内容
 */
 JE_API bool je_io_window_title_fetch_update(const char** out_title);
+
+/*
+je_io_window_state_set [基本接口]
+请求将窗口切换到指定状态
+    * 可在窗口创建前调用以指定初始状态，也可在运行时调用；
+        运行时不会重建窗口或重启图形线程
+*/
+JE_API void je_io_window_state_set(je_io_window_state_t state);
+
+/*
+je_io_window_state_update [基本接口]
+更新窗口的当前实际状态
+    * 此操作不会改变窗口状态，仅由图形后端报告窗口状态变化
+*/
+JE_API void je_io_window_state_update(je_io_window_state_t state);
+
+/*
+je_io_window_state_get [基本接口]
+获取窗口的当前实际状态
+*/
+JE_API je_io_window_state_t je_io_window_state_get();
+
+/*
+je_io_window_state_fetch_update [基本接口]
+获取当前是否有窗口状态切换请求及目标状态
+*/
+JE_API bool je_io_window_state_fetch_update(je_io_window_state_t* out_state);
+
+/*
+je_io_window_resizable_set [基本接口]
+请求是否允许用户调整窗口大小
+    * 可在窗口创建前调用，也可在运行时调用
+*/
+JE_API void je_io_window_resizable_set(bool resizable);
+
+/*
+je_io_window_resizable_get [基本接口]
+获取当前窗口是否允许用户调整大小
+*/
+JE_API bool je_io_window_resizable_get();
+
+/*
+je_io_window_resizable_fetch_update [基本接口]
+获取当前是否有窗口可调整大小设置请求及目标值
+*/
+JE_API bool je_io_window_resizable_fetch_update(bool* out_resizable);
 
 /*
 je_io_gamepad_handle_t [类型]
@@ -414,6 +494,7 @@ typedef je_keycode_t je_Keycode;
 typedef je_gamepadcode_t je_Gamepadcode;
 typedef je_joystickcode_t je_Joystickcode;
 typedef je_io_gamepad_handle_t je_IoGamepadHandle;
+typedef je_io_window_state_t je_IoWindowState;
 
 JE_FORCE_CAPI_END
 #ifdef __cplusplus

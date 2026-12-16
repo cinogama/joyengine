@@ -43,7 +43,7 @@ jedriver 的 main 函数
 1. 装载项目的原生[模块](module.md)，并保持句柄直到退出；
 2. 注册项目的 ToWoo 组件与系统；
 3. 装载类型序列化扩展（项目的 `resource/editor/types.wo`）；
-4. 设置窗口尺寸与标题；
+4. 预设窗口尺寸、标题与状态（窗口属性，创建图形管线时生效）；
 5. 创建宇宙，并开启该宇宙的图形管线；
 6. 加载启动世界并启用；
 7. 阻塞等待，直到宇宙退出运行。
@@ -128,6 +128,7 @@ main();
 | `je::universe::create()` / `u->wait()` / `u->close()` | 创建宇宙 / 阻塞直到宇宙退出 / 关闭宇宙 |
 | `je::impl::init_graphic_pipeline_for_editor(u)` | 为宇宙开启图形管线 |
 | `je::impl::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸与标题 |
+| `je::impl::set_window_state(impl::windowstate::...)` | 设置窗口状态（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`） |
 | `std::cmdlines()` | 读取命令行参数 |
 
 #### C++（`jeecs::game_engine_context`，头文件 `jeecs/engine.hpp`）
@@ -199,6 +200,8 @@ woolang_runtime → time → file → log → audio → engine_woolang_api
 `loop()` 调用 `prepare_graphic(true)` 构造 `graphic_syncer_host`：它注册图形同步回调，并启动 `entry_script_thread` 执行 `je_core_main_script_entry()`；脚本返回时置位 `entry_script_ended` 并唤醒主线程。主线程的 `graphic_syncer_host::loop()` 阻塞等待"有图形上下文就绪"或"入口已结束"：前者进入逐帧的 `frame()`（处理 `JE_GL_SYNC_REBOOT` 重建与 `JE_GL_SYNC_SHUTDOWN` 退出），后者结束循环。析构时先 `delete graphic_syncer`（join 入口线程），再 `module_leave` 注销类型，最后 `je_core_finish`。
 
 `game_engine_context` 只持有类型守卫与图形同步宿主，**不持有任何宇宙**——宇宙由入口脚本创建与关闭。`init_graphic_pipeline_for_editor` 的实现是为该宇宙获取（或创建）图形宿主，并关闭其"跳过全部绘制"开关。
+
+图形启动配置（`je_gl_interface_config_t`）只包含图形上下文/呈现相关的参数（MSAA、帧率限制、平台用户数据）。窗口尺寸、标题、状态和是否可调整大小属于独立的窗口属性，由 `je_io_window_*` 持久状态请求管理：在创建图形管线前发出时作为初始值，运行时修改也直接作用于当前窗口，不需要重启图形线程。
 
 ### 入口的查找与执行
 

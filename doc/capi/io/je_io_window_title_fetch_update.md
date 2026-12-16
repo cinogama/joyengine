@@ -36,7 +36,9 @@ if (je_io_window_title_fetch_update(&newTitle)) {
 
 - 此函数是一次性获取，调用后请求会被清除
 - 通常由图形后端在主循环中调用
+- 输出指针指向线程局部的标题副本，在下次调用此函数前有效，仅在当前线程内可用
 
 ## 相关接口
 
 - [je_io_window_title_set](je_io_window_title_set.md) - 请求调整窗口标题
+- [je_io_window_title_get](je_io_window_title_get.md) - 获取当前窗口标题

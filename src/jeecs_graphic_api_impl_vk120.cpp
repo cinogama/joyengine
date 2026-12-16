@@ -2691,7 +2691,7 @@ namespace jeecs::graphic::api::vk120
             VkApplicationInfo application_info = {};
             application_info.sType = VkStructureType::VK_STRUCTURE_TYPE_APPLICATION_INFO;
             application_info.pNext = nullptr;
-            application_info.pApplicationName = config->m_title;
+            application_info.pApplicationName = je_io_window_title_get();
             application_info.applicationVersion = VK_MAKE_API_VERSION(0, 1, 0, 0);
             application_info.pEngineName = "JoyEngineECS";
 #undef JE_VERSION_WRAP

@@ -310,36 +310,6 @@ struct je_graphic_uhost_t
         je_gl_interface_config_t config = {};
         if (_config == nullptr)
         {
-            config.m_display_mode = JE_GL_DISPLAY_MODE_WINDOWED;
-            config.m_width = 640;
-            config.m_height = 480;
-
-#define JE_VERSION_WRAP(A, B, C) #A "." #B "." #C
-
-            if (host_graphic_api == je_graphic_using_dx11_apis)
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " DirectX 11)";
-#if defined(JE_ENABLE_GL330_GAPI) || defined(JE_ENABLE_GLES300_GAPI) || defined(JE_ENABLE_WEBGL20_GAPI)
-            else if (host_graphic_api == je_graphic_using_opengl3_apis)
-#   ifdef JE_ENABLE_GL330_GAPI
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " OpenGL 3.3)";
-#   elif defined(JE_ENABLE_GLES300_GAPI)
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " OpenGLES 3.0)";
-#   else
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " WebGL 2.0)";
-#   endif
-#endif
-            else if (host_graphic_api == je_graphic_using_vk120_apis)
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Vulkan 1.2)";
-            else if (host_graphic_api == je_graphic_using_metal_apis)
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Metal)";
-            else if (host_graphic_api == je_graphic_using_none_apis)
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " None)";
-            else
-                config.m_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Custom Graphic API)";
-
-#undef JE_VERSION_WRAP
-
-            config.m_enable_resize = true;
             config.m_fps = 0;            // 使用垂直同步
             config.m_msaa = 4;           // 使用MSAAx4抗锯齿
             config.m_userdata = nullptr; // 用户自定义数据，默认留空
@@ -347,6 +317,35 @@ struct je_graphic_uhost_t
         else
         {
             config = *_config;
+        }
+
+        // 窗口标题默认为当前图形 API 对应的引擎标题；若脚本已通过
+        // je_io_window_title_set 预设标题，则保留脚本设置的标题。
+        if (je_io_window_title_get()[0] == '\0')
+        {
+            const char* default_title;
+            if (host_graphic_api == je_graphic_using_dx11_apis)
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " DirectX 11)";
+#if defined(JE_ENABLE_GL330_GAPI) || defined(JE_ENABLE_GLES300_GAPI) || defined(JE_ENABLE_WEBGL20_GAPI)
+            else if (host_graphic_api == je_graphic_using_opengl3_apis)
+#   ifdef JE_ENABLE_GL330_GAPI
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " OpenGL 3.3)";
+#   elif defined(JE_ENABLE_GLES300_GAPI)
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " OpenGLES 3.0)";
+#   else
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " WebGL 2.0)";
+#   endif
+#endif
+            else if (host_graphic_api == je_graphic_using_vk120_apis)
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Vulkan 1.2)";
+            else if (host_graphic_api == je_graphic_using_metal_apis)
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Metal)";
+            else if (host_graphic_api == je_graphic_using_none_apis)
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " None)";
+            else
+                default_title = "JoyEngineECS(JoyEngine " JE_CORE_VERSION " Custom Graphic API)";
+
+            je_io_window_title_set(default_title);
         }
 
         glthread = je_graphic_thread_start(

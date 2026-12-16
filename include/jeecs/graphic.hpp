@@ -74,47 +74,22 @@ JE_FORCE_CAPI
 // Here to store low-level-graphic-api.
 
 /*
-je_gl_display_mode_t [枚举]
-图形接口窗口的显示模式
-*/
-typedef enum je_gl_display_mode_t
-{
-    JE_GL_DISPLAY_MODE_WINDOWED,
-    JE_GL_DISPLAY_MODE_FULLSCREEN,
-    JE_GL_DISPLAY_MODE_BOARDLESS,
-} je_gl_display_mode_t;
-
-/*
 je_gl_interface_config_t [类型]
-图形接口的配置类型，创建图形线程时传入并生效
+图形接口的配置类型，用于创建/重启图形线程
+    * 此结构只包含图形上下文/呈现相关的创建配置；
+      窗口尺寸、标题、状态、是否可调整大小等属于窗口属性，
+      通过 je_io_window_* 接口在创建窗口前预设或在运行时修改
 */
 typedef struct je_gl_interface_config_t
 {
-    // 显示模式，指示图形应该在全屏、窗口或无边框窗口中显示
-    // * 在一些平台上无效
-    je_gl_display_mode_t m_display_mode;
-
-    // 是否允许用户调整窗口大小
-    // * 在一些平台上无效
-    bool m_enable_resize;
-
     // 若MSAA值为0，则说明关闭超采样抗锯齿
     //  * MSAA配置应该是2的整数次幂
     //  * 最终能否使用取决于图形库
     size_t m_msaa;
 
-    // 启动时的窗口尺寸，即绘制区域的大小，如果设置为0，则使用默认可用的绘制空间大小
-    // * 如需全屏，通常设置为 0 即可。
-    // * 在一些平台上无效
-    size_t m_width;
-    size_t m_height;
-
     // 限制帧数，若指定为0，则启用垂直同步
     // 不限制帧率请设置为 SIZE_MAX
     size_t m_fps;
-
-    // 窗口标题，不可为 nullptr
-    const char* m_title;
 
     // 用户数据，针对一些特殊的平台，可能需要通过此参数传递一些特定的参数
     // * 不同图形库可能以不同的方式使用此参数，请根据额外约定使用。
@@ -1386,7 +1361,6 @@ typedef je_gl_pipeline_t je_GlPipeline;
 typedef je_gl_sampler_t je_GlSampler;
 typedef je_gl_command_buffer_t je_GlCommandBuffer;
 typedef je_gl_viewport_t je_GlViewport;
-typedef je_gl_display_mode_t je_GlDisplayMode;
 typedef je_gl_frame_job_func_t je_GlFrameJobFunc;
 typedef je_gl_texture_pixel_data_t je_GlTexturePixelData;
 typedef je_gl_texture_format_t je_GlTextureFormat;

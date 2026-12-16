@@ -19,11 +19,16 @@
 #       define GLFW_EXPOSE_NATIVE_WIN32 1
 #   endif
 #elif JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
-#   if defined(JE_ENABLE_METAL_GAPI)
-#       define GLFW_EXPOSE_NATIVE_COCOA 1
-#   endif
+#   define GLFW_EXPOSE_NATIVE_COCOA 1
 #endif
 #include <GLFW/glfw3native.h>
+
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
+#   include <objc/message.h>
+#   include <objc/runtime.h>
+#endif
+
+#include <string>
 
 namespace jeecs::graphic
 {
@@ -42,6 +47,19 @@ namespace jeecs::graphic
         bool _m_window_resized;
         bool _m_window_state_paused;
         mouse_lock_state_t _m_mouse_locked;
+        je_io_window_state_t _m_last_reported_state;
+        bool _m_state_reported;
+
+        // 原生全屏（macOS 独立 Space）状态；其他平台上保持 false
+        bool _m_native_fullscreen;
+        bool _m_native_fullscreen_confirmed;
+        bool _m_native_fullscreen_exiting;
+
+        // 进入全屏/无边框全屏前保存的普通窗口几何信息，用于退出时恢复
+        int _m_windowed_x;
+        int _m_windowed_y;
+        int _m_windowed_width;
+        int _m_windowed_height;
 
         inline static std::mutex _m_glfw_instance_mx;
         inline static size_t _m_glfw_taking_count = 0;
@@ -141,6 +159,250 @@ namespace jeecs::graphic
                 je_io_gamepad_stick_update(handle, JE_JOY_RT,
                     state.axes[GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER], 0.f);
             }
+        }
+
+        GLFWmonitor* _pick_fullscreen_monitor() const
+        {
+            if (auto* monitor = glfwGetWindowMonitor(_m_windows))
+                return monitor;
+
+            int window_x = 0, window_y = 0, window_w = 0, window_h = 0;
+            glfwGetWindowPos(_m_windows, &window_x, &window_y);
+            glfwGetWindowSize(_m_windows, &window_w, &window_h);
+            const int center_x = window_x + window_w / 2;
+            const int center_y = window_y + window_h / 2;
+
+            int monitor_count = 0;
+            if (GLFWmonitor** monitors = glfwGetMonitors(&monitor_count))
+            {
+                for (int i = 0; i < monitor_count; ++i)
+                {
+                    int monitor_x = 0, monitor_y = 0;
+                    glfwGetMonitorPos(monitors[i], &monitor_x, &monitor_y);
+                    if (const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]))
+                    {
+                        if (center_x >= monitor_x
+                            && center_x < monitor_x + mode->width
+                            && center_y >= monitor_y
+                            && center_y < monitor_y + mode->height)
+                            return monitors[i];
+                    }
+                }
+            }
+            return glfwGetPrimaryMonitor();
+        }
+        void _save_windowed_geometry()
+        {
+            if (glfwGetWindowMonitor(_m_windows) != nullptr || _m_native_fullscreen)
+                return;
+
+            glfwGetWindowPos(_m_windows, &_m_windowed_x, &_m_windowed_y);
+            glfwGetWindowSize(_m_windows, &_m_windowed_width, &_m_windowed_height);
+        }
+        void _restore_windowed_geometry()
+        {
+            int width = _m_windowed_width;
+            int height = _m_windowed_height;
+            if (width <= 0 || height <= 0)
+            {
+                je_io_window_size_get(&width, &height);
+                if (width <= 0 || height <= 0)
+                {
+                    width = 640;
+                    height = 480;
+                }
+            }
+            glfwSetWindowMonitor(
+                _m_windows, nullptr,
+                _m_windowed_x, _m_windowed_y,
+                width, height, 0);
+        }
+        bool _native_fullscreen_active() const
+        {
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
+            void* ns_window = glfwGetCocoaWindow(_m_windows);
+            if (ns_window == nullptr)
+                return false;
+
+            using get_style_mask_fn_t = unsigned long (*)(id, SEL);
+            const auto style_mask =
+                reinterpret_cast<get_style_mask_fn_t>(objc_msgSend)(
+                    reinterpret_cast<id>(ns_window),
+                    sel_registerName("styleMask"));
+            return (style_mask & (1UL << 14)) != 0; // NSWindowStyleMaskFullScreen
+#else
+            return false;
+#endif
+        }
+        void _toggle_native_fullscreen()
+        {
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
+            void* ns_window = glfwGetCocoaWindow(_m_windows);
+            if (ns_window == nullptr)
+                return;
+
+            using toggle_fullscreen_fn_t = void (*)(id, SEL, id);
+            reinterpret_cast<toggle_fullscreen_fn_t>(objc_msgSend)(
+                reinterpret_cast<id>(ns_window),
+                sel_registerName("toggleFullScreen:"),
+                nullptr);
+#endif
+        }
+        void _sync_native_fullscreen_state()
+        {
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
+            if (_m_windows == nullptr)
+                return;
+
+            const bool native_now = _native_fullscreen_active();
+            if (_m_native_fullscreen_exiting)
+            {
+                if (!native_now)
+                    _m_native_fullscreen_exiting = false;
+            }
+            else if (native_now)
+            {
+                _m_native_fullscreen = true;
+                _m_native_fullscreen_confirmed = true;
+            }
+            else if (_m_native_fullscreen && _m_native_fullscreen_confirmed)
+            {
+                _m_native_fullscreen = false;
+                _m_native_fullscreen_confirmed = false;
+            }
+#endif
+        }
+        void _report_window_state()
+        {
+            if (_m_windows == nullptr)
+                return;
+
+#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
+            _sync_native_fullscreen_state();
+
+            je_io_window_state_t state;
+            if (_m_native_fullscreen)
+                state = JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE;
+            else if (glfwGetWindowMonitor(_m_windows) != nullptr)
+                state = JE_IO_WINDOW_STATE_FULLSCREEN;
+            else if (glfwGetWindowAttrib(_m_windows, GLFW_ICONIFIED) == GLFW_TRUE)
+                state = JE_IO_WINDOW_STATE_MINIMIZED;
+            else if (glfwGetWindowAttrib(_m_windows, GLFW_MAXIMIZED) == GLFW_TRUE)
+                state = JE_IO_WINDOW_STATE_MAXIMIZED;
+            else
+                state = JE_IO_WINDOW_STATE_WINDOWED;
+
+            if (!_m_state_reported || state != _m_last_reported_state)
+            {
+                _m_last_reported_state = state;
+                _m_state_reported = true;
+                je_io_window_state_update(state);
+            }
+#else
+            if (!_m_state_reported || _m_last_reported_state != JE_IO_WINDOW_STATE_WINDOWED)
+            {
+                _m_last_reported_state = JE_IO_WINDOW_STATE_WINDOWED;
+                _m_state_reported = true;
+                je_io_window_state_update(_m_last_reported_state);
+            }
+#endif
+        }
+        void _apply_window_state(je_io_window_state_t state)
+        {
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_WEBGL
+            (void)state;
+            return;
+#else
+            const bool was_native_fullscreen = _m_native_fullscreen;
+            const bool monitor_fullscreen =
+                glfwGetWindowMonitor(_m_windows) != nullptr;
+            const bool maximized =
+                glfwGetWindowAttrib(_m_windows, GLFW_MAXIMIZED) == GLFW_TRUE;
+            const bool minimized =
+                glfwGetWindowAttrib(_m_windows, GLFW_ICONIFIED) == GLFW_TRUE;
+
+            if (was_native_fullscreen
+                && state != JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE)
+            {
+                _toggle_native_fullscreen();
+                _m_native_fullscreen = false;
+                _m_native_fullscreen_confirmed = false;
+                _m_native_fullscreen_exiting = true;
+
+                // 原生全屏退出由系统异步完成，等待系统恢复窗口状态
+                if (state == JE_IO_WINDOW_STATE_WINDOWED
+                    || state == JE_IO_WINDOW_STATE_MINIMIZED)
+                {
+                    if (state == JE_IO_WINDOW_STATE_MINIMIZED)
+                        glfwIconifyWindow(_m_windows);
+                    _report_window_state();
+                    return;
+                }
+            }
+
+            switch (state)
+            {
+            case JE_IO_WINDOW_STATE_WINDOWED:
+                if (monitor_fullscreen)
+                    _restore_windowed_geometry();
+                else if (minimized || maximized)
+                    glfwRestoreWindow(_m_windows);
+                break;
+            case JE_IO_WINDOW_STATE_MAXIMIZED:
+                if (monitor_fullscreen)
+                    _restore_windowed_geometry();
+                if (minimized)
+                    glfwRestoreWindow(_m_windows);
+                glfwMaximizeWindow(_m_windows);
+                break;
+            case JE_IO_WINDOW_STATE_MINIMIZED:
+                if (monitor_fullscreen)
+                    _restore_windowed_geometry();
+                glfwIconifyWindow(_m_windows);
+                break;
+            case JE_IO_WINDOW_STATE_FULLSCREEN:
+            case JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE:
+            {
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
+                if (state == JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE)
+                {
+                    if (!_m_native_fullscreen)
+                    {
+                        if (monitor_fullscreen)
+                            _restore_windowed_geometry();
+                        else
+                            _save_windowed_geometry();
+                        if (minimized)
+                            glfwRestoreWindow(_m_windows);
+
+                        _m_native_fullscreen = true;
+                        _m_native_fullscreen_confirmed = false;
+                        _m_native_fullscreen_exiting = false;
+                        _toggle_native_fullscreen();
+                    }
+                    break;
+                }
+#endif
+                if (monitor_fullscreen)
+                    break;
+
+                _save_windowed_geometry();
+                if (minimized)
+                    glfwRestoreWindow(_m_windows);
+                if (GLFWmonitor* monitor = _pick_fullscreen_monitor())
+                {
+                    if (const GLFWvidmode* mode = glfwGetVideoMode(monitor))
+                        glfwSetWindowMonitor(
+                            _m_windows, monitor, 0, 0,
+                            mode->width, mode->height, mode->refreshRate);
+                }
+                break;
+            }
+            default:
+                break;
+            }
+            _report_window_state();
+#endif
         }
 
     public:
@@ -320,6 +582,15 @@ namespace jeecs::graphic
             , _m_window_resized(true)
             , _m_window_state_paused(false)
             , _m_mouse_locked(mouse_lock_state_t::NO_SPECIFY)
+            , _m_last_reported_state(JE_IO_WINDOW_STATE_WINDOWED)
+            , _m_state_reported(false)
+            , _m_native_fullscreen(false)
+            , _m_native_fullscreen_confirmed(false)
+            , _m_native_fullscreen_exiting(false)
+            , _m_windowed_x(0)
+            , _m_windowed_y(0)
+            , _m_windowed_width(0)
+            , _m_windowed_height(0)
         {
             if (type == interface_type::HOLD)
                 return;
@@ -390,64 +661,57 @@ namespace jeecs::graphic
         {
             _m_mouse_locked = mouse_lock_state_t::NO_SPECIFY;
 
-            auto display_mode = config->m_display_mode;
             auto* primary_monitor = glfwGetPrimaryMonitor();
 
-            int interface_width, interface_height;
+            int interface_width = 640, interface_height = 480;
+            if (!je_io_window_size_fetch_update(&interface_width, &interface_height))
+                je_io_window_size_get(&interface_width, &interface_height);
+
+            bool window_resizable;
+            bool requested_resizable = false;
+            if (je_io_window_resizable_fetch_update(&requested_resizable))
+                window_resizable = requested_resizable;
+            else
+                window_resizable = je_io_window_resizable_get();
+
+            je_io_window_state_t initial_state;
+            je_io_window_state_t requested_state;
+            if (je_io_window_state_fetch_update(&requested_state))
+                initial_state = requested_state;
+            else
+                initial_state = je_io_window_state_get();
+
+            std::string window_title = je_io_window_title_get();
+            const char* requested_title = nullptr;
+            if (je_io_window_title_fetch_update(&requested_title))
+                window_title = requested_title;
 
 #if JE4_CURRENT_PLATFORM == JE4_PLATFORM_WEBGL
-            interface_width = config->m_width;
-            interface_height = config->m_height;
-
-            display_mode = JE_GL_DISPLAY_MODE_WINDOWED;
-
-            assert(config->m_width != 0 && config->m_height != 0);
+            assert(interface_width != 0 && interface_height != 0);
+            initial_state = JE_IO_WINDOW_STATE_WINDOWED;
 #else
             auto* primary_monitor_video_mode = glfwGetVideoMode(primary_monitor);
 
-            interface_width = config->m_width == 0
-                ? primary_monitor_video_mode->width
-                : config->m_width;
-
-            interface_height = config->m_height == 0
-                ? primary_monitor_video_mode->height
-                : config->m_height;
+            if (interface_width == 0)
+                interface_width = primary_monitor_video_mode->width;
+            if (interface_height == 0)
+                interface_height = primary_monitor_video_mode->height;
 
             glfwWindowHint(GLFW_REFRESH_RATE,
                 config->m_fps == 0
                 ? primary_monitor_video_mode->refreshRate
                 : (int)config->m_fps);
 #endif
-            glfwWindowHint(GLFW_RESIZABLE, config->m_enable_resize ? GLFW_TRUE : GLFW_FALSE);
+            glfwWindowHint(GLFW_RESIZABLE, window_resizable ? GLFW_TRUE : GLFW_FALSE);
+            glfwWindowHint(GLFW_MAXIMIZED,
+                initial_state == JE_IO_WINDOW_STATE_MAXIMIZED ? GLFW_TRUE : GLFW_FALSE);
             glfwWindowHint(GLFW_SAMPLES, (int)config->m_msaa);
 
-            switch (display_mode)
-            {
-            case JE_GL_DISPLAY_MODE_BOARDLESS:
-                glfwWindowHint(GLFW_DECORATED, GLFW_FALSE);
-
-                /*fallthrough*/
-                [[fallthrough]];
-            case JE_GL_DISPLAY_MODE_WINDOWED:
-                _m_windows = glfwCreateWindow(
-                    (int)interface_width,
-                    (int)interface_height,
-                    config->m_title,
-                    NULL, NULL);
-                break;
-            case JE_GL_DISPLAY_MODE_FULLSCREEN:
-                _m_windows = glfwCreateWindow(
-                    (int)interface_width,
-                    (int)interface_height,
-                    config->m_title,
-                    primary_monitor, NULL);
-                break;
-            default:
-                jeecs::debug::logfatal("Unknown display mode to start up graphic thread.");
-                je_clock_sleep_for(1.);
-                abort();
-                break;
-            }
+            _m_windows = glfwCreateWindow(
+                interface_width,
+                interface_height,
+                window_title.c_str(),
+                NULL, NULL);
 
 #if JE4_CURRENT_PLATFORM == JE4_PLATFORM_WEBGL
             // Do nothing.
@@ -514,14 +778,18 @@ namespace jeecs::graphic
             glfwSetKeyCallback(_m_windows, glfw_callback_keyboard_stage_changed);
             glfwSetWindowUserPointer(_m_windows, this);
 
+            if (initial_state != JE_IO_WINDOW_STATE_WINDOWED)
+                _apply_window_state(initial_state);
+            else
+                _report_window_state();
+
             int window_x, window_y;
             glfwGetWindowPos(_m_windows, &window_x, &window_y);
             glfw_callback_windows_pos_changed(_m_windows, window_x, window_y);
 
-            glfw_callback_windows_size_changed(
-                _m_windows,
-                (int)interface_width,
-                (int)interface_height);
+            int actual_width = interface_width, actual_height = interface_height;
+            glfwGetWindowSize(_m_windows, &actual_width, &actual_height);
+            glfw_callback_windows_size_changed(_m_windows, actual_width, actual_height);
 
             // We will process mouse event in javascript(WebGL).
 #if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
@@ -572,7 +840,21 @@ namespace jeecs::graphic
             if (je_io_window_title_fetch_update(&title))
                 glfwSetWindowTitle(_m_windows, title);
 
+#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
+            bool window_resizable;
+            if (je_io_window_resizable_fetch_update(&window_resizable))
+                glfwSetWindowAttrib(_m_windows, GLFW_RESIZABLE,
+                    window_resizable ? GLFW_TRUE : GLFW_FALSE);
+
+            je_io_window_state_t requested_state;
+            if (je_io_window_state_fetch_update(&requested_state))
+                _apply_window_state(requested_state);
+#endif
+
             glfwPollEvents();
+#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
+            _report_window_state();
+#endif
 #if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
             _poll_gamepads();
 #endif

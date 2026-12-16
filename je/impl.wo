@@ -88,8 +88,20 @@ namespace je
         extern("libjoyecs", "wojeapi_set_user_path")
             pub func set_user_path(path: string)=> void;
             
+        pub enum pub windowstate
+        {
+            WINDOWED = 0,
+            MAXIMIZED = 1,
+            MINIMIZED = 2,
+            FULLSCREEN = 3,
+            FULLSCREEN_NATIVE = 4,
+        };
+
         extern("libjoyecs", "wojeapi_input_update_window_size")
             pub func set_window_size(x: int, y: int)=> void;
+
+        extern("libjoyecs", "wojeapi_input_update_window_state")
+            pub func set_window_state(state: windowstate)=> void;
             
         extern("libjoyecs", "wojeapi_input_update_window_title")
             pub func set_window_title(title: string)=> void;

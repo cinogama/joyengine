@@ -147,11 +147,11 @@ void MySystem::Update()
 
 ### 全局状态与状态更新
 
-`jeecs::io` 匿名命名空间中的 `GlobalState` 持有全部输入状态：按键状态表、16 组鼠标状态（按键、位置、滚轮）、窗口尺寸与位置、待处理的窗口标题/尺寸修改请求，以及手柄实例列表。`je_io_*_update` 系列接口直接写这些字段——它们描述的是“引擎观察到的输入”，与真实设备解耦：
+`jeecs::io` 匿名命名空间中的 `GlobalState` 持有全部输入状态：按键状态表、16 组鼠标状态（按键、位置、滚轮）、窗口尺寸与位置、窗口状态与是否可调整大小、待处理的窗口标题/尺寸/状态/可调整大小请求，以及手柄实例列表。窗口相关字段由独立互斥锁保护（逻辑线程与图形线程会并发访问）。`je_io_*_update` 系列接口直接写这些字段——它们描述的是“引擎观察到的输入”，与真实设备解耦：
 
 * 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 update；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
 * 触摸平台：WebGL 与 Android 端把触摸点映射为鼠标组（单点用组 0，多点以触摸 id 为组号），同样走 update 接口；
-* 逆向通道：`je_io_window_size_set` / `je_io_window_title_set` 只置标记，由图形后端在 `update()` 中经 `fetch_update` 取走并真正调整窗口；鼠标锁定同理。
+* 逆向通道：`je_io_window_size_set` / `je_io_window_title_set` / `je_io_window_state_set` / `je_io_window_resizable_set` 只置请求标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `fetch_update` 取走并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_update` 报告实际状态并可用 `je_io_window_state_get` 查询。鼠标锁定同理。
 
 滚轮按事件累加：GLFW 滚轮回调先读旧值再加上本次增量，负值表示另一方向。
 

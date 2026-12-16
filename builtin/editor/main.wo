@@ -63,6 +63,10 @@ func main()
         u->close();
     }
     
+    // 编辑器默认以最大化窗口启动；窗口状态设置在创建图形管线前发出，
+    // 图形后端会在创建窗口时应用。
+    impl::set_window_state(impl::windowstate::MAXIMIZED);
+
     // 编辑器，直接初始化图形处理流程。
     impl::init_graphic_pipeline_for_editor(u);
     

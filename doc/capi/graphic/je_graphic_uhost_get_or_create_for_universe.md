@@ -37,19 +37,23 @@ je_universe* universe = je_ecs_universe_create();
 // 使用默认配置
 jeecs::graphic_uhost* host = je_graphic_uhost_get_or_create_for_universe(universe, nullptr);
 
-// 或指定配置
+// 或指定图形上下文配置
 je_gl_interface_config_t config = {};
-config.m_display_mode = JE_GL_DISPLAY_MODE_WINDOWED;
-config.m_width = 1920;
-config.m_height = 1080;
+config.m_msaa = 4;
+config.m_fps = 0;
+
+// 窗口属性通过 je_io_window_* 预设或运行时修改，不需要通过图形配置传入
+je_io_window_size_set(1920, 1080);
+je_io_window_state_set(JE_IO_WINDOW_STATE_MAXIMIZED);
 
 jeecs::graphic_uhost* host = je_graphic_uhost_get_or_create_for_universe(universe, &config);
 ```
 
 ## 注意事项
 
-- `config` 用于指示图形配置，若首次创建图形接口则使用此设置
-- 若图形接口已经创建，则调用 `je_graphic_thread_reboot` 以应用图形配置
+- `config` 只包含图形上下文配置（MSAA、帧率限制、平台用户数据等）
+- 若图形接口已经创建且传入非空 `config`，则调用 `je_graphic_thread_reboot` 以应用图形配置
+- 窗口尺寸、标题、状态、是否可调整大小属于窗口属性，通过 `je_io_window_*` 在创建前预设或在运行时修改，无需重启图形线程
 - 若需要使用默认配置或不改变图形设置，请传入 `nullptr`
 - 创建出的 uhost 将通过 `je_ecs_universe_exit_callback_register` 注册退出回调
 

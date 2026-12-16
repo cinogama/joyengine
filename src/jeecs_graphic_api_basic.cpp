@@ -1792,11 +1792,7 @@ void je_graphic_sync_thread_callback_register(
 {
     je_gl_context_t* thread_handle = nullptr;
 
-    if (config.m_title == nullptr)
-    {
-        debug::logerr("Cannot startup graphic thread without valid title.");
-    }
-    else if (register_func != nullptr)
+    if (register_func != nullptr)
     {
         thread_handle = new je_gl_context_t();
 

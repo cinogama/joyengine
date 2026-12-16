@@ -4,6 +4,7 @@
 #include "jeecs/graphic.hpp"
 #include "jeecs/graphic.hpp"
 #include "jeecs/gui.hpp"
+#include "jeecs/io.hpp"
 #include "jeecs/logging.hpp"
 #include "jeecs/math.hpp"
 #include "jeecs/prefix.hpp"
@@ -93,8 +94,10 @@ void je_gui_backend_init(
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
 #ifndef JE_GL_USE_EGL_INSTEAD_GLFW
-    // 仅普通窗口模式下启用多视口支持
-    if (gl_context->m_config.m_display_mode == JE_GL_DISPLAY_MODE_WINDOWED)
+    // 普通窗口与最大化窗口下启用多视口支持；全屏模式下禁用
+    const auto window_state = je_io_window_state_get();
+    if (window_state != JE_IO_WINDOW_STATE_FULLSCREEN
+        && window_state != JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE)
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 #endif
 

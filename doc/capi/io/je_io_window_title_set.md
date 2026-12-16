@@ -8,7 +8,7 @@ JE_API void je_io_window_title_set(const char* title);
 
 ## 描述
 
-请求对窗口标题进行调整。
+请求对窗口标题进行调整。可在窗口创建前调用以指定初始标题，也可在运行时调用；运行时修改不会重建窗口或重启图形线程。
 
 ## 参数
 
@@ -37,4 +37,5 @@ je_io_window_title_set("My Game v1.0.0");
 
 ## 相关接口
 
+- [je_io_window_title_get](je_io_window_title_get.md) - 获取当前窗口标题
 - [je_io_window_title_fetch_update](je_io_window_title_fetch_update.md) - 获取窗口标题调整请求

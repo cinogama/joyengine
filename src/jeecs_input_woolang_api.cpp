@@ -229,6 +229,12 @@ WOORT_API woort_api wojeapi_input_update_window_size(void)
     return woort_ret_void();
 }
 
+WOORT_API woort_api wojeapi_input_update_window_state(void)
+{
+    je_io_window_state_set((je_io_window_state_t)woort_int(0));
+    return woort_ret_void();
+}
+
 WOORT_API woort_api wojeapi_input_update_window_title(void)
 {
     je_io_window_title_set(woort_string(0));

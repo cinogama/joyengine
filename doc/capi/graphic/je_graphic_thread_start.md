@@ -39,28 +39,25 @@ JE_API je_gl_context_t* je_graphic_thread_start(
 
 ```cpp
 typedef struct je_gl_interface_config_t {
-    je_gl_display_mode_t m_display_mode;  // JE_GL_DISPLAY_MODE_WINDOWED / FULLSCREEN / BOARDLESS
-    bool m_enable_resize;         // 是否允许窗口调整大小
     size_t m_msaa;                // MSAA 采样数（0 表示关闭）
-    size_t m_width;               // 窗口宽度（0 使用默认）
-    size_t m_height;              // 窗口高度（0 使用默认）
     size_t m_fps;                 // 帧率限制（0 启用垂直同步）
-    const char* m_title;          // 窗口标题
     void* m_userdata;             // 平台相关的用户数据
 } je_gl_interface_config_t;
 ```
 
+此结构只包含图形上下文/呈现相关的创建配置。窗口属性属于独立于图形线程的持久状态，通过 `je_io_window_*` 接口控制：可在创建图形线程前调用以指定初始窗口大小、标题、状态等，也可在运行时修改，无需重启图形线程。
+
 ### 示例
 
 ```cpp
+// 预设初始窗口属性（可选）
+je_io_window_size_set(1280, 720);
+je_io_window_title_set("My Game");
+je_io_window_state_set(JE_IO_WINDOW_STATE_WINDOWED);
+
 je_gl_interface_config_t config = {};
-config.m_display_mode = JE_GL_DISPLAY_MODE_WINDOWED;
-config.m_enable_resize = true;
 config.m_msaa = 4;
-config.m_width = 1280;
-config.m_height = 720;
 config.m_fps = 60;
-config.m_title = "My Game";
 
 je_gl_context_t* ctx = je_graphic_thread_start(
     config,
@@ -75,6 +72,7 @@ je_gl_context_t* ctx = je_graphic_thread_start(
 
 - 创建出来的图形线程需要使用 `je_graphic_thread_terminate` 释放
 - 帧更新操作 `je_graphic_update` 将调用指定的帧更新函数
+- 窗口标题、尺寸、状态和是否可调整大小不再由图形配置文件指定，而由 `je_io_window_*` 管理
 
 ## 相关接口
 

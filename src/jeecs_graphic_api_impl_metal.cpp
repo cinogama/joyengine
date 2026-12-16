@@ -198,7 +198,7 @@ namespace jeecs::graphic::api::metal
             create_main_depth_texture(w, h);
         }
 
-        jegl_metal_context(const je_gl_interface_config_t* cfg, bool reboot)
+        jegl_metal_context(bool reboot)
         {
             m_metal_device =
                 MTL::CreateSystemDefaultDevice();
@@ -215,10 +215,9 @@ namespace jeecs::graphic::api::metal
             // the final linear-to-sRGB encode on write.
             m_metal_layer->setPixelFormat(MTL::PixelFormatBGRA8Unorm_sRGB);
 
-            m_render_states.m_screen_width = (int)cfg->m_width;
-            m_render_states.m_screen_height = (int)cfg->m_height;
-
-            create_main_depth_texture(cfg->m_width, cfg->m_height);
+            m_render_states.m_screen_width = 0;
+            m_render_states.m_screen_height = 0;
+            m_main_depth_texture_target = nullptr;
 
             m_frame_auto_release = nullptr;
             m_render_states.m_frame_counter = 1;
@@ -245,7 +244,8 @@ namespace jeecs::graphic::api::metal
 
             m_command_queue->release();
             m_metal_device->release();
-            m_main_depth_texture_target->release();
+            if (m_main_depth_texture_target != nullptr)
+                m_main_depth_texture_target->release();
             m_metal_layer->release();
         }
     };
@@ -579,10 +579,20 @@ namespace jeecs::graphic::api::metal
         if (!reboot)
             jeecs::debug::log("Graphic thread (Metal) start!");
 
-        jegl_metal_context* context = new jegl_metal_context(cfg, reboot);
+        jegl_metal_context* context = new jegl_metal_context(reboot);
 
         // If glfw enabled.
         context->m_interface->create_interface(cfg);
+
+        int initial_window_width = 0, initial_window_height = 0;
+        je_io_window_size_get(&initial_window_width, &initial_window_height);
+        assert(initial_window_width > 0 && initial_window_height > 0);
+        context->m_render_states.m_screen_width = initial_window_width;
+        context->m_render_states.m_screen_height = initial_window_height;
+        context->m_metal_layer->setDrawableSize(
+            CGSizeMake(initial_window_width, initial_window_height));
+        context->create_main_depth_texture(
+            initial_window_width, initial_window_height);
 
         GLFWwindow* glfw_window =
             static_cast<GLFWwindow*>(context->m_interface->interface_handle());

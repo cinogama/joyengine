@@ -357,6 +357,12 @@ namespace jeecs::graphic::api::dx11
         context->m_interface = new glfw(reboot ? glfw::HOLD : glfw::DIRECTX11);
         context->m_interface->create_interface(config);
 
+        int initial_window_width = 0, initial_window_height = 0;
+        je_io_window_size_get(&initial_window_width, &initial_window_height);
+        assert(initial_window_width > 0 && initial_window_height > 0);
+        context->RESOLUTION_WIDTH = (size_t)initial_window_width;
+        context->RESOLUTION_HEIGHT = (size_t)initial_window_height;
+
         context->WINDOWS_HANDLE =
             glfwGetWin32Window(
                 static_cast<GLFWwindow*>(
@@ -468,8 +474,8 @@ namespace jeecs::graphic::api::dx11
         // 填充DXGI_SWAP_CHAIN_DESC用以描述交换链
         DXGI_SWAP_CHAIN_DESC sd;
         ZeroMemory(&sd, sizeof(sd));
-        sd.BufferDesc.Width = (UINT)config->m_width;
-        sd.BufferDesc.Height = (UINT)config->m_height;
+        sd.BufferDesc.Width = (UINT)context->RESOLUTION_WIDTH;
+        sd.BufferDesc.Height = (UINT)context->RESOLUTION_HEIGHT;
         sd.BufferDesc.RefreshRate.Numerator = (UINT)context->FPS;
         sd.BufferDesc.RefreshRate.Denominator = 1;
         sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
