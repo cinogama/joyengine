@@ -48,18 +48,39 @@ namespace jeecs::log
             void* m_userdata;
         };
 
-        // Always available, so logs emitted before bootup can already queue up.
-        basic::atomic_list<log_message> g_pending;
+        struct log_state
+        {
+            basic::atomic_list<log_message> pending;
 
-        atomic_size_t g_next_regid = 0;
-        shared_mutex g_callbacks_mx;
-        vector<callback_entry> g_callbacks; // iterated in registration order
+            atomic_size_t next_regid;
+            shared_mutex callbacks_mx;
+            vector<callback_entry> callbacks; // iterated in registration order
 
-        atomic_bool g_worker_running = false;
-        atomic_bool g_worker_shutdown = false;
-        mutex g_worker_mx;
-        condition_variable g_worker_cv;
-        thread g_worker;
+            atomic_bool worker_running;
+            atomic_bool worker_shutdown;
+            mutex worker_mx;
+            condition_variable worker_cv;
+            thread worker;
+
+            log_state()
+                : next_regid(0)
+                , worker_running(false)
+                , worker_shutdown(false)
+            {
+            }
+        };
+
+        // Heap-allocated and intentionally never destroyed: the worker thread
+        // and everything it touches must outlive static destruction. Exiting
+        // without shutdown() (e.g. closing the console mid-run) would
+        // otherwise abort in the destructor of a joinable std::thread and let
+        // the worker race with destroyed globals. The old implementation kept
+        // its context on the heap for the same reason.
+        log_state& state()
+        {
+            static log_state* const instance = new log_state;
+            return *instance;
+        }
 
         // "[HH:MM:SS.mmm] " local-time prefix, baked into the message text.
         size_t format_timestamp(char* dst, size_t cap)
@@ -123,8 +144,9 @@ namespace jeecs::log
         void dispatch_message(log_message* msg)
         {
             {
-                shared_lock callbacks_guard(g_callbacks_mx);
-                for (const callback_entry& entry : g_callbacks)
+                log_state& st = state();
+                shared_lock callbacks_guard(st.callbacks_mx);
+                for (const callback_entry& entry : st.callbacks)
                     entry.m_callback(msg->m_level, msg->m_text, entry.m_userdata);
             }
             print_message(msg->m_level, msg->m_text);
@@ -136,7 +158,7 @@ namespace jeecs::log
         void dispatch_pending()
         {
             vector<log_message*> pending;
-            for (log_message* msg = g_pending.pick_all(); msg != nullptr; msg = msg->last)
+            for (log_message* msg = state().pending.pick_all(); msg != nullptr; msg = msg->last)
                 pending.push_back(msg);
 
             for (auto it = pending.rbegin(); it != pending.rend(); ++it)
@@ -148,37 +170,40 @@ namespace jeecs::log
             do
             {
                 {
-                    unique_lock worker_guard(g_worker_mx);
-                    g_worker_cv.wait(worker_guard, []
+                    log_state& st = state();
+                    unique_lock worker_guard(st.worker_mx);
+                    st.worker_cv.wait(worker_guard, [&st]
                         {
-                            return !g_pending.empty() || g_worker_shutdown.load();
+                            return !st.pending.empty() || st.worker_shutdown.load();
                         });
                 }
 
                 dispatch_pending();
 
-            } while (!g_worker_shutdown.load() || !g_pending.empty());
+            } while (!state().worker_shutdown.load() || !state().pending.empty());
         }
     }
 
     void bootup(int, char**)
     {
-        g_worker_shutdown.store(false);
-        g_worker_running.store(true);
-        g_worker = thread(log_worker);
+        log_state& st = state();
+        st.worker_shutdown.store(false);
+        st.worker_running.store(true);
+        st.worker = thread(log_worker);
     }
 
     void shutdown()
     {
+        log_state& st = state();
         {
-            lock_guard worker_guard(g_worker_mx);
-            g_worker_shutdown.store(true);
+            lock_guard worker_guard(st.worker_mx);
+            st.worker_shutdown.store(true);
         }
-        g_worker_cv.notify_all();
+        st.worker_cv.notify_all();
 
-        if (g_worker.joinable())
-            g_worker.join();
-        g_worker_running.store(false);
+        if (st.worker.joinable())
+            st.worker.join();
+        st.worker_running.store(false);
 
         // Flush messages that raced in while the worker was exiting.
         dispatch_pending();
@@ -190,8 +215,9 @@ namespace jeecs::log
     void post_shutdown()
     {
         {
-            lock_guard callbacks_guard(g_callbacks_mx);
-            g_callbacks.clear();
+            log_state& st = state();
+            lock_guard callbacks_guard(st.callbacks_mx);
+            st.callbacks.clear();
         }
         dispatch_pending();
     }
@@ -199,24 +225,26 @@ namespace jeecs::log
 
 je_log_regid_t je_log_callback_register(je_log_callback_t callback, /* OPTIONAL */ void* userdata)
 {
-    const je_log_regid_t regid = ++g_next_regid;
+    log_state& st = state();
+    const je_log_regid_t regid = ++st.next_regid;
 
-    lock_guard callbacks_guard(g_callbacks_mx);
-    g_callbacks.push_back(callback_entry{ regid, callback, userdata });
+    lock_guard callbacks_guard(st.callbacks_mx);
+    st.callbacks.push_back(callback_entry{ regid, callback, userdata });
 
     return regid;
 }
 
 /* OPTIONAL: If registered userdata was null */ void* je_log_callback_unregister(je_log_regid_t regid)
 {
-    lock_guard callbacks_guard(g_callbacks_mx);
+    log_state& st = state();
+    lock_guard callbacks_guard(st.callbacks_mx);
 
-    for (auto it = g_callbacks.begin(); it != g_callbacks.end(); ++it)
+    for (auto it = st.callbacks.begin(); it != st.callbacks.end(); ++it)
     {
         if (it->m_id == regid)
         {
             void* const userdata = it->m_userdata;
-            g_callbacks.erase(it);
+            st.callbacks.erase(it);
             return userdata;
         }
     }
@@ -242,16 +270,17 @@ void je_log(je_log_level_t level, const char* format, ...)
     vsnprintf(text + timestamp_size, text_size + 1, format, vb);
     va_end(vb);
 
-    g_pending.add_one(new log_message{ level, text, nullptr });
+    log_state& st = state();
+    st.pending.add_one(new log_message{ level, text, nullptr });
 
-    if (g_worker_running.load())
+    if (st.worker_running.load())
     {
         // Take the mutex around the notify so a worker sitting between its
         // predicate check and the sleep can never miss this wakeup.
         {
-            lock_guard worker_guard(g_worker_mx);
+            lock_guard worker_guard(st.worker_mx);
         }
-        g_worker_cv.notify_one();
+        st.worker_cv.notify_one();
     }
     else
     {
