@@ -46,13 +46,10 @@ namespace JEEditor::ReplServer
             {
                 match (self.m_recv_buf->findcchar('\n' as int as cchar))
                 {
+                    // 连同行尾换行符一起读走（反序列化忽略尾部空白），
+                    // 避免下一轮把同一行当作空请求重复解析
                     value(idx)?
-                    {
-                        let content = self.m_recv_buf->readbuffer(idx);
-                        // 消费掉行尾换行符，避免下一轮把同一行当作空请求重复解析
-                        self.m_recv_buf->trimhead(1);
-                        return Request::create(content)->ok_or(Error::Unknown);
-                    }
+                        return Request::create(self.m_recv_buf->readbuffer(idx + 1))->ok_or(Error::Unknown);
                     none?;
                 }
                 
@@ -76,6 +73,10 @@ namespace JEEditor::ReplServer
         }
         pub func loop(self: Session)
         {
+            // 客户端可能刚发出请求就断开：Repl/TCP 交由 EvalQueue 在已入队的请求
+            // 全部求值后再关闭（见 Event），不在本线程直接销毁。
+            defer EvalQueue::append(Event::Close(self));
+
             do try!
             {
                 while (!self.m_stop_flag->get && self.m_self_ok_flag)
@@ -83,7 +84,7 @@ namespace JEEditor::ReplServer
                     let r = or_bind(\e = e;) <| try!
                     {
                         try! req = self->recv_one_request();
-                        EvalQueue::append(self, req);
+                        EvalQueue::append(Event::Eval((self, req)));
                         return_ok!;
                     }
                     catch! e
@@ -98,11 +99,6 @@ namespace JEEditor::ReplServer
                 }
                 return_ok!;
             };
-
-            // 连接断开后不能直接销毁 Repl/TCP：客户端可能刚发出请求就断开，
-            // 请求仍在 EvalQueue 中等待主线程求值。这里把关闭事件排到队尾，
-            // 由 flush 在之前的请求全部求值完成后再关闭会话资源。
-            EvalQueue::append_close(self);
         }
         func send_buffer(self: Session, buffer_to_send: buffer)
         {
