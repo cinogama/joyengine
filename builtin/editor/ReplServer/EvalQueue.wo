@@ -15,7 +15,9 @@ using JEEditor::Singleton;
 namespace JEEditor::ReplServer
 {
     pub type EvalQueue: struct{
-        m_list: list<(Session, Request)>,
+        // (会话, 求值请求)：request 为 none 表示连接已结束，需要在已入队的
+        // 请求全部求值完成后关闭会话的 Repl 上下文与 TCP 连接。
+        m_list: list<(Session, option<Request>)>,
     }
     {
         pub let SINGLETON_LABEL = "repl_eval_queue";
@@ -24,14 +26,22 @@ namespace JEEditor::ReplServer
             where require!(EvalQueue: ISingleton);
         {
             return EvalQueue{
-                m_list = list::create:<(Session, Request)>(),
+                m_list = list::create:<(Session, option<Request>)>(),
             };
         }
         
         pub func append(session: Session, request: Request)
         {
+            let request_opt = option::value(request);
             apply(func(eq: EvalQueue){
-                    eq.m_list->add((session, request));
+                    eq.m_list->add((session, request_opt));
+                });
+        }
+        pub func append_close(session: Session)
+        {
+            let no_request = option::none: option<Request>;
+            apply(func(eq: EvalQueue){
+                    eq.m_list->add((session, no_request));
                 });
         }
         pub func flush()
@@ -40,7 +50,13 @@ namespace JEEditor::ReplServer
                     while (!eq.m_list->empty)
                     {
                         let (session, request) = eq.m_list->pop_front()->unwrap;
-                        session->eval(request);
+                        match (request)
+                        {
+                            value(req)?
+                                session->eval(req);
+                            none?
+                                session->close();
+                        }
                     }
                 });
         }
