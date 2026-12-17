@@ -6,6 +6,7 @@ import pkg::try;
 
 import Request;
 import EvalQueue;
+import Host;
 
 using std;
 using socket;
@@ -13,7 +14,12 @@ using dumpling;
 
 namespace JEEditor::ReplServer
 {
+    // 会话编号：按创建顺序递增。会话只由 Host 线程创建，无需加锁。
+    let mut s_next_session_id = 0;
+
     pub type Session: struct{
+        pub m_id: int,
+        m_host: Host,
         m_tcp: Tcp<Ipv4Addr>,
         m_repl: Repl,
         m_stop_flag: mutable<bool>,
@@ -24,9 +30,12 @@ namespace JEEditor::ReplServer
     {
         let REPL_SESSION_RECV_TIMEOUT = 500;
         
-        pub func create(tcp: Tcp<Ipv4Addr>, stop_flag: mutable<bool>)
+        pub func create(host: Host, tcp: Tcp<Ipv4Addr>, stop_flag: mutable<bool>)
         {
+            s_next_session_id += 1;
             return Session{
+                m_id = s_next_session_id,
+                m_host = host,
                 m_tcp = tcp,
                 m_repl = Repl::create(),
                 m_stop_flag = stop_flag,
@@ -35,14 +44,18 @@ namespace JEEditor::ReplServer
                 m_recv_buf = buffer::builder::create(),
             };
         }
+        // 会话到此结束：从 Host 的登记表销登记，再释放 Repl 与 TCP。
         pub func close(self: Session)
         {
+            self.m_host->unregister(self);
             do self.m_tcp->close();
             do self.m_repl->close();
         }
+        // 取出一条请求。每次 recv 超时后都会重新判断停止标记，
+        // 因此服务停止时空闲连接也会结束，由 loop 投递 Close。
         func recv_one_request(self: Session)
         {
-            for(;;)
+            for(;!self.m_stop_flag->get;)
             {
                 match (self.m_recv_buf->findcchar('\n' as int as cchar))
                 {
@@ -70,6 +83,7 @@ namespace JEEditor::ReplServer
                 
                 try! _ = r;
             }
+            throw! Error::Shutdown;
         }
         pub func loop(self: Session)
         {

@@ -15,6 +15,11 @@ namespace JEEditor::ReplServer
     pub type Host: struct{
         m_stop_flag: mutable<bool>,
         m_tcp_ipv4: Tcp::Host<Ipv4Addr>,
+        // 存活会话登记表（会话编号 → 会话）：接受连接时登记，会话关闭时销登记
+        // （见 Session::close）。登记表为空即所有会话都已结束。
+        // Host 线程登记、主线程销登记与查询，受 m_sessions_mx 保护。
+        m_sessions: map<int, Session>,
+        m_sessions_mx: thread::mutex,
     }
     {
         let REPL_SERVER_HOST_PORT = 23365;
@@ -29,6 +34,8 @@ namespace JEEditor::ReplServer
             return_ok! Host{
                 m_stop_flag = mutable::create(false),
                 m_tcp_ipv4 = host,
+                m_sessions = map::create:<int, Session>(0),
+                m_sessions_mx = thread::mutex::create(),
             };
         }
         pub func stop(self: Host)
@@ -40,6 +47,28 @@ namespace JEEditor::ReplServer
             do self.m_tcp_ipv4->close();
         }
         
+        pub func register(self: Host, session: Session)
+        {
+            self.m_sessions_mx->lock();
+            defer self.m_sessions_mx->unlock();
+
+            do self.m_sessions->insert(session.m_id, session);
+        }
+        pub func unregister(self: Host, session: Session)
+        {
+            self.m_sessions_mx->lock();
+            defer self.m_sessions_mx->unlock();
+
+            do self.m_sessions->remove(session.m_id);
+        }
+        pub func has_sessions(self: Host)=> bool
+        {
+            self.m_sessions_mx->lock();
+            defer self.m_sessions_mx->unlock();
+
+            return !self.m_sessions->empty;
+        }
+
         pub func loop(self: Host)
         {
             defer self->close;
@@ -49,7 +78,9 @@ namespace JEEditor::ReplServer
                 {
                     try! (s, _) = self.m_tcp_ipv4->accept(REPL_SERVER_ACCEPT_TIMEOUT);
 
-                    let session = Session::create(s, self.m_stop_flag);
+                    // 先登记再启动会话线程：关机排空时不会漏掉尚未开始运行的会话
+                    let session = Session::create(self, s, self.m_stop_flag);
+                    self->register(session);
                     do thread::create(\= session->loop(););
 
                     return_ok!;

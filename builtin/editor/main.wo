@@ -60,10 +60,14 @@ func main()
 
     // 开启本地 REPL 服务（AI 支持）
     JEEditor::ReplServer::Service::start();
-    defer JEEditor::ReplServer::Service::shutdown();
 
     defer {
         u->wait();
+
+        // 关闭本地 REPL 服务：等待 Host 与所有会话线程退出。
+        // 排空时尚未求值的请求会在此执行，因此要赶在关闭上下文之前。
+        JEEditor::ReplServer::Service::shutdown();
+
         gui::unregister_exit_callback();
         
         // 关闭上下文
