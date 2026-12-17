@@ -54,7 +54,7 @@ namespace JEEditor::ReplServer::Service
 
     // 停止 Host 服务线程并等待其退出，再等待所有会话线程结束：
     // 停止标记随 Host 置位，存量会话最迟在下一次 recv 超时后投递 Close 并退出。
-    // 主线程排空 EvalQueue，Close 被处理时会话销登记，
+    // 退出不执行剩余请求：主线程只排空 EvalQueue，Close 被处理时会话销登记，
     // 直到 Host 的登记表清空即全部结束。
     pub func shutdown()
     {
@@ -77,7 +77,7 @@ namespace JEEditor::ReplServer::Service
 
                 while (host->has_sessions())
                 {
-                    EvalQueue::flush();
+                    EvalQueue::drain();
                     sleep(0.01);
                 }
             }

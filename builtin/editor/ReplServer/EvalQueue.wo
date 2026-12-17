@@ -43,6 +43,7 @@ namespace JEEditor::ReplServer
                     eq.m_list->add(event);
                 });
         }
+        // 取出并处理全部事件：求值请求、关闭会话。
         pub func flush()
         {
             apply(func(eq: EvalQueue){
@@ -52,6 +53,22 @@ namespace JEEditor::ReplServer
                         {
                             Eval((session, request))?
                                 session->eval(request);
+                            Close(session)?
+                                session->close();
+                        }
+                    }
+                });
+        }
+        // 只排空不执行：丢弃待求值的请求，仅关闭会话。用于退出。
+        pub func drain()
+        {
+            apply(func(eq: EvalQueue){
+                    while (!eq.m_list->empty)
+                    {
+                        match (eq.m_list->pop_front()->unwrap)
+                        {
+                            Eval(_)?
+                                ;
                             Close(session)?
                                 session->close();
                         }
