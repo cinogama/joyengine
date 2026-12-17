@@ -56,7 +56,7 @@ namespace JEEditor::ReplServer
                 }
                 catch! e
                 {
-                    if (e != Error::WouldBlock && e != Error::TimedOut)
+                    if (e == Error::WouldBlock || e == Error::TimedOut)
                         return_ok!;
 
                     throw! e;                    
