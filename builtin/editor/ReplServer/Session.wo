@@ -5,6 +5,7 @@ import pkg::buffer;
 import pkg::try;
 
 import Request;
+import EvalQueue;
 
 using std;
 using socket;
@@ -81,7 +82,7 @@ namespace JEEditor::ReplServer
                     let r = or_bind(\e = e;) <| try!
                     {
                         try! req = self->recv_one_request();
-                        do req;
+                        EvalQueue::append(self, req);
                         return_ok!;
                     }
                     catch! e

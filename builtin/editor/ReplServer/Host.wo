@@ -31,6 +31,10 @@ namespace JEEditor::ReplServer
                 m_tcp_ipv4 = host,
             };
         }
+        pub func stop(self: Host)
+        {
+            self.m_stop_flag->set(true);
+        }
         func close(self: Host)
         {
             do self.m_tcp_ipv4->close();
