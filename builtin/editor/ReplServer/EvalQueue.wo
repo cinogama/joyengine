@@ -1,0 +1,48 @@
+import pkg::std;
+import pkg::list;
+import pkg::interface;
+import pkg::toml;
+
+import builtin::editor::Singleton;
+
+import Session;
+import Request;
+
+using std;
+using toml;
+using JEEditor::Singleton;
+
+namespace JEEditor::ReplServer
+{
+    pub type EvalQueue: struct{
+        m_list: list<(Session, Request)>,
+    }
+    {
+        pub let SINGLETON_LABEL = "repl_eval_queue";
+        
+        pub func createAndLoad(_: option<Toml>)=> EvalQueue
+            where require!(EvalQueue: ISingleton);
+        {
+            return EvalQueue{
+                m_list = list::create:<(Session, Request)>(),
+            };
+        }
+        
+        pub func append(session: Session, request: Request)
+        {
+            apply(func(eq: EvalQueue){
+                    eq.m_list->add((session, request));
+                });
+        }
+        pub func flush()
+        {
+            apply(func(eq: EvalQueue){
+                    while (!eq.m_list->empty)
+                    {
+                        let (session, request) = eq.m_list->pop_front()->unwrap;
+                        session->eval(request);
+                    }
+                });
+        }
+    }
+}
