@@ -1,3 +1,12 @@
+# Branch pushes (and tags) already run the build pipeline; a separate merge
+# request pipeline would duplicate it. In particular, jobs given explicit rules
+# would otherwise also match merge_request_event.
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: never
+    - when: always
+
 stages:
   - build
   - package
