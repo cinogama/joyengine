@@ -1,0 +1,323 @@
+import pkg::std;
+import pkg::socket;
+import pkg::http;
+import pkg::buffer;
+import pkg::try;
+import pkg::worst;
+
+import Host;
+import Reply;
+import Session;
+import Shared;
+import MainQueue;
+import Mcp;
+
+using std;
+using socket;
+
+namespace JEEditor::ReplServer
+{
+    // HTTP/1.1 默认保持连接，除非客户端要求关闭；HTTP/1.0 只有客户端明确要求才保持
+    func wants_keep_alive(request: http::Request)=> bool
+    {
+        let default_keep_alive = request.version == http::Version::HTTP_1_1;
+        match (request.headers->get("Connection")->map(\v = v->lower->trim;))
+        {
+            none?
+                return default_keep_alive;
+            value(token)?
+            {
+                if (token == "close")
+                    return false;
+                return token == "keep-alive" || default_keep_alive;
+            }
+        }
+    }
+
+    // 该状态码的应答不能带正文（1xx、204、304），也不能带 Content-Length
+    func is_bodyless(status: int)=> bool
+    {
+        return (status >= 100 && status < 200) || status == 204 || status == 304;
+    }
+
+    // 求值请求正文 {"code": "..."} 中的代码
+    func parse_code(body: string)=> result<string, string>
+    {
+        match (dict::deserialize(body))
+        {
+            none?
+                return result::err("请求正文不是合法的 JSON 对象");
+            value(dat)?
+                return code_of(dat);
+        }
+    }
+    func code_of(dat: dict<dynamic, dynamic>)=> result<string, string>
+    {
+        match (dat->get("code" as dynamic)=>>\v = v->trycast:<string>();)
+        {
+            none?
+                return result::err("请求正文缺少字符串字段 code");
+            value(code)?
+                return result::ok(code);
+        }
+    }
+
+    // 带正文的 POST：正文必须是 JSON（允许 charset 等参数），否则 415；通过后执行 handler
+    func with_json(request: http::Request, handler: ()=> Reply)=> Reply
+    {
+        match (request.headers->get("Content-Type"))
+        {
+            value(content_type)?
+                if (!content_type->lower->trim->begin_with("application/json"))
+                    return Reply::failure(415, "请求正文的 Content-Type 必须是 application/json");
+            none?
+                return Reply::failure(415, "请求正文的 Content-Type 必须是 application/json");
+        }
+        return handler();
+    }
+
+    // DELETE /repl/sessions/{句柄}
+    func close_route(id: string)=> Reply
+    {
+        if (!Sessions::close(id))
+            return Reply::failure(404, Sessions::NOT_FOUND);
+
+        return Reply::no_content();
+    }
+
+    // 一条 HTTP 连接，由一个线程服务：循环读取请求、分发处理、写回应答。
+    // 只有需要访问编辑器状态的工作（求值）经 MainQueue 交给主线程；
+    // 应答一律由本线程写回，主线程不碰 socket。
+    pub type Connection: struct{
+        m_host: Host,
+        m_tcp: Tcp<Ipv4Addr>,
+        m_http: http::Connection,
+        m_keep_alive: mutable<bool>, // 最近的应答写回后连接是否仍可复用
+    }
+    {
+        let RECV_TIMEOUT = 500;
+        let SEND_TIMEOUT = 5000;
+
+        let SESSIONS_PATH = "/repl/sessions";
+        let EVAL_SUFFIX = "/eval";
+
+        pub func create(host: Host, tcp: Tcp<Ipv4Addr>)=> Connection
+        {
+            // 请求与应答都分成多个小包发送：关闭 Nagle，避免与延迟确认相互等待
+            do tcp->nodelay(true);
+
+            return Connection{
+                m_host = host,
+                m_tcp = tcp,
+                m_http = http::Connection::create_with_options(tcp, http::ConnectionOptions::defaults()),
+                m_keep_alive = mutable::create(true),
+            };
+        }
+
+        pub func loop(self: Connection)
+        {
+            // 连接到此结束：释放 TCP
+            defer self->close;
+
+            do try!
+            {
+                while (!self.m_host->stopped() && self.m_keep_alive->get)
+                {
+                    try! _ = self->serve_one();
+                }
+
+                return_ok!;
+            };
+        }
+        func close(self: Connection)
+        {
+            do self.m_tcp->close();
+        }
+
+        // 服务一条请求：读取、分发、写回。连接空闲时直接返回。
+        // 返回 err 表示连接无法继续（对端关闭、协议错误或发送失败）。
+        func serve_one(self: Connection)=> http::Result<void>
+        {
+            try! request = self->recv_request();
+            if (request->is_none)
+                return result::ok(do nil);
+
+            return self->serve(request->unwrap);
+        }
+
+        func serve(self: Connection, request: http::Request)=> http::Result<void>
+        {
+            // curl 等客户端对较大的请求体会先发 Expect: 100-continue 等待确认
+            try! _ = self->continue_if_expected(request);
+
+            try! body = self.m_http->recv_body(request, RECV_TIMEOUT);
+
+            let reply = self->dispatch(request, body as string);
+            return self->send(request, reply);
+        }
+
+        // 取下一条请求；连接空闲（recv 超时）时返回 none。
+        // 每次超时后都会重新判断停止标记，因此服务停止时空闲连接也会结束。
+        func recv_request(self: Connection)=> http::Result<option<http::Request>>
+        {
+            for (;!self.m_host->stopped();)
+            {
+                let r = or_bind(\e = e;) <| try!
+                {
+                    try! request = self.m_http->recv_request(RECV_TIMEOUT);
+
+                    return_ok! option::value(request);
+                }
+                catch! e
+                {
+                    if (is_idle(e))
+                        return_ok! option::none;
+
+                    throw! e;
+                };
+
+                try! request = r;
+                return result::ok(request);
+            }
+            return result::err(http::Error::http_error("服务已停止"));
+        }
+
+        // 连接空闲：读取超时或暂无数据可读
+        func is_idle(e: http::Error)=> bool
+        {
+            match (e)
+            {
+                SocketError(eid)?
+                    return eid == Error::TimedOut || eid == Error::WouldBlock;
+                HttpError(_)?
+                    return false;
+            }
+        }
+
+        func continue_if_expected(self: Connection, request: http::Request)=> http::Result<void>
+        {
+            match (request.headers->get("Expect"))
+            {
+                // 确认之后客户端才会发送正文
+                value(expect)?
+                    if (expect->lower->trim == "100-continue")
+                        return self.m_http->send_response(http::Response::create(100, request.version), SEND_TIMEOUT);
+                none?;
+            }
+            return result::ok(do nil);
+        }
+
+        // 按路径分发请求，得到应答内容
+        func dispatch(self: Connection, request: http::Request, body: string)=> Reply
+        {
+            // 本服务只面向本机进程，不提供网页：带 Origin 的请求一律拒绝（防 DNS 重绑定）
+            if (request.headers->contains("Origin"))
+                return Reply::failure(403, "不接受来自网页的请求");
+
+            let path = request.url;
+            if (path == "/mcp")
+            {
+                if (request.method != http::Method::POST)
+                    return Reply::method_not_allowed("POST");
+
+                return with_json(request, func(){
+                    return Mcp::handle(\job = self->run_on_main(job);, request, body);
+                });
+            }
+            if (path == SESSIONS_PATH)
+            {
+                if (request.method != http::Method::POST)
+                    return Reply::method_not_allowed("POST");
+
+                return Reply::json(201, session_result(Sessions::open()));
+            }
+            if (path->begin_with(SESSIONS_PATH + "/"))
+            {
+                // 其后是 "<句柄>"（DELETE：关闭）或 "<句柄>/eval"（POST：求值）
+                let resource = path->sub(SESSIONS_PATH->len + 1);
+                if (resource->end_with(EVAL_SUFFIX))
+                {
+                    if (request.method != http::Method::POST)
+                        return Reply::method_not_allowed("POST");
+
+                    let id = resource->sub_len(0, resource->len - EVAL_SUFFIX->len);
+                    return with_json(request, func(){
+                        return self->eval_route(id, body);
+                    });
+                }
+                if (request.method == http::Method::DELETE)
+                    return close_route(resource);
+
+                return Reply::method_not_allowed("DELETE");
+            }
+            return Reply::failure(404, "接口不存在");
+        }
+
+        // POST /repl/sessions/{句柄}/eval
+        func eval_route(self: Connection, id: string, body: string)=> Reply
+        {
+            match (parse_code(body))
+            {
+                err(message)?
+                    return Reply::failure(400, message);
+                ok(code)?
+                    return self->eval_in(id, code);
+            }
+        }
+
+        // 把求值交给主线程并生成应答；句柄不存在（或已请求关闭）为 404
+        func eval_in(self: Connection, id: string, code: string)=> Reply
+        {
+            let outcome = self->run_on_main(func(){
+                return Sessions::eval(id, code);
+            });
+            if (outcome->is_none)
+                // 服务正在停止：放弃这条请求
+                return Reply::failure(503, "服务正在停止");
+
+            match (outcome->unwrap)
+            {
+                err(message)?
+                    return Reply::failure(404, message);
+                ok(result)?
+                    return Reply::json(200, result->to_json);
+            }
+        }
+
+        // 把需要访问编辑器状态的工作交给主线程执行并等待结果；
+        // 服务停止时放弃等待，返回 none。
+        pub func run_on_main<T>(self: Connection, job: ()=> T)=> option<T>
+        {
+            let slot = Shared::create(option::none: option<T>);
+            MainQueue::post(func(){
+                slot->store(option::value(job()));
+            });
+            return slot->wait(self.m_host->stop_flag);
+        }
+
+        // 写回应答，并记录连接是否还能复用
+        func send(self: Connection, request: http::Request, reply: Reply)=> http::Result<void>
+        {
+            let keep_alive = wants_keep_alive(request);
+            self.m_keep_alive->set(keep_alive);
+
+            let response = http::Response::create(reply.m_status, request.version);
+            response.headers->set("Connection", keep_alive ? "keep-alive" | "close");
+            match (reply.m_allow)
+            {
+                none?;
+                value(allow)?
+                    response.headers->set("Allow", allow);
+            }
+            if (!is_bodyless(reply.m_status))
+            {
+                response.headers->set("Content-Type", "application/json");
+                // http 包不会给空正文补 Content-Length；缺失时客户端会一直等到连接关闭
+                if (reply.m_body == "")
+                    response.headers->set("Content-Length", "0");
+            }
+
+            return self.m_http->send_response_with_body(response, reply.m_body as buffer, SEND_TIMEOUT);
+        }
+    }
+}

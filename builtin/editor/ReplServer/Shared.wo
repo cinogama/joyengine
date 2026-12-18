@@ -1,0 +1,57 @@
+import pkg::std;
+import pkg::thread;
+
+using std;
+
+namespace JEEditor::ReplServer
+{
+    // 等待回执时的轮询间隔（秒）。
+    let WAIT_INTERVAL = 0.001;
+
+    // 跨线程共享的单格：所有读写都在锁内进行。
+    // 线程库没有条件变量，等待方只能轮询（std::sleep 是线程级睡眠）。
+    pub type Shared<T>: struct{
+        m_mx: thread::mutex,
+        m_value: mut T,
+    }
+    {
+        pub func create<T>(value: T)=> Shared<T>
+        {
+            return Shared:<T>{
+                m_mx = thread::mutex::create(),
+                m_value = mut value,
+            };
+        }
+
+        pub func load<T>(self: Shared<T>)=> T
+        {
+            self.m_mx->lock();
+            defer self.m_mx->unlock();
+
+            return self.m_value;
+        }
+        pub func store<T>(self: Shared<T>, value: T)=> void
+        {
+            self.m_mx->lock();
+            defer self.m_mx->unlock();
+
+            self.m_value = value;
+        }
+
+        // 等待本格被写入并取走写入的值；abort 置位时放弃等待，返回 none。
+        pub func wait<T>(self: Shared<option<T>>, abort: Shared<bool>)=> option<T>
+        {
+            for (;!abort->load();)
+            {
+                match (self->load())
+                {
+                    none?;
+                    value(v)?
+                        return option::value(v);
+                }
+                sleep(WAIT_INTERVAL);
+            }
+            return option::none;
+        }
+    }
+}

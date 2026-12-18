@@ -1,262 +1,297 @@
 import pkg::std;
-import pkg::socket;
+import pkg::thread;
+import pkg::guid;
+import pkg::interface;
+import pkg::toml;
 import pkg::dumpling;
-import pkg::buffer;
-import pkg::try;
 
-import Request;
-import EvalQueue;
-import Host;
+import builtin::editor::Singleton;
+
+import Shared;
+import MainQueue;
 
 using std;
-using socket;
+using toml;
 using dumpling;
+using JEEditor::Singleton;
 
 namespace JEEditor::ReplServer
 {
-    // 会话编号：按创建顺序递增。会话只由 Host 线程创建，无需加锁。
-    let mut s_next_session_id = 0;
+    // 求值结果：Evaluated 为成功（带表达式的回显，可能没有）；
+    // Failed 为失败（种类 + 原因）。
+    pub union pub Outcome
+    {
+        Evaluated(option<string>),
+        Failed((string, string)),
+    }
+    namespace Outcome
+    {
+        // {"status": "ok", "value": "<回显，没有则省略>"}
+        // {"status": "<失败种类>", "message": "<原因>"}
+        pub func to_json(self: Outcome)=> dynamic
+        {
+            let r = {}mut: map<dynamic, dynamic>;
+            match (self)
+            {
+                Evaluated(echo)?
+                {
+                    r->set("status" as dynamic, "ok" as dynamic);
+                    match (echo)
+                    {
+                        none?;
+                        value(text)?
+                            r->set("value" as dynamic, text as dynamic);
+                    }
+                }
+                Failed((status, message))?
+                {
+                    r->set("status" as dynamic, status as dynamic);
+                    r->set("message" as dynamic, message as dynamic);
+                }
+            }
+            return r as dynamic;
+        }
+    }
 
+    // REPL 会话：一个持久存在的 Woolang REPL 上下文，用不透明句柄指代。
+    // 句柄与连接无关：由客户端在 HTTP 路径或工具参数里显式带回。
     pub type Session: struct{
-        pub m_id: int,
-        m_host: Host,
-        m_tcp: Tcp<Ipv4Addr>,
         m_repl: Repl,
-        m_stop_flag: mutable<bool>,
-        m_self_ok_flag: mut bool,
-        
-        m_recv_buf: buffer::builder,
+        m_serial: int, // 创建序号：会话数达到上限时据此找到最早打开的会话
+        m_closing: Shared<bool>, // 已请求关闭：不再接受求值，只等主线程释放
     }
     {
-        let REPL_SESSION_RECV_TIMEOUT = 500;
-        
-        pub func create(host: Host, tcp: Tcp<Ipv4Addr>, stop_flag: mutable<bool>)
+        // 主线程：在会话中求值
+        pub func eval(self: Session, code: string)=> Outcome
         {
-            s_next_session_id += 1;
-            return Session{
-                m_id = s_next_session_id,
-                m_host = host,
-                m_tcp = tcp,
-                m_repl = Repl::create(),
-                m_stop_flag = stop_flag,
-                m_self_ok_flag = mut true,
-                
-                m_recv_buf = buffer::builder::create(),
-            };
+            match (self.m_repl->eval(code))
+            {
+                Ok(echo)?
+                    return Outcome::Evaluated(echo);
+                CompileError(errs)?
+                    return Outcome::Failed(("compile_error", errs->to_string()));
+                Incomplete?
+                    return Outcome::Failed(("incomplete", "代码不完整：既不是以分号结尾的语句，也不是一个完整的表达式。结尾不带分号的表达式须单独提交，不能接在语句后面"));
+                RuntimeError?
+                    return Outcome::Failed(("runtime_error", "执行过程中发生了严重错误（Panic）"));
+                OutOfMemory?
+                    return Outcome::Failed(("out_of_memory", "内存不足"));
+            }
         }
-        // 会话到此结束：从 Host 的登记表销登记，再释放 Repl 与 TCP。
-        pub func close(self: Session)
+
+        // 主线程：释放 REPL 上下文
+        pub func close(self: Session)=> void
         {
-            self.m_host->unregister(self);
-            do self.m_tcp->close();
             do self.m_repl->close();
         }
-        // 取出一条请求。每次 recv 超时后都会重新判断停止标记，
-        // 因此服务停止时空闲连接也会结束，由 loop 投递 Close。
-        func recv_one_request(self: Session)
-        {
-            for(;!self.m_stop_flag->get;)
-            {
-                match (self.m_recv_buf->findcchar('\n' as int as cchar))
-                {
-                    // 连同行尾换行符一起读走（反序列化忽略尾部空白），
-                    // 避免下一轮把同一行当作空请求重复解析
-                    value(idx)?
-                        return Request::create(self.m_recv_buf->readbuffer(idx + 1))->ok_or(Error::Unknown);
-                    none?;
-                }
-                
-                let r = or_bind(\e = e;) <| try!
-                {
-                    try! _ = self.m_tcp->recv(
-                        self.m_recv_buf, 1024, REPL_SESSION_RECV_TIMEOUT);
-                        
-                    return_ok!;
-                }
-                catch! e
-                {
-                    if (e == Error::WouldBlock || e == Error::TimedOut)
-                        return_ok!;
-                        
-                    throw! e;
-                };
-                
-                try! _ = r;
-            }
-            throw! Error::Shutdown;
-        }
-        pub func loop(self: Session)
-        {
-            // 客户端可能刚发出请求就断开：Repl/TCP 交由 EvalQueue 在已入队的请求
-            // 全部求值后再关闭（见 Event），不在本线程直接销毁。
-            defer EvalQueue::append(Event::Close(self));
+    }
 
-            do try!
-            {
-                while (!self.m_stop_flag->get && self.m_self_ok_flag)
-                {
-                    let r = or_bind(\e = e;) <| try!
-                    {
-                        try! req = self->recv_one_request();
-                        EvalQueue::append(Event::Eval((self, req)));
-                        return_ok!;
-                    }
-                    catch! e
-                    {
-                        if (e == Error::WouldBlock || e == Error::TimedOut)
-                            return_ok!;
-                            
-                        throw! e;
-                    };
-                    
-                    try! _ = r;
-                }
-                return_ok!;
+    // {"session": "<句柄>"}
+    pub func session_result(id: string)=> dynamic
+    {
+        let r = {}mut: map<dynamic, dynamic>;
+        r->set("session" as dynamic, id as dynamic);
+        return r as dynamic;
+    }
+
+    // 会话表。任意线程都可以打开、查找、请求关闭会话；但会话里的 Repl 只在主线程任务里使用。
+    // 求值任务与释放任务都经由 MainQueue 按入队顺序执行，因此不会用到已释放的 Repl：
+    //   - 请求关闭：置 closing 标记（此后运行的求值任务都视同句柄不存在），再入队释放任务；
+    //   - 释放任务：把会话移出表并释放 Repl；
+    //   - 退出：连接线程全部结束、队列排空后，主线程一次性释放表中剩余会话。
+    pub type Sessions: struct{
+        m_map: map<string, Session>,
+        m_mx: thread::mutex,
+        m_next_serial: mut int,
+    }
+    {
+        pub let SINGLETON_LABEL = "repl_server_sessions";
+
+        // 同时存在的会话上限：超出时回收最早打开的会话
+        let MAX_SESSIONS = 64;
+
+        pub let NOT_FOUND = "会话不存在或已结束";
+
+        pub func createAndLoad(_: option<Toml>)=> Sessions
+            where require!(Sessions: ISingleton);
+        {
+            return Sessions{
+                m_map = map::create:<string, Session>(0),
+                m_mx = thread::mutex::create(),
+                m_next_serial = mut 0,
             };
         }
-        func send_buffer(self: Session, buffer_to_send: buffer)
+
+        // 任意线程：打开新会话，返回句柄
+        pub func open()=> string
         {
-            let buffer_len = buffer_to_send->len;
-            let mut empty_count = 0;
-            
-            for (let mut sent = 0; sent < buffer_len;)
+            let id = guid::GUID::gen() as string;
+            let repl = Repl::create();
+
+            let evicted = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                // 表满时回收最早打开的会话
+                let mut evicted = option::none: option<string>;
+                if (sessions.m_map->len >= MAX_SESSIONS)
+                    evicted = sessions->mark_oldest_closing();
+
+                let serial = sessions.m_next_serial +:= 1;
+                sessions.m_map->set(id, Session{
+                    m_repl = repl,
+                    m_serial = serial,
+                    m_closing = Shared::create(false),
+                });
+                return evicted;
+            });
+
+            match (evicted)
             {
-                try! sent_len = or_bind(
-                    \e = e == Error::TimedOut || e == Error::WouldBlock ? result::ok(0) | result::err(e);)
-                    <| self.m_tcp->sendbuf(
-                        buffer_to_send, sent, buffer_len - sent, 500);
-                        
-                sent += sent_len;
-                if (sent_len == 0)
-                {
-                    empty_count += 1;
-                    if (empty_count >= 3)
-                        throw! Error::WouldBlock;
-                }
-                else
-                    empty_count = 0;
+                none?;
+                value(session_id)?
+                    release_later(session_id);
             }
-            return_ok!;
+            return id;
         }
-        func send_response_ok(self: Session, req: Request, echo: option<string>)
+
+        // 任意线程：请求关闭会话；句柄不存在（或已在关闭中）返回 false。
+        // 关闭之后运行的求值任务（包括先前已入队的）一律视同句柄不存在。
+        pub func close(id: string)=> bool
         {
-            let r = {
-                ["result"] = mut "ok" as dynamic,
-            }mut;
-            
-            match (echo)
+            let marked = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                return sessions->mark_closing(id);
+            });
+
+            if (marked)
+                release_later(id);
+            return marked;
+        }
+
+        // 仅主线程（在 MainQueue 任务中调用）：在会话中求值。
+        // 句柄不存在或已请求关闭时返回 err。
+        pub func eval(id: string, code: string)=> result<Outcome, string>
+        {
+            let session = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                match (sessions.m_map->get(id))
+                {
+                    none?
+                        return option::none;
+                    value(found)?
+                    {
+                        if (found.m_closing->load())
+                            return option::none;
+                        return option::value(found);
+                    }
+                }
+            });
+
+            match (session)
             {
                 none?
-                    r["describe"] = "语句执行成功" as dynamic;
-                value(echo_content)?
-                    r["echo"] = echo_content as dynamic;
+                    return result::err(NOT_FOUND);
+                value(found)?
+                    return result::ok(found->eval(code));
             }
-            
-            match (req.m_pong)
-            {
-                none?;
-                value(pong)?
-                    r["pong"] = pong as dynamic;
-            }
-            
-            let result = r->serialize->unwrap(/* pong 的内容来自 ping，理论上应当是可以序列化的 */);
-            return self->send_buffer((result + "\n") as buffer);
         }
-        func send_response_compile_error(self: Session, req: Request, errs: CompileErrors)
-        {
-            let r = {
-                ["result"] = mut "compile_error" as dynamic,
-                ["error"] = mut errs->to_string as dynamic,
-                ["describe"] = mut "输入的求值语句未通过编译，没有执行代码，请检查" as dynamic,
-            }mut;
-            
-            match (req.m_pong)
-            {
-                none?;
-                value(pong)?
-                    r["pong"] = pong as dynamic;
-            }
-            
-            let result = r->serialize->unwrap(/* pong 的内容来自 ping，理论上应当是可以序列化的 */);
-            return self->send_buffer((result + "\n") as buffer);
-        }
-        func send_incomplete(self: Session, req: Request)
-        {
-            let r = {
-                ["result"] = mut "incomplete" as dynamic,
-                ["describe"] = mut "输入的求值语句尚未完成，还不构成一个完整的语句或者表达式" as dynamic,
-            }mut;
-            
-            match (req.m_pong)
-            {
-                none?;
-                value(pong)?
-                    r["pong"] = pong as dynamic;
-            }
-            
-            let result = r->serialize->unwrap(/* pong 的内容来自 ping，理论上应当是可以序列化的 */);
-            return self->send_buffer((result + "\n") as buffer);
-        }
-        func send_runtime_error(self: Session, req: Request)
-        {
-            let r = {
-                ["result"] = mut "runtime_error" as dynamic,
-                ["describe"] = mut "执行过程中发生了严重错误(Panic)" as dynamic,
-            }mut;
-            
-            match (req.m_pong)
-            {
-                none?;
-                value(pong)?
-                    r["pong"] = pong as dynamic;
-            }
-            
-            let result = r->serialize->unwrap(/* pong 的内容来自 ping，理论上应当是可以序列化的 */);
-            return self->send_buffer((result + "\n") as buffer);
-        }
-        func send_out_of_memory(self: Session, req: Request)
-        {
-            let r = {
-                ["result"] = mut "out_of_memory" as dynamic,
-                ["describe"] = mut "内存不足" as dynamic,
-            }mut;
-            
-            match (req.m_pong)
-            {
-                none?;
-                value(pong)?
-                    r["pong"] = pong as dynamic;
-            }
-            
-            let result = r->serialize->unwrap(/* pong 的内容来自 ping，理论上应当是可以序列化的 */);
-            return self->send_buffer((result + "\n") as buffer);
-        }
-        pub func eval(self: Session, request: Request)
-        {
-            if (!self.m_self_ok_flag)
-                return;
 
-            do try!
+        // 主线程：释放表中全部会话（退出时调用，此时连接线程都已结束、队列已排空）
+        pub func closeAll()=> void
+        {
+            let sessions = apply(func(table: Sessions){
+                table.m_mx->lock();
+                defer table.m_mx->unlock();
+
+                let sessions = table.m_map->vals;
+                table.m_map->clear();
+                return sessions;
+            });
+
+            for (let session : sessions)
+                session->close();
+        }
+
+        // 锁内调用：把会话标记为关闭；句柄不存在或已在关闭中返回 false
+        func mark_closing(self: Sessions, id: string)=> bool
+        {
+            match (self.m_map->get(id))
             {
-                match (self.m_repl->eval(request.m_repl))
+                none?
+                    return false;
+                value(session)?
                 {
-                    Ok(echo)?
-                        return self->send_response_ok(request, echo);
-                    CompileError(errs)?
-                        return self->send_response_compile_error(request, errs);
-                    Incomplete?
-                        return self->send_incomplete(request);
-                    RuntimeError?
-                        return self->send_runtime_error(request);
-                    OutOfMemory?
-                        return self->send_out_of_memory(request);
+                    if (session.m_closing->load())
+                        return false;
+                    session.m_closing->store(true);
+                    return true;
                 }
             }
-            catch!
-            {
-                // 直接关闭链接
-                do self.m_self_ok_flag = false;
-            };
         }
+
+        // 锁内调用：把创建序号最小的未关闭会话标记为关闭，返回其句柄。
+        // 全部会话都已在关闭中时不再回收，此时允许暂时超出上限。
+        func mark_oldest_closing(self: Sessions)=> option<string>
+        {
+            let mut oldest = option::none: option<(string, int)>;
+            for (let (id, session) : self.m_map)
+            {
+                if (session.m_closing->load())
+                    continue;
+
+                match (oldest)
+                {
+                    none?
+                        oldest = option::value((id, session.m_serial));
+                    value(oldest_so_far)?
+                        if (session.m_serial < oldest_so_far.1)
+                            oldest = option::value((id, session.m_serial));
+                }
+            }
+
+            match (oldest)
+            {
+                none?
+                    return option::none;
+                value(oldest_so_far)?
+                {
+                    do self->mark_closing(oldest_so_far.0);
+                    return option::value(oldest_so_far.0);
+                }
+            }
+        }
+
+        // 锁内调用：把会话移出表
+        func take(self: Sessions, id: string)=> option<Session>
+        {
+            let session = self.m_map->get(id);
+            do self.m_map->remove(id);
+            return session;
+        }
+    }
+
+    // 向主线程入队释放任务（调用方已置 closing 标记）
+    func release_later(id: string)
+    {
+        MainQueue::post(func(){
+            let session = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                return sessions->take(id);
+            });
+
+            match (session)
+            {
+                none?;
+                value(session)?
+                    session->close();
+            }
+        });
     }
 }

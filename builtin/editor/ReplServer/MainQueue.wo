@@ -1,0 +1,74 @@
+import pkg::std;
+import pkg::interface;
+import pkg::toml;
+import pkg::thread;
+
+import builtin::editor::Singleton;
+
+using std;
+using toml;
+using JEEditor::Singleton;
+
+namespace JEEditor::ReplServer
+{
+    // 主线程任务队列：任意线程把需要在主线程执行的闭包投递进来，
+    // 主线程每帧（窗口更新前）取出执行。求值等要访问编辑器状态的工作都经由这里。
+    pub type MainQueue: struct{
+        m_jobs: vec<()=> void>,
+        m_mx: thread::mutex,
+    }
+    {
+        pub let SINGLETON_LABEL = "repl_server_main_queue";
+
+        pub func createAndLoad(_: option<Toml>)=> MainQueue
+            where require!(MainQueue: ISingleton);
+        {
+            return MainQueue{
+                m_jobs = []mut as vec<()=> void>,
+                m_mx = thread::mutex::create(),
+            };
+        }
+
+        // 任意线程：投递一个在主线程执行的闭包
+        pub func post(job: ()=> void)
+        {
+            apply(func(queue: MainQueue){
+                queue.m_mx->lock();
+                defer queue.m_mx->unlock();
+
+                do queue.m_jobs->add(job);
+            });
+        }
+
+        // 主线程：取出并执行全部任务。
+        // 只在锁内取出，执行放在锁外：任务里访问编辑器单例时不会与本队列的锁嵌套。
+        pub func flush()
+        {
+            let jobs = apply(func(queue: MainQueue){
+                return queue->take();
+            });
+
+            for (let job : jobs)
+                job();
+        }
+
+        // 主线程：丢弃尚未执行的任务（退出时使用）
+        pub func drain()
+        {
+            apply(func(queue: MainQueue){
+                do queue->take();
+            });
+        }
+
+        // 锁内换出全部任务，队列恢复为空
+        func take(self: MainQueue)=> vec<()=> void>
+        {
+            self.m_mx->lock();
+            defer self.m_mx->unlock();
+
+            let jobs = []mut as vec<()=> void>;
+            self.m_jobs->swap(jobs);
+            return jobs;
+        }
+    }
+}
