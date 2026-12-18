@@ -1,0 +1,79 @@
+import pkg::std;
+import pkg::list;
+import pkg::interface;
+import pkg::toml;
+
+import builtin::editor::Singleton;
+
+import Session;
+import Request;
+
+using std;
+using toml;
+using JEEditor::Singleton;
+
+namespace JEEditor::ReplServer
+{
+    // 会话线程投递给主线程的事件：一条待求值的请求，或连接结束后的关闭。
+    // 关闭事件排在该会话已入队的请求之后，因此 flush 按序处理时，会话的
+    // Repl 上下文与 TCP 连接总在它的请求全部求值完成后才释放。
+    pub union pub Event
+    {
+        Eval((Session, Request)),
+        Close(Session),
+    }
+
+    pub type EvalQueue: struct{
+        m_list: list<Event>,
+    }
+    {
+        pub let SINGLETON_LABEL = "repl_eval_queue";
+        
+        pub func createAndLoad(_: option<Toml>)=> EvalQueue
+            where require!(EvalQueue: ISingleton);
+        {
+            return EvalQueue{
+                m_list = list::create:<Event>(),
+            };
+        }
+        
+        pub func append(event: Event)
+        {
+            apply(func(eq: EvalQueue){
+                    eq.m_list->add(event);
+                });
+        }
+        // 取出并处理全部事件：求值请求、关闭会话。
+        pub func flush()
+        {
+            apply(func(eq: EvalQueue){
+                    while (!eq.m_list->empty)
+                    {
+                        match (eq.m_list->pop_front()->unwrap)
+                        {
+                            Eval((session, request))?
+                                session->eval(request);
+                            Close(session)?
+                                session->close();
+                        }
+                    }
+                });
+        }
+        // 只排空不执行：丢弃待求值的请求，仅关闭会话。用于退出。
+        pub func drain()
+        {
+            apply(func(eq: EvalQueue){
+                    while (!eq.m_list->empty)
+                    {
+                        match (eq.m_list->pop_front()->unwrap)
+                        {
+                            Eval(_)?
+                                ;
+                            Close(session)?
+                                session->close();
+                        }
+                    }
+                });
+        }
+    }
+}

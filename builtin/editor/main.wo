@@ -25,6 +25,8 @@ import Editor::Shutdown;
 import Editor::ProjectOpen;
 import Editor::WorldEditorViewport::ClosingWorldChecker;
 
+import ReplServer::Service;
+
 import Singleton;
 import Singleton::Universe;
 
@@ -55,8 +57,17 @@ func main()
     // 开启状态栏的引擎日志通知（WARNING/ERROR/FATAL 以图标 + 彩色文本展示）
     JEEditor::Editor::LogStatebar::start();
     defer JEEditor::Editor::LogStatebar::shutdown();
+
+    // 开启本地 REPL 服务（AI 支持）
+    JEEditor::ReplServer::Service::start();
+
     defer {
         u->wait();
+
+        // 关闭本地 REPL 服务：等待 Host 与所有会话线程退出，不执行剩余请求。
+        // 放在关闭上下文之前，让会话的 Repl 上下文在引擎仍存活时释放。
+        JEEditor::ReplServer::Service::shutdown();
+
         gui::unregister_exit_callback();
         
         // 关闭上下文

@@ -1,0 +1,89 @@
+import pkg::std;
+import pkg::thread;
+import pkg::socket;
+
+import je;
+
+import builtin::editor::GUI::Windows;
+
+import Host;
+import EvalQueue;
+
+using std;
+using je;
+
+namespace JEEditor::ReplServer::Service
+{
+    let mut s_started = false;
+    let mut s_flush_job_registered = false;
+    let mut s_host = option::none: option<Host>;
+    let mut s_host_thread = option::none: option<thread>;
+
+    // 启动本地 REPL 服务（AI 支持）：
+    //   - Host 在独立线程监听连接并派发会话线程；
+    //   - 会话收到的求值请求进入 EvalQueue；
+    //   - 每帧在主线程、窗口更新前排空 EvalQueue。
+    pub func start()
+    {
+        if (s_started)
+            return;
+        s_started = true;
+
+        if (!s_flush_job_registered)
+        {
+            s_flush_job_registered = true;
+            JEEditor::GUI::Windows::impl::registerPreWindowsJob(
+                func(){
+                    EvalQueue::flush();
+                });
+        }
+
+        match (Host::create())
+        {
+            ok(host)?
+            {
+                s_host = option::value(host);
+                s_host_thread = option::value(thread::create(func(){
+                        do host->loop();
+                    }));
+            }
+            err(e)?
+                logerr(F"启动本地 REPL 服务失败：{e->to_string}");
+        }
+    }
+
+    // 停止 Host 服务线程并等待其退出，再等待所有会话线程结束：
+    // 停止标记随 Host 置位，存量会话最迟在下一次 recv 超时后投递 Close 并退出。
+    // 退出不执行剩余请求：主线程只排空 EvalQueue，Close 被处理时会话销登记，
+    // 直到 Host 的登记表清空即全部结束。
+    pub func shutdown()
+    {
+        if (!s_started)
+            return;
+        s_started = false;
+
+        match (s_host)
+        {
+            value(host)?
+            {
+                host->stop();
+
+                match (s_host_thread)
+                {
+                    value(host_thread)?
+                        do thread::wait(host_thread);
+                    none?;
+                }
+
+                while (host->has_sessions())
+                {
+                    EvalQueue::drain();
+                    sleep(0.01);
+                }
+            }
+            none?;
+        }
+        s_host = option::none;
+        s_host_thread = option::none;
+    }
+}
