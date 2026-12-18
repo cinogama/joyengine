@@ -12,7 +12,7 @@ using std;
 using je;
 
 
-namespace JEEditor::ReplServer::Mcp
+namespace JEEditor::McpServer::Mcp
 {
     // 现代版（2026-07-28）：没有握手，每个请求在 _meta 里声明协议版本与客户端能力。
     let MODERN_VERSION = "2026-07-28";

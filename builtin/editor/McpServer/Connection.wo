@@ -15,7 +15,7 @@ import Mcp;
 using std;
 using socket;
 
-namespace JEEditor::ReplServer
+namespace JEEditor::McpServer
 {
     // HTTP/1.1 默认保持连接，除非客户端要求关闭；HTTP/1.0 只有客户端明确要求才保持
     func wants_keep_alive(request: http::Request)=> bool

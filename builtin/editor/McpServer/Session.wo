@@ -15,7 +15,7 @@ using toml;
 using dumpling;
 using JEEditor::Singleton;
 
-namespace JEEditor::ReplServer
+namespace JEEditor::McpServer
 {
     // 求值结果：Evaluated 为成功（带表达式的回显，可能没有）；
     // Failed 为失败（种类 + 原因）。
@@ -105,7 +105,7 @@ namespace JEEditor::ReplServer
         m_next_serial: mut int,
     }
     {
-        pub let SINGLETON_LABEL = "repl_server_sessions";
+        pub let SINGLETON_LABEL = "mcp_server_sessions";
 
         // 同时存在的会话上限：超出时回收最早打开的会话
         let MAX_SESSIONS = 64;

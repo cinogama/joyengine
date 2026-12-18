@@ -2,7 +2,7 @@ import pkg::std;
 
 using std;
 
-namespace JEEditor::ReplServer
+namespace JEEditor::McpServer
 {
     // 一条 HTTP 应答的业务内容：状态码与 JSON 正文。
     // Content-Type、Content-Length、Connection 等传输层头部由连接线程统一补齐。

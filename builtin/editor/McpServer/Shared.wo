@@ -3,7 +3,7 @@ import pkg::thread;
 
 using std;
 
-namespace JEEditor::ReplServer
+namespace JEEditor::McpServer
 {
     // 等待回执时的轮询间隔（秒）。
     let WAIT_INTERVAL = 0.001;

@@ -3,7 +3,7 @@ import pkg::worst;
 
 using std;
 
-namespace JEEditor::ReplServer::JsonRpc
+namespace JEEditor::McpServer::JsonRpc
 {
     // JSON-RPC 2.0 标准错误码
     pub let CODE_PARSE_ERROR = -32700;

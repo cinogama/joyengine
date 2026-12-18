@@ -13,7 +13,7 @@ import MainQueue;
 using std;
 using je;
 
-namespace JEEditor::ReplServer::Service
+namespace JEEditor::McpServer::Service
 {
     let mut s_started = false;
     let mut s_flush_job_registered = false;
@@ -49,7 +49,7 @@ namespace JEEditor::ReplServer::Service
                 }));
             }
             err(e)?
-                logerr(F"启动本地 REPL 服务失败：{e->to_string}");
+                logerr(F"启动本地 MCP 服务失败：{e->to_string}");
         }
     }
 

@@ -9,7 +9,7 @@ using std;
 using toml;
 using JEEditor::Singleton;
 
-namespace JEEditor::ReplServer
+namespace JEEditor::McpServer
 {
     // 主线程任务队列：任意线程把需要在主线程执行的闭包投递进来，
     // 主线程每帧（窗口更新前）取出执行。求值等要访问编辑器状态的工作都经由这里。
@@ -18,7 +18,7 @@ namespace JEEditor::ReplServer
         m_mx: thread::mutex,
     }
     {
-        pub let SINGLETON_LABEL = "repl_server_main_queue";
+        pub let SINGLETON_LABEL = "mcp_server_main_queue";
 
         pub func createAndLoad(_: option<Toml>)=> MainQueue
             where require!(MainQueue: ISingleton);

@@ -2,7 +2,7 @@
 
 JoyECS 编辑器内置一个本机 HTTP 服务，通过 [Model Context Protocol](https://modelcontextprotocol.io/)（MCP）把编辑器的能力开放给 AI 助手：支持 MCP 的客户端连上正在运行的编辑器之后，可以调用工具在编辑器进程内执行操作。目前提供的能力只有 **Woolang REPL**——让 AI 在编辑器主线程上求值一段 Woolang 代码，再经 `je` 脚本接口读写编辑中的项目。它与编辑器的「Woolang REPL」面板是同一种能力的两种形态：面板面向人，本服务面向 AI。
 
-本文档描述这个服务的设计，以及在此基础上继续开发需要遵守的约定。代码位于 `builtin/editor/ReplServer/`（命名空间 `JEEditor::ReplServer`），随编辑器一起启动，目前没有开关。
+本文档描述这个服务的设计，以及在此基础上继续开发需要遵守的约定。代码位于 `builtin/editor/McpServer/`（命名空间 `JEEditor::McpServer`），随编辑器一起启动，目前没有开关。
 
 > **术语**：MCP 规范把 `2026-07-28` 及之后的版本称为**现代版**（modern），把 `2025-11-25` 及更早、以 `initialize` 握手开场的版本称为**旧版**（legacy），同时支持两者的实现称为**双时代**（dual-era）。本文沿用这套术语。
 
@@ -74,9 +74,9 @@ Host 线程        accept → 为新连接派发线程；每轮回收已经结�
 
 | 常量 | 值 | 作用 |
 | --- | --- | --- |
-| `REPL_SERVER_HOST_PORT`（`Host.wo`） | `23365` | 监听端口，只绑定 `127.0.0.1` |
-| `REPL_SERVER_ACCEPT_TIMEOUT`（`Host.wo`） | 500 ms | accept 超时；每次超时重新判断停止标记 |
-| `REPL_SERVER_MAX_CONNECTIONS`（`Host.wo`） | 32 | 同时服务的连接数；超出时新连接被直接关闭 |
+| `MCP_SERVER_HOST_PORT`（`Host.wo`） | `23365` | 监听端口，只绑定 `127.0.0.1` |
+| `MCP_SERVER_ACCEPT_TIMEOUT`（`Host.wo`） | 500 ms | accept 超时；每次超时重新判断停止标记 |
+| `MCP_SERVER_MAX_CONNECTIONS`（`Host.wo`） | 32 | 同时服务的连接数；超出时新连接被直接关闭 |
 | `RECV_TIMEOUT`（`Connection.wo`） | 500 ms | 空闲连接的 recv 超时；每次超时重新判断停止标记 |
 | `SEND_TIMEOUT`（`Connection.wo`） | 5000 ms | 单次写应答的超时；超时即结束该连接 |
 | `MAX_SESSIONS`（`Session.wo`） | 64 | 同时存在的 REPL 会话数 |
@@ -415,4 +415,3 @@ resources、prompts 等能力除了各自的方法之外，还涉及三处：`ca
 - **会话的空闲过期。** 现在只有数量上限，没有按时间回收；被客户端遗忘的会话要等到挤占上限或编辑器退出才释放。
 - **`Mcp-Name` 哨兵解码、`x-mcp-header`**：见「不支持的 MCP 机制」。
 - **服务开关。** 服务随编辑器无条件启动，没有配置项可以关闭或改端口。
-- **模块命名。** 模块仍叫 `ReplServer`。工具不再以 REPL 为主时，值得改成更贴切的名字。
