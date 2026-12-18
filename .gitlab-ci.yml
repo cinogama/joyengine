@@ -2,6 +2,24 @@ stages:
   - build
   - package
 
+# Packaging (and the raw transit artifacts / debug symbols built for it) only
+# happens on the main branch and on tags. Every other pipeline is build-only:
+# the package jobs are not created, and the build jobs that stage raw artifacts
+# switch them to a non-existent path so nothing is uploaded.
+.package_rules:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG
+
+.packaging_build_rules:
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main" || $CI_COMMIT_TAG
+      variables:
+        JE_PACKAGE_ENABLED: "1"
+        JE_RAW_ARTIFACTS_DIR: "build"
+    - variables:
+        JE_PACKAGE_ENABLED: "0"
+        JE_RAW_ARTIFACTS_DIR: ".no-artifacts"
+
 # Build directories are cached so incremental builds survive between pipelines.
 # CMake stores absolute paths (CMAKE_CACHEFILE_DIR / CMAKE_HOME_DIRECTORY) inside
 # CMakeCache.txt, so a cached build tree can only be restored into the very same
@@ -135,6 +153,7 @@ build_linux_opengles:
 # Windows x64 OpenGL DX11 Vulkan
 
 build_win64_dx11_opengl_vk:
+  extends: .packaging_build_rules
   stage: build
   script:
     - git submodule sync --recursive
@@ -159,23 +178,25 @@ build_win64_dx11_opengl_vk:
     - cd ..
   # Raw output, used only as transit artifacts for the packaging jobs below.
   # The .je4cache files are baked by package_win64_release, not here.
+  # On non-main/non-tag pipelines JE_RAW_ARTIFACTS_DIR points at a path that
+  # does not exist, so nothing is uploaded.
   artifacts:
     name: jeecs-win32-raw-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHA
     paths:
-      - build/jedriver.exe
-      - build/OpenAL32.dll
-      - build/libjoyecs.dll
-      - build/libwoo.dll
-      - build/libwoort.dll
-      - build/libjoyecs.lib
-      - build/jedriver.pdb
-      - build/libjoyecs.pdb
-      - build/libwoo.pdb
-      - build/libwoort.pdb
-      - build/pkg/*
-      - build/builtin/*
-      - build/licenses/*
-      - build/je/*
+      - $JE_RAW_ARTIFACTS_DIR/jedriver.exe
+      - $JE_RAW_ARTIFACTS_DIR/OpenAL32.dll
+      - $JE_RAW_ARTIFACTS_DIR/libjoyecs.dll
+      - $JE_RAW_ARTIFACTS_DIR/libwoo.dll
+      - $JE_RAW_ARTIFACTS_DIR/libwoort.dll
+      - $JE_RAW_ARTIFACTS_DIR/libjoyecs.lib
+      - $JE_RAW_ARTIFACTS_DIR/jedriver.pdb
+      - $JE_RAW_ARTIFACTS_DIR/libjoyecs.pdb
+      - $JE_RAW_ARTIFACTS_DIR/libwoo.pdb
+      - $JE_RAW_ARTIFACTS_DIR/libwoort.pdb
+      - $JE_RAW_ARTIFACTS_DIR/pkg/*
+      - $JE_RAW_ARTIFACTS_DIR/builtin/*
+      - $JE_RAW_ARTIFACTS_DIR/licenses/*
+      - $JE_RAW_ARTIFACTS_DIR/je/*
     expire_in: 1 day
   cache:
     when: on_success
@@ -188,6 +209,7 @@ build_win64_dx11_opengl_vk:
 # Package the win64 build into two separate artifact archives:
 # one without pdb files, and one containing pdb files only.
 package_win64_release:
+  extends: .package_rules
   stage: package
   needs:
     - build_win64_dx11_opengl_vk
@@ -225,6 +247,7 @@ package_win64_release:
     - winserver22
 
 package_win64_pdb:
+  extends: .package_rules
   stage: package
   needs:
     - build_win64_dx11_opengl_vk
@@ -293,6 +316,7 @@ build_win64_dx11_opengles_vk_static:
     - winserver22
 
 build_macos_metal_opengl_vk:
+  extends: .packaging_build_rules
   stage: build
   script:
     - git submodule sync --recursive
@@ -323,18 +347,26 @@ build_macos_metal_opengl_vk:
     # dSYM bundles must be extracted in this job: dsymutil follows the debug
     # maps to the object files, which only exist in the build tree here.
     # Written to dsym/ (not build/) so the build/* cache stays unaffected.
-    - mkdir -p dsym
-    - dsymutil build/jedriver -o dsym/jedriver.dSYM
-    - dsymutil build/libjoyecs.dylib -o dsym/libjoyecs.dylib.dSYM
-    - dsymutil build/libwoo.dylib -o dsym/libwoo.dylib.dSYM
-    - dsymutil build/libwoort.dylib -o dsym/libwoort.dylib.dSYM
-    # Stage the runtime closure for the packaging job. cp -L flattens the
-    # libopenal* symlink chain into real files: artifact archives do not
-    # preserve symlinks (they arrive as 0-byte files, which then break bundle
-    # code signing with "code object is not signed at all").
-    - mkdir -p dist
-    - cp -RL build/jedriver build/libjoyecs.dylib build/libwoo.dylib build/libwoort.dylib build/libopenal*.dylib build/pkg build/builtin build/je build/licenses dist/
+    # Both dSYM extraction and dist staging are packaging-only; on other
+    # pipelines the directories are never created, so no artifacts are
+    # uploaded.
+    - |
+      if [ "$JE_PACKAGE_ENABLED" = "1" ]; then
+        mkdir -p dsym
+        dsymutil build/jedriver -o dsym/jedriver.dSYM
+        dsymutil build/libjoyecs.dylib -o dsym/libjoyecs.dylib.dSYM
+        dsymutil build/libwoo.dylib -o dsym/libwoo.dylib.dSYM
+        dsymutil build/libwoort.dylib -o dsym/libwoort.dylib.dSYM
+        # Stage the runtime closure for the packaging job. cp -L flattens the
+        # libopenal* symlink chain into real files: artifact archives do not
+        # preserve symlinks (they arrive as 0-byte files, which then break
+        # bundle code signing with "code object is not signed at all").
+        mkdir -p dist
+        cp -RL build/jedriver build/libjoyecs.dylib build/libwoo.dylib build/libwoort.dylib build/libopenal*.dylib build/pkg build/builtin build/je build/licenses dist/
+      fi
   # Raw output, used only as transit artifacts for the packaging job below.
+  # On non-main/non-tag pipelines neither dist/ nor dsym/ exists, so nothing
+  # is uploaded.
   artifacts:
     name: jeecs-macos-raw-$CI_COMMIT_REF_SLUG-$CI_COMMIT_SHA
     paths:
@@ -371,6 +403,7 @@ build_macos_metal_opengl_vk:
 # downloads (browser-fetched artifacts) to be cleared with
 #   xattr -dr com.apple.quarantine JoyEngine.app
 package_macos_app:
+  extends: .package_rules
   stage: package
   needs:
     - build_macos_metal_opengl_vk
@@ -440,6 +473,7 @@ package_macos_app:
 # The bundles are already extracted in the build job (which owns the object
 # files); this job only re-uploads them under their own artifact name.
 package_macos_dsym:
+  extends: .package_rules
   stage: package
   needs:
     - build_macos_metal_opengl_vk
