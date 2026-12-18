@@ -147,7 +147,7 @@ namespace JEEditor::ReplServer::JsonRpc
         return r as dynamic;
     }
 
-    // 错误应答；请求 id 无法得知时为 null
+    // 错误应答；请求 id 无从得知（正文解析不出来）时传 none，JSON-RPC 规定此时应答里写 null
     pub func reply_error(id: option<dynamic>, code: int, message: string)=> dynamic
     {
         return reply_error_data(id, code, message, option::none);
@@ -165,21 +165,10 @@ namespace JEEditor::ReplServer::JsonRpc
                 error->set("data" as dynamic, data);
         }
 
-        // 请求 id 无法得知（正文解析不出来）时，JSON-RPC 规定写 null；
-        // 序列化器只会把 nil 写成非标准的 nil，所以这种情况直接拼 JSON 文本。
-        match (id)
-        {
-            none?
-                return ("{\"jsonrpc\": \"2.0\", \"id\": null, \"error\": "
-                    + error->serialize->unwrap + "}") as dynamic;
-            value(id)?
-            {
-                let r = {}mut: map<dynamic, dynamic>;
-                r->set("jsonrpc" as dynamic, "2.0" as dynamic);
-                r->set("id" as dynamic, id);
-                r->set("error" as dynamic, error as dynamic);
-                return r as dynamic;
-            }
-        }
+        let r = {}mut: map<dynamic, dynamic>;
+        r->set("jsonrpc" as dynamic, "2.0" as dynamic);
+        r->set("id" as dynamic, id->or(nil as dynamic));
+        r->set("error" as dynamic, error as dynamic);
+        return r as dynamic;
     }
 }

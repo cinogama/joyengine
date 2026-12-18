@@ -110,7 +110,7 @@ namespace JEEditor::ReplServer::Mcp
     {
         match (JsonRpc::parse(body))
         {
-            // 正文不是合法的 JSON / JSON-RPC 消息
+            // 正文不是合法的 JSON / JSON-RPC 消息：无从得知请求 id
             err(failure)?
                 return Reply::json(400, JsonRpc::reply_error(option::none, failure.0, failure.1));
             ok(message)?

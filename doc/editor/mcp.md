@@ -367,7 +367,8 @@ resources、prompts 等能力除了各自的方法之外，还涉及三处：`ca
 
 ### JSON 输出
 
-- 序列化器会把 `nil` 写成非标准的 `nil`，而不是 JSON 的 `null`。需要输出 `null` 时只能拼 JSON 文本（`JsonRpc::reply_error_data` 处理未知请求 id 的做法）。
+- `nil` 序列化为 JSON 的 `null`，所以未知请求 id 的应答直接往 map 里放 `nil` 即可（见 `JsonRpc::reply_error_data`）。
+- `option::none` 不能放进要序列化的结构：序列化会失败（`serialize` 返回 `none`）。可选成员要么放解包后的值，要么不放。
 - F-string 不支持 `\"` 转义。含 JSON 引号的文本用普通字符串拼接，或用 `@"..."@` 原始字符串。
 - 构造 JSON 对象的惯用写法是可变 map：
 
