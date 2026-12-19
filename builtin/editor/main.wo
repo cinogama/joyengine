@@ -51,6 +51,7 @@ import Editor::MCPTools::ExportTools;
 import Editor::MCPTools::AnimationTools;
 import Editor::MCPTools::TilemapTools;
 import Editor::MCPTools::TilesetTools;
+import Editor::MCPTools::WorkflowTools;
 
 import Singleton;
 import Singleton::Universe;

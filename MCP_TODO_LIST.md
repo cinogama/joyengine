@@ -277,14 +277,14 @@
 - [x] **P2** `editor_export_settings_set` — 已实现：先校验全部字段（level 1..9、min_kb>=0、script_debug_level none/functions/locations/full）再写入并立即持久化 `.temp/export_settings.toml`。
 - [x] **P2/P3** `editor_export_run` — 已实现：新增 `ExportProject::runExportWithSettings`（复用 runExportJob 与当前 ExportSettings 压缩设置）；参数 worlds/resolution/image_size_mb/script_debug_level（本次覆盖不持久化）；校验启动世界属于可导出集合；隐藏 ModulePrepare 后台打包并逐帧等待，失败返回含最近日志的错误；破坏性删除重建 `.export`（实机导出验证通过）。
 - [x] **P3** `editor_export_status` — 已实现（running/last_success/last_error/log/log_count，导出过程日志实时累积）。
-- [ ] **P3** `editor_export_cancel` — 未实现（引擎打包流程无取消能力，目前 UI 与后台导出均不支持取消）。
+- [x] **P3** `editor_export_cancel` — 已实现：协作式取消。`ExportProject` 增加取消标志与 `resetExportCancel` / `requestExportCancel` / `isExportCancelRequested`（每次导出开始前重置）；打包线程在删除重建目录前、各阶段入口、着色器/缓存/项目文件/模块/运行库循环边界与写入索引前检查取消标志，命中即抛「导出已取消」并经既有失败路径 `packer->abort()` 释放资源镜像写入器。`editor_export_cancel` 仅在导出进行中时置位；`editor_export_run` 以失败返回「导出已取消（由 editor_export_cancel 中止），.export 目录可能不完整」；`editor_export_status` 新增 `cancel_requested`（取消请求期间为 true，导出结束后复位）并在取消中显示对应文本。正在执行的单个大文件打包或 CMake 模块编译需完成后才在下一检查点响应取消。
 
 ### 2.15 Workflow 编辑器
 
 - [x] **P3** `editor_workflow_set_open` — 已由 `editor_resource_open` 覆盖（*.je4workflows 目录经 `Workflow::openWorkflowSet` 加载集内 editor.wo 打开 Workflow 编辑器）。
-- [ ] **P3** `editor_workflow_list` / `editor_workflow_get` — 列出集内 `.je4workflow`，读取节点/连线/额外数据（`jeapi::statements::load_graph_and_extra_data`）。
-- [ ] **P3** `editor_workflow_save` / `create` — 保存图数据、创建新 workflow 文件。
-- [ ] **P3** `editor_workflow_graph_edit` — 节点添加/删除、连线/断线、参数编辑（基于 `GraphEditor`）；Workflow 编辑器与节点图交互性强，建议放到最后并单独评估。
+- [x] **P3** `editor_workflow_list` / `editor_workflow_get` — 已实现：直接读写 `.je4workflow` 的 TOML 原始图数据（不依赖当前进程注册的节点类型）。`list` 递归扫描 Workflow 集目录下的 `.je4workflow` 并按路径排序，返回 path/name/dispatch_wo/node_count/link_count/error；`get` 返回 graph（nodes 含 typename/uid/inputs/outputs/node_data，links 为 [输出引脚UID, 输入引脚UID] 对）与 extra 的 JSON 及计数。
+- [x] **P3** `editor_workflow_save` / `create` — 已实现：`create` 创建空 `.je4workflow`（`graph.nodes=[]` / `graph.links=[]` / `extra={}`，后缀自动补全，overwrite 保护，父目录须存在，不修改 `nodes.wo`）；`save` 可整体替换 graph（须含 nodes/links 数组）和/或 extra（JSON 对象递归转 TOML，省略项保留原值），直接写盘不刷新已打开的 Workflow 编辑器窗口。
+- [x] **P3** `editor_workflow_graph_edit` — 已实现（原始 TOML 图数据语义，不经 GraphEditor）：`remove_node`（同时清理相关连线）、`clone_node`（复制 typename/输入输出定义/saved_data/node_data，全部生成全新 GUID/引脚 UID，位置取原 extra 位置偏移 (40,40) 或 position 指定）、`connect` / `disconnect`（校验输出/输入引脚归属与重复连线；类型兼容性由引擎重新打开时校验，不兼容连线会被丢弃）、`set_input_data`（saved_data 原文优先，否则 value 经 `json_to_serialized` 写入，均省略则清除）、`set_node_data`、`set_position`（写 extra [x,y]）。全部直接写盘、无撤销；不提供按节点类型新增节点（节点类型注册表在集内 `editor.wo` 的独立 dumpling 程序实例中，主进程不可见），可用 `editor_workflow_save` 手写完整节点或 `clone_node` 复制现有节点。
 
 ### 2.16 现有工具与不建议工具化的部分
 
@@ -306,7 +306,7 @@
 
 ## 三、建议实施顺序
 
-> 进度（2026-12-19）：Phase 1（P0）、Phase 2（P1）与 Phase 3（P2 专有编辑器与运行 + 部分 P3）已实现：在前两阶段基础上新增视口相机/gizmo/选择/UI 视图、调试运行控制、世界历史、实体复制与碰撞体自动适配、资源打开与 Workflow 集创建、模块构建/创建/类型生成与 VFS 生成、导出全套（除取消）、动画编辑器全套、瓦片地图与图集编辑器全套；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用逐项验证（含实机 CMake 模块编译与热重载、实际导出打包），详见 `doc/editor/mcp.md` 与本文件第六节。
+> 进度（2026-12-19）：Phase 1（P0）、Phase 2（P1）与 Phase 3（P2 专有编辑器与运行 + 部分 P3）已实现：在前两阶段基础上新增视口相机/gizmo/选择/UI 视图、调试运行控制、世界历史、实体复制与碰撞体自动适配、资源打开与 Workflow 集创建、模块构建/创建/类型生成与 VFS 生成、导出全套（含协作式取消）、动画编辑器全套、瓦片地图与图集编辑器全套、Workflow 原始图读取/创建/保存与节点/连线编辑；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用逐项验证（含实机 CMake 模块编译与热重载、实际导出打包与导出中取消、Workflow 图编辑），详见 `doc/editor/mcp.md` 与本文件第六节。
 
 1. **Phase 1（基础设施 + P0）**：修 `bool` / 动态值 schema；实现句柄解析、异步等待、忙碌守卫、无弹窗错误返回；落地 `editor_status_get`、`editor_type_list/get`、`editor_project_get`、`editor_resource_list`、`editor_world_list/get`、`editor_entity_list/get`。
 2. **Phase 2（P1 核心闭环）**：世界 create/open/save/close、undo/redo、系统增删；实体 CRUD/copy/paste/attach；组件 add/remove/set_member、transform；材质 set_shape/add/remove shader/set_uniform/set_texture；预设体保存/实例化/解除；资源 mkdir/rename/move/delete/create；shader update、types reload、ToWoo list/recompile、module list/build；纹理/音频属性与音频总线。
@@ -338,11 +338,12 @@
 
 ### 新增文件与核心改动
 
-- MCP 工具：`MCPTools/ViewportEdit.wo`（相机/gizmo/选中/UI 视图）、`DebugRunTools.wo`、`ModuleTools.wo`、`ExportTools.wo`、`AnimationTools.wo`、`TilemapCommon.wo`、`TilemapTools.wo`、`TilesetTools.wo`；`main.wo` 注册。
+- MCP 工具：`MCPTools/ViewportEdit.wo`（相机/gizmo/选中/UI 视图）、`DebugRunTools.wo`、`ModuleTools.wo`、`ExportTools.wo`、`AnimationTools.wo`、`TilemapCommon.wo`、`TilemapTools.wo`、`TilesetTools.wo`、`WorkflowTools.wo`；`main.wo` 注册。
 - 动画：`Animation/DocumentApi.wo`（文档级 API）并在 `Animation.wo` 导出；`DataModel.wo` 公开模型字段、DataValue 工厂/JSON/类型名辅助、`save_result`；`EditorState.wo` 增加 `is_dirty/can_undo/can_redo/record_for_action/discard_undo_and_selection` 并使 `m_context` 公开；`Window.wo` 增加 `getOpenAnimationEditorState` 与 `tryOpenAnimationEditorFromFile`（此前已加）。
 - 瓦片地图/图集：`TilemapEditor/DocumentApi.wo`（状态解析/保存/图集保存辅助）并在 `TilemapEditor.wo` 导出；`DataModel.wo` 公开 `m_path/m_map`；`EditorState.wo` 增加 `is_dirty/can_undo/can_redo/map_doc/map_doc_path/tileset_doc/active_layer/set_active_layer/clear_undo`；`Window.wo` 增加 `getOpenTilemapEditorState/getOpenTilesetEditorState`（及此前的无关弹窗 tryOpen 入口）。
 - 模块：`ModulePrepare.wo` 新增轮询 API（`isFinished/errorMessage/takeMessages`）、`installModuleDylib`、`initNewCppModuleDir`；`ModuleTypeCreator.wo` 新增 `MemberRow::createWithDefault`、`createTypeFiles`、`memberTypeIndex`；`ProjectTools` 公开 freeze 辅助并新增 `editor_towoo_vfs_generate`。
-- 导出：`ExportProject.wo` 增加 `scanExportWorlds`、`runExportWithSettings` 与 `ExportSettings::scriptDebugLevelKey/Index/Keys`，并公开 `ExportSettings` 字段。
+- 导出：`ExportProject.wo` 增加 `scanExportWorlds`、`runExportWithSettings`、`ExportSettings::scriptDebugLevelKey/Index/Keys`、导出取消标志与 `resetExportCancel/requestExportCancel/isExportCancelRequested`，并公开 `ExportSettings` 字段；打包各阶段与循环加入取消检查（命中 throw 经失败路径 `packer->abort()`）；`ExportTools.wo` 增加 `editor_export_cancel`，`editor_export_run/status` 接入取消状态。
+- Workflow：`WorkflowTools.wo` 直接读写 `.je4workflow` TOML 原始数据，实现 `editor_workflow_list/get/create/save/graph_edit`（`remove_node/clone_node/connect/disconnect/set_input_data/set_node_data/set_position`）；JSON↔TOML 递归转换、GUID/引脚 UID 重新生成、节点/连线/额外数据校验。
 - 其它：`Practice.wo` 增加历史查询访问器；`ResourceEdit.wo` 增加 `editor_resource_open` 与 `editor_resource_create_workflow`；`Animation/Window.wo`、`TilemapEditor/Window.wo` 的 tryOpen 无弹窗入口与 `pkg::try` 导入；`ViewportEdit.wo` 相机命令落地后重新查询相机（组件迁移会使旧实体句柄失效，命令缓冲落地前新加组件的 get 不可见——直接在新组件句柄上写 scale/angle）。
 
 ### 实机验证记录（隔离 `out/run_root`，不碰 `build/`）
@@ -351,6 +352,7 @@
 - 动画：文件读取、打开编辑器、动作创建/更新/复制/导出/导入/重命名/删除、组件与 uniform 轨道、关键帧采样添加/按值添加/校验/设置（含 hermit 切换 free 自动切线、时间重排）、add_all、copy/paste、按时间删除、事件增改删、精灵表生成、undo/redo、保存后文件读取验证。
 - 瓦片地图/图集：图集创建/源添加（16×16 纹理 tile_px=8 → 2×2 格）/附加层增改删/属性 schema 增删改默认/瓦片元数据批量修改/变体/默认属性；地图创建/图集引用/图层增删改移动/着色器/纹理槽/区域读取/单格/矩形/填充/图章(auto)/逐格属性覆盖/undo-redo/尺寸调整/保存/另存。
 - 模块：`module_create(build=false)` + `type_create(build=false)` 文件生成与校验；真实调用 `editor_module_build` 经 CMake 编译、安装 `.runtime/0/libTestMod.dll` 并热重载成功（日志确认 Module loaded）；`editor_module_type_create(build=true)` 追加组件后重建为 `.runtime/1/` 并热重载成功；`editor_module_list` 显示已装载。
-- 导出：`settings_get/set`（含越界/非法等级校验）、`worlds_list`、非法启动世界拒绝、`export_run` 实际完成导出到 `.export`（使用当前 ExportSettings 压缩参数，后台日志通过 `export_status` 可查）。
+- 导出：`settings_get/set`（含越界/非法等级校验）、`worlds_list`、非法启动世界拒绝、`export_run` 实际完成导出到 `.export`（使用当前 ExportSettings 压缩参数，后台日志通过 `export_status` 可查）；`editor_export_cancel` 在导出进行中置位并中止打包（`export_run` 失败返回「导出已取消」，`status` 显示 `running=false`、`cancel_requested=false`（结束后复位）、`last_error="导出已取消"`），随后再次导出成功且取消标志复位；空闲时 cancel 返回错误。
+- Workflow：`workflow_create` 建空图与 overwrite/父目录/后缀校验、`list/get` 读取原始 graph/extra、`save` 替换 graph/extra 与非法 graph 拒绝、`set_position` 写入 extra、`set_input_data`（value/saved_data/清除/未知输入拒绝）、`set_node_data`、`connect`（含重复/非输出引脚拒绝）、`clone_node`（新 GUID/引脚 UID、保留 node_data、位置取原位置偏移 (45,46) 验证）、`disconnect`（含不存在拒绝）、`remove_node`（清理相关连线）、未知操作拒绝；改子脚本后需清理测试副本的 `builtin/editor/main.wo.je4cache` 再重启编辑器，否则会继续运行旧脚本。
 - 其它：`editor_resource_open` 打开图集/图片/workflow set/世界；`editor_resource_create_workflow` 生成骨架 + 节点/类型文件并成功打开 Workflow 编辑器；`editor_towoo_vfs_generate` 生成 `.temp/vfs`。
-- 发现并修复的问题：动画/瓦片/图集编辑器窗口经 `Windows::show` 延迟创建，`resolveEditState` 需逐帧等待窗口注册（否则报“未能打开”）；相机组件命令落地后旧实体句柄失效需重查；新加组件同帧 get 不可见需在 add 返回的句柄上写 scale/angle；Workflow 节点清单导入路径须为 `nodes::X` / `nodes::types::X`；测试副本需完整项目 `resource/editor/{types,editor}.wo` 否则 `dynamic_parser` 无法序列化成员。
+- 发现并修复的问题：动画/瓦片/图集编辑器窗口经 `Windows::show` 延迟创建，`resolveEditState` 需逐帧等待窗口注册（否则报“未能打开”）；相机组件命令落地后旧实体句柄失效需重查；新加组件同帧 get 不可见需在 add 返回的句柄上写 scale/angle；Workflow 节点清单导入路径须为 `nodes::X` / `nodes::types::X`；Workflow `clone_node` 需在替换 `graph.nodes` 之前读取源节点 UID 与旧 extra 位置（替换后旧 Toml 句柄失效，否则位置偏移会算成 (40,40) 而非源位置 +40）；测试副本需完整项目 `resource/editor/{types,editor}.wo` 否则 `dynamic_parser` 无法序列化成员。

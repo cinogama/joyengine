@@ -361,12 +361,13 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 | `editor_debug_run_start` / `stop` / `status` / `set_ui_visible` | — / `visible` | 调试运行开始/停止/状态/运行期编辑器 UI 显隐 |
 | `editor_resource_open` | `path` | 用编辑器方式打开资源：世界/动画/瓦片/图集/图片属性/wav 属性/workflow 集 |
 | `editor_resource_create_workflow` | `path`、`eval_nodes?`、`flow_nodes?`、`types?` | 创建 Workflow 集骨架与节点/类型模板、生成 nodes.wo 清单 |
+| `editor_workflow_list` / `get` / `create` / `save` / `graph_edit` | `path`、`graph?`、`extra?`、`overwrite?`、`op`、`node_uid?`、`from_uid?`、`to_uid?`、`input?`、`value?`、`saved_data?`、`node_data?`、`position?` | 列出/读取/创建/保存 `.je4workflow` 原始图数据，以及节点删除/复制/连线/断线/输入值与节点数据/位置编辑 |
 | `editor_towoo_vfs_generate` | — | 重新生成 `.temp/vfs` |
 | `editor_module_build` | `module`、`config?` | 后台 CMake 构建；debug 冻结世界并热重载，release 仅编译 |
 | `editor_module_create` | `name`、`directory?`、`build?` | 新建 `.je4module` 目录与模板文件，可选立即构建装载 |
 | `editor_module_type_create` | `module`、`kind`、`name`、`members?`、`build?` | 生成组件/系统源文件并可选构建热重载 |
 | `editor_export_worlds_list` / `settings_get` / `settings_set` | — / 设置字段 | 导出可选启动世界清单；导出设置读取/校验并保存 `.temp/export_settings.toml` |
-| `editor_export_run` / `status` | `worlds?`、`resolution?`、`image_size_mb?`、`script_debug_level?` | 后台导出（删除重建 `.export`，等待完成）与状态/日志查询 |
+| `editor_export_run` / `status` / `cancel` | `worlds?`、`resolution?`、`image_size_mb?`、`script_debug_level?` | 后台导出（删除重建 `.export`，等待完成）、状态/日志查询（含 `cancel_requested`）与协作式取消 |
 | `editor_animation_get` / `status_get` | `path?`、`action?`、`max_keys_per_track?` | 读取动画文档（文件或打开的编辑器）与窗口状态 |
 | `editor_animation_action_*` | `path?`、`action`、`loop?`、`duration?`、`new_name?`、`file`/`output` | 动作增删改/更新/复制/导入/导出 |
 | `editor_animation_track_*` | `path?`、`action?`、`track_index?`、`component`/`member`/`uniform`、`type_name?`、`value?`、`additive?` | 组件成员/uniform 轨道增删与叠加设置 |
@@ -402,8 +403,8 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 - **空值。** 结果 JSON 字段统一 snake_case；缺省/空值字段以 JSON `null` 表示。
 - **视口与调试运行。** `editor_viewport_camera_set` 按 CameraControl 规则切换 `Camera::OrthoProjection / PerspectiveProjection`（切到 2D 归零旋转并解除环视锁定；`orthographic_scale` / `perspective_fov` 直接写在新加组件句柄上），组件命令落地后重新查询调试相机返回状态。`editor_debug_run_*` 通过编辑器既有的 DebugRun 流程；停止后从运行前快照重建世界，运行期改动全部丢弃，未保存世界的 `session:<n>` 句柄会变化。
 - **动画/瓦片文档工具。** 编辑类工具都接受可选 `path`：省略时操作当前打开的对应编辑器窗口（未打开报错），给出路径时打开或切换到该文件（编辑器当前打开另一个文件且有未保存修改时返回错误）；窗口创建是异步的，解析函数会逐帧等待窗口注册。编辑作用于编辑器窗口的 `EditorState`（同步 UI、dirty 与快照撤销）。动画动作级操作（新建/删除/改名/复制/导入/导出）不入撤销栈；瓦片地图仅绘制笔划（单格/矩形/填充/图章）可撤销，图层/尺寸/逐格属性/图集编辑不可撤销。`editor_tilemap_save` 同时保存地图会话中被修改的关联图集（须已有路径）；`editor_tileset_property_set_default` 因引擎无直接 setter，通过移除并重新添加 schema 定义实现，会把属性顺序移到末尾。大网格读取需用 `region` 并限制在 65536 格内。
-- **模块与导出。** 模块构建使用隐藏的 `ModulePrepare` 工作线程执行 CMake，工具逐帧等待并可返回日志末尾；debug 配置成功后经冻结→后台线程热重载→解冻恢复世界（期间句柄变化同冻结工具），release 仅编译不装载；`editor_module_create` / `editor_module_type_create` 默认创建后立即 DEBUG 构建（可传 `build=false` 仅写文件）。`editor_export_run` 会先删除并重建项目 `.export`（破坏性），使用 `ExportSettings` 当前压缩设置，参数 `resolution`/`image_size_mb`/`script_debug_level`（调试等级覆盖仅本次生效，不写入设置）；后台打包并在工具内等待完成，失败返回含最近日志的错误；`editor_export_status` 可查询进行中/最近一次导出的日志与结果，暂不支持取消。
-- **Workflow 集。** `editor_resource_open` 对 `*.je4workflows` 目录调用 `Workflow::openWorkflowSet` 经 dumpling 加载集内 `editor.wo` 注册节点并打开编辑器；`editor_resource_create_workflow` 按模板生成 `.gitattributes`/`editor.wo`/`runtime.wo`/`nodes.wo` 与 `nodes/types/.gitkeepme`，可选 `eval_nodes`/`flow_nodes`/`types` 生成声明文件并在 `nodes.wo` 写入 `export import nodes::...` / `nodes::types::...`；Workflow 图编辑工具仍为 P3 待办。
+- **模块与导出。** 模块构建使用隐藏的 `ModulePrepare` 工作线程执行 CMake，工具逐帧等待并可返回日志末尾；debug 配置成功后经冻结→后台线程热重载→解冻恢复世界（期间句柄变化同冻结工具），release 仅编译不装载；`editor_module_create` / `editor_module_type_create` 默认创建后立即 DEBUG 构建（可传 `build=false` 仅写文件）。`editor_export_run` 会先删除并重建项目 `.export`（破坏性），使用 `ExportSettings` 当前压缩设置，参数 `resolution`/`image_size_mb`/`script_debug_level`（调试等级覆盖仅本次生效，不写入设置）；后台打包并在工具内等待完成，失败返回含最近日志的错误；`editor_export_status` 可查询进行中/最近一次导出的日志与结果（含 `cancel_requested`，导出结束后复位）；`editor_export_cancel` 请求协作式取消（后台线程在下一个文件/阶段边界停止并中止资源镜像写入器），`editor_export_run` 随之以「导出已取消」失败返回且 `.export` 可能不完整；正在执行的单个大文件打包或 CMake 模块编译需完成后才响应取消；每次导出开始前取消标志自动重置。
+- **Workflow 集。** `editor_resource_open` 对 `*.je4workflows` 目录调用 `Workflow::openWorkflowSet` 经 dumpling 加载集内 `editor.wo` 注册节点并打开编辑器；`editor_resource_create_workflow` 按模板生成 `.gitattributes`/`editor.wo`/`runtime.wo`/`nodes.wo` 与 `nodes/types/.gitkeepme`，可选 `eval_nodes`/`flow_nodes`/`types` 生成声明文件并在 `nodes.wo` 写入 `export import nodes::...` / `nodes::types::...`。`editor_workflow_list/get/create/save/graph_edit` 直接操作 `.je4workflow` 的 TOML 原始图数据（不依赖当前进程注册的节点类型，也不刷新已打开的 Workflow 编辑器窗口）：`list` 递归扫描集目录；`get` 返回 `graph`/`extra` 的 JSON；`create` 生成空图；`save` 可整体替换 `graph`（须含 `nodes`/`links` 数组）和/或 `extra`；`graph_edit` 支持 `remove_node`、`clone_node`（复制现有节点并生成全新 GUID/引脚 UID，位置取原位置偏移 (40,40) 或指定 `position`）、`connect`/`disconnect`（校验引脚归属；类型兼容性由引擎重新打开时校验，不兼容连线会被丢弃）、`set_input_data`（`saved_data` 原文优先，否则 `value` 经 `json_to_serialized` 写入，均省略则清除）、`set_node_data`、`set_position`。这些操作直接写盘、无撤销；不支持按节点类型新增节点（节点类型注册表在集内 `editor.wo` 的独立 dumpling 程序实例中，主进程不可见），可用 `save` 写入完整节点或 `clone_node` 复制现有节点。
 
 每个工具结果都包含两部分：
 
@@ -531,10 +532,10 @@ resources、prompts 等能力除了各自的方法之外，还涉及三处：`ca
 
 以下是当前没有做、后续开发会碰到的事项：
 
-- **编辑器的结构化工具。** Phase 1（P0 只读查询）、Phase 2（P1 核心编辑闭环）与 Phase 3（P2）已落地：视口相机/gizmo/选中/UI 视图、调试运行、世界历史、实体复制、碰撞体自动适配、资源打开、Workflow 集创建、模块构建/创建/类型生成、VFS 生成、导出（世界列表/设置/执行/状态）、动画编辑器全套、瓦片地图与图集编辑器全套，见上表与 `MCP_TODO_LIST.md`。尚未工具化：Workflow 图读取/保存/节点连线编辑（需基于 dumpling/GraphEditor 评估）、导出取消（引擎打包无取消能力）、瓦片编辑器交互状态；系统资源管理器/VS Code/外部程序打开按设计不建议工具化。这些能力仍可通过 REPL 完成。
+- **编辑器的结构化工具。** Phase 1（P0 只读查询）、Phase 2（P1 核心编辑闭环）与 Phase 3（P2 及部分 P3）已落地：视口相机/gizmo/选中/UI 视图、调试运行、世界历史、实体复制、碰撞体自动适配、资源打开、Workflow 集创建、模块构建/创建/类型生成、VFS 生成、导出（世界列表/设置/执行/状态/取消）、动画编辑器全套、瓦片地图与图集编辑器全套、Workflow 原始图读取/创建/保存与节点/连线编辑，见上表与 `MCP_TODO_LIST.md`。尚未工具化：瓦片编辑器交互状态（活动图层/工具/画笔/缩放等纯 UI 状态）、Workflow 编辑器窗口内交互式节点类型浏览/按类型新增节点；系统资源管理器/VS Code/外部程序打开按设计不建议工具化；鉴权与高风险操作确认仍未实现。这些能力仍可通过 REPL 完成。
 - **求值输出的回传。** `println` 等输出进入编辑器进程的标准输出，客户端看不到；目前能回传给模型的只有表达式的回显。`jedriver` 默认是没有控制台的 Win32 GUI 程序（`JE4_ENABLE_WIN32_CONSOLE` 关闭时），这些输出在编辑器里也无处可看。
 - **鉴权。** 在开放更多会改动项目的工具之前，应当加上访问令牌之类的校验，以及在执行高风险操作前让用户确认的途径。
-- **长耗时操作。** 工具可以 `yield!` 等待，但应答仍然只有最后的一次：没有进度通知，不能取消，流式输出也做不了。需要这些时要引入 SSE 应答流。
+- **长耗时操作。** 工具可以 `yield!` 等待，但应答仍然只有最后的一次：没有进度通知，流式输出也做不了；除专用取消工具（目前仅 `editor_export_cancel`）外，通用工具调用没有取消机制。需要这些时要引入 SSE 应答流。
 - **会话的空闲过期。** 现在只有数量上限，没有按时间回收；被客户端遗忘的会话要等到挤占上限或编辑器退出才释放。
 - **`Mcp-Name` 哨兵解码、`x-mcp-header`**：见「不支持的 MCP 机制」。
 - **服务开关。** 服务随编辑器无条件启动，没有配置项可以关闭或改端口。

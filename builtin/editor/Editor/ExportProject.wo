@@ -285,6 +285,25 @@ namespace JEEditor::Editor
         m_closed: mut bool,
     }
     {
+        // 导出取消标志：打包后台线程在各阶段与文件循环边界协作式检查，
+        // 由导出取消入口置位；每次导出开始前重置。
+        let s_export_cancel_requested = mutable::create(false);
+
+        pub func resetExportCancel()=> void
+        {
+            s_export_cancel_requested->set(false);
+        }
+
+        pub func requestExportCancel()=> void
+        {
+            s_export_cancel_requested->set(true);
+        }
+
+        pub func isExportCancelRequested()=> bool
+        {
+            return s_export_cancel_requested->get;
+        }
+
         // 视觉主题：与「项目」「关于」窗口共用一套暖橙色系，保持编辑器风格统一。
         let s_joy_logo = texture2d::load(option::none, "!/builtin/icon/Joy.png");
         let k_title_color = Theme::ACCENT_TEXT;
@@ -1215,6 +1234,9 @@ namespace JEEditor::Editor
             prepare->postMessage(F"项目：{settings.m_project_name}");
             prepare->postMessage(F"导出目录：{export_path->to_string}");
             
+            if (isExportCancelRequested())
+                throw! "导出已取消";
+            
             try! _ = remove(export_path)
                 -> or_map(\e = F"删除旧的导出目录失败（{e}）";);
             try! _ = mkdir(export_path)
@@ -1243,6 +1265,9 @@ namespace JEEditor::Editor
             try! _ = packBootScript(prepare, packer, settings);
             try! _ = copyRuntimeFiles(prepare, export_path, settings);
             
+            if (isExportCancelRequested())
+                throw! "导出已取消";
+            
             if (!packer->finish())
                 throw! "写入资源镜像索引失败";
             packer_finished->set(true);
@@ -1264,6 +1289,9 @@ namespace JEEditor::Editor
         func packShaders(prepare: ModulePrepare, packer: je::impl::fimg_writer,
             working_path: path_t)
         {
+            if (isExportCancelRequested())
+                throw! "导出已取消";
+            
             // 1. 引擎内部着色器：C++ 侧以 !/builtin/shader/internal/... 加载，
             //    必须随包携带，否则导出游戏启动时找不到这些着色器。
             let engine_root = normalize(std::host_path());
@@ -1276,6 +1304,8 @@ namespace JEEditor::Editor
                 {
                     for (let p : paths)
                     {
+                        if (isExportCancelRequested())
+                            throw! "导出已取消";
                         if (!isfile(p) || extension(p)->lower != ".shader")
                             continue;
                             
@@ -1297,6 +1327,8 @@ namespace JEEditor::Editor
                 {
                     for (let p : paths)
                     {
+                        if (isExportCancelRequested())
+                            throw! "导出已取消";
                         if (!isfile(p) || extension(p)->lower != ".shader")
                             continue;
                             
@@ -1337,6 +1369,9 @@ namespace JEEditor::Editor
         func packOneShader(prepare: ModulePrepare, packer: je::impl::fimg_writer,
             source_path: path_t, pack_key: string)
         {
+            if (isExportCancelRequested())
+                throw! "导出已取消";
+            
             match (shader::load(option::none, pack_key))
             {
                 none?
@@ -1384,6 +1419,8 @@ namespace JEEditor::Editor
         // 因此在编辑器进程里先生成；导出只携带这些 .je4cache，源文件不随包。
         func packScriptCaches(prepare: ModulePrepare, working_path: path_t)
         {
+            if (isExportCancelRequested())
+                throw! "导出已取消";
             prepare->postMessage("正在生成脚本资源缓存……");
 
             match (allsubpath(working_path))
@@ -1392,6 +1429,8 @@ namespace JEEditor::Editor
                 {
                     for (let p : paths)
                     {
+                        if (isExportCancelRequested())
+                            throw! "导出已取消";
                         if (!isfile(p))
                             continue;
 
@@ -1464,10 +1503,15 @@ namespace JEEditor::Editor
             
             for (let (name, path) : modules)
             {
+                if (isExportCancelRequested())
+                    throw! "导出已取消";
                 prepare->postMessage(F"==== 编译模块 {name}（RELEASE） ====");
                 
                 try! dylib_path = ModulePrepare::configureAndBuildCppModuleDir(
                     prepare, path, name, ModulePrepare::BuildConfig::RELEASE);
+                    
+                if (isExportCancelRequested())
+                    throw! "导出已取消";
                     
                 let dst = modules_dir / ModulePrepare::moduleDylibFilename(name);
                 prepare->postMessage(
@@ -1527,6 +1571,8 @@ namespace JEEditor::Editor
             working_path: path_t, export_path: path_t,
             script_debug_level: int)
         {
+            if (isExportCancelRequested())
+                throw! "导出已取消";
             prepare->postMessage("正在整理项目文件……");
             
             try! paths = allsubpath(working_path)
@@ -1534,6 +1580,8 @@ namespace JEEditor::Editor
                 
             for (let p : paths)
             {
+                if (isExportCancelRequested())
+                    throw! "导出已取消";
                 if (!isfile(p))
                     continue;
                     
@@ -1715,6 +1763,8 @@ namespace JEEditor::Editor
         func packBootScript(prepare: ModulePrepare,
             packer: je::impl::fimg_writer, settings: Settings)
         {
+            if (isExportCancelRequested())
+                throw! "导出已取消";
             prepare->postMessage("正在生成启动脚本……");
             
             try! template = Template::load(Template::Type::RUNTIME_MAIN)
@@ -1746,6 +1796,9 @@ namespace JEEditor::Editor
             let builder = buffer::builder::create();
             builder->appendbuffer(boot_binary);
             
+            if (isExportCancelRequested())
+                throw! "导出已取消";
+            
             if (!packer->pack_buffer(
                     builder->ptr(0, builder->len),
                     builder->len,
@@ -1763,6 +1816,8 @@ namespace JEEditor::Editor
         func copyRuntimeFiles(prepare: ModulePrepare, export_path: path_t,
             settings: Settings)
         {
+            if (isExportCancelRequested())
+                throw! "导出已取消";
             let engine_root = normalize(std::host_path());
             let engine_binary_root = ModulePrepare::engineBinaryRoot();
             
@@ -1792,6 +1847,8 @@ namespace JEEditor::Editor
                 
             for (let lib_name : libs)
             {
+                if (isExportCancelRequested())
+                    throw! "导出已取消";
                 let lib_path = engine_binary_root / lib_name;
                 if (!isfile(lib_path))
                 {
