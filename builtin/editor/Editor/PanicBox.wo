@@ -24,17 +24,46 @@ namespace JEEditor::Editor
     // 回调签名 (string, int, string, int, string, string) 对应:
     //   src_file, lineno, functionname, rterrcode, reason, trace
     pub type PanicBox: struct{
-        m_file: string,
-        m_line: int,
-        m_func: string,
-        m_code: int,
-        m_reason: string,
-        m_trace: string,
+        pub m_file: string,
+        pub m_line: int,
+        pub m_func: string,
+        pub m_code: int,
+        pub m_reason: string,
+        pub m_trace: string,
     }
     {
-        func summary(self: PanicBox)=> string
+        // 正在展示中的 panic 窗口：(展示序号, panic)，按发生先后排列。
+        // 只在主线程上读写：窗口协程在主线程登记/注销，查询（见 showing）也在主线程。
+        let mut s_showing = []mut: vec<(int, PanicBox)>;
+        let mut s_next_serial = 0;
+        
+        pub func summary(self: PanicBox)=> string
         {
             return F"reason: {self.m_reason}\n  at {self.m_func} ({self.m_file}:{self.m_line}) [code: {self.m_code}]\n{self.m_trace}";
+        }
+
+        // 主线程：把一条 panic 登记进展示表，返回它的展示序号
+        func track(panic_info: PanicBox)=> int
+        {
+            s_next_serial += 1;
+            s_showing->add((s_next_serial, panic_info));
+            return s_next_serial;
+        }
+        
+        // 主线程：把指定展示序号的 panic 移出展示表
+        func untrack(serial: int)=> void
+        {
+            match (s_showing->find_if(\entry = entry.0 == serial;))
+            {
+                none?;
+                value(index)? do s_showing->remove(index);
+            }
+        }
+        
+        // 当前正在展示的 panic，按发生先后排列（最早的在前）。仅主线程调用。
+        pub func showing()=> array<PanicBox>
+        {
+            return s_showing->map(\entry = entry.1;)->to_array;
         }
         
         // 绘制一帧窗口，返回 false 表示已被用户关闭（按钮或标题栏 X）。
@@ -111,6 +140,10 @@ namespace JEEditor::Editor
             
             // 一条 panic 一个协程一个窗口：独立 VM，由引擎 gui 帧循环直接驱动
             gui::launch_coroutine(func(){
+                // 协程在主线程上运行：窗口开始绘制即登记为“正在展示”，窗口关闭后注销
+                let serial = track(panic_info);
+                defer untrack(serial);
+                
                 let mut first_frame = true;
                 let mut keep_open = true;
                 while (keep_open)

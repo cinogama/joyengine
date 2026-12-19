@@ -22,7 +22,7 @@ namespace JEEditor::McpServer::Mcp
     let LEGACY_VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"];
     let LATEST_LEGACY = "2025-11-25";
 
-    let INSTRUCTIONS = "该服务运行在 JoyECS 编辑器进程内，对当前项目提供 Woolang REPL。先用 woolang_repl_open 打开会话，再用 woolang_repl_eval 在会话中执行代码（同一会话内 import 与变量持续有效，可通过 import je; 使用引擎 API），用完后用 woolang_repl_close 释放。以分号结尾的代码只执行；要查看某个表达式的值，把它作为结尾不带分号的表达式单独提交一次。代码在编辑器主线程执行，会直接影响编辑中的项目。";
+    let INSTRUCTIONS = "该服务运行在 JoyECS 编辑器进程内，对当前项目提供 Woolang REPL。先用 woolang_repl_open 打开会话，再用 woolang_repl_eval 在会话中执行代码（同一会话内 import 与变量持续有效，可通过 import je; 使用引擎 API），用完后用 woolang_repl_close 释放。以分号结尾的代码只执行；要查看某个表达式的值，把它作为结尾不带分号的表达式单独提交一次。代码在编辑器主线程执行，会直接影响编辑中的项目。操作之后可用 editor_log_query 查看最近的引擎日志；脚本发生 panic 时用 editor_panic_query 查看正在展示的 Panic 窗口的原因、位置与调用栈。";
 
     func object()=> map<dynamic, dynamic>
     {

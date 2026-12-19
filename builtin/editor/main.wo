@@ -27,6 +27,10 @@ import Editor::WorldEditorViewport::ClosingWorldChecker;
 
 import McpServer::Service;
 
+// 编辑器提供给 MCP 服务的工具，导入即注册
+import Editor::MCPTools::Panic;
+import Editor::MCPTools::Log;
+
 import Singleton;
 import Singleton::Universe;
 
@@ -60,6 +64,9 @@ func main()
 
     // 开启本地 MCP 服务（AI 支持）
     JEEditor::McpServer::Service::start();
+    // 收集引擎日志，供 MCP 的日志查询工具使用
+    JEEditor::Editor::MCPTools::Log::start();
+    defer JEEditor::Editor::MCPTools::Log::shutdown();
 
     defer {
         u->wait();
