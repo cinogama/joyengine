@@ -1,0 +1,105 @@
+# 工具清单与约定
+
+> 返回：[编辑器的 MCP 服务总览](../mcp.md)；调用结果格式见 [传输层与 MCP 协议](transport.md#工具调用结果)，编写工具的方法见 [开发指南](development.md)，REPL 工具语义见 [REPL 会话与语义](repl.md)。
+
+## 工具清单
+
+| 工具 | 参数 | 作用 |
+| --- | --- | --- |
+| `woolang_repl_open` | — | 打开新会话，返回句柄 |
+| `woolang_repl_eval` | `session`、`code` | 在会话中求值 |
+| `woolang_repl_close` | `session` | 释放会话 |
+| `editor_log_query` | `count?` | 查询最近的引擎日志 |
+| `editor_panic_query` | — | 查询正在展示的 Panic 窗口 |
+| `editor_status_get` | — | 编辑器整体状态：项目是否就绪、世界冻结/恢复过渡、调试运行/过渡、窗口/世界计数、`busy`/`editable` |
+| `editor_type_list` | `kind?`、`name_filter?` | 列出已注册的组件/系统类型 |
+| `editor_type_get` | `name` | 某类型的成员列表与成员类型 |
+| `editor_project_get` | — | 项目路径映射、editor 脚本是否存在、声明/已装载模块、ToWoo 清单 |
+| `editor_resource_list` | `path?`、`include_hidden?` | 列出目录条目：资产种类、大小、隐藏标记、伴生文件 |
+| `editor_world_list` | — | 所有已打开世界的句柄、路径、dirty/undo、实体/系统计数、聚焦 |
+| `editor_world_get` | `world` | 单世界完整状态：系统、选中 EUID、相机、gizmo、锁定鼠标 |
+| `editor_entity_list` | `world`、`include_internal?`、`name_filter?`、`component_filter?`、`offset?`、`limit?` | 列出实体：EUID、名称、父子关系、组件名、预设体、隐藏标记 |
+| `editor_entity_get` | `world`、`euid`、`include_internal?` | 实体详情：组件成员序列化值/JSON 值、局部/世界变换、材质摘要 |
+| `editor_world_create` | — | 新建空白世界（默认系统/摄像机），返回句柄 |
+| `editor_world_open` | `path` | 从 `.je4world` 打开世界 |
+| `editor_world_save` / `editor_world_save_as` / `editor_world_save_all` | `world`、`path?`、`overwrite?` | 保存、另存为、保存全部（无弹窗） |
+| `editor_world_close` | `world`、`discard?` | 关闭世界视口并销毁世界（dirty 须显式 discard） |
+| `editor_world_rename` | `world`、`name` | 仅改世界显示名（重建视口） |
+| `editor_world_undo` / `editor_world_redo` | `world` | 撤销/重做并等待落实 |
+| `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?` | 增删/移动世界系统（立即启用 / 调试运行） |
+| `editor_entity_presets_list` | — | 实体快速创建预设与常用组件组合清单 |
+| `editor_entity_create` | `world`、`name?`、`components`、`position?` | 新建实体（CreateEntity 可撤销） |
+| `editor_entity_create_preset` | `world`、`preset`、`position?` | 按预设创建实体 |
+| `editor_entity_instantiate_prefab` | `world`、`path`、`position?` | 从 `.je4entity` 实例化预设体 |
+| `editor_entity_destroy` / `rename` | `world`、`euid`、`name?` | 销毁 / 重命名实体 |
+| `editor_entity_copy` / `paste` | `world`、`euid` / `position?` | 共享实体剪贴板复制 / 粘贴 |
+| `editor_entity_attach` / `detach` | `world`、`child_euid`/`parent_euid` 或 `euid` | 建立/解除父子挂接（保持世界位置） |
+| `editor_entity_set_transform` | `world`、`euid`、`position?`、`rotation?`、`scale?`、`space?` | 便捷设置局部/世界变换 |
+| `editor_component_add` / `add_preset` / `remove` | `world`、`euid`、`component` / `preset` | 添加/组合添加/移除组件 |
+| `editor_component_set_member` / `set_members` | `world`、`euid`、`component`、`member`、`value: dynamic` | 设置单个/批量组件成员值（ModifyComponentMember） |
+| `editor_material_set_shape` | `world`、`euid`、`path?` | 设置/清除模型（ModifyEntityShape） |
+| `editor_material_add_shader` / `remove_shader` / `move_shader` | `world`、`euid`、`path`/`index`/`from`/`to` | 编辑着色器列表 |
+| `editor_material_set_uniform` | `world`、`euid`、`shader_index`、`name`、`value: dynamic` | 设置可写 uniform |
+| `editor_material_set_texture` | `world`、`euid`、`pass`、`path?` | 绑定/解绑纹理通道 |
+| `editor_prefab_save` / `update` / `update_data` / `unlink` / `get` | `world`、`euid`、`path`、`overwrite?` | 预设体保存/更新/同步/解除/读取 |
+| `editor_resource_mkdir` / `rename` / `move` / `delete` / `create` | `path`、`name?`、`target_dir?`、`kind?`、`overwrite?` 等 | 项目资源文件操作与按种类创建资产 |
+| `editor_diagnostics_get` | — | 引擎/平台/项目/世界/模块诊断信息 |
+| `editor_shader_update` | `path?` | 更新单个/全部着色器并刷新世界与瓦片地图引用 |
+| `editor_types_reload` | — | 冻结世界并重载 `resource/editor/*.wo` |
+| `editor_towoo_list` / `editor_towoo_recompile` | — | ToWoo 清单 / 强制重编译（冻结世界） |
+| `editor_module_list` | — | 原生模块声明/装载/运行时动态库清单 |
+| `editor_texture_properties_get` / `set` | `path`、`color_space?` | 读取/写入 `.je4texture` |
+| `editor_audio_properties_get` / `set` | `path`、`streaming?`、`format?`、`quality?` | 读取/写入 `.je4audio` |
+| `editor_audio_buses_get` / `set` / `reset` | `buses`（key + gain）、`save?` | 读取/设置/重置音频总线增益 |
+| `editor_world_history_get` | `world` | 世界编辑历史：dirty/undo/redo、history_length/index、pending_operations、entries（index/description/applied） |
+| `editor_viewport_camera_set` | `world`、`position?`、`rotation?`、`is_2d?`、`light_2d?`、`orthographic_scale?`、`perspective_fov?`、`lock_mouse?` | 调试相机位姿/2D 投影/2D 光照/锁鼠标 |
+| `editor_viewport_gizmo_set` | `world`、`mode?`、`space?`、`layer?`、`lock_mouse?` | gizmo 模式/参考系/编辑层/锁鼠标 |
+| `editor_viewport_select` | `world`、`euid?` | 按 EUID 选中实体；省略 euid 清空选中 |
+| `editor_viewport_ui_view_set` | `world`、`zoom?`、`offset?`、`edit_locked?` | UI 编辑视图缩放/平移/编辑锁定 |
+| `editor_entity_duplicate` | `world`、`euid`、`position?` / `offset?` | 复制实体（可撤销 CreateEntity，保留 prefab 差异） |
+| `editor_collider_autofit` | `world`、`euid`、`circle_fit?` | Box/Circle/Capsule 碰撞体自动适配（ModifyComponentMember） |
+| `editor_debug_run_start` / `stop` / `status` / `set_ui_visible` | — / `visible` | 调试运行开始/停止/状态/运行期编辑器 UI 显隐 |
+| `editor_resource_open` | `path` | 用编辑器方式打开资源：世界/动画/瓦片/图集/图片属性/wav 属性/workflow 集 |
+| `editor_resource_create_workflow` | `path`、`eval_nodes?`、`flow_nodes?`、`types?` | 创建 Workflow 集骨架与节点/类型模板、生成 nodes.wo 清单 |
+| `editor_workflow_list` / `get` / `create` / `save` / `graph_edit` | `path`、`graph?`、`extra?`、`overwrite?`、`op`、`node_uid?`、`from_uid?`、`to_uid?`、`input?`、`value?`、`saved_data?`、`node_data?`、`position?` | 列出/读取/创建/保存 `.je4workflow` 原始图数据，以及节点删除/复制/连线/断线/输入值与节点数据/位置编辑 |
+| `editor_towoo_vfs_generate` | — | 重新生成 `.temp/vfs` |
+| `editor_module_build` | `module`、`config?` | 后台 CMake 构建；debug 冻结世界并热重载，release 仅编译 |
+| `editor_module_create` | `name`、`directory?`、`build?` | 新建 `.je4module` 目录与模板文件，可选立即构建装载 |
+| `editor_module_type_create` | `module`、`kind`、`name`、`members?`、`build?` | 生成组件/系统源文件并可选构建热重载 |
+| `editor_animation_get` / `status_get` | `path?`、`action?`、`max_keys_per_track?` | 读取动画文档（文件或打开的编辑器）与窗口状态 |
+| `editor_animation_action_*` | `path?`、`action`、`loop?`、`duration?`、`new_name?`、`file`/`output` | 动作增删改/更新/复制/导入/导出 |
+| `editor_animation_track_*` | `path?`、`action?`、`track_index?`、`component`/`member`/`uniform`、`type_name?`、`value?`、`additive?` | 组件成员/uniform 轨道增删与叠加设置 |
+| `editor_animation_key_*` / `keys_*` | `path?`、`action?`、`track_index`、`key_index?`、`time?`、`value?`、`interp?`、`tangent?`、`tangent_in/out?`、`keys?`、`targets?` | 关键帧增改删、全轨道补帧、复制粘贴 |
+| `editor_animation_event_*` / `spritesheet_generate` | 事件时间/名称/下标；`cols`/`rows`/`frame_time?` | 事件增改删；精灵表 offset/tiling 轨道生成 |
+| `editor_animation_save` / `undo` / `redo` | `path?` | 保存动画文档（flush 值编辑）/快照撤销重做 |
+| `editor_tilemap_get` / `create` / `save` / `save_as` / `resize` | `path?`、`layer?`、`region?`、`width?`、`height?`、`tile_px?`、`layer_name?`、`shader?`、`overwrite?`、`output?` | 地图读取/创建/保存另存/尺寸调整 |
+| `editor_tilemap_layer_*` | `path?`、`layer`、`name?`、`visible?`、`locked?`、`z?`、`rend_queue?`、`selfshadow*?`、`blockshadow*?`、`shader?`、`uniforms?`、`slot?`、`texture?`、`new_position?` | 图层增删移与属性/样式着色器/纹理槽 |
+| `editor_tilemap_tileset_ref_add` / `remove` | `path?`、`tileset` / `tileset_index` | 图集引用表维护 |
+| `editor_tilemap_get_cell` / `set_cell` / `draw_rect` / `flood_fill` / `stamp` | `path?`、`layer`、坐标/区域、`clear?`、`value?`、`tileset_index?`、`tile_id?`、`auto?` 等 | 格子读取与可撤销绘制笔划（单格/矩形/填充/图章） |
+| `editor_tilemap_get_cell_properties` / `set_cell_property` / `clear_cell_property` | `cells`、`name?`、`type_name?`、`value?` | 逐格属性覆盖读取/批量设置/清除（无撤销） |
+| `editor_tilemap_undo` / `redo` | `path?` | 地图绘制笔划撤销/重做 |
+| `editor_tileset_get` / `create` / `save` / `save_as` | `path?`、`tile_id?`、`offset?`、`limit?`、`name?`、`overwrite?`、`output?` | 图集读取（源/schema/瓦片元数据）与创建保存另存 |
+| `editor_tileset_source_add` / `remove` / `source_extra_add` / `remove` / `set_pass` | `path?`、`source_index?`、`texture`、`tile_px?`、`pass?`、`extra_index?` | 图集源纹理与附加层级维护 |
+| `editor_tileset_property_add` / `remove` / `set_default` | `path?`、`name`、`type_name?`、`default?`、`value?` | 图集属性 schema 与默认值 |
+| `editor_tileset_tiles_set` / `tile_variants_*` / `tile_set_property` / `tile_clear_property` | `path?`、`tile_ids`、`tile_id?`、`variant_tile_id?`、`name?`、`walkable?`、`kind?`、`normal?`、`audio_*?`、`value?` | 瓦片元数据/自动图块变体/瓦片默认属性 |
+
+工具在启动时注册到 `Tool.wo` 的注册表，运行期间不变。`capabilities` 里声明了 `tools.listChanged: false`，客户端可以缓存工具表。
+
+### 结构化编辑器工具约定（Phase 1–3）
+
+`editor_*` 结构化工具按 `MCP_TODO_LIST.md` 分阶段实现：Phase 1（P0）只读查询、Phase 2（P1）核心编辑闭环与 Phase 3（P2 专有编辑器与运行，及部分 P3）已落地；写操作一律走 Practice 可撤销动作并等待结果（不弹窗），文件/属性写入等不可撤销操作在工具描述中注明。公共约定：
+
+- **世界句柄。** 统一由 `editor_world_list` 返回 `handle`：已保存世界为 `@/` 运行时路径；未保存世界分配会话句柄 `session:<n>`（首次出现在 `editor_world_list` 时按需分配，世界关闭即失效，仅本次编辑器会话内有效）。世界工具都按句柄解析 `WorldEditorViewport`，不依赖窗口标题；未知句柄返回 `isError`。也可直接传 `@/` 路径或 `!/` 路径。
+- **资源路径。** 输入接受 `@/`（项目根）、`!/`（宿主数据目录）与绝对/相对路径；`editor_resource_list` 返回的 `path` 同样归一为 `@/`、`!/`（项目内/宿主数据目录外为绝对路径）。隐藏规则与资源管理器一致：`.` 开头的名称与 `.je4cache` / `.je4texture` / `.je4audio` / `.je4project` 视为隐藏；伴生文件通过 `satellites` 列在源文件条目上。
+- **实体 EUID。** 实体用调试 EUID（整数）定位。没有调试 EUID 的编辑器内部实体不列出；工具内不跨 `yield!` 持有 `entity` 句柄，每次都重新按 EUID 查询。
+- **动态值。** 组件成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按成员类型解码的 JSON 值）：`bool` 为布尔，整数/浮点为数字，`string`/`uuid`/`file_resource` 保持字符串，枚举为整数，向量与自定义扁平结构为数值数组。需要写入动态值时使用 `Shared::json_to_serialized`（支持 bool / int / real / string / array<dynamic>）。
+- **参数类型。** `mcp_object!` 支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object` / `dynamic`（任意 JSON 值，用于类型由运行时决定的成员值/uniform 值，schema 为空对象不限制类型）；可选字段在类型后加 `?`，缺省时字段为 `option::none`，`inputSchema` 里对应 `"type": "boolean"` 等标准 JSON Schema 类型且不列入 `required`。
+- **忙碌守卫与等待。** `editor_status_get` 汇报 `project_ready` / `worlds_frozen` / `debug_run_active` / `busy` / `editable`。写工具在入口用 `Shared::busyReason()` 拒绝冻结/恢复过渡与调试运行期间的操作；结构变更用 `Practice::doActionTracked` 提交，再 `await! Shared::waitActionOnViewport(vp, ticket)` 等待动作落实（失败原因原样作为 `isError` 返回，不弹模态框）。
+- **冻结类工具。** `editor_types_reload` 与 `editor_towoo_recompile` 直接调用 `WorldEditorViewport::freezeAllWorlds/restoreAllWorlds`（不经过模态 FreezeWorldsTodo），冻结期间重建世界与视口：已保存世界保持原 `@/` 句柄，未保存世界的会话句柄会变化。ToWoo 重编译在后台线程执行并在主线程逐帧等待。
+- **资源写入边界。** `editor_resource_mkdir/rename/move/delete/create` 只允许操作项目根目录（`workpath()`）内的路径；删除 `.je4module` 目录需显式 `force=true`；资源重命名/移动会同步搬移 `.je4cache/.je4texture/.je4audio` 伴生文件，并对已打开的 `.je4world` 重定向视口路径。
+- **不可撤销写入。** 实体/组件/材质/预设体关联/世界系统与撤销重做走 Practice 动作；资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预设体文件本体写入、ToWoo 脚本编译、音频总线设置与导入/导出类操作不可撤销（相应工具描述已注明）。
+- **空值。** 结果 JSON 字段统一 snake_case；缺省/空值字段以 JSON `null` 表示。
+- **视口与调试运行。** `editor_viewport_camera_set` 按 CameraControl 规则切换 `Camera::OrthoProjection / PerspectiveProjection`（切到 2D 归零旋转并解除环视锁定；`orthographic_scale` / `perspective_fov` 直接写在新加组件句柄上），组件命令落地后重新查询调试相机返回状态。`editor_debug_run_*` 通过编辑器既有的 DebugRun 流程；停止后从运行前快照重建世界，运行期改动全部丢弃，未保存世界的 `session:<n>` 句柄会变化。
+- **动画/瓦片文档工具。** 编辑类工具都接受可选 `path`：省略时操作当前打开的对应编辑器窗口（未打开报错），给出路径时打开或切换到该文件（编辑器当前打开另一个文件且有未保存修改时返回错误）；窗口创建是异步的，解析函数会逐帧等待窗口注册。编辑作用于编辑器窗口的 `EditorState`（同步 UI、dirty 与快照撤销）。动画动作级操作（新建/删除/改名/复制/导入/导出）不入撤销栈；瓦片地图仅绘制笔划（单格/矩形/填充/图章）可撤销，图层/尺寸/逐格属性/图集编辑不可撤销。`editor_tilemap_save` 同时保存地图会话中被修改的关联图集（须已有路径）；`editor_tileset_property_set_default` 因引擎无直接 setter，通过移除并重新添加 schema 定义实现，会把属性顺序移到末尾。大网格读取需用 `region` 并限制在 65536 格内。
+- **模块。** 模块构建使用隐藏的 `ModulePrepare` 工作线程执行 CMake，工具逐帧等待并可返回日志末尾；debug 配置成功后经冻结→后台线程热重载→解冻恢复世界（期间句柄变化同冻结工具），release 仅编译不装载；`editor_module_create` / `editor_module_type_create` 默认创建后立即 DEBUG 构建（可传 `build=false` 仅写文件）。
+- **Workflow 集。** `editor_resource_open` 对 `*.je4workflows` 目录调用 `Workflow::openWorkflowSet` 经 dumpling 加载集内 `editor.wo` 注册节点并打开编辑器；`editor_resource_create_workflow` 按模板生成 `.gitattributes`/`editor.wo`/`runtime.wo`/`nodes.wo` 与 `nodes/types/.gitkeepme`，可选 `eval_nodes`/`flow_nodes`/`types` 生成声明文件并在 `nodes.wo` 写入 `export import nodes::...` / `nodes::types::...`。`editor_workflow_list/get/create/save/graph_edit` 直接操作 `.je4workflow` 的 TOML 原始图数据（不依赖当前进程注册的节点类型，也不刷新已打开的 Workflow 编辑器窗口）：`list` 递归扫描集目录；`get` 返回 `graph`/`extra` 的 JSON；`create` 生成空图；`save` 可整体替换 `graph`（须含 `nodes`/`links` 数组）和/或 `extra`；`graph_edit` 支持 `remove_node`、`clone_node`（复制现有节点并生成全新 GUID/引脚 UID，位置取原位置偏移 (40,40) 或指定 `position`）、`connect`/`disconnect`（校验引脚归属；类型兼容性由引擎重新打开时校验，不兼容连线会被丢弃）、`set_input_data`（`saved_data` 原文优先，否则 `value` 经 `json_to_serialized` 写入，均省略则清除）、`set_node_data`、`set_position`。这些操作直接写盘、无撤销；不支持按节点类型新增节点（节点类型注册表在集内 `editor.wo` 的独立 dumpling 程序实例中，主进程不可见），可用 `save` 写入完整节点或 `clone_node` 复制现有节点。
