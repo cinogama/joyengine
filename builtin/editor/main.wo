@@ -47,7 +47,6 @@ import Editor::MCPTools::Entity;
 import Editor::MCPTools::ViewportEdit;
 import Editor::MCPTools::DebugRunTools;
 import Editor::MCPTools::ModuleTools;
-import Editor::MCPTools::ExportTools;
 import Editor::MCPTools::AnimationTools;
 import Editor::MCPTools::TilemapTools;
 import Editor::MCPTools::TilesetTools;
