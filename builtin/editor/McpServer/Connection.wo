@@ -2,6 +2,7 @@ import pkg::std;
 import pkg::socket;
 import pkg::http;
 import pkg::buffer;
+import pkg::async;
 import pkg::try;
 import pkg::worst;
 
@@ -87,7 +88,7 @@ namespace JEEditor::McpServer
     }
 
     // 一条 HTTP 连接，由一个线程服务：循环读取请求、分发处理、写回应答。
-    // 只有需要访问编辑器状态的工作（求值）经 MainQueue 交给主线程；
+    // 只有需要访问编辑器状态的工作（求值、工具调用）经 MainQueue 交给主线程；
     // 应答一律由本线程写回，主线程不碰 socket。
     pub type Connection: struct{
         m_host: Host,
@@ -222,7 +223,7 @@ namespace JEEditor::McpServer
                     return Reply::method_not_allowed("POST");
 
                 return with_json(request, func(){
-                    return Mcp::handle(\job = self->run_on_main(job);, request, body);
+                    return Mcp::handle(\job = self->run_async_on_main(job);, request, body);
                 });
             }
             if (path == SESSIONS_PATH)
@@ -292,6 +293,28 @@ namespace JEEditor::McpServer
             let slot = Shared::create(option::none: option<T>);
             MainQueue::post(func(){
                 slot->store(option::value(job()));
+                return true;
+            });
+            return slot->wait(self.m_host->stop_flag);
+        }
+
+        // 把一个 async 任务交给主线程推进并等待结果：主线程每帧推进一步，
+        // 任务等待（yield）期间编辑器照常运行；任务完成时把返回值写回。
+        // 服务停止时放弃等待，返回 none。
+        pub func run_async_on_main<T>(self: Connection, job: async<T>)=> option<T>
+        {
+            let slot = Shared::create(option::none: option<T>);
+            MainQueue::post(func(){
+                match (job->dispatch())
+                {
+                    // 尚未完成：留到下一帧继续
+                    none? return false;
+                    value(result)?
+                    {
+                        slot->store(option::value(result));
+                        return true;
+                    }
+                }
             });
             return slot->wait(self.m_host->stop_flag);
         }

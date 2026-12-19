@@ -223,6 +223,7 @@ namespace JEEditor::McpServer
                 value(_)?
                     Repls::close(id);
             }
+            return true;
         });
     }
 }

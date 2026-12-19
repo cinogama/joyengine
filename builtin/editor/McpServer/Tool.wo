@@ -1,6 +1,7 @@
 import pkg::std;
 import pkg::interface;
 import pkg::toml;
+import pkg::async;
 
 import builtin::editor::Singleton;
 
@@ -50,7 +51,7 @@ namespace JEEditor::McpServer::Tool
         pub name: string,
         pub description: string,
         pub input_schema: map<dynamic, dynamic>,
-        pub call: (dynamic)=> CallOutcome,
+        pub call: (dynamic)=> async<CallOutcome>,
     };
 
     pub type Registry: struct{
@@ -75,12 +76,40 @@ namespace JEEditor::McpServer::Tool
         });
     }
 
-    // 函数修改器：配合 decorator! 使用，注册一个 (McpObject)=> result<Response, string> 工具函数。
+    // 调用任务：参数不合法时立即得到 Invalid；否则等待工具函数完成。
+    // 只在主线程上 dispatch。
+    async! func invoke<RequestT>(
+        f: (RequestT)=> async<result<Response, string>>,
+        arguments: dynamic)=> CallOutcome
+    {
+        match (Type::parse:<RequestT>(arguments))
+        {
+            err(message)? return CallOutcome::Invalid(message);
+            ok(request)?
+            {
+                match (await! f(request))
+                {
+                    err(message)? return CallOutcome::Failed(message);
+                    ok(response)? return CallOutcome::Ok(response);
+                }
+            }
+        }
+    }
+
+    // 已经拿到结果的任务
+    async! func immediate(outcome: CallOutcome)=> CallOutcome
+    {
+        return outcome;
+    }
+
+    // 函数修改器：配合 decorator! 使用，注册一个 async 工具函数。
     // 参数 RequestT 的字段元数据由 mcp_object! 宏生成，用于构造 inputSchema 与解析 arguments。
+    // 工具函数在主线程上执行：可以 yield! 等待编辑器运行若干帧，或 await! 其他的 async 任务；
+    // 它返回之后，结果才回给客户端。
     pub func register<RequestT>(
-        f: (RequestT)=> result<Response, string>,
+        f: (RequestT)=> async<result<Response, string>>,
         name: string,
-        description: string)=> (RequestT)=> result<Response, string>
+        description: string)=> (RequestT)=> async<result<Response, string>>
         where Type::type_traits::is_mcp_object:<RequestT>;
     {
         let input_schema = Type::object_schema:<RequestT>();
@@ -88,20 +117,9 @@ namespace JEEditor::McpServer::Tool
             name = name,
             description = description,
             input_schema = input_schema,
-            call = func(arguments: dynamic)=> CallOutcome
+            call = func(arguments: dynamic)=> async<CallOutcome>
             {
-                match (Type::parse:<RequestT>(arguments))
-                {
-                    err(message)? return CallOutcome::Invalid(message);
-                    ok(request)?
-                    {
-                        match (f(request))
-                        {
-                            err(message)? return CallOutcome::Failed(message);
-                            ok(response)? return CallOutcome::Ok(response);
-                        }
-                    }
-                }
+                return invoke:<RequestT>(f, arguments);
             },
         };
         add_entry(entry);
@@ -115,7 +133,8 @@ namespace JEEditor::McpServer::Tool
         });
     }
 
-    pub func call(name: string, arguments: dynamic)=> CallOutcome
+    // 调用工具，得到一个在主线程上推进的任务（见 invoke）；未知工具的任务立即得到 Invalid。
+    pub func call(name: string, arguments: dynamic)=> async<CallOutcome>
     {
         let found = apply(func(registry: Registry){
             for (let entry : registry.m_entries)
@@ -126,7 +145,7 @@ namespace JEEditor::McpServer::Tool
 
         match (found)
         {
-            none? return CallOutcome::Invalid(F"未知工具：{name}");
+            none? return immediate(CallOutcome::Invalid(F"未知工具：{name}"));
             value(entry)? return entry.call(arguments);
         }
     }

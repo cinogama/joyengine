@@ -1,5 +1,6 @@
 import pkg::std;
 import pkg::decorator;
+import pkg::async;
 
 import je::impl;
 import je::gui;
@@ -84,7 +85,7 @@ namespace JEEditor::Editor::MCPTools::Log
     }
 
     decorator![Tool::register("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条，count 指定最多返回其中最近的多少条。")]
-    func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
+    async! func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
     {
         // 工具与每帧排空的协程先后不定，先排空一次，取到此刻为止的全部日志
         drain();
@@ -97,7 +98,7 @@ namespace JEEditor::Editor::MCPTools::Log
             value(wanted)?
             {
                 if (wanted < 1 || wanted > MAX_LOGS)
-                    return result::err(F"count 须在 1 ~ {MAX_LOGS} 之间，收到 {wanted}");
+                    throw! F"count 须在 1 ~ {MAX_LOGS} 之间，收到 {wanted}";
                 count = wanted;
             }
         }
@@ -128,6 +129,6 @@ namespace JEEditor::Editor::MCPTools::Log
         r->set("count" as dynamic, logs->len as dynamic);
         r->set("logs" as dynamic, items as dynamic);
 
-        return result::ok(Tool::Response::success(text, option::value(r as dynamic)));
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 }

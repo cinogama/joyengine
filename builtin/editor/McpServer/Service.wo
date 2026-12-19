@@ -23,7 +23,7 @@ namespace JEEditor::McpServer::Service
     // 启动本地服务（AI 支持）：
     //   - Host 在独立线程监听连接，并为每条连接派发线程处理 HTTP 请求；
     //   - 需要访问编辑器状态的工作进入 MainQueue；
-    //   - 每帧在主线程、窗口更新前执行 MainQueue 中的任务。
+    //   - 每帧在主线程、窗口更新前推进 MainQueue 中的任务（等待中的工具每帧推进一步）。
     pub func start()
     {
         if (s_started)
@@ -56,7 +56,7 @@ namespace JEEditor::McpServer::Service
     // 停止服务并等待所有线程退出，不执行剩余请求：
     //   1. 置停止标记：Host 线程不再接受连接，存量连接线程最迟在下一次 recv 超时后自行退出；
     //   2. 等 Host 线程与全部连接线程结束（join）；
-    //   3. 丢弃尚未执行的求值，释放全部 REPL 会话。
+    //   3. 丢弃 MainQueue 中尚未完成的任务（包括还在等待的工具调用），释放全部 REPL 会话。
     // 放在关闭上下文之前调用，让 REPL 上下文在引擎仍存活时释放。
     pub func shutdown()
     {

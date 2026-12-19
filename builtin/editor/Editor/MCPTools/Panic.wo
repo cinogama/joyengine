@@ -1,5 +1,6 @@
 import pkg::std;
 import pkg::decorator;
+import pkg::async;
 
 import builtin::editor::McpServer::Tool;
 import builtin::editor::McpServer::Type;
@@ -15,7 +16,7 @@ namespace JEEditor::Editor::MCPTools::Panic
     }
 
     decorator![Tool::register("editor_panic_query", "查询 JoyECS 编辑器当前正在展示的 Woolang Panic 窗口。panics 按发生先后排列（最早在前），每条包含 panic 原因 reason、发生位置（函数 function、文件 file、行号 line）、错误码 code 与调用栈 trace；count 为窗口数量，为 0 表示当前没有 panic。Panic 窗口被用户关闭后即不再返回。")]
-    func editor_panic_query(req: PanicQueryRequest)=> result<Tool::Response, string>
+    async! func editor_panic_query(req: PanicQueryRequest)=> result<Tool::Response, string>
     {
         do req;
 
@@ -45,6 +46,6 @@ namespace JEEditor::Editor::MCPTools::Panic
         r->set("count" as dynamic, panics->len as dynamic);
         r->set("panics" as dynamic, items as dynamic);
 
-        return result::ok(Tool::Response::success(text, option::value(r as dynamic)));
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 }

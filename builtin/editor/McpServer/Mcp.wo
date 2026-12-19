@@ -1,5 +1,6 @@
 import pkg::std;
 import pkg::http;
+import pkg::async;
 
 import je;
 import je::impl;
@@ -67,8 +68,8 @@ namespace JEEditor::McpServer::Mcp
         return false;
     }
 
-    // 把工具调用交给主线程执行的方式，由连接线程提供；服务停止时放弃等待并返回 none。
-    pub alias ToolRunner: (()=> Tool::CallOutcome)=> option<Tool::CallOutcome>;
+    // 把工具调用任务交给主线程执行的方式，由连接线程提供；服务停止时放弃等待并返回 none。
+    pub alias ToolRunner: (async<Tool::CallOutcome>)=> option<Tool::CallOutcome>;
 
     // POST /mcp：同一个端点同时服务现代版与旧版客户端，按请求开场的方式选择语义。
     pub func handle(run: ToolRunner, request: http::Request, body: string)=> Reply
@@ -312,9 +313,8 @@ namespace JEEditor::McpServer::Mcp
     // 执行工具。err 为协议错误（错误码 + 说明）；ok 为工具结果（成功与执行失败都在其中）。
     func run_tool(run: ToolRunner, name: string, arguments: dynamic)=> result<map<dynamic, dynamic>, (int, string)>
     {
-        let outcome = run(func(){
-            return Tool::call(name, arguments);
-        });
+        // 工具任务交给主线程推进，直到工具函数返回（可能跨若干帧）
+        let outcome = run(Tool::call(name, arguments));
         if (outcome->is_none)
             // 服务正在停止
             return result::err((JsonRpc::CODE_INTERNAL_ERROR, "服务正在停止"));

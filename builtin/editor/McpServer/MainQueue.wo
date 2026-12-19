@@ -11,10 +11,12 @@ using JEEditor::Singleton;
 
 namespace JEEditor::McpServer
 {
-    // 主线程任务队列：任意线程把需要在主线程执行的闭包投递进来，
-    // 主线程每帧（窗口更新前）取出执行。求值等要访问编辑器状态的工作都经由这里。
+    // 主线程任务队列：任意线程把需要在主线程执行的任务投递进来，
+    // 主线程每帧（窗口更新前）推进一次。求值等要访问编辑器状态的工作都经由这里。
+    // 任务是步进闭包：返回 true 表示已完成、移出队列；返回 false 表示尚未完成
+    // （如工具在等待编辑器执行若干帧），留到下一帧继续。
     pub type MainQueue: struct{
-        m_jobs: vec<()=> void>,
+        m_jobs: vec<()=> bool>,
         m_mx: thread::mutex,
     }
     {
@@ -24,13 +26,13 @@ namespace JEEditor::McpServer
             where require!(MainQueue: ISingleton);
         {
             return MainQueue{
-                m_jobs = []mut as vec<()=> void>,
+                m_jobs = []mut as vec<()=> bool>,
                 m_mx = thread::mutex::create(),
             };
         }
 
-        // 任意线程：投递一个在主线程执行的闭包
-        pub func post(job: ()=> void)
+        // 任意线程：投递一个在主线程推进的任务
+        pub func post(job: ()=> bool)
         {
             apply(func(queue: MainQueue){
                 queue.m_mx->lock();
@@ -40,8 +42,8 @@ namespace JEEditor::McpServer
             });
         }
 
-        // 主线程：取出并执行全部任务。
-        // 只在锁内取出，执行放在锁外：任务里访问编辑器单例时不会与本队列的锁嵌套。
+        // 主线程：推进全部任务一步，未完成的任务留到下一帧。
+        // 只在锁内取出与放回，执行放在锁外：任务里访问编辑器单例时不会与本队列的锁嵌套。
         pub func flush()
         {
             let jobs = apply(func(queue: MainQueue){
@@ -49,10 +51,13 @@ namespace JEEditor::McpServer
             });
 
             for (let job : jobs)
-                job();
+                if (!job())
+                    apply(func(queue: MainQueue){
+                        do queue->keep(job);
+                    });
         }
 
-        // 主线程：丢弃尚未执行的任务（退出时使用）
+        // 主线程：丢弃尚未完成的任务（退出时使用）
         pub func drain()
         {
             apply(func(queue: MainQueue){
@@ -61,14 +66,23 @@ namespace JEEditor::McpServer
         }
 
         // 锁内换出全部任务，队列恢复为空
-        func take(self: MainQueue)=> vec<()=> void>
+        func take(self: MainQueue)=> vec<()=> bool>
         {
             self.m_mx->lock();
             defer self.m_mx->unlock();
 
-            let jobs = []mut as vec<()=> void>;
+            let jobs = []mut as vec<()=> bool>;
             self.m_jobs->swap(jobs);
             return jobs;
+        }
+
+        // 锁内放回队列尾，下一帧继续
+        func keep(self: MainQueue, job: ()=> bool)
+        {
+            self.m_mx->lock();
+            defer self.m_mx->unlock();
+
+            do self.m_jobs->add(job);
         }
     }
 }
