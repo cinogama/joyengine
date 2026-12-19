@@ -1,0 +1,69 @@
+import pkg::std;
+import pkg::decorator;
+
+import builtin::editor::McpServer::Session;
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+using std;
+
+namespace JEEditor::McpServer::Tools
+{
+    mcp_object! ReplOpenRequest
+    {
+    }
+
+    mcp_object! ReplEvalRequest
+    {
+        session: string: "woolang_repl_open 返回的会话句柄",
+        code: string: "要执行的 Woolang 代码；结尾不带分号的表达式会回显其值",
+    }
+
+    mcp_object! ReplCloseRequest
+    {
+        session: string: "woolang_repl_open 返回的会话句柄",
+    }
+
+    decorator![Tool::register("woolang_repl_open", "打开一个新的 Woolang REPL 会话，返回句柄 session。同一会话内的 import 与变量持续有效。编辑器退出时会话全部释放；同时存在的会话最多 64 个，超出时最早打开的会话会被回收。")]
+    func woolang_repl_open(req: ReplOpenRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        let session = Sessions::open();
+        return result::ok(Tool::Response::success(
+            F"已创建 REPL 会话 {session}。",
+            option::value(session_result(session))));
+    }
+
+    decorator![Tool::register("woolang_repl_eval", "在指定 REPL 会话中执行一段 Woolang 代码（运行在编辑器主线程，可用 import je; 引入引擎 API；同一会话内的 import、using 与变量持续有效）。提交的代码要么是若干以分号结尾的语句：只执行、不回显；要么是单独一个结尾不带分号的表达式：求值并回显，结果在 value 中。语句后面直接跟一个不带分号的表达式会被判为 incomplete，且整段不执行——要取值，请把表达式单独提交一次。status 为 ok 表示执行成功；compile_error、incomplete、runtime_error、out_of_memory 表示执行失败，原因见 message。")]
+    func woolang_repl_eval(req: ReplEvalRequest)=> result<Tool::Response, string>
+    {
+        match (Sessions::eval(req.session, req.code))
+        {
+            err(message)? return result::err(message);
+            ok(outcome)?
+            {
+                match (outcome)
+                {
+                    Evaluated(echo)?
+                        return result::ok(Tool::Response::success(
+                            echo->or("（没有输出）"),
+                            option::value(outcome->to_json)));
+                    Failed(failure)?
+                        return result::ok(Tool::Response::failure(
+                            failure.1,
+                            option::value(outcome->to_json)));
+                }
+            }
+        }
+    }
+
+    decorator![Tool::register("woolang_repl_close", "释放指定的 REPL 会话及其中的上下文。会话用完后调用。")]
+    func woolang_repl_close(req: ReplCloseRequest)=> result<Tool::Response, string>
+    {
+        if (!Sessions::close(req.session))
+            return result::err(Sessions::NOT_FOUND);
+        return result::ok(Tool::Response::success(
+            F"已关闭 REPL 会话 {req.session}。",
+            option::value(session_result(req.session))));
+    }
+}
