@@ -1,0 +1,1106 @@
+// 实体与组件编辑工具：实体创建/预设创建/预设体实例化/销毁/重命名/复制/粘贴/
+// 挂接/解除挂接/变换设置，组件添加/组合添加/移除/成员设置。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+import pkg::toml;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::typeinfo;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::EntityClipboard;
+import builtin::editor::Editor::ComponentPresets;
+import builtin::editor::Editor::MCPTools::Presets;
+import builtin::editor::Editor::Action::CreateEntity;
+import builtin::editor::Editor::Action::DestroyEntity;
+import builtin::editor::Editor::Action::RenameEntity;
+import builtin::editor::Editor::Action::AttachEntity;
+import builtin::editor::Editor::Action::DetachEntity;
+import builtin::editor::Editor::Action::AddComponent;
+import builtin::editor::Editor::Action::AddComponentBatch;
+import builtin::editor::Editor::Action::RemoveComponent;
+import builtin::editor::Editor::Action::RemoveRendererShaders;
+import builtin::editor::Editor::Action::RemoveRendererTextures;
+import builtin::editor::Editor::Action::RemoveRendererShape;
+import builtin::editor::Editor::Action::ModifyComponentMember;
+import builtin::gaming::Saving::Entity;
+
+import Shared;
+
+using std;
+using fsys;
+using toml;
+using je;
+using je::towoo;
+using JEEditor::McpServer;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::EntityClipboard;
+using JEEditor::Editor::ComponentPresets;
+using JEEditor::Editor::Action;
+
+namespace JEEditor::Editor::MCPTools::EntityEdit
+{
+    // ---- 公共辅助 ----
+
+    async! func applyCreateAction(
+        vp: WorldEditorViewport, action: CreateEntity)=> result<int, string>
+    {
+        let ticket = vp->doActionTracked(action);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            return result::err(outcome->unwrap_err);
+        let euid_result = Shared::actionResultEuid(outcome);
+        if (euid_result->is_err)
+            return result::err(euid_result->unwrap_err);
+        let euid = euid_result->unwrap;
+        await! Shared::waitEntityPresent(vp->getWorld, euid, 10);
+        return_ok! euid;
+    }
+
+    func resolveSpawnPos(
+        vp: WorldEditorViewport, pos_opt: option<array<real>>)=> result<option<vec3>, string>
+    {
+        match (pos_opt)
+        {
+            value(arr)?
+            {
+                match (Shared::parseVec3Arg(arr, "position"))
+                {
+                    err(e)? return result::err(e);
+                    ok(v)? return result::ok(option::value(v));
+                }
+            }
+            none? return result::ok(vp->getSpawnPosInFrontOfCamera());
+        }
+    }
+
+    // 读取组件成员当前序列化值并发布 ModifyComponentMember 可撤销动作，
+    // 等待动作落实。跨帧前后都按 EUID 重新查找实体，不持有 entity 句柄。
+    pub async! func applyMemberSerializedChange(
+        vp: WorldEditorViewport, euid_num: int,
+        component_name: string, member_name: string,
+        new_value: string)=> result<(string, string), string>
+    {
+        let w = vp->getWorld;
+        let found = Shared::findEntityByEuid(w, euid_num);
+        if (found->is_none)
+            return result::err(F"找不到 EUID 为 {euid_num} 的实体");
+        let e = found->unwrap;
+        let ctype_may = typeinfo::load(component_name);
+        if (ctype_may->is_none)
+            return result::err(F"未知组件类型：{component_name}");
+        let ctype = ctype_may->unwrap;
+        let comp_may = e->get_component(ctype);
+        if (comp_may->is_none)
+            return result::err(F"实体 #{euid_num} 缺少组件 {component_name}");
+        let comp = comp_may->unwrap;
+        let member_may = comp->get_member(member_name);
+        if (member_may->is_none)
+            return result::err(F"组件 {component_name} 没有成员 {member_name}");
+        let (mtype, mhandle) = member_may->unwrap;
+        let old_may = unsafe::dynamic_parser::save(mtype, mhandle);
+        if (old_may->is_none)
+            return result::err(F"组件成员 {component_name}.{member_name} 无法序列化（不支持编辑）");
+        let old_value = old_may->unwrap;
+        if (old_value == new_value)
+            return result::ok((old_value, new_value));
+
+        let eid_may = e->impl::get_entity_uid;
+        if (eid_may->is_none)
+            return result::err(F"实体 #{euid_num} 缺少调试 EUID");
+        let eid = eid_may->unwrap;
+
+        let action = ModifyComponentMember::create(
+            eid, component_name, member_name, old_value, new_value);
+        let ticket = vp->doActionTracked(action);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            return result::err(outcome->unwrap_err);
+        return result::ok((old_value, new_value));
+    }
+
+    func requireComponentType(name: string, reject_editor: bool)=> result<typeinfo, string>
+    {
+        let trimmed = name->trim;
+        let loaded = typeinfo::load(trimmed);
+        if (loaded->is_none)
+            return result::err(F"未知组件类型：{name}");
+        let ctype = loaded->unwrap;
+        if (!ctype->is_component)
+            return result::err(F"{name} 不是组件类型");
+        if (reject_editor && ctype->name->begin_with("Editor::"))
+            return result::err(F"不能通过该工具操作编辑器内部组件 {ctype->name}");
+        return result::ok(ctype);
+    }
+
+    func entityEuidOf(e: entity)=> result<entity::impl::euid_t, string>
+    {
+        match (e->impl::get_entity_uid)
+        {
+            value(eid)? return result::ok(eid);
+            none? return result::err("实体缺少调试 EUID");
+        }
+    }
+
+    func parseRotationArg(arr: array<real>)=> result<quat, string>
+    {
+        if (arr->len == 4)
+            return result::ok((arr[0], arr[1], arr[2], arr[3]) as quat);
+        if (arr->len == 3)
+            return result::ok(quat::euler(arr[0], arr[1], arr[2]));
+        return result::err(F"rotation 需要 3 个欧拉角或 4 个四元数分量，收到 {arr->len} 个");
+    }
+
+    // ---- 实体创建 ----
+
+    mcp_object! EntityCreateRequest
+    {
+        world: string: "世界句柄",
+        name: string?: "实体名称；缺省为空",
+        components: array<string>: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件），不能为空",
+        position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方",
+    }
+
+    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。需要给出组件类型全名列表 components（按 ECS 默认值构造，重复或未知/非组件/Editor::* 类型会报错）；可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
+    async! func editor_entity_create(req: EntityCreateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        if (req.components->empty)
+            throw! "components 不能为空";
+
+        let components_dat = new_table();
+        for (let cname : req.components)
+        {
+            let typed = requireComponentType(cname, true);
+            if (typed->is_err)
+                throw! typed->unwrap_err;
+            let ctype = typed->unwrap;
+            if (components_dat->contains(ctype->name))
+                throw! F"组件 {ctype->name} 在 components 中重复";
+            components_dat->set(ctype->name, new_table());
+        }
+
+        let entity_dat = new_table();
+        match (req.name)
+        {
+            value(n)? entity_dat->set("name", n);
+            none?;
+        }
+        entity_dat->set("components", components_dat);
+
+        let spawn = resolveSpawnPos(vp, req.position);
+        if (spawn->is_err)
+            throw! spawn->unwrap_err;
+
+        let action = CreateEntity::try_create_with_content_at(
+            entity_dat, spawn->unwrap);
+        let created = await! applyCreateAction(vp, action);
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let euid = created->unwrap;
+
+        let mut display_name = "";
+        match (req.name)
+        {
+            value(n)? display_name = n;
+            none?;
+        }
+        let r = Shared::object();
+        Shared::put(r, "euid", euid as dynamic);
+        Shared::put(r, "name", display_name as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        return_ok! Tool::Response::success(
+            F"已创建实体 #{euid}（{display_name->len > 0 ? display_name | "<匿名实体>"}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! EntityCreatePresetRequest
+    {
+        world: string: "世界句柄",
+        preset: string: "实体预设的 menu_label（或用唯一的 entity_name）；可用 editor_entity_presets_list 查看",
+        position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省生成在该世界调试摄像机前方",
+    }
+
+    decorator![Tool::register("editor_entity_create_preset", "按编辑器内置实体快速创建预设创建实体（可撤销 CreateEntity 动作）：传入预设的 menu_label（或用唯一的 entity_name；两个摄像机预设等重名实体名请用 menu_label），可指定世界坐标 position（缺省生成在调试摄像机前方）。预设的组件集合与默认着色器由预设表决定；全部组件类型失效时返回错误。返回新实体 EUID。")]
+    async! func editor_entity_create_preset(req: EntityCreatePresetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let preset_res = Presets::findEntityPreset(req.preset);
+        if (preset_res->is_err)
+            throw! preset_res->unwrap_err;
+        let preset = preset_res->unwrap;
+
+        let spawn = resolveSpawnPos(vp, req.position);
+        if (spawn->is_err)
+            throw! spawn->unwrap_err;
+
+        let action_may = EntityClipboard::createPresetAction(preset, spawn->unwrap);
+        if (action_may->is_none)
+            throw! F"预设 {preset.menu_label} 的组件类型均已失效";
+        let created = await! applyCreateAction(vp, action_may->unwrap);
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let euid = created->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", euid as dynamic);
+        Shared::put(r, "preset", preset.menu_label as dynamic);
+        Shared::put(r, "name", preset.entity_name as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        return_ok! Tool::Response::success(
+            F"已按预设 {preset.menu_label} 创建实体 #{euid}（{preset.entity_name}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! EntityInstantiatePrefabRequest
+    {
+        world: string: "世界句柄",
+        path: string: "预设体文件路径（.je4entity）：@/ 开头的项目内路径或绝对路径",
+        position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省生成在该世界调试摄像机前方",
+    }
+
+    decorator![Tool::register("editor_entity_instantiate_prefab", "从 .je4entity 预设体文件创建实体实例（可撤销 CreateEntity 动作）：展开变体链为完整数据，把 prefab 关联指向该文件，可指定世界坐标 position（缺省生成在调试摄像机前方）。文件不存在、不是 .je4entity 或无法读取时返回错误。返回新实体 EUID 与预设体路径。")]
+    async! func editor_entity_instantiate_prefab(
+        req: EntityInstantiatePrefabRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let local_path = Shared::resolveResourcePath(req.path);
+        if (string::lower(extension(local_path)) != ".je4entity")
+            throw! F"不是 .je4entity 预设体文件：{req.path}";
+        if (!isfile(local_path))
+            throw! F"预设体文件不存在：{req.path}";
+
+        let loaded = JEGaming::Saving::Entity::load(local_path->to_string);
+        if (loaded->is_none)
+            throw! F"无法读取预设体文件：{req.path}";
+        let entity_dat = loaded->unwrap;
+        let runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+        entity_dat->set("prefab", runtime_path);
+
+        let spawn = resolveSpawnPos(vp, req.position);
+        if (spawn->is_err)
+            throw! spawn->unwrap_err;
+
+        let action = CreateEntity::try_create_with_content_at(
+            entity_dat, spawn->unwrap);
+        let created = await! applyCreateAction(vp, action);
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let euid = created->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", euid as dynamic);
+        Shared::put(r, "prefab", runtime_path as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        return_ok! Tool::Response::success(
+            F"已从预设体 {runtime_path} 创建实体 #{euid}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- 销毁 / 重命名 / 复制粘贴 ----
+
+    mcp_object! EntityEuidRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体的调试 EUID",
+    }
+
+    decorator![Tool::register("editor_entity_destroy", "销毁指定实体（DestroyEntity 可撤销动作，可经 editor_world_undo 恢复）。等待实体销毁生效。")]
+    async! func editor_entity_destroy(req: EntityEuidRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+
+        let action_may = DestroyEntity::try_create(e);
+        if (action_may->is_none)
+            throw! "无法创建销毁动作（实体缺少调试 EUID）";
+        let ticket = vp->doActionTracked(action_may->unwrap);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+        await! Shared::waitEntityGone(w, req.euid, 15);
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "destroyed", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"已销毁实体 #{req.euid}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! EntityRenameRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体的调试 EUID",
+        name: string: "新的实体名称（可为空字符串）",
+    }
+
+    decorator![Tool::register("editor_entity_rename", "重命名指定实体（RenameEntity 可撤销动作，等待落实）。")]
+    async! func editor_entity_rename(req: EntityRenameRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+        let eid_res = entityEuidOf(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+        let old_name = e->impl::name;
+
+        let ticket = vp->doActionTracked(
+            RenameEntity::create(eid, old_name, req.name));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "old_name", old_name as dynamic);
+        Shared::put(r, "name", req.name as dynamic);
+        return_ok! Tool::Response::success(
+            F"实体 #{req.euid} 已重命名为 {req.name}。",
+            option::value(r as dynamic));
+    }
+
+    decorator![Tool::register("editor_entity_copy", "把指定实体的完整序列化快照复制到编辑器共享实体剪贴板（不含 EUID；挂预设体的实体保留相对预设体的差异数据与关联）。此操作不产生撤销记录，也不改动世界；之后可用 editor_entity_paste 粘贴到任意世界。")]
+    async! func editor_entity_copy(req: EntityEuidRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let found = Shared::findEntityByEuid(vp->getWorld, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        EntityClipboard::copy(found->unwrap);
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "copied", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"已复制实体 #{req.euid} 到实体剪贴板。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! EntityPasteRequest
+    {
+        world: string: "世界句柄",
+        position: array<real>?: "粘贴生成位置（世界坐标 [x, y, z]）；缺省生成在该世界调试摄像机前方",
+    }
+
+    decorator![Tool::register("editor_entity_paste", "把编辑器共享实体剪贴板的快照粘贴到指定世界（可撤销 CreateEntity 动作，新实体分配全新 EUID 并保持预设体派生关系）。position 省略时生成在该世界调试摄像机前方（与视口内粘贴一致）。剪贴板为空时返回错误。返回新实体 EUID。")]
+    async! func editor_entity_paste(req: EntityPasteRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        if (!EntityClipboard::hasCopiedEntity())
+            throw! "实体剪贴板为空：请先使用 editor_entity_copy";
+
+        let spawn = resolveSpawnPos(vp, req.position);
+        if (spawn->is_err)
+            throw! spawn->unwrap_err;
+
+        let action_may = EntityClipboard::createPasteAction(spawn->unwrap);
+        if (action_may->is_none)
+            throw! "实体剪贴板为空";
+        let created = await! applyCreateAction(vp, action_may->unwrap);
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let euid = created->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        return_ok! Tool::Response::success(
+            F"已粘贴新实体 #{euid}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- 挂接 / 解除挂接 ----
+
+    mcp_object! EntityAttachRequest
+    {
+        world: string: "世界句柄",
+        child_euid: int: "子实体 EUID",
+        parent_euid: int: "父实体 EUID",
+    }
+
+    decorator![Tool::register("editor_entity_attach", "把 child_euid 实体挂接到 parent_euid 实体之下（AttachEntity 可撤销动作，保持子实体世界位置不变，自动补 LocalToParent/Anchor 并移除 LocalToWorld）。拒绝挂接自己、直接子实体或成环。等待组件变更生效。")]
+    async! func editor_entity_attach(req: EntityAttachRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let child_may = Shared::findEntityByEuid(w, req.child_euid);
+        if (child_may->is_none)
+            throw! F"找不到 EUID 为 {req.child_euid} 的子实体";
+        let parent_may = Shared::findEntityByEuid(w, req.parent_euid);
+        if (parent_may->is_none)
+            throw! F"找不到 EUID 为 {req.parent_euid} 的父实体";
+
+        let action_may = AttachEntity::try_create(vp, child_may->unwrap, parent_may->unwrap);
+        if (action_may->is_none)
+            throw! "无法挂接：不能挂接自己、已是其直接子实体、会形成父子环，或实体缺少调试 EUID";
+        let ticket = vp->doActionTracked(action_may->unwrap);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let l2p_may = typeinfo::load("Transform::LocalToParent");
+        if (l2p_may->is_value)
+            await! Shared::waitComponentPresent(w, req.child_euid, l2p_may->unwrap, true, 20);
+        let anchor_may = typeinfo::load("Transform::Anchor");
+        if (anchor_may->is_value)
+            await! Shared::waitComponentPresent(w, req.parent_euid, anchor_may->unwrap, true, 20);
+
+        let r = Shared::object();
+        Shared::put(r, "child_euid", req.child_euid as dynamic);
+        Shared::put(r, "parent_euid", req.parent_euid as dynamic);
+        return_ok! Tool::Response::success(
+            F"已把实体 #{req.child_euid} 挂接到实体 #{req.parent_euid}。",
+            option::value(r as dynamic));
+    }
+
+    decorator![Tool::register("editor_entity_detach", "解除实体与父实体的挂接，使其回到根层级（DetachEntity 可撤销动作，移除 LocalToParent、补回 LocalToWorld 并保持世界位置不变）。实体未挂接父实体时返回错误。等待组件变更生效。")]
+    async! func editor_entity_detach(req: EntityEuidRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let action_may = DetachEntity::try_create(found->unwrap);
+        if (action_may->is_none)
+            throw! F"实体 #{req.euid} 未挂接到父实体，无需解除挂接";
+        let ticket = vp->doActionTracked(action_may->unwrap);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let l2p_may = typeinfo::load("Transform::LocalToParent");
+        if (l2p_may->is_value)
+            await! Shared::waitComponentPresent(w, req.euid, l2p_may->unwrap, false, 20);
+        let l2w_may = typeinfo::load("Transform::LocalToWorld");
+        if (l2w_may->is_value)
+            await! Shared::waitComponentPresent(w, req.euid, l2w_may->unwrap, true, 20);
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "detached", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"已解除实体 #{req.euid} 的父子挂接。",
+            option::value(r as dynamic));
+    }
+
+    // ---- 变换设置 ----
+
+    mcp_object! EntitySetTransformRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        position: array<real>?: "局部位置 [x, y, z]；当 space=world 时按世界坐标换算到父局部空间（无父实体时即世界坐标）",
+        rotation: array<real>?: "局部旋转：四元数 [x, y, z, w] 或欧拉角 [yaw, pitch, roll]（单位度）",
+        scale: array<real>?: "局部缩放 [x, y, z]",
+        space: string?: "仅 position 使用的坐标空间：local（缺省）或 world；rotation/scale 始终为局部空间",
+    }
+
+    decorator![Tool::register("editor_entity_set_transform", "便捷设置实体变换成员：position（局部或 world 空间世界坐标，自动换算到父空间）、rotation（四元数 [x,y,z,w] 或欧拉角 [yaw,pitch,roll] 度）、scale（局部 [x,y,z]）。内部逐项调用 ModifyComponentMember 可撤销动作——每个成员一条独立撤销记录；space=world 时 rotation 对挂接实体不支持（请用局部旋转）。实体缺少对应 Transform 组件时返回错误。至少指定 position/rotation/scale 之一。")]
+    async! func editor_entity_set_transform(
+        req: EntitySetTransformRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let mut space = "local";
+        match (req.space)
+        {
+            value(sp)?
+            {
+                let sl = sp->trim->lower;
+                if (sl != "local" && sl != "world")
+                    throw! F"space 只能是 local 或 world，收到 {sp}";
+                space = sl;
+            }
+            none?;
+        }
+
+        if (req.position->is_none && req.rotation->is_none && req.scale->is_none)
+            throw! "至少需要指定 position、rotation、scale 之一";
+
+        let mut pos_serialized = option::none: option<string>;
+        let mut rot_serialized = option::none: option<string>;
+        let mut scale_serialized = option::none: option<string>;
+
+        if (req.position->is_value || req.rotation->is_value)
+        {
+            let found = Shared::findEntityByEuid(w, req.euid);
+            if (found->is_none)
+                throw! F"找不到 EUID 为 {req.euid} 的实体";
+            let e = found->unwrap;
+
+            match (req.position)
+            {
+                value(arr)?
+                {
+                    let parsed = Shared::parseVec3Arg(arr, "position");
+                    if (parsed->is_err)
+                        throw! parsed->unwrap_err;
+                    let mut world_pos = parsed->unwrap;
+                    if (space == "world")
+                    {
+                        let converted = vp->worldToLocalPos(e, world_pos);
+                        if (converted->is_none)
+                            throw! "无法将世界坐标换算为局部坐标（父实体不在本世界中）";
+                        world_pos = converted->unwrap;
+                    }
+                    pos_serialized = option::value(Shared::vec3_to_serialized(world_pos));
+                }
+                none?;
+            }
+
+            match (req.rotation)
+            {
+                value(arr)?
+                {
+                    let q_res = parseRotationArg(arr);
+                    if (q_res->is_err)
+                        throw! q_res->unwrap_err;
+                    let q = q_res->unwrap;
+
+                    if (space == "world"
+                        && e->towoo::get_component:<Transform::LocalToParent>->is_value)
+                        throw! "挂接实体的世界空间旋转暂不支持：请使用 space=local 或局部旋转";
+
+                    rot_serialized = option::value(Shared::quat_to_serialized(q));
+                }
+                none?;
+            }
+        }
+
+        match (req.scale)
+        {
+            value(arr)?
+            {
+                let parsed = Shared::parseVec3Arg(arr, "scale");
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                scale_serialized = option::value(Shared::vec3_to_serialized(parsed->unwrap));
+            }
+            none?;
+        }
+
+        let applied = []mut: vec<dynamic>;
+
+        match (pos_serialized)
+        {
+            value(serialized)?
+            {
+                let res = await! applyMemberSerializedChange(
+                    vp, req.euid, "Transform::LocalPosition", "pos", serialized);
+                if (res->is_err)
+                    throw! res->unwrap_err;
+                applied->add("position" as dynamic);
+            }
+            none?;
+        }
+        match (rot_serialized)
+        {
+            value(serialized)?
+            {
+                let res = await! applyMemberSerializedChange(
+                    vp, req.euid, "Transform::LocalRotation", "rot", serialized);
+                if (res->is_err)
+                    throw! res->unwrap_err;
+                applied->add("rotation" as dynamic);
+            }
+            none?;
+        }
+        match (scale_serialized)
+        {
+            value(serialized)?
+            {
+                let res = await! applyMemberSerializedChange(
+                    vp, req.euid, "Transform::LocalScale", "scale", serialized);
+                if (res->is_err)
+                    throw! res->unwrap_err;
+                applied->add("scale" as dynamic);
+            }
+            none?;
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "space", space as dynamic);
+        Shared::put(r, "applied", applied as dynamic);
+        return_ok! Tool::Response::success(
+            F"已更新实体 #{req.euid} 的变换（{applied->len} 项）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- 组件添加 / 移除 ----
+
+    mcp_object! ComponentAddRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        component: string: "组件类型全名，例如 Renderer::Shaders、Transform::LocalPosition",
+    }
+
+    decorator![Tool::register("editor_component_add", "为实体添加一个组件（AddComponent 可撤销动作）；类型必须存在且是组件类型，不允许 Editor::* 内部组件；实体已拥有该组件时返回错误。等待组件生效。")]
+    async! func editor_component_add(req: ComponentAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let typed = requireComponentType(req.component, true);
+        if (typed->is_err)
+            throw! typed->unwrap_err;
+        let ctype = typed->unwrap;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+        if (e->get_component(ctype)->is_value)
+            throw! F"实体 #{req.euid} 已拥有组件 {ctype->name}";
+
+        let action_may = AddComponent::try_create(e, ctype);
+        if (action_may->is_none)
+            throw! "无法创建添加组件动作（实体缺少调试 EUID）";
+        let ticket = vp->doActionTracked(action_may->unwrap);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+        await! Shared::waitComponentPresent(w, req.euid, ctype, true, 20);
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "component", ctype->name as dynamic);
+        return_ok! Tool::Response::success(
+            F"已为实体 #{req.euid} 添加组件 {ctype->name}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! ComponentAddPresetRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        preset: string: "常用组件组合名（如“一般变换”“基本渲染”）；可用 editor_entity_presets_list 查看",
+        group: string?: "可选：限定组合所在的分组标题（组合名重名时用于消歧）",
+    }
+
+    decorator![Tool::register("editor_component_add_preset", "按常用组件组合名给实体添加该组合中尚缺少的组件（AddComponentBatch 一步可撤销动作，已在实体上的组件跳过）。组合名见 editor_entity_presets_list 的 component_presets；可选 group 限定分组。全部组件已存在或类型全部失效时返回错误。等待组件生效。")]
+    async! func editor_component_add_preset(
+        req: ComponentAddPresetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let mut group_filter = "";
+        match (req.group)
+        {
+            value(g)? group_filter = g->trim;
+            none?;
+        }
+        let preset_res = Presets::findComponentPreset(req.preset, group_filter);
+        if (preset_res->is_err)
+            throw! preset_res->unwrap_err;
+        let cnames = preset_res->unwrap;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+
+        let ctypes = []mut: vec<typeinfo>;
+        let added_names = []mut: vec<dynamic>;
+        for (let cname : cnames)
+        {
+            let loaded = typeinfo::load(cname);
+            if (loaded->is_none)
+                continue;
+            let ctype = loaded->unwrap;
+            if (!ctype->is_component)
+                continue;
+            if (e->get_component(ctype)->is_none)
+            {
+                ctypes->add(ctype);
+                added_names->add(ctype->name as dynamic);
+            }
+        }
+        if (ctypes->empty)
+            throw! "实体的组件均已包含该组合中的组件（或组合内组件类型均已失效），无需添加";
+
+        let action_may = AddComponentBatch::try_create(e, ctypes->to_array);
+        if (action_may->is_none)
+            throw! "无法创建批量添加组件动作（实体缺少调试 EUID）";
+        let ticket = vp->doActionTracked(action_may->unwrap);
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+        for (let ctype : ctypes)
+            await! Shared::waitComponentPresent(w, req.euid, ctype, true, 20);
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "preset", req.preset as dynamic);
+        Shared::put(r, "added", added_names as dynamic);
+        return_ok! Tool::Response::success(
+            F"已为实体 #{req.euid} 按组合 {req.preset} 添加 {added_names->len} 个组件。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! ComponentRemoveRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        component: string: "组件类型全名",
+    }
+
+    decorator![Tool::register("editor_component_remove", "从实体移除一个组件（RemoveComponent 或 Renderer::Shape/Shaders/Textures2D 专用移除动作，可撤销）。不允许移除 Editor::* 内部组件；若该组件是实体最后一个可见组件返回错误（请改用 editor_entity_destroy 销毁实体）。等待组件移除生效。")]
+    async! func editor_component_remove(req: ComponentRemoveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let typed = requireComponentType(req.component, true);
+        if (typed->is_err)
+            throw! typed->unwrap_err;
+        let ctype = typed->unwrap;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+        if (e->get_component(ctype)->is_none)
+            throw! F"实体 #{req.euid} 没有组件 {ctype->name}";
+
+        let mut visible_count = 0;
+        for (let t : e->impl::get_components_types)
+        {
+            if (!t->name->begin_with("Editor::"))
+                visible_count += 1;
+        }
+        if (visible_count <= 1)
+            throw! "这是实体最后一个可见组件：请使用 editor_entity_destroy 销毁实体";
+
+        let mut ticket = ActionTicket::create();
+        if (ctype->name == "Renderer::Shaders")
+        {
+            let action_may = RemoveRendererShaders::try_create(e);
+            if (action_may->is_none)
+                throw! "无法创建移除 Renderer::Shaders 的动作";
+            ticket = vp->doActionTracked(action_may->unwrap);
+        }
+        else if (ctype->name == "Renderer::Textures2D")
+        {
+            let action_may = RemoveRendererTextures::try_create(e);
+            if (action_may->is_none)
+                throw! "无法创建移除 Renderer::Textures2D 的动作";
+            ticket = vp->doActionTracked(action_may->unwrap);
+        }
+        else if (ctype->name == "Renderer::Shape")
+        {
+            let action_may = RemoveRendererShape::try_create(e);
+            if (action_may->is_none)
+                throw! "无法创建移除 Renderer::Shape 的动作";
+            ticket = vp->doActionTracked(action_may->unwrap);
+        }
+        else
+        {
+            let action_may = RemoveComponent::try_create(e, ctype);
+            if (action_may->is_none)
+                throw! "无法创建移除组件动作（实体缺少调试 EUID）";
+            ticket = vp->doActionTracked(action_may->unwrap);
+        }
+
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+        await! Shared::waitComponentPresent(w, req.euid, ctype, false, 20);
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "component", ctype->name as dynamic);
+        return_ok! Tool::Response::success(
+            F"已从实体 #{req.euid} 移除组件 {ctype->name}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- 组件成员设置 ----
+
+    mcp_object! ComponentSetMemberRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        component: string: "组件类型全名，例如 Transform::LocalPosition、Renderer::Textures2D",
+        member: string: "成员名，例如 pos、tiling、offset",
+        value: dynamic: "新值（JSON 值）：bool 用布尔；整数/浮点用数字；string/uuid/file_resource 用字符串；vec2/vec3/vec4/quat/color 与扁平数组类型用数值数组；枚举用整数",
+    }
+
+    decorator![Tool::register("editor_component_set_member", "设置实体某个组件成员的值（ModifyComponentMember 可撤销动作，等待落实）。先用成员类型把 JSON 值 value 转换为序列化格式（bool/整数/浮点/字符串/向量数组/枚举整数等，类型不符会报错），随后读取旧序列化值并提交动作。返回 old_value / new_value（解码后的 JSON 值）与序列化原文。无实际变化时仍视为成功但不产生撤销记录。")]
+    async! func editor_component_set_member(
+        req: ComponentSetMemberRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let typed = requireComponentType(req.component, false);
+        if (typed->is_err)
+            throw! typed->unwrap_err;
+        let ctype = typed->unwrap;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+        let comp_may = e->get_component(ctype);
+        if (comp_may->is_none)
+            throw! F"实体 #{req.euid} 缺少组件 {ctype->name}";
+        let member_name = req.member->trim;
+        let member_may = comp_may->unwrap->get_member(member_name);
+        if (member_may->is_none)
+            throw! F"组件 {ctype->name} 没有成员 {member_name}";
+        let (mtype, _) = member_may->unwrap;
+
+        let conv = Shared::json_to_serialized_for_type(mtype, req.value);
+        if (conv->is_err)
+            throw! conv->unwrap_err;
+        let new_serialized = conv->unwrap;
+
+        let res = await! applyMemberSerializedChange(
+            vp, req.euid, ctype->name, member_name, new_serialized);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let (old_serialized, new_ser) = res->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "component", ctype->name as dynamic);
+        Shared::put(r, "member", member_name as dynamic);
+        Shared::put(r, "old_value",
+            Shared::serialized_member_to_json(mtype, old_serialized));
+        Shared::put(r, "new_value",
+            Shared::serialized_member_to_json(mtype, new_ser));
+        Shared::put(r, "old_serialized", old_serialized as dynamic);
+        Shared::put(r, "new_serialized", new_ser as dynamic);
+        return_ok! Tool::Response::success(
+            F"已设置实体 #{req.euid} 的 {ctype->name}.{member_name}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! MemberAssignment
+    {
+        name: string: "成员名",
+        value: dynamic: "新值（JSON 值；规格同 editor_component_set_member 的 value）",
+    }
+
+    mcp_object! ComponentSetMembersRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        component: string: "组件类型全名",
+        members: array<MemberAssignment>: "要设置的成员数组；每项含 name 与 value",
+    }
+
+    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：逐项转换并提交 ModifyComponentMember 可撤销动作——每个成员是一条独立撤销记录。任一成员类型转换/设置失败时停止并返回错误（此前已成功的成员保持生效）。返回每项成员的 old_value / new_value 列表。")]
+    async! func editor_component_set_members(
+        req: ComponentSetMembersRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let typed = requireComponentType(req.component, false);
+        if (typed->is_err)
+            throw! typed->unwrap_err;
+        let ctype = typed->unwrap;
+
+        if (req.members->empty)
+            throw! "members 不能为空";
+
+        let results = []mut: vec<dynamic>;
+        for (let assignment : req.members)
+        {
+            let found = Shared::findEntityByEuid(w, req.euid);
+            if (found->is_none)
+                throw! F"找不到 EUID 为 {req.euid} 的实体";
+            let e = found->unwrap;
+            let comp_may = e->get_component(ctype);
+            if (comp_may->is_none)
+                throw! F"实体 #{req.euid} 缺少组件 {ctype->name}";
+            let member_name = assignment.name->trim;
+            let member_may = comp_may->unwrap->get_member(member_name);
+            if (member_may->is_none)
+                throw! F"组件 {ctype->name} 没有成员 {member_name}";
+            let (mtype, _) = member_may->unwrap;
+
+            let conv = Shared::json_to_serialized_for_type(mtype, assignment.value);
+            if (conv->is_err)
+                throw! F"设置 {ctype->name}.{member_name} 失败：{conv->unwrap_err}";
+            let new_serialized = conv->unwrap;
+
+            let res = await! applyMemberSerializedChange(
+                vp, req.euid, ctype->name, member_name, new_serialized);
+            if (res->is_err)
+                throw! F"设置 {ctype->name}.{member_name} 失败：{res->unwrap_err}";
+            let (old_serialized, new_ser) = res->unwrap;
+
+            let item = Shared::object();
+            Shared::put(item, "member", member_name as dynamic);
+            Shared::put(item, "old_value",
+                Shared::serialized_member_to_json(mtype, old_serialized));
+            Shared::put(item, "new_value",
+                Shared::serialized_member_to_json(mtype, new_ser));
+            Shared::put(item, "old_serialized", old_serialized as dynamic);
+            Shared::put(item, "new_serialized", new_ser as dynamic);
+            results->add(item as dynamic);
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "component", ctype->name as dynamic);
+        Shared::put(r, "results", results as dynamic);
+        return_ok! Tool::Response::success(
+            F"已设置实体 #{req.euid} 的 {ctype->name} 共 {results->len} 个成员。",
+            option::value(r as dynamic));
+    }
+}

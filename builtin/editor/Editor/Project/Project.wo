@@ -508,7 +508,7 @@ namespace JEEditor::Editor
                     -> or(new_table())
                     );
         }
-        func updateEditorTypesDuringFreeze(self: Project)
+        pub func updateEditorTypesDuringFreeze(self: Project)
         {
             let mut result = true;
             let editor_script_path = self.m_working_path / "resource" / "editor";
@@ -647,6 +647,17 @@ namespace JEEditor::Editor
         /* 浏览器中新建 ToWoo 组件/系统文件落盘后调用：把文件注册进
         ToWoo 收集器（编译并装载）。同名冲突（项目内已有同名组件/系统）、
         编译失败等注册失败原因由收集器侧弹 MsgBox::err 提示。 */
+        /* 无 UI 版 ToWoo 注册（供 MCP 等程序化入口使用）：失败原因以 result 返回。 */
+        pub func tryAppendTowooComponent(path: path_t)=> result<void, string>
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->tryAppendComponent(path););
+        }
+        pub func tryAppendTowooSystem(path: path_t)=> result<void, string>
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->tryAppendSystem(path););
+        }
         pub func appendTowooComponent(path: path_t)=> void
         {
             do apply:<Project>(
@@ -670,6 +681,11 @@ namespace JEEditor::Editor
         无论文件是否变更都强制重编译全部已注册的 ToWoo 组件与系统，用于自动
         热更失效时的手动兜底。有脚本编译失败时弹 MsgBox 提示，编译错误详情
         由更新器记入日志浏览器。 */
+        // 无 UI 版 ToWoo 强制重编译（必须在世界冻结期间调用；调用方负责冻结/解冻）
+        pub func recompileToWooDuringFreeze(self: Project)=> bool
+        {
+            return self.m_towoo_collection->updateAll();
+        }
         pub func recompileAllToWoo()
         {
             let finished = mutable::create(false);

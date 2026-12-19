@@ -1,0 +1,389 @@
+// 预设体工具：保存为预设体、更新预设体（全部组件 / 仅共有组件数据）、
+// 解除预设体关联、读取预设体文件。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+import pkg::toml;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::typeinfo;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::PrefabSync;
+import builtin::editor::Editor::Action::ModifyPrefab;
+import builtin::editor::Editor::Saving::Entity;
+import builtin::gaming::Saving::Entity;
+
+import Shared;
+
+using std;
+using fsys;
+using toml;
+using je;
+using je::towoo;
+using JEEditor::McpServer;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::Action;
+
+namespace JEEditor::Editor::MCPTools::PrefabEdit
+{
+    func findEuidEntity(w: world, euid_num: int)=> result<entity, string>
+    {
+        match (Shared::findEntityByEuid(w, euid_num))
+        {
+            value(e)? return result::ok(e);
+            none? return result::err(F"找不到 EUID 为 {euid_num} 的实体");
+        }
+    }
+
+    func entityEuid(e: entity)=> result<entity::impl::euid_t, string>
+    {
+        match (e->impl::get_entity_uid)
+        {
+            value(eid)? return result::ok(eid);
+            none? return result::err("实体缺少调试 EUID");
+        }
+    }
+
+    async! func waitAllActionsSettled()
+    {
+        for (let mut i = 0; i < 30; i += 1)
+        {
+            let mut any_pending = false;
+            for (let vp : WorldEditorViewport::getAllViewports())
+            {
+                if (vp.m_action_history->hasPendingOperations)
+                    any_pending = true;
+            }
+            if (!any_pending)
+                return;
+            yield!;
+        }
+    }
+
+    func tomlValueToJson(v: Toml)=> dynamic
+    {
+        if (v->is_table)
+        {
+            let obj = Shared::object();
+            for (let (k, sub) : v->as_table->or({}))
+                Shared::put(obj, k, tomlValueToJson(sub));
+            return obj as dynamic;
+        }
+        if (v->is_array)
+        {
+            let arr = []mut: vec<dynamic>;
+            for (let item : v->as_array->or([]))
+                arr->add(tomlValueToJson(item));
+            return arr as dynamic;
+        }
+        if (v->is_string)
+            return v->as_string->or("") as dynamic;
+        if (v->is_int)
+            return v->as_int->or(0) as dynamic;
+        if (v->is_float)
+            return v->as_float->or(0.0) as dynamic;
+        if (v->is_bool)
+            return v->as_bool->or(false) as dynamic;
+        return nil as dynamic;
+    }
+
+    // 写盘后把实体关联到预设体文件（可撤销 ModifyPrefab；无 EUID 退化直接挂载）
+    async! func bindEntityToPrefab(
+        vp: WorldEditorViewport, euid_num: int,
+        runtime_path: string)=> result<void, string>
+    {
+        let w = vp->getWorld;
+        let found = findEuidEntity(w, euid_num);
+        if (found->is_err)
+            return result::err(found->unwrap_err);
+        let e = found->unwrap;
+        let old_path = e->impl::get_prefab_path;
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            return result::err(eid_res->unwrap_err);
+        let eid = eid_res->unwrap;
+
+        let ticket = vp->doActionTracked(ModifyPrefab::create(
+            eid, old_path, option::value(runtime_path)));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            return result::err(outcome->unwrap_err);
+        return_ok!;
+    }
+
+    // ---- save ----
+
+    mcp_object! PrefabSaveRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        path: string: "预设体目标文件路径（项目内路径，@/ 开头或相对路径）；缺少 .je4entity 后缀时自动补全",
+        overwrite: bool?: "目标文件已存在时是否覆盖；缺省 false",
+    }
+
+    decorator![Tool::register("editor_prefab_save", "把实体保存为 .je4entity 预设体文件：未挂预设体或覆盖当前预设体源文件时输出完整数据；已挂其他预设体且目标不同时输出相对旧预设体的变体差异（带 prefab 键）；目标同源时更新预设体本体。写盘成功后用可撤销的 ModifyPrefab 把实体关联到该文件（文件写入本身不可撤销）。目标已存在须 overwrite=true。返回预设体运行时路径。")]
+    async! func editor_prefab_save(req: PrefabSaveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+
+        let checked = Shared::resolveResourcePath(req.path);
+        if (!Shared::isWithinProject(checked))
+            throw! F"预设体路径必须在项目目录内：{req.path}";
+        let dst = string::lower(extension(checked)) == ".je4entity"
+            ? checked | normalize(checked->to_string + ".je4entity");
+        if (!isdir(parent(dst)))
+            throw! F"预设体目标父目录不存在：{Shared::runtimeResourcePath(parent(dst))}";
+
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        if (exist(dst) && !overwrite)
+            throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖";
+
+        let prefab_dat = JEEditor::Saving::Entity::save_prefab(e, dst);
+        match (toml::save(prefab_dat, dst))
+        {
+            err(msg)?
+                throw! F"保存预设体到 \"{dst->to_string()}\" 失败：{msg}";
+            ok(_)?;
+        }
+
+        let runtime_path = ResourcePath::toRuntimeResourcePath(dst);
+        let bound = await! bindEntityToPrefab(vp, req.euid, runtime_path);
+        if (bound->is_err)
+            throw! F"预设体文件已写入，但关联实体失败：{bound->unwrap_err}";
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "prefab", runtime_path as dynamic);
+        return_ok! Tool::Response::success(
+            F"已将实体 #{req.euid} 保存为预设体 {runtime_path} 并建立关联。",
+            option::value(r as dynamic));
+    }
+
+    // ---- update / update_data ----
+
+    mcp_object! PrefabUpdateRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+    }
+
+    decorator![Tool::register("editor_prefab_update", "把实体当前的完整组件数据写回其直属预设体文件（保持变体关系：直属文件本身是变体时与父预设体重新做差异，不修改父预设体），随后经 PrefabSync 同步所有世界中的同源实例（实例同步按视口提交可撤销的 SyncPrefabInstances；文件写入不可撤销）。实体未挂预设体时返回错误。等待实例同步动作落实。")]
+    async! func editor_prefab_update(req: PrefabUpdateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        let prefab_maybe = e->impl::get_prefab_path;
+        if (prefab_maybe->is_none || prefab_maybe->unwrap->len == 0)
+            throw! F"实体 #{req.euid} 未挂预设体，无法更新";
+        let path = prefab_maybe->unwrap;
+
+        let updated_maybe = JEEditor::Saving::Entity::update_prefab(e);
+        if (updated_maybe->is_none)
+            throw! F"无法计算预设体数据：{path}";
+        let dat = updated_maybe->unwrap;
+
+        let sync_ctx = PrefabSync::beginSync(path);
+        match (toml::save(dat, ResourcePath::toLocalResourcePath(path)))
+        {
+            err(msg)?
+                throw! F"更新预设体 \"{path}\" 失败：{msg}";
+            ok(_)?;
+        }
+        PrefabSync::commitSync(sync_ctx);
+        await! waitAllActionsSettled();
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "prefab", path as dynamic);
+        Shared::put(r, "updated", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"已把实体 #{req.euid} 更新到预设体 {path}，并同步同源实例。",
+            option::value(r as dynamic));
+    }
+
+    decorator![Tool::register("editor_prefab_update_data", "仅把实体与直属预设体共有组件的成员值合并回预设体（不新增/移除组件，不改名称/贴图/着色器/模型），保持变体关系（只重写直属文件本体），随后经 PrefabSync 同步同源实例（可撤销）。实体未挂预设体、直属或父预设体不可读时返回错误（不弹窗）。")]
+    async! func editor_prefab_update_data(req: PrefabUpdateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        let prefab_maybe = e->impl::get_prefab_path;
+        if (prefab_maybe->is_none || prefab_maybe->unwrap->len == 0)
+            throw! F"实体 #{req.euid} 未挂预设体，无法更新";
+        let path = prefab_maybe->unwrap;
+
+        let upd = JEEditor::Saving::Entity::update_prefab_data_result(e);
+        if (upd->is_err)
+            throw! upd->unwrap_err;
+        let dat = upd->unwrap;
+
+        let sync_ctx = PrefabSync::beginSync(path);
+        match (toml::save(dat, ResourcePath::toLocalResourcePath(path)))
+        {
+            err(msg)?
+                throw! F"更新预设体 \"{path}\" 失败：{msg}";
+            ok(_)?;
+        }
+        PrefabSync::commitSync(sync_ctx);
+        await! waitAllActionsSettled();
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "prefab", path as dynamic);
+        Shared::put(r, "updated", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"已把实体 #{req.euid} 的共有组件数据更新到预设体 {path}，并同步同源实例。",
+            option::value(r as dynamic));
+    }
+
+    // ---- unlink ----
+
+    decorator![Tool::register("editor_prefab_unlink", "解除实体与预设体的关联（ModifyPrefab 可撤销动作，把 Editor::Prefab 的路径清空）。实体未挂预设体时返回错误；不改动预设体文件。")]
+    async! func editor_prefab_unlink(req: PrefabUpdateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        let prefab_maybe = e->impl::get_prefab_path;
+        if (prefab_maybe->is_none || prefab_maybe->unwrap->len == 0)
+            throw! F"实体 #{req.euid} 未挂预设体";
+        let old_path = prefab_maybe;
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let ticket = vp->doActionTracked(ModifyPrefab::create(
+            eid, old_path, option::none: option<string>));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "unlinked", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"已解除实体 #{req.euid} 的预设体关联。",
+            option::value(r as dynamic));
+    }
+
+    // ---- get ----
+
+    mcp_object! PrefabGetRequest
+    {
+        path: string: "预设体文件路径（.je4entity，@/ 开头或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_prefab_get", "读取 .je4entity 预设体文件（只读）：prefab_parent 为原始文件记录的父预设体路径（非变体为 null），raw 为原始文件内容（变体差异或完整数据）的 JSON 表示，expanded 为沿变体链展开后的完整预设体数据 JSON（含 name、components 及成员序列化字符串、shaders、textures 等）。文件不存在/不是 .je4entity/无法解析时返回错误。")]
+    async! func editor_prefab_get(req: PrefabGetRequest)=> result<Tool::Response, string>
+    {
+        let local_path = Shared::resolveResourcePath(req.path);
+        if (string::lower(extension(local_path)) != ".je4entity")
+            throw! F"不是 .je4entity 预设体文件：{req.path}";
+        if (!isfile(local_path))
+            throw! F"预设体文件不存在：{req.path}";
+
+        let content_maybe = file::readall(local_path->to_string);
+        if (content_maybe->is_none)
+            throw! F"无法读取预设体文件：{req.path}";
+        let parsed = toml::parse(content_maybe->unwrap);
+        if (parsed->is_err)
+            throw! F"预设体文件格式错误：{parsed->unwrap_err}";
+        let raw_dat = parsed->unwrap;
+
+        let mut parent_dyn = nil as dynamic;
+        let mut has_parent = false;
+        match (raw_dat->get("prefab")=>> \v = v->as_string;)
+        {
+            value(p)?
+            {
+                parent_dyn = p as dynamic;
+                has_parent = true;
+            }
+            none?;
+        }
+        let expanded_maybe = JEGaming::Saving::Entity::load(local_path->to_string);
+        if (expanded_maybe->is_none)
+            throw! F"无法展开预设体（可能父预设体不可读或文件损坏）：{req.path}";
+        let expanded = expanded_maybe->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(local_path) as dynamic);
+        Shared::put(r, "prefab_parent", parent_dyn);
+        Shared::put(r, "raw", tomlValueToJson(raw_dat));
+        Shared::put(r, "expanded", tomlValueToJson(expanded));
+        return_ok! Tool::Response::success(
+            F"预设体 {Shared::runtimeResourcePath(local_path)}（父预设体：{has_parent ? "有" | "无"}）。",
+            option::value(r as dynamic));
+    }
+}

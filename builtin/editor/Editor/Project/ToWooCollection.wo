@@ -137,6 +137,74 @@ namespace JEEditor::Editor::Project
             }
             return false;
         }
+        // 无 UI 版组件注册：成功返回 ok，失败返回原因（不弹 MsgBox）。
+        // 与原位覆盖已注册文件（same path）按一次更新处理。
+        pub func tryAppendComponent(self: ToWooCollection, path: path_t)=> result<void, string>
+        {
+            match (self.m_component_collection->append(path))
+            {
+                Ok(_)?
+                {
+                    do updateAndGenerateVFS();
+                    return_ok!;
+                }
+                AlreadyExist(info)?
+                {
+                    if (info.m_path == path)
+                    {
+                        match (self.m_component_collection->update(path))
+                        {
+                            Ok(_)?
+                            {
+                                do updateAndGenerateVFS();
+                                return_ok!;
+                            }
+                            CompileFailed?
+                                throw! F"编译 \"{path->to_string()}\" 失败，该组件未被注册";
+                            Invalid?
+                                throw! F"\"{path->to_string()}\" 不是有效的 ToWoo 组件脚本";
+                            AlreadyExist(_)?
+                                throw! F"项目中已存在同名组件 \"{info.m_path->to_string()}\"";
+                        }
+                    }
+                    throw! F"项目中已存在同名组件 \"{info.m_path->to_string()}\"，新建的 \"{path->to_string()}\" 未被注册";
+                }
+                CompileFailed?
+                    throw! F"编译 \"{path->to_string()}\" 失败，该组件未被注册";
+                Invalid?
+                    throw! F"\"{path->to_string()}\" 不是有效的 ToWoo 组件脚本";
+            }
+        }
+        // 无 UI 版系统注册
+        pub func tryAppendSystem(self: ToWooCollection, path: path_t)=> result<void, string>
+        {
+            match (self.m_system_collection->append(path))
+            {
+                Ok(_)? return_ok!;
+                AlreadyExist(info)?
+                {
+                    if (info.m_path == path)
+                    {
+                        match (self.m_system_collection->update(path))
+                        {
+                            Ok(_)? return_ok!;
+                            CompileFailed?
+                                throw! F"编译 \"{path->to_string()}\" 失败，该系统未被注册";
+                            Invalid?
+                                throw! F"\"{path->to_string()}\" 不是有效的 ToWoo 系统脚本";
+                            AlreadyExist(_)?
+                                throw! F"项目中已存在同名系统 \"{info.m_path->to_string()}\"";
+                        }
+                    }
+                    throw! F"项目中已存在同名系统 \"{info.m_path->to_string()}\"，新建的 \"{path->to_string()}\" 未被注册";
+                }
+                CompileFailed?
+                    throw! F"编译 \"{path->to_string()}\" 失败，该系统未被注册";
+                Invalid?
+                    throw! F"\"{path->to_string()}\" 不是有效的 ToWoo 系统脚本";
+            }
+        }
+
         pub func appendSystem(self: ToWooCollection, path: path_t)=> bool
         {
             match (self.m_system_collection->append(path))

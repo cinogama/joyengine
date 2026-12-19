@@ -35,6 +35,14 @@ import Editor::MCPTools::Types;
 import Editor::MCPTools::ProjectInfo;
 import Editor::MCPTools::Resource;
 import Editor::MCPTools::World;
+import Editor::MCPTools::WorldEdit;
+import Editor::MCPTools::Presets;
+import Editor::MCPTools::EntityEdit;
+import Editor::MCPTools::MaterialEdit;
+import Editor::MCPTools::ResourceEdit;
+import Editor::MCPTools::PrefabEdit;
+import Editor::MCPTools::AssetProps;
+import Editor::MCPTools::ProjectTools;
 import Editor::MCPTools::Entity;
 
 import Singleton;

@@ -2,6 +2,7 @@ import pkg::std;
 import pkg::fsys;
 import pkg::iterator;
 import pkg::worst;
+import pkg::try;
 
 import je;
 import je::ecs;
@@ -123,7 +124,7 @@ namespace JEEditor::Editor::ShaderUpdater
     // 每处替换都独立调用 shader::load：共享着色器（m_enable_to_shared）
     // 会命中共享缓存拿到同一实例；非共享着色器则各自创建全新实例——
     // 两种语义均由加载器保证，无需读取该标志。
-    pub func update(sel: fsys::path_t)=> void
+    pub func tryUpdate(sel: fsys::path_t)=> result<void, string>
     {
         // 与材质编辑器加载着色器一致，用 @/ 运行时形式比对与加载
         let runtime_path = ResourcePath::toRuntimeResourcePath(sel);
@@ -131,10 +132,7 @@ namespace JEEditor::Editor::ShaderUpdater
         match (shader::load(option::none, runtime_path))
         {
             none?
-            {
-                MsgBox::err("更新着色器失败", F"无法加载着色器：`{sel}`");
-                return;
-            }
+                throw! F"无法加载着色器：`{sel}`";
             value(_)?;
         }
         
@@ -184,6 +182,17 @@ namespace JEEditor::Editor::ShaderUpdater
         for (let tmap : tilemap::Tilemap::loaded_maps())
         {
             do updateTilemapLayers(tmap, runtime_path);
+        }
+        return_ok!;
+    }
+
+    // 带 UI 弹窗的更新入口（资源管理器菜单）
+    pub func update(sel: fsys::path_t)=> void
+    {
+        match (tryUpdate(sel))
+        {
+            ok(_)?;
+            err(msg)? MsgBox::err("更新着色器失败", msg);
         }
     }
 

@@ -103,6 +103,12 @@ namespace JEEditor::Editor
             return self.m_not_saved_dirty_flag || !self.m_operation_queue->empty;
         }
 
+        // 操作队列中是否还有尚未落实的编辑请求（含撤销/重做与动作）
+        pub func hasPendingOperations(self: Practice)=> bool
+        {
+            return !self.m_operation_queue->empty;
+        }
+
         // 世界成功写入文件后调用：清除未保存标记。
         pub func markSaved(self: Practice)=> void
         {

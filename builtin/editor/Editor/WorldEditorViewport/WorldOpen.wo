@@ -15,6 +15,7 @@ import je::towoo::components;
 
 import pkg::fsys;
 import pkg::interface;
+import pkg::try;
 import pkg::iterator;
 import pkg::toml;
 
@@ -86,37 +87,31 @@ namespace JEEditor::Editor::WorldEditorViewport
             ]);
     }
     
-    pub func createNewWorldToEdit()
+    pub func tryCreateNewWorldToEdit()=> result<WorldEditorViewport, string>
     {
         // 冻结期间禁止创建世界视口（见 FreezeWorlds）
         if (isWorldsFrozen())
-        {
-            MsgBox::err("新建世界", "当前正处于世界冻结流程中，请稍后再试");
-            return;
-        }
-        
+            throw! "当前正处于世界冻结流程中，请稍后再试";
+
         // 调试运行期间禁止创建：新世界不属于本次运行的暂停/恢复编排
         if (DebugRun::isDebugRunActive())
-        {
-            MsgBox::err("新建世界", "当前正处于调试运行中，请先终止运行");
-            return;
-        }
-        
+            throw! "当前正处于调试运行中，请先终止运行";
+
         let new_world = world::create(
             Singleton::Universe::getUniverse());
-            
+
         // Create default graphic pipe line.
         do new_world->add_system(DEFAULT_GRAPHIC_SYSTEM_TYPE);
         do new_world->add_system(TRASNLATION_SYSTEM_TYPE);
         // 粒子系统与变换系统同为运行时系统：编辑态即模拟，便于在视口
         // 中实时预览与调参发射器
         do new_world->add_system(PARTICLE_SYSTEM_TYPE);
-        
+
         // Create editor camera.
         ensureDebugCamera(new_world);
-        
+
         new_world->set_enable(true);
-        
+
         for (let mut i = 0;; i += 1)
         {
             let world_viewport = create(
@@ -135,52 +130,48 @@ namespace JEEditor::Editor::WorldEditorViewport
                     // 音频系统只在调试运行/导出时启用：编辑态不常驻播放，
                     // 需要试听时开始运行即可
                     world_viewport->addRuntimeSystem(AUDIO_SYSTEM_TYPE);
-                    break;
+                    return_ok! world_viewport;
                 }
             }
         }
+        return result::err("新建世界失败：无法创建世界视口");
     }
-    
-    // 从 .je4world 文件加载世界并打开编辑视口；
-    // 该路径已有打开的视口或文件读取失败时以 MsgBox 报错。
+
+    pub func createNewWorldToEdit()
+    {
+        match (tryCreateNewWorldToEdit())
+        {
+            ok(_)?;
+            err(msg)? MsgBox::err("新建世界", msg);
+        }
+    }
+
+    // 从 .je4world 文件加载世界并打开编辑视口；该路径已有打开的视口或
+    // 文件读取失败时返回错误（无 UI 弹窗，供 MCP 工具等程序化调用）。
     // editor_state 为 Project 单例保存的编辑器状态（调试摄像机位姿/视口
     // 编辑模式），无则为 none；在视口首帧应用。
-    pub func openWorldEditorViewportFromFile(
-        path: path_t, editor_state: option<Toml>)=> void
+    pub func tryOpenWorldEditorViewportFromFile(
+        path: path_t, editor_state: option<Toml>)=> result<WorldEditorViewport, string>
     {
         // 冻结期间禁止创建世界视口（见 FreezeWorlds）
         if (isWorldsFrozen())
-        {
-            MsgBox::err("打开失败", "当前正处于世界冻结流程中，请稍后再试");
-            return;
-        }
-        
+            throw! "当前正处于世界冻结流程中，请稍后再试";
+
         // 调试运行期间禁止打开：新世界不属于本次运行的暂停/恢复编排
         if (DebugRun::isDebugRunActive())
-        {
-            MsgBox::err("打开失败", "当前正处于调试运行中，请先终止运行");
-            return;
-        }
-        
+            throw! "当前正处于调试运行中，请先终止运行";
+
         match (findWorldEditorViewportByPath(path))
         {
             none?;
             value(_)?
-            {
-                MsgBox::err(
-                    "打开失败", F"世界文件 \"{path->to_string()}\" 已在编辑器中打开");
-                return;
-            }
+                throw! F"世界文件 \"{path->to_string()}\" 已在编辑器中打开";
         }
-        
+
         match (toml::load(path))
         {
             err(msg)?
-            {
-                MsgBox::err(
-                    "打开失败", F"读取世界文件 \"{path->to_string()}\" 失败：{msg}");
-                return;
-            }
+                throw! F"读取世界文件 \"{path->to_string()}\" 失败：{msg}";
             ok(wdat)?
             {
                 let (w, runtime_system_names) = Saving::World::restore(
@@ -188,7 +179,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     wdat);
                 ensureDebugCamera(w);
                 w->set_enable(true);
-                
+
                 // “调试执行/导出时才启用”的系统以类型名保存，此处解析为
                 // typeinfo 后交由视口保存；类型已卸载时跳过并记录日志。
                 let runtime_systems = []mut: vec<typeinfo>;
@@ -202,26 +193,39 @@ namespace JEEditor::Editor::WorldEditorViewport
                             runtime_systems->add(systype);
                     }
                 }
-                
+
                 // 优先使用文件中保存的世界名（与文件名无关）；
                 // 旧版本文件未保存名字，退回文件名。
                 let name = JEEditor::Saving::World::getName(wdat)
                     ->or(purename(path));
-                    
-                match (Windows::show(
-                        create(w, name, option::value(path), runtime_systems->to_array(),
-                            editor_state)))
+
+                let viewport = create(
+                    w, name, option::value(path), runtime_systems->to_array(),
+                    editor_state);
+
+                match (Windows::show(viewport))
                 {
                     none?
                     {
                         // 极短时间内的重复打开：窗口注册失败，释放刚创建的世界
-                        MsgBox::err(
-                            "打开失败", F"世界 \"{name}\" 已在编辑器中打开");
                         w->close;
+                        throw! F"世界 \"{name}\" 已在编辑器中打开";
                     }
-                    value(_)?;
+                    value(_)? return_ok! viewport;
                 }
             }
+        }
+        return result::err("打开世界失败");
+    }
+
+    // 从 .je4world 文件加载世界并打开编辑视口；失败时以 MsgBox 报错。
+    pub func openWorldEditorViewportFromFile(
+        path: path_t, editor_state: option<Toml>)=> void
+    {
+        match (tryOpenWorldEditorViewportFromFile(path, editor_state))
+        {
+            ok(_)?;
+            err(msg)? MsgBox::err("打开失败", msg);
         }
     }
 }

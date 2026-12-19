@@ -1,0 +1,465 @@
+// 项目与构建相关工具：诊断信息、着色器更新、编辑器类型重载、ToWoo 清单/重编译、
+// 原生模块清单。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+import pkg::iterator;
+import pkg::platform;
+import pkg::thread;
+
+import je;
+import je::impl;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::Project;
+import builtin::editor::Editor::Project::NativeModule;
+import builtin::editor::Editor::ModulePrepare;
+import builtin::editor::Editor::ShaderUpdater;
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Singleton;
+import builtin::editor::Singleton::Universe;
+
+import Shared;
+
+using std;
+using fsys;
+using iterator;
+using platform;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::Project;
+using JEEditor::Editor::NativeModule;
+using JEEditor::Editor::ModulePrepare;
+using JEEditor::Editor::ShaderUpdater;
+using JEEditor::Editor::DebugRun;
+using JEEditor::Editor::WorldEditorViewport;
+using JEEditor::Singleton;
+
+namespace JEEditor::Editor::MCPTools::ProjectTools
+{
+    func osName()=> string
+    {
+        let current_os = platform::get_os();
+        if (current_os == platform::Os::WINDOWS) return "Windows";
+        if (current_os == platform::Os::MACOS) return "macOS";
+        if (current_os == platform::Os::LINUX) return "Linux";
+        if (current_os == platform::Os::ANDROID) return "Android";
+        if (current_os == platform::Os::IOS) return "iOS";
+        if (current_os == platform::Os::FREEBSD) return "FreeBSD";
+        return "Unknown";
+    }
+
+    func archName()=> string
+    {
+        let current_arch = platform::get_arch();
+        if (current_arch == platform::Arch::X86) return "x86";
+        if (current_arch == platform::Arch::X86_64) return "x86_64";
+        if (current_arch == platform::Arch::ARM) return "arm";
+        if (current_arch == platform::Arch::AARCH64) return "aarch64";
+        if (current_arch == platform::Arch::RISCV) return "riscv";
+        return "unknown";
+    }
+
+    func buildTypeName()=> string
+    {
+        return platform::get_build_type() == platform::BuildType::DEBUG
+            ? "Debug" | "Release";
+    }
+
+    // ---- diagnostics ----
+
+    mcp_object! DiagnosticsGetRequest
+    {
+    }
+
+    decorator![Tool::register("editor_diagnostics_get", "获取结构化诊断信息（不含剪贴板操作）：引擎版本/commit/构建信息、Woolang 与 WooRT 版本、操作系统/架构/位宽/构建类型、项目根目录、已打开世界列表（名称、路径、句柄）与项目声明的模块表（名称、路径）。")]
+    async! func editor_diagnostics_get(
+        req: DiagnosticsGetRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let r = Shared::object();
+        let engine = Shared::object();
+        Shared::put(engine, "version", impl::build_version() as dynamic);
+        Shared::put(engine, "commit", impl::build_commit() as dynamic);
+        Shared::put(engine, "version_info", impl::build_version_info() as dynamic);
+        Shared::put(engine, "woolang_version", impl::woolang_version() as dynamic);
+        Shared::put(engine, "woort_version", impl::woort_version() as dynamic);
+        Shared::put(r, "engine", engine as dynamic);
+
+        let plat = Shared::object();
+        Shared::put(plat, "os", osName() as dynamic);
+        Shared::put(plat, "arch", archName() as dynamic);
+        Shared::put(plat, "bit_width", platform::bit_width as dynamic);
+        Shared::put(plat, "build_type", buildTypeName() as dynamic);
+        Shared::put(r, "platform", plat as dynamic);
+
+        Shared::put(r, "project_ready", Project::isLoaded() as dynamic);
+        Shared::put(r, "project_root", workpath()->to_string as dynamic);
+
+        let world_items = []mut: vec<dynamic>;
+        let viewports = WorldEditorViewport::getAllViewports();
+        let mut text_worlds = "";
+        for (let vp : viewports)
+        {
+            let item = Shared::object();
+            Shared::put(item, "name", vp->getName as dynamic);
+            Shared::put(item, "handle", Shared::worldHandle(vp) as dynamic);
+            match (vp->getSavingPath)
+            {
+                value(path)?
+                {
+                    let rp = Shared::runtimeResourcePath(path);
+                    Shared::put(item, "path", rp as dynamic);
+                    text_worlds += F"\n  - {vp->getName}: {rp}";
+                }
+                none?
+                {
+                    Shared::put_null(item, "path");
+                    text_worlds += F"\n  - {vp->getName}: <unsaved>";
+                }
+            }
+            world_items->add(item as dynamic);
+        }
+        Shared::put(r, "opened_worlds", world_items as dynamic);
+
+        let module_items = []mut: vec<dynamic>;
+        let mut text_modules = "";
+        if (Project::isLoaded())
+        {
+            let modules = Singleton::apply:<Project>(
+                \p = p->getDeclaredModuleEntries(););
+            for (let (name, path) : modules)
+            {
+                let item = Shared::object();
+                Shared::put(item, "name", name as dynamic);
+                let rp = Shared::runtimeResourcePath(path);
+                Shared::put(item, "path", rp as dynamic);
+                module_items->add(item as dynamic);
+                text_modules += F"\n  - {name}: {rp}";
+            }
+        }
+        Shared::put(r, "declared_modules", module_items as dynamic);
+
+        let mut text = F"JoyEngine {impl::build_version()} ({impl::build_commit()})\n";
+        text += F"构建：{impl::build_version_info()}，Woolang {impl::woolang_version()} / WooRT {impl::woort_version()}\n";
+        text += F"平台：{osName()} ({archName()}, {platform::bit_width}-bit, {buildTypeName()})\n";
+        text += F"项目：{workpath()->to_string}\n";
+        text += F"已打开世界 ({viewports->len})：{text_worlds->len > 0 ? text_worlds | "\n  (none)"}\n";
+        text += F"声明模块 ({module_items->len})：{text_modules->len > 0 ? text_modules | "\n  (none)"}";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- shader update ----
+
+    mcp_object! ShaderUpdateRequest
+    {
+        path: string?: "单个 .shader 文件路径（@/ 或绝对路径）；省略时更新项目工作目录下所有 .shader（递归）",
+    }
+
+    decorator![Tool::register("editor_shader_update", "更新着色器：失效共享着色器缓存并重新加载；刷新所有世界实体 Renderer::Shaders 中同路径的实例（保留用户 uniform 值）以及所有已加载瓦片地图图层的同路径样式。传 path 更新单个 .shader；省略则递归更新项目目录下全部 .shader。单个加载失败不弹窗，收集到 failed 列表返回；成功列表在 updated。")]
+    async! func editor_shader_update(
+        req: ShaderUpdateRequest)=> result<Tool::Response, string>
+    {
+        let updated = []mut: vec<dynamic>;
+        let failed = []mut: vec<dynamic>;
+
+        match (req.path)
+        {
+            value(p)?
+            {
+                let local_path = Shared::resolveResourcePath(p);
+                if (!isfile(local_path))
+                    throw! F"着色器文件不存在：{p}";
+                if (string::lower(extension(local_path)) != ".shader")
+                    throw! F"不是 .shader 文件：{p}";
+                let res = ShaderUpdater::tryUpdate(local_path);
+                if (res->is_err)
+                    throw! res->unwrap_err;
+                updated->add(Shared::runtimeResourcePath(local_path) as dynamic);
+            }
+            none?
+            {
+                let shader_files = recursive_walk(workpath())
+                    -> iter_result
+                    |> filter(\fp = isfile(fp)
+                        && string::lower(extension(fp)) == ".shader";)
+                    |> collect
+                    |> sort(\l, r = l->to_string() < r->to_string(););
+                for (let file_path : shader_files)
+                {
+                    let res = ShaderUpdater::tryUpdate(file_path);
+                    if (res->is_err)
+                    {
+                        let item = Shared::object();
+                        Shared::put(item, "path",
+                            Shared::runtimeResourcePath(file_path) as dynamic);
+                        Shared::put(item, "error", res->unwrap_err as dynamic);
+                        failed->add(item as dynamic);
+                    }
+                    else
+                        updated->add(Shared::runtimeResourcePath(file_path) as dynamic);
+                    yield!;
+                }
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "updated", updated as dynamic);
+        Shared::put(r, "failed", failed as dynamic);
+        Shared::put(r, "updated_count", updated->len as dynamic);
+        Shared::put(r, "failed_count", failed->len as dynamic);
+        return_ok! Tool::Response::success(
+            F"已更新 {updated->len} 个着色器，失败 {failed->len} 个。",
+            option::value(r as dynamic));
+    }
+
+    // ---- freeze helper for editor-type / ToWoo reload ----
+
+    async! func freezeWorldsForJob()=> result<void, string>
+    {
+        if (WorldEditorViewport::isWorldsFrozen())
+            return result::err("当前世界已处于冻结/恢复流程中");
+        if (DebugRun::isDebugRunActive())
+            return result::err("当前正处于调试运行中，请先停止调试运行");
+
+        WorldEditorViewport::freezeAllWorlds();
+        for (let mut i = 0; i < 180; i += 1)
+        {
+            if (WorldEditorViewport::isWorldsFrozenEngaged()
+                && !WorldEditorViewport::isWorldsFreezeTransitionInProgress())
+                return_ok!;
+            yield!;
+        }
+        WorldEditorViewport::restoreAllWorlds();
+        return result::err("等待世界冻结超时");
+    }
+
+    async! func restoreWorldsAfterJob()
+    {
+        WorldEditorViewport::restoreAllWorlds();
+        for (let mut i = 0; i < 300; i += 1)
+        {
+            if (!WorldEditorViewport::isWorldsFrozen()
+                && !WorldEditorViewport::isWorldsFrozenEngaged())
+                return;
+            yield!;
+        }
+    }
+
+    // ---- types reload ----
+
+    mcp_object! TypesReloadRequest
+    {
+    }
+
+    decorator![Tool::register("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（详情在引擎日志）。")]
+    async! func editor_types_reload(
+        req: TypesReloadRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        let frozen = await! freezeWorldsForJob();
+        if (frozen->is_err)
+            throw! frozen->unwrap_err;
+
+        let ok = Singleton::apply:<Project>(
+            \p = p->updateEditorTypesDuringFreeze(););
+        await! restoreWorldsAfterJob();
+
+        if (!ok)
+            throw! "更新编辑器类型脚本失败，详情请查看引擎日志（可用 editor_log_query）";
+
+        let r = Shared::object();
+        Shared::put(r, "reloaded", true as dynamic);
+        return_ok! Tool::Response::success(
+            "已重新装载编辑器类型脚本并恢复世界。",
+            option::value(r as dynamic));
+    }
+
+    // ---- ToWoo list / recompile ----
+
+    func towooItems(entries: array<(string, path_t)>)=> dynamic
+    {
+        let items = []mut: vec<dynamic>;
+        for (let (name, path) : entries)
+        {
+            let item = Shared::object();
+            Shared::put(item, "name", name as dynamic);
+            Shared::put(item, "path", Shared::runtimeResourcePath(path) as dynamic);
+            items->add(item as dynamic);
+        }
+        return items as dynamic;
+    }
+
+    mcp_object! TowooListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_towoo_list", "列出项目已注册的 ToWoo 组件与系统：components / systems 数组，每项含名称 name 与源文件路径 path（@/ 运行时路径）。")]
+    async! func editor_towoo_list(
+        req: TowooListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let components = Singleton::apply:<Project>(
+            \p = p->getAllToWooComponentNameAndPath(););
+        let systems = Singleton::apply:<Project>(
+            \p = p->getAllToWooSystemNameAndPath(););
+
+        let r = Shared::object();
+        Shared::put(r, "components", towooItems(components));
+        Shared::put(r, "systems", towooItems(systems));
+        Shared::put(r, "component_count", components->len as dynamic);
+        Shared::put(r, "system_count", systems->len as dynamic);
+        return_ok! Tool::Response::success(
+            F"已注册 ToWoo 组件 {components->len} 个、ToWoo 系统 {systems->len} 个。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TowooRecompileRequest
+    {
+    }
+
+    decorator![Tool::register("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误（编译错误详情由更新器记入引擎日志，可用 editor_log_query 查看）。冻结期间未保存世界的会话句柄会变化。")]
+    async! func editor_towoo_recompile(
+        req: TowooRecompileRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let frozen = await! freezeWorldsForJob();
+        if (frozen->is_err)
+            throw! frozen->unwrap_err;
+
+        let finished = mutable::create(false);
+        let all_ok = mutable::create(true);
+        do thread::create(func(){
+                let ok = Singleton::apply:<Project>(
+                    \p = p->recompileToWooDuringFreeze(););
+                all_ok->set(ok);
+                finished->set(true);
+            });
+
+        while (!finished->get)
+            yield!;
+
+        let ok = all_ok->get;
+        await! restoreWorldsAfterJob();
+
+        if (!ok)
+            throw! "部分 ToWoo 组件/系统编译失败，详情请查看引擎日志（可用 editor_log_query）";
+
+        let r = Shared::object();
+        Shared::put(r, "recompiled", true as dynamic);
+        return_ok! Tool::Response::success(
+            "已重新编译全部 ToWoo 组件与系统并恢复世界。",
+            option::value(r as dynamic));
+    }
+
+    // ---- module list ----
+
+    func moduleRuntimeDylib(name: string, path: path_t)=> option<path_t>
+    {
+        let dylib_name = ModulePrepare::moduleDylibFilename(name);
+        match (NativeModule::getMaxRuntimeDylibPathId(path))
+        {
+            none? return option::none;
+            value(latest_id)?
+            {
+                let candidate = path / ".runtime" / (latest_id as string) / dylib_name;
+                if (isfile(candidate))
+                    return option::value(candidate);
+                return option::none;
+            }
+        }
+    }
+
+    mcp_object! ModuleListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_module_list", "列出项目原生模块：合并 project.je4project 声明的模块表与本次会话已装载的模块，按名称排序；每项含 name、path（模块目录 @/ 路径）、exists（目录是否存在）、declared、loaded，以及运行时动态库路径 dylib（module 的 .runtime 下最新构建产物，未构建为 null）。")]
+    async! func editor_module_list(
+        req: ModuleListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let declared = Singleton::apply:<Project>(
+            \p = p->getDeclaredModuleEntries(););
+        let loaded = Singleton::apply:<Project>(
+            \p = p->getLoadedModuleEntries(););
+
+        let declared_map = {}mut: map<string, path_t>;
+        for (let (name, path) : declared)
+            declared_map->set(name, path);
+        let loaded_map = {}mut: map<string, path_t>;
+        for (let (name, path) : loaded)
+            loaded_map->set(name, path);
+
+        let names = []mut: vec<string>;
+        let seen = {}mut: map<string, bool>;
+        for (let (name, _) : declared)
+        {
+            if (!seen->contains(name))
+            {
+                seen->set(name, true);
+                names->add(name);
+            }
+        }
+        for (let (name, _) : loaded)
+        {
+            if (!seen->contains(name))
+            {
+                seen->set(name, true);
+                names->add(name);
+            }
+        }
+        let sorted = std::sort(names->to_array, \a, b = a < b;);
+
+        let items = []mut: vec<dynamic>;
+        let mut text = F"项目原生模块 {sorted->len} 个：";
+        for (let name : sorted)
+        {
+            let is_declared = declared_map->contains(name);
+            let is_loaded = loaded_map->contains(name);
+            let path = is_declared
+                ? declared_map->get(name)->unwrap
+                | loaded_map->get(name)->unwrap;
+            let item = Shared::object();
+            Shared::put(item, "name", name as dynamic);
+            let rp = Shared::runtimeResourcePath(path);
+            Shared::put(item, "path", rp as dynamic);
+            Shared::put(item, "exists", isdir(path) as dynamic);
+            Shared::put(item, "declared", is_declared as dynamic);
+            Shared::put(item, "loaded", is_loaded as dynamic);
+            match (moduleRuntimeDylib(name, path))
+            {
+                value(dylib)?
+                    Shared::put(item, "dylib",
+                        Shared::runtimeResourcePath(dylib) as dynamic);
+                none? Shared::put_null(item, "dylib");
+            }
+            items->add(item as dynamic);
+            text += F"\n- {name}（{rp}，已声明：{is_declared ? "是" | "否"}，已装载：{is_loaded ? "是" | "否"}）";
+        }
+        if (sorted->empty)
+            text = "项目没有原生模块。";
+
+        let r = Shared::object();
+        Shared::put(r, "count", sorted->len as dynamic);
+        Shared::put(r, "modules", items as dynamic);
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

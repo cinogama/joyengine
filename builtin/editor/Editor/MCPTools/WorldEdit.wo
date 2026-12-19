@@ -1,0 +1,706 @@
+// 世界编辑操作工具：创建/打开/保存/另存/保存全部/关闭/重命名、撤销重做、
+// 系统增删组间移动。所有写操作走 Practice 动作并等待结果，不弹窗。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::typeinfo;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::WorldEditorViewport::ClosingWorldChecker;
+import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::Action::AddWorldSystem;
+import builtin::editor::Editor::Action::RemoveWorldSystem;
+import builtin::editor::Editor::Action::AddRuntimeSystem;
+import builtin::editor::Editor::Action::RemoveRuntimeSystem;
+import builtin::editor::Editor::Action::SwitchSystemGroup;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::Action;
+
+namespace JEEditor::Editor::MCPTools::WorldEdit
+{
+    func worldBriefJson(vp: WorldEditorViewport)=> dynamic
+    {
+        let r = Shared::object();
+        Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "name", vp->getName as dynamic);
+        match (vp->getSavingPath)
+        {
+            value(path)?
+                Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+            none? Shared::put_null(r, "path");
+        }
+        Shared::put(r, "dirty", vp.m_action_history->isDirty as dynamic);
+        Shared::put(r, "can_undo", vp->canUndo as dynamic);
+        Shared::put(r, "can_redo", vp->canRedo as dynamic);
+        Shared::put(r, "runtime_editing", vp.m_is_runtime_editing as dynamic);
+        return r as dynamic;
+    }
+
+    func systemNameArray(vp: WorldEditorViewport, runtime: bool)=> dynamic
+    {
+        let names = []mut: vec<string>;
+        if (runtime)
+        {
+            for (let t : vp->getRuntimeSystems)
+                names->add(t->name);
+        }
+        else
+        {
+            for (let t : vp->getWorld->impl::get_all_systems)
+                names->add(t->name);
+        }
+        let sorted = std::sort(names->to_array, \a, b = a < b;);
+        let items = []mut: vec<dynamic>;
+        for (let name : sorted)
+            items->add(name as dynamic);
+        return items as dynamic;
+    }
+
+    func loadSystemType(name: string)=> result<typeinfo, string>
+    {
+        let trimmed = name->trim;
+        match (typeinfo::load(trimmed))
+        {
+            none? return result::err(F"未知系统类型：{name}");
+            value(systype)?
+            {
+                if (!systype->is_system)
+                    return result::err(F"{name} 不是系统类型");
+                return result::ok(systype);
+            }
+        }
+    }
+
+    pub async! func waitWorldSystemState(
+        vp: WorldEditorViewport, systype: typeinfo,
+        world_side: bool, present: bool)
+    {
+        for (let mut i = 0; i < 20; i += 1)
+        {
+            let has = world_side
+                ? vp->hasWorldSystem(systype)
+                | vp->hasRuntimeSystem(systype);
+            if (has == present)
+                return;
+            yield!;
+        }
+    }
+
+    // ---- create ----
+
+    mcp_object! WorldCreateRequest
+    {
+    }
+
+    decorator![Tool::register("editor_world_create", "新建一个空白世界视口：默认立即启用 Graphic::UnlitGraphicPipelineSystem、Translation::TranslationUpdatingSystem、Particle::ParticleSystem，调试运行系统列表含 Animation::AnimatorSystem 与 Audio::AudioUpdatingSystem，并重建编辑器调试摄像机。返回新世界句柄 handle 与基本信息。冻结/恢复过渡或调试运行期间拒绝创建。")]
+    async! func editor_world_create(req: WorldCreateRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+
+        let created = WorldEditorViewport::tryCreateNewWorldToEdit();
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let vp = created->unwrap;
+
+        await! Shared::waitViewportAppear(vp->getWorld, 30);
+        if (WorldEditorViewport::findWorldEditorViewport(vp->getWorld)->is_none)
+            throw! "世界视口创建失败：未能注册视口";
+
+        let handle = Shared::worldHandle(vp);
+        let r = worldBriefJson(vp);
+        let text = F"已创建世界 {vp->getName}（句柄 {handle}）。";
+        return_ok! Tool::Response::success(text, option::value(r));
+    }
+
+    // ---- open ----
+
+    mcp_object! WorldOpenRequest
+    {
+        path: string: "要打开的世界文件路径：@/ 开头的项目内路径（可省略 .je4world 后缀）或绝对路径",
+    }
+
+    decorator![Tool::register("editor_world_open", "从 .je4world 文件打开世界并创建编辑视口。返回世界句柄 handle（通常为 @/ 运行时路径）与基本信息。已在编辑器中打开的世界、文件读取失败、冻结/调试运行期间均返回错误，不弹窗。")]
+    async! func editor_world_open(req: WorldOpenRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let path = Shared::resolveWorldFilePath(req.path, true);
+        let opened = WorldEditorViewport::tryOpenWorldEditorViewportFromFile(path, option::none);
+        if (opened->is_err)
+            throw! opened->unwrap_err;
+        let vp = opened->unwrap;
+
+        await! Shared::waitViewportAppear(vp->getWorld, 30);
+        if (WorldEditorViewport::findWorldEditorViewport(vp->getWorld)->is_none)
+            throw! "世界视口打开失败：未能注册视口";
+
+        let handle = Shared::worldHandle(vp);
+        let r = worldBriefJson(vp);
+        let text = F"已打开世界 {vp->getName}（句柄 {handle}），路径 {Shared::runtimeResourcePath(path)}。";
+        return_ok! Tool::Response::success(text, option::value(r));
+    }
+
+    // ---- save ----
+
+    mcp_object! WorldSaveRequest
+    {
+        world: string: "世界句柄（editor_world_list 返回的 handle）",
+        path: string?: "未保存世界必填：保存目标路径（@/ 开头或绝对路径，可省略 .je4world 后缀）。已保存世界忽略此参数（另存为请用 editor_world_save_as）",
+    }
+
+    decorator![Tool::register("editor_world_save", "保存指定世界到其原保存路径：清除 dirty 标记并 markSaved。世界尚未保存时须通过 path 指定目标路径（终会重建视口绑定该路径并返回新句柄；目标已存在则拒绝，覆盖请用 editor_world_save_as）。已保存世界如传入不同 path 会报错。调试运行（含停止过渡）、冻结/恢复过渡、运行期临时视口均拒绝保存。")]
+    async! func editor_world_save(req: WorldSaveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let mut target = option::none: option<path_t>;
+        match (req.path)
+        {
+            value(p)?
+            {
+                if (p->trim->len == 0)
+                    throw! "path 不能为空";
+                target = option::value(Shared::resolveWorldFilePath(p, true));
+            }
+            none?;
+        }
+
+        match (vp->getSavingPath)
+        {
+            value(current)?
+            {
+                if (target->is_value
+                    && target->unwrap->to_string != current->to_string)
+                    throw! F"世界已保存到 {Shared::runtimeResourcePath(current)}，另存为其他路径请使用 editor_world_save_as";
+                let saved = vp->saveWorldToResult(current);
+                if (saved->is_err)
+                    throw! saved->unwrap_err;
+                let r = worldBriefJson(vp);
+                return_ok! Tool::Response::success(
+                    F"世界 {vp->getName} 已保存到 {Shared::runtimeResourcePath(current)}。",
+                    option::value(r));
+            }
+            none?
+            {
+                if (target->is_none)
+                    throw! "该世界尚未保存到文件，请通过 path 指定保存路径";
+                let dst = target->unwrap;
+                if (exist(dst))
+                    throw! F"目标文件已存在：{dst->to_string}；如需覆盖请使用 editor_world_save_as";
+                let saved = vp->saveWorldAsToResult(dst);
+                if (saved->is_err)
+                    throw! saved->unwrap_err;
+                let new_vp = saved->unwrap;
+                for (let mut i = 0; i < 30; i += 1)
+                {
+                    if (WorldEditorViewport::findWorldEditorViewportByPath(dst)->is_value)
+                        break;
+                    yield!;
+                }
+                let r = worldBriefJson(new_vp);
+                return_ok! Tool::Response::success(
+                    F"世界 {new_vp->getName} 已保存到 {Shared::runtimeResourcePath(dst)}（句柄 {Shared::worldHandle(new_vp)}）。",
+                    option::value(r));
+            }
+        }
+        return result::err("保存世界失败");
+    }
+
+    // ---- save as ----
+
+    mcp_object! WorldSaveAsRequest
+    {
+        world: string: "世界句柄",
+        path: string: "新的保存路径（@/ 开头或绝对路径，可省略 .je4world 后缀）",
+        overwrite: bool?: "目标文件已存在时是否覆盖；缺省 false",
+    }
+
+    decorator![Tool::register("editor_world_save_as", "把世界另存为到新的 .je4world 路径：写盘成功后以新路径重建视口（保留世界实例与编辑历史），返回新句柄（通常为 @/ 新路径）。目标已有文件时需 overwrite=true 才覆盖；与原路径相同会报错。冻结/调试运行/运行期临时视口均拒绝。")]
+    async! func editor_world_save_as(req: WorldSaveAsRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let dst = Shared::resolveWorldFilePath(req.path, true);
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        match (vp->getSavingPath)
+        {
+            value(current)?
+                if (current->to_string == dst->to_string)
+                    throw! "另存为路径与当前保存路径相同";
+            none?;
+        }
+        if (exist(dst) && !overwrite)
+            throw! F"目标文件已存在：{dst->to_string}；传 overwrite=true 可覆盖";
+
+        let saved = vp->saveWorldAsToResult(dst);
+        if (saved->is_err)
+            throw! saved->unwrap_err;
+        let new_vp = saved->unwrap;
+        for (let mut i = 0; i < 30; i += 1)
+        {
+            if (WorldEditorViewport::findWorldEditorViewportByPath(dst)->is_value)
+                break;
+            yield!;
+        }
+        let handle = Shared::worldHandle(new_vp);
+        let r = worldBriefJson(new_vp);
+        return_ok! Tool::Response::success(
+            F"世界 {new_vp->getName} 已另存为 {Shared::runtimeResourcePath(dst)}（句柄 {handle}）。",
+            option::value(r));
+    }
+
+    // ---- save all ----
+
+    mcp_object! WorldSaveAllRequest
+    {
+    }
+
+    decorator![Tool::register("editor_world_save_all", "保存所有已绑定保存路径的世界（跳过运行期临时视口）。返回 saved 数、failed（保存失败的世界及原因）与 unsaved（尚未保存且无路径的世界列表，需用 editor_world_save 指定 path）。冻结/调试运行期间拒绝。")]
+    async! func editor_world_save_all(req: WorldSaveAllRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+
+        let viewports = WorldEditorViewport::getAllViewports();
+        let mut saved_count = 0;
+        let failed = []mut: vec<dynamic>;
+        let unsaved = []mut: vec<dynamic>;
+        let mut text_lines = "";
+
+        for (let vp : viewports)
+        {
+            if (vp.m_is_runtime_editing)
+                continue;
+            let handle = Shared::worldHandle(vp);
+            match (vp->getSavingPath)
+            {
+                value(path)?
+                {
+                    let saved = vp->saveWorldToResult(path);
+                    if (saved->is_ok)
+                        saved_count += 1;
+                    else
+                    {
+                        let item = Shared::object();
+                        Shared::put(item, "handle", handle as dynamic);
+                        Shared::put(item, "name", vp->getName as dynamic);
+                        Shared::put(item, "error", saved->unwrap_err as dynamic);
+                        failed->add(item as dynamic);
+                    }
+                }
+                none?
+                {
+                    let item = Shared::object();
+                    Shared::put(item, "handle", handle as dynamic);
+                    Shared::put(item, "name", vp->getName as dynamic);
+                    unsaved->add(item as dynamic);
+                }
+            }
+        }
+        let r = Shared::object();
+        Shared::put(r, "saved", saved_count as dynamic);
+        Shared::put(r, "failed", failed as dynamic);
+        Shared::put(r, "unsaved", unsaved as dynamic);
+
+        text_lines = F"已保存 {saved_count} 个世界，失败 {failed->len} 个，未保存路径 {unsaved->len} 个。";
+        return_ok! Tool::Response::success(text_lines, option::value(r as dynamic));
+    }
+
+    // ---- close ----
+
+    mcp_object! WorldCloseRequest
+    {
+        world: string: "世界句柄",
+        discard: bool?: "世界有未保存修改时是否丢弃修改并关闭；缺省 false（有未保存修改时返回错误）",
+    }
+
+    decorator![Tool::register("editor_world_close", "关闭指定的世界视口并销毁其世界（从 Project 已打开世界记录移除）。世界有未保存修改时必须传 discard=true 才会关闭，否则返回错误（不会弹确认框）。调试运行的运行期临时视口关闭时按其现有语义同时关闭其世界。冻结/调试运行期间拒绝。")]
+    async! func editor_world_close(req: WorldCloseRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        if (!vp->isCurrentViewportAvailable)
+            throw! "世界视口已关闭";
+
+        let mut discard = false;
+        match (req.discard)
+        {
+            value(v)? discard = v;
+            none?;
+        }
+        if (vp.m_action_history->isDirty && !discard)
+            throw! F"世界 {vp->getName} 有未保存修改：请先保存，或传 discard=true 丢弃修改";
+
+        let w = vp->getWorld;
+        let name = vp->getName;
+        let handle = Shared::worldHandle(vp);
+        if (vp.m_is_runtime_editing)
+            WorldEditorViewport::dismissRuntimeEditingViewport(w);
+        vp.m_close = WorldEditorViewport::CloseRequest::CLOSE_AND_DESTROY_WORLD;
+
+        await! Shared::waitViewportGone(w, 30);
+        if (WorldEditorViewport::findWorldEditorViewport(w)->is_value)
+            throw! "关闭请求已发出，但世界视口尚未关闭，请稍后重试";
+
+        let r = Shared::object();
+        Shared::put(r, "handle", handle as dynamic);
+        Shared::put(r, "name", name as dynamic);
+        Shared::put(r, "closed", true as dynamic);
+        return_ok! Tool::Response::success(F"已关闭世界 {name}（句柄 {handle}）。", option::value(r as dynamic));
+    }
+
+    // ---- rename ----
+
+    mcp_object! WorldRenameRequest
+    {
+        world: string: "世界句柄",
+        name: string: "新的世界显示名",
+    }
+
+    decorator![Tool::register("editor_world_rename", "修改世界的显示名（不改保存路径）。以新名称重建视口并保留世界实例、未保存修改与编辑历史；句柄保持不变。冻结/调试运行/运行期临时视口均拒绝。")]
+    async! func editor_world_rename(req: WorldRenameRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let renamed = vp->renameWorldToResult(req.name->trim);
+        if (renamed->is_err)
+            throw! renamed->unwrap_err;
+
+        let w = vp->getWorld;
+        for (let mut i = 0; i < 30; i += 1)
+        {
+            match (WorldEditorViewport::findWorldEditorViewport(w))
+            {
+                value(nvp)? if (nvp->getName == req.name->trim) break;
+                none?;
+            }
+            yield!;
+        }
+        let handle = Shared::worldHandle(vp);
+        let r = Shared::object();
+        Shared::put(r, "handle", handle as dynamic);
+        Shared::put(r, "name", req.name->trim as dynamic);
+        return_ok! Tool::Response::success(
+            F"世界已重命名为 {req.name->trim}（句柄 {handle}）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- undo / redo ----
+
+    mcp_object! WorldHistoryActionRequest
+    {
+        world: string: "世界句柄",
+    }
+
+    decorator![Tool::register("editor_world_undo", "撤销指定世界编辑视口的上一个可撤销动作，并等待动作落实。返回世界当前 dirty / can_undo / can_redo 状态；没有可撤销操作时返回错误。")]
+    async! func editor_world_undo(req: WorldHistoryActionRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let ticket = vp->undoTracked();
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = worldBriefJson(vp);
+        return_ok! Tool::Response::success(
+            F"已撤销世界 {vp->getName} 的上一个操作。",
+            option::value(r));
+    }
+
+    decorator![Tool::register("editor_world_redo", "重做指定世界编辑视口的上一个撤销动作，并等待动作落实。返回世界当前 dirty / can_undo / can_redo 状态；没有可重做操作时返回错误。")]
+    async! func editor_world_redo(req: WorldHistoryActionRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let ticket = vp->redoTracked();
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = worldBriefJson(vp);
+        return_ok! Tool::Response::success(
+            F"已重做世界 {vp->getName} 的上一个操作。",
+            option::value(r));
+    }
+
+    // ---- systems ----
+
+    mcp_object! WorldSystemAddRequest
+    {
+        world: string: "世界句柄",
+        system: string: "系统类型全名，例如 Translation::TranslationUpdatingSystem",
+        group: string?: "系统分组：world（立即启用，缺省）或 runtime（调试运行/导出时才启用）",
+    }
+
+    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）：group=world（缺省）立即加入世界运行，group=runtime 仅加入调试运行/导出时启用的系统列表。类型不存在或不是系统类型、已在对应分组中均返回错误。返回更新后的 systems / runtime_systems 列表。")]
+    async! func editor_world_system_add(req: WorldSystemAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let syst_loaded = loadSystemType(req.system);
+        if (syst_loaded->is_err)
+            throw! syst_loaded->unwrap_err;
+        let systype = syst_loaded->unwrap;
+
+        let group = req.group->or("world")->trim->lower;
+        if (group != "world" && group != "runtime")
+            throw! F"group 只能是 world 或 runtime，收到 {group}";
+
+        if (group == "world")
+        {
+            if (vp->hasWorldSystem(systype))
+                throw! F"系统 {systype->name} 已在世界的立即启用列表中";
+            let ticket = vp->doActionTracked(AddWorldSystem::create(systype));
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            await! waitWorldSystemState(vp, systype, true, true);
+        }
+        else
+        {
+            if (vp->hasRuntimeSystem(systype))
+                throw! F"系统 {systype->name} 已在调试运行系统列表中";
+            let ticket = vp->doActionTracked(AddRuntimeSystem::create(systype));
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            await! waitWorldSystemState(vp, systype, false, true);
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "system", systype->name as dynamic);
+        Shared::put(r, "group", group as dynamic);
+        Shared::put(r, "systems", systemNameArray(vp, false));
+        Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        return_ok! Tool::Response::success(
+            F"已向世界 {vp->getName} 添加系统 {systype->name}（{group}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! WorldSystemRemoveRequest
+    {
+        world: string: "世界句柄",
+        system: string: "系统类型全名",
+        group: string?: "系统分组：world 或 runtime；缺省时自动判断（同时存在于两组时须显式指定）",
+    }
+
+    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=world 移除立即启用的系统，group=runtime 移除调试运行系统列表条目；group 缺省时自动判断，若系统同时存在于两组须显式指定。返回更新后的 systems / runtime_systems 列表。")]
+    async! func editor_world_system_remove(req: WorldSystemRemoveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let syst_loaded = loadSystemType(req.system);
+        if (syst_loaded->is_err)
+            throw! syst_loaded->unwrap_err;
+        let systype = syst_loaded->unwrap;
+
+        let mut group = "";
+        match (req.group)
+        {
+            value(g)?
+            {
+                let gl = g->trim->lower;
+                if (gl != "world" && gl != "runtime")
+                    throw! F"group 只能是 world 或 runtime，收到 {g}";
+                group = gl;
+            }
+            none?
+            {
+                let in_world = vp->hasWorldSystem(systype);
+                let in_runtime = vp->hasRuntimeSystem(systype);
+                if (!in_world && !in_runtime)
+                    throw! F"系统 {systype->name} 不在世界中";
+                if (in_world && in_runtime)
+                    throw! F"系统 {systype->name} 同时在 world 与 runtime 两组中，请显式指定 group";
+                group = in_world ? "world" | "runtime";
+            }
+        }
+
+        if (group == "world")
+        {
+            if (!vp->hasWorldSystem(systype))
+                throw! F"系统 {systype->name} 不在世界的立即启用列表中";
+            let ticket = vp->doActionTracked(RemoveWorldSystem::create(systype, vp->getWorld));
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            await! waitWorldSystemState(vp, systype, true, false);
+        }
+        else
+        {
+            if (!vp->hasRuntimeSystem(systype))
+                throw! F"系统 {systype->name} 不在调试运行系统列表中";
+            let ticket = vp->doActionTracked(RemoveRuntimeSystem::create(systype));
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            await! waitWorldSystemState(vp, systype, false, false);
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "system", systype->name as dynamic);
+        Shared::put(r, "group", group as dynamic);
+        Shared::put(r, "systems", systemNameArray(vp, false));
+        Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        return_ok! Tool::Response::success(
+            F"已从世界 {vp->getName} 移除系统 {systype->name}（{group}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! WorldSystemMoveRequest
+    {
+        world: string: "世界句柄",
+        system: string: "系统类型全名",
+        group: string: "目标分组：world（立即启用）或 runtime（调试运行/导出时启用）",
+    }
+
+    decorator![Tool::register("editor_world_system_move", "在“立即启用”与“调试运行时启用”两组之间移动系统（可撤销动作，SwitchSystemGroup）。group 为目标分组：world 或 runtime；系统已在目标分组时返回错误。")]
+    async! func editor_world_system_move(req: WorldSystemMoveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let syst_loaded = loadSystemType(req.system);
+        if (syst_loaded->is_err)
+            throw! syst_loaded->unwrap_err;
+        let systype = syst_loaded->unwrap;
+
+        let target = req.group->trim->lower;
+        if (target != "world" && target != "runtime")
+            throw! F"group 只能是 world 或 runtime，收到 {req.group}";
+
+        let to_immediate = target == "world";
+        let already_target = to_immediate
+            ? vp->hasWorldSystem(systype)
+            | vp->hasRuntimeSystem(systype);
+        if (already_target)
+            throw! F"系统 {systype->name} 已在 {target} 分组中";
+        let in_source = to_immediate
+            ? vp->hasRuntimeSystem(systype)
+            | vp->hasWorldSystem(systype);
+        if (!in_source)
+            throw! F"系统 {systype->name} 不在要移出的分组中";
+
+        let ticket = vp->doActionTracked(
+            SwitchSystemGroup::create(systype, vp->getWorld, to_immediate));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        await! waitWorldSystemState(vp, systype, true, to_immediate);
+        await! waitWorldSystemState(vp, systype, false, !to_immediate);
+
+        let r = Shared::object();
+        Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "system", systype->name as dynamic);
+        Shared::put(r, "group", target as dynamic);
+        Shared::put(r, "systems", systemNameArray(vp, false));
+        Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        return_ok! Tool::Response::success(
+            F"已将系统 {systype->name} 移动到 {target} 分组。",
+            option::value(r as dynamic));
+    }
+}

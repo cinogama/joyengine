@@ -18,6 +18,7 @@ import je::towoo::components;
 import pkg::fsys;
 import pkg::interface;
 import pkg::toml;
+import pkg::try;
 
 import builtin::editor::GUI::Windows;
 import builtin::editor::GUI::Forms::MsgBox;
@@ -117,20 +118,20 @@ namespace JEEditor::Editor::WorldEditorViewport
         return self.m_saving_path;
     }
 
-    // 把世界序列化并写入 path；失败时弹错误对话框并返回 false。
+    // 把世界序列化并写入 path；失败原因通过 result 返回（无 UI 弹窗）。
     // 编辑器中世界落盘的唯一入口。
-    pub func saveWorldTo(self: WorldEditorViewport, path: path_t)=> bool
+    pub func saveWorldToResult(self: WorldEditorViewport, path: path_t)=> result<void, string>
     {
         // 运行期临时视口不提供保存：其编辑属于运行期临场调整，随停止
         // 运行一并丢弃
         if (self.m_is_runtime_editing)
-            return false;
+            throw! "调试运行的临时视口不支持保存";
 
         // 冻结期间世界已暂停等待重建，不应落盘（Ctrl+S 等入口由此拦截）；
         // 调试运行（含停止过渡）期间同样不落盘：运行中的世界状态属于
         // 游戏逻辑，不应覆盖编辑现场
         if (isWorldsFrozen() || DebugRun::isDebugRunActive())
-            return false;
+            throw! "当前世界处于冻结或调试运行中，无法保存";
 
         match (toml::save(
                 JEEditor::Saving::World::save(
@@ -138,11 +139,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     self->getRuntimeSystems(), false), path))
         {
             err(msg)?
-            {
-                MsgBox::err(
-                    "保存失败", F"保存世界到 \"{path->to_string()}\" 失败：{msg}");
-                return false;
-            }
+                throw! F"保存世界到 \"{path->to_string()}\" 失败：{msg}";
             ok(_)?
             {
                 // 已落盘：清除编辑历史的未保存标记（见 Practice::markSaved）
@@ -155,7 +152,21 @@ namespace JEEditor::Editor::WorldEditorViewport
                 Statebar::showState(3.) <| func(){
                     Text(F"世界 \"{name}\" 已保存到 \"{path_str}\"");
                 };
-                return true;
+                return_ok!;
+            }
+        }
+    }
+
+    // 把世界序列化并写入 path；失败时弹错误对话框并返回 false。
+    pub func saveWorldTo(self: WorldEditorViewport, path: path_t)=> bool
+    {
+        match (self->saveWorldToResult(path))
+        {
+            ok(_)? return true;
+            err(msg)?
+            {
+                MsgBox::err("保存失败", msg);
+                return false;
             }
         }
     }
@@ -237,16 +248,16 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func reopenWith(
         self: WorldEditorViewport,
         new_name: string,
-        new_path: option<path_t>)=> bool
+        new_path: option<path_t>)=> option<WorldEditorViewport>
     {
         // 运行期临时视口不支持重命名/另存/路径重定向（重建窗口无意义）
         if (self.m_is_runtime_editing)
-            return false;
+            return option::none;
 
         // 冻结期间不允许重建窗口（重命名/另存/路径重定向一并失败），
         // 待解冻后重试；调试运行（含停止过渡）期间同样不允许
         if (isWorldsFrozen() || DebugRun::isDebugRunActive())
-            return false;
+            return option::none;
 
         // 重建窗口沿用当前世界实例与未保存的修改；同时把编辑器状态
         //（摄像机位姿/编辑模式）搬到新视口，避免重命名/另存后视角与模式复位
@@ -263,14 +274,63 @@ namespace JEEditor::Editor::WorldEditorViewport
             {
                 // 重命名失败了，重新加回来
                 do self.m_saving_path->> \p = Project::worldOpen(p);;
-                return false;
+                return option::none;
             }
             value(_)?
             {
                 new_viewport.m_action_history = self.m_action_history;
                 self.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
-                return true;
+                return option::value(new_viewport);
             }
+        }
+    }
+
+    // 另存为（无 UI）：写盘成功后以新路径重建视口（保留编辑历史），返回新视口；
+    // 失败返回原因（不弹窗）。
+    pub func saveWorldAsToResult(
+        self: WorldEditorViewport, new_path: path_t)=> result<WorldEditorViewport, string>
+    {
+        if (self.m_is_runtime_editing)
+            throw! "调试运行的临时视口不支持另存为";
+
+        if (isWorldsFrozen() || DebugRun::isDebugRunActive())
+            throw! "当前世界处于冻结或调试运行中，无法另存为";
+
+        match (self.m_saving_path)
+        {
+            value(old_path)?
+                if (old_path->to_string == new_path->to_string)
+                    throw! "另存为目标路径与原路径相同";
+            none?;
+        }
+
+        do self->saveWorldToResult(new_path);
+
+        match (self->reopenWith(self.m_name, option::value(new_path)))
+        {
+            none?
+                throw! "世界已写入文件，但以新的保存路径重开视口失败：存在使用该路径的世界视口";
+            value(new_vp)? return_ok! new_vp;
+        }
+    }
+
+    // 重命名世界显示名（无 UI）：以新名称重建视口（保留世界实例、未保存修改
+    // 与编辑历史）。失败返回原因（不弹窗）。
+    pub func renameWorldToResult(self: WorldEditorViewport, new_name: string)=> result<void, string>
+    {
+        if (new_name->trim->len == 0)
+            throw! "世界名称不能为空";
+        if (self.m_is_runtime_editing)
+            throw! "运行期临时视口不支持重命名";
+        if (self.m_name == new_name)
+            return_ok!;
+        if (isWorldsFrozen() || DebugRun::isDebugRunActive())
+            throw! "当前世界处于冻结或调试运行中，无法重命名";
+
+        match (self->reopenWith(new_name, self.m_saving_path))
+        {
+            none? throw! "重命名世界失败，存在同名的未保存世界";
+            value(_)? return_ok!;
         }
     }
 
@@ -278,7 +338,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     {
         if (self->isCurrentViewportAvailable && self.m_name != new_name)
         {
-            if (!self->reopenWith(new_name, self.m_saving_path))
+            if (self->reopenWith(new_name, self.m_saving_path)->is_none)
             {
                 MsgBox::err(
                     "重命名失败", "重命名世界失败，存在同名的未保存世界");
@@ -296,7 +356,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     {
         if (self->isCurrentViewportAvailable && self.m_saving_path->is_none)
         {
-            if (!self->reopenWith(self.m_name, option::value(new_path)))
+            if (self->reopenWith(self.m_name, option::value(new_path))->is_none)
                 MsgBox::err(
                     "保存失败", "世界已写入文件，但以新的保存路径重开视口失败：存在使用该路径的世界视口");
         }
@@ -319,7 +379,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 if (old_path == new_path)
                     return;
 
-                if (!self->reopenWith(self.m_name, option::value(new_path)))
+                if (self->reopenWith(self.m_name, option::value(new_path))->is_none)
                     MsgBox::err(
                         "重命名失败", "文件已重命名，但以新路径重开视口失败：存在使用该路径的世界视口");
             }

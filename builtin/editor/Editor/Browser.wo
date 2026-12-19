@@ -262,6 +262,17 @@ namespace JEEditor::Editor
                     browser_instance->close();
             }
         }
+        // 资源管理器外部（如 MCP 工具）修改文件系统后调用：丢弃树/文件列表缓存，
+        // 下一帧重新扫描目录。
+        pub func notifyFileSystemChanged()=> void
+        {
+            match (s_browser_singleton)
+            {
+                none?;
+                value(browser_instance)?
+                    browser_instance.m_fs_dirty->set(true);
+            }
+        }
         // 外部（如检视面板的预设体来源行）请求在资源管理器中定位到指定
         // 路径。浏览器窗口经协程创建，showBrowser 返回时 onCreate 尚未
         // 执行、单例未就绪，不能立即取实例导航：请求一律先暂存，由浏览器

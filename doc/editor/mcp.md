@@ -44,7 +44,7 @@ MCP 客户端（ZCode 等）                 编辑器进程
 | `MainQueue.wo` | 主线程任务队列（编辑器单例）：每帧推进其中的任务 |
 | `Shared.wo` | 跨线程共享的单格，以及等待回执的轮询 |
 
-编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`），共用辅助（路径/世界句柄/EUID 解析、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`；由 `main.wo` 导入即注册。
+编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`，及 Phase 2 的 `WorldEdit.wo`、`Presets.wo`、`EntityEdit.wo`、`MaterialEdit.wo`、`PrefabEdit.wo`、`ResourceEdit.wo`、`AssetProps.wo`、`ProjectTools.wo`），共用辅助（路径/世界句柄/EUID 解析、动作等待、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`；由 `main.wo` 导入即注册。
 
 ### 依赖分层
 
@@ -320,19 +320,53 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 | `editor_world_get` | `world` | 单世界完整状态：系统、选中 EUID、相机、gizmo、锁定鼠标 |
 | `editor_entity_list` | `world`、`include_internal?`、`name_filter?`、`component_filter?`、`offset?`、`limit?` | 列出实体：EUID、名称、父子关系、组件名、预设体、隐藏标记 |
 | `editor_entity_get` | `world`、`euid`、`include_internal?` | 实体详情：组件成员序列化值/JSON 值、局部/世界变换、材质摘要 |
+| `editor_world_create` | — | 新建空白世界（默认系统/摄像机），返回句柄 |
+| `editor_world_open` | `path` | 从 `.je4world` 打开世界 |
+| `editor_world_save` / `editor_world_save_as` / `editor_world_save_all` | `world`、`path?`、`overwrite?` | 保存、另存为、保存全部（无弹窗） |
+| `editor_world_close` | `world`、`discard?` | 关闭世界视口并销毁世界（dirty 须显式 discard） |
+| `editor_world_rename` | `world`、`name` | 仅改世界显示名（重建视口） |
+| `editor_world_undo` / `editor_world_redo` | `world` | 撤销/重做并等待落实 |
+| `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?` | 增删/移动世界系统（立即启用 / 调试运行） |
+| `editor_entity_presets_list` | — | 实体快速创建预设与常用组件组合清单 |
+| `editor_entity_create` | `world`、`name?`、`components`、`position?` | 新建实体（CreateEntity 可撤销） |
+| `editor_entity_create_preset` | `world`、`preset`、`position?` | 按预设创建实体 |
+| `editor_entity_instantiate_prefab` | `world`、`path`、`position?` | 从 `.je4entity` 实例化预设体 |
+| `editor_entity_destroy` / `rename` | `world`、`euid`、`name?` | 销毁 / 重命名实体 |
+| `editor_entity_copy` / `paste` | `world`、`euid` / `position?` | 共享实体剪贴板复制 / 粘贴 |
+| `editor_entity_attach` / `detach` | `world`、`child_euid`/`parent_euid` 或 `euid` | 建立/解除父子挂接（保持世界位置） |
+| `editor_entity_set_transform` | `world`、`euid`、`position?`、`rotation?`、`scale?`、`space?` | 便捷设置局部/世界变换 |
+| `editor_component_add` / `add_preset` / `remove` | `world`、`euid`、`component` / `preset` | 添加/组合添加/移除组件 |
+| `editor_component_set_member` / `set_members` | `world`、`euid`、`component`、`member`、`value: dynamic` | 设置单个/批量组件成员值（ModifyComponentMember） |
+| `editor_material_set_shape` | `world`、`euid`、`path?` | 设置/清除模型（ModifyEntityShape） |
+| `editor_material_add_shader` / `remove_shader` / `move_shader` | `world`、`euid`、`path`/`index`/`from`/`to` | 编辑着色器列表 |
+| `editor_material_set_uniform` | `world`、`euid`、`shader_index`、`name`、`value: dynamic` | 设置可写 uniform |
+| `editor_material_set_texture` | `world`、`euid`、`pass`、`path?` | 绑定/解绑纹理通道 |
+| `editor_prefab_save` / `update` / `update_data` / `unlink` / `get` | `world`、`euid`、`path`、`overwrite?` | 预设体保存/更新/同步/解除/读取 |
+| `editor_resource_mkdir` / `rename` / `move` / `delete` / `create` | `path`、`name?`、`target_dir?`、`kind?`、`overwrite?` 等 | 项目资源文件操作与按种类创建资产 |
+| `editor_diagnostics_get` | — | 引擎/平台/项目/世界/模块诊断信息 |
+| `editor_shader_update` | `path?` | 更新单个/全部着色器并刷新世界与瓦片地图引用 |
+| `editor_types_reload` | — | 冻结世界并重载 `resource/editor/*.wo` |
+| `editor_towoo_list` / `editor_towoo_recompile` | — | ToWoo 清单 / 强制重编译（冻结世界） |
+| `editor_module_list` | — | 原生模块声明/装载/运行时动态库清单 |
+| `editor_texture_properties_get` / `set` | `path`、`color_space?` | 读取/写入 `.je4texture` |
+| `editor_audio_properties_get` / `set` | `path`、`streaming?`、`format?`、`quality?` | 读取/写入 `.je4audio` |
+| `editor_audio_buses_get` / `set` / `reset` | `buses`（key + gain）、`save?` | 读取/设置/重置音频总线增益 |
 
 工具在启动时注册到 `Tool.wo` 的注册表，运行期间不变。`capabilities` 里声明了 `tools.listChanged: false`，客户端可以缓存工具表。
 
 ### 结构化编辑器工具约定（Phase 1 / P0）
 
-上述 `editor_*` 结构化工具当前全部是只读查询。写操作工具按 `MCP_TODO_LIST.md` 分阶段实现；实现时遵守这里的公共约定：
+`editor_*` 结构化工具按 `MCP_TODO_LIST.md` 分阶段实现：Phase 1（P0）只读查询与 Phase 2（P1）核心编辑闭环已落地；写操作一律走 Practice 可撤销动作并等待结果（不弹窗），文件/属性写入等不可撤销操作在工具描述中注明。公共约定：
 
 - **世界句柄。** 统一由 `editor_world_list` 返回 `handle`：已保存世界为 `@/` 运行时路径；未保存世界分配会话句柄 `session:<n>`（首次出现在 `editor_world_list` 时按需分配，世界关闭即失效，仅本次编辑器会话内有效）。世界工具都按句柄解析 `WorldEditorViewport`，不依赖窗口标题；未知句柄返回 `isError`。也可直接传 `@/` 路径或 `!/` 路径。
 - **资源路径。** 输入接受 `@/`（项目根）、`!/`（宿主数据目录）与绝对/相对路径；`editor_resource_list` 返回的 `path` 同样归一为 `@/`、`!/`（项目内/宿主数据目录外为绝对路径）。隐藏规则与资源管理器一致：`.` 开头的名称与 `.je4cache` / `.je4texture` / `.je4audio` / `.je4project` 视为隐藏；伴生文件通过 `satellites` 列在源文件条目上。
 - **实体 EUID。** 实体用调试 EUID（整数）定位。没有调试 EUID 的编辑器内部实体不列出；工具内不跨 `yield!` 持有 `entity` 句柄，每次都重新按 EUID 查询。
 - **动态值。** 组件成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按成员类型解码的 JSON 值）：`bool` 为布尔，整数/浮点为数字，`string`/`uuid`/`file_resource` 保持字符串，枚举为整数，向量与自定义扁平结构为数值数组。需要写入动态值时使用 `Shared::json_to_serialized`（支持 bool / int / real / string / array<dynamic>）。
-- **参数类型。** `mcp_object!` 支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object`；可选字段在类型后加 `?`，缺省时字段为 `option::none`，`inputSchema` 里对应 `"type": "boolean"` 等标准 JSON Schema 类型且不列入 `required`。
-- **忙碌守卫与等待。** `editor_status_get` 汇报 `project_ready` / `worlds_frozen` / `debug_run_active` / `busy` / `editable`。写工具在入口用 `Shared::busyReason()` 拒绝冻结/恢复过渡与调试运行期间的操作；结构变更用 `Practice::doActionTracked` 提交，再 `await! Practice::waitAction(ticket)` 等待动作落实（失败原因原样作为 `isError` 返回，不弹模态框）。
+- **参数类型。** `mcp_object!` 支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object` / `dynamic`（任意 JSON 值，用于类型由运行时决定的成员值/uniform 值，schema 为空对象不限制类型）；可选字段在类型后加 `?`，缺省时字段为 `option::none`，`inputSchema` 里对应 `"type": "boolean"` 等标准 JSON Schema 类型且不列入 `required`。
+- **忙碌守卫与等待。** `editor_status_get` 汇报 `project_ready` / `worlds_frozen` / `debug_run_active` / `busy` / `editable`。写工具在入口用 `Shared::busyReason()` 拒绝冻结/恢复过渡与调试运行期间的操作；结构变更用 `Practice::doActionTracked` 提交，再 `await! Shared::waitActionOnViewport(vp, ticket)` 等待动作落实（失败原因原样作为 `isError` 返回，不弹模态框）。
+- **冻结类工具。** `editor_types_reload` 与 `editor_towoo_recompile` 直接调用 `WorldEditorViewport::freezeAllWorlds/restoreAllWorlds`（不经过模态 FreezeWorldsTodo），冻结期间重建世界与视口：已保存世界保持原 `@/` 句柄，未保存世界的会话句柄会变化。ToWoo 重编译在后台线程执行并在主线程逐帧等待。
+- **资源写入边界。** `editor_resource_mkdir/rename/move/delete/create` 只允许操作项目根目录（`workpath()`）内的路径；删除 `.je4module` 目录需显式 `force=true`；资源重命名/移动会同步搬移 `.je4cache/.je4texture/.je4audio` 伴生文件，并对已打开的 `.je4world` 重定向视口路径。
+- **不可撤销写入。** 实体/组件/材质/预设体关联/世界系统与撤销重做走 Practice 动作；资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预设体文件本体写入、ToWoo 脚本编译、音频总线设置与导入/导出类操作不可撤销（相应工具描述已注明）。
 - **空值。** 结果 JSON 字段统一 snake_case；缺省/空值字段以 JSON `null` 表示。
 
 每个工具结果都包含两部分：
@@ -403,7 +437,7 @@ async! func example(req: ExampleRequest)=> result<Tool::Response, string>
 ### 新增一个工具
 
 1. 新建 `builtin/editor/Editor/MCPTools/<Tool>.wo`（命名空间 `JEEditor::Editor::MCPTools::<Tool>`），在 `main.wo` 里 `import` 它——导入即注册。文件需要 `import pkg::async;`、`import pkg::decorator;` 与 `McpServer::Tool`、`McpServer::Type`。
-2. 用 `mcp_object!` 声明参数类型：每个字段写 `名字: 类型: "描述"`，类型后加 `?` 的是可选字段。支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object`；字段与描述生成 `inputSchema`（如 `bool` → `"type": "boolean"`），也用来解析 `arguments`。
+2. 用 `mcp_object!` 声明参数类型：每个字段写 `名字: 类型: "描述"`，类型后加 `?` 的是可选字段。支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object` / `dynamic`（任意 JSON 值）；字段与描述生成 `inputSchema`（如 `bool` → `"type": "boolean"`），也用来解析 `arguments`。
 3. 写工具函数并用 `decorator![Tool::register("工具名", "描述")]` 注册（见「工具函数」）。描述是模型判断何时调用、如何传参的唯一依据，参数上的约束与容易踩的坑都要写进去（`woolang_repl_eval` 的描述就是范例）。
 4. 工具函数在主线程上执行，可以直接访问编辑器状态；需要等待时 `yield!`，不要用阻塞的方式等。共用辅助在 `Editor/MCPTools/Shared.wo`：路径归一（`resolveResourcePath` / `runtimeResourcePath`）、世界句柄（`worldHandle` / `resolveWorld`）、实体查找（`findEntityByEuid`）、动态值解码（`serialized_member_to_json` / `json_to_serialized`）与忙碌守卫（`busyReason`）；动作落实用 `doActionTracked` + `await! Practice::waitAction(ticket)`。
 5. 执行过程中可以预期的失败（找不到对象、操作不被允许）返回 `result::err`（`isError: true`）并说明原因；只有请求本身不合法才是协议错误，框架已经代为处理。
@@ -461,7 +495,7 @@ resources、prompts 等能力除了各自的方法之外，还涉及三处：`ca
 
 以下是当前没有做、后续开发会碰到的事项：
 
-- **编辑器的结构化工具。** Phase 1（P0 只读查询）已落地：状态、类型、项目、资源列表、世界列表/详情、实体列表/详情（见上表与 `MCP_TODO_LIST.md`）。实体/组件/材质/预设体/资源写入、调试运行、模块构建与导出等写操作仍留给后续阶段，目前可通过 REPL 完成。
+- **编辑器的结构化工具。** Phase 1（P0 只读查询）与 Phase 2（P1 核心编辑闭环：世界管理/撤销重做/系统、实体与组件、变换/挂接、材质、预设体、资源写入、着色器/编辑器类型/ToWoo、纹理音频属性与总线）已落地，见上表与 `MCP_TODO_LIST.md`。调试运行、动画/瓦片地图/图集编辑器、导出、模块构建与创建、Workflow 编辑器等 P2/P3 能力仍留给后续阶段（可通过 REPL 完成）。
 - **求值输出的回传。** `println` 等输出进入编辑器进程的标准输出，客户端看不到；目前能回传给模型的只有表达式的回显。`jedriver` 默认是没有控制台的 Win32 GUI 程序（`JE4_ENABLE_WIN32_CONSOLE` 关闭时），这些输出在编辑器里也无处可看。
 - **鉴权。** 在开放更多会改动项目的工具之前，应当加上访问令牌之类的校验，以及在执行高风险操作前让用户确认的途径。
 - **长耗时操作。** 工具可以 `yield!` 等待，但应答仍然只有最后的一次：没有进度通知，不能取消，流式输出也做不了。需要这些时要引入 SSE 应答流。

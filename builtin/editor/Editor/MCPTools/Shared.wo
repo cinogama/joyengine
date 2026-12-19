@@ -5,6 +5,7 @@
 import pkg::std;
 import pkg::try;
 import pkg::worst;
+import pkg::async;
 import pkg::fsys;
 
 import je;
@@ -18,6 +19,8 @@ import je::towoo::components;
 
 import builtin::editor::Editor::ResourcePath;
 import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::Action::IAction;
 import builtin::editor::Editor::DebugRun;
 
 using std;
@@ -426,5 +429,274 @@ namespace JEEditor::Editor::MCPTools::Shared
             value(n)? return n as dynamic;
             none? return nil as dynamic;
         }
+    }
+
+    // ---- 写操作辅助 ----
+
+    // 空值检查：busyReason 有值时返回其作为工具失败原因
+    pub func requireWritable()=> option<string>
+    {
+        return busyReason();
+    }
+
+    // 等待动作凭据完成，同时检查视口是否已关闭（避免视口被关闭时一直等下去）
+    pub async! func waitActionOnViewport(
+        vp: WorldEditorViewport, ticket: ActionTicket)=> result<dynamic, string>
+    {
+        for (;;)
+        {
+            match (ticket->poll())
+            {
+                value(outcome)? return outcome;
+                none?;
+            }
+            if (!vp->isCurrentViewportAvailable)
+                return result::err("世界视口已关闭，操作结果未知");
+            yield!;
+        }
+    }
+
+    // action 成功结果为 EUID 整数时取出；否则返回错误
+    pub func actionResultEuid(outcome: result<dynamic, string>)=> result<int, string>
+    {
+        match (outcome)
+        {
+            err(e)? return result::err(e);
+            ok(v)?
+            {
+                match (v->trycast:<int>())
+                {
+                    value(n)? return result::ok(n);
+                    none? return result::err("操作成功但未返回有效的实体 EUID");
+                }
+            }
+        }
+    }
+
+    pub func entityUid(e: entity)=> option<entity::impl::euid_t>
+    {
+        return e->impl::get_entity_uid;
+    }
+
+    pub async! func waitViewportAppear(w: world, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (WorldEditorViewport::findWorldEditorViewport(w)->is_value)
+                return;
+            yield!;
+        }
+    }
+
+    pub async! func waitViewportGone(w: world, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (WorldEditorViewport::findWorldEditorViewport(w)->is_none)
+                return;
+            yield!;
+        }
+    }
+
+    pub async! func waitEntityPresent(w: world, euid_num: int, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (findEntityByEuid(w, euid_num)->is_value)
+                return;
+            yield!;
+        }
+    }
+
+    pub async! func waitEntityGone(w: world, euid_num: int, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (findEntityByEuid(w, euid_num)->is_none)
+                return;
+            yield!;
+        }
+    }
+
+    // 等待实体组件出现/消失（ECS 命令缓冲可能延迟到下一次世界更新）
+    pub async! func waitComponentPresent(
+        w: world, euid_num: int, ctype: typeinfo,
+        present: bool, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            match (findEntityByEuid(w, euid_num))
+            {
+                none?
+                    if (!present)
+                        return;
+                value(e)?
+                {
+                    let has = e->get_component(ctype)->is_value;
+                    if (has == present)
+                        return;
+                }
+            }
+            yield!;
+        }
+    }
+
+    // 校验 array<real> 形状并转换为 vec3 / vec4
+    pub func parseVec3Arg(values: array<real>, what: string)=> result<vec3, string>
+    {
+        if (values->len != 3)
+            return result::err(F"{what} 需要 3 个数值，收到 {values->len} 个");
+        return result::ok((values[0], values[1], values[2]) as vec3);
+    }
+
+    pub func parseVec4Arg(values: array<real>, what: string)=> result<vec4, string>
+    {
+        if (values->len != 4)
+            return result::err(F"{what} 需要 4 个数值，收到 {values->len} 个");
+        return result::ok((values[0], values[1], values[2], values[3]) as vec4);
+    }
+
+    // 数值向量 → dynamic_parser 序列化文本（与 types.wo 的 JSON 数组格式一致）
+    pub func vec2_to_serialized(v: vec2)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(v[0]);
+        arr->add(v[1]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0]");
+    }
+
+    pub func vec3_to_serialized(v: vec3)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(v[0]);
+        arr->add(v[1]);
+        arr->add(v[2]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0, 0.0]");
+    }
+
+    pub func vec4_to_serialized(v: vec4)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(v[0]);
+        arr->add(v[1]);
+        arr->add(v[2]);
+        arr->add(v[3]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0, 0.0, 0.0]");
+    }
+
+    pub func quat_to_serialized(q: quat)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(q[0]);
+        arr->add(q[1]);
+        arr->add(q[2]);
+        arr->add(q[3]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0, 0.0, 1.0]");
+    }
+
+    func arrayLen(v: dynamic)=> option<int>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(arr)? return option::value(arr->len);
+            none? return option::none;
+        }
+    }
+
+    // 按组件成员类型把 JSON 值转换为 dynamic_parser 序列化文本：
+    // bool / 整数 / 浮点 / string / uuid / file_resource 做基本类型校验，
+    // 向量校验分量数，枚举与扁平结构/数组交给通用 json_to_serialized。
+    pub func json_to_serialized_for_type(
+        member_type: typeinfo, v: dynamic)=> result<string, string>
+    {
+        let tn = member_type->script_name->or(member_type->name);
+
+        if (tn == "bool")
+        {
+            if (!(v is bool))
+                return result::err("该成员是 bool，需要一个 JSON 布尔值");
+            return result::ok((v as bool) ? "true" | "false");
+        }
+        if (tn == "int8" || tn == "int16" || tn == "int32" || tn == "int64"
+            || tn == "uint8" || tn == "uint16" || tn == "uint32" || tn == "uint64")
+        {
+            if (!(v is int))
+                return result::err(F"该成员类型是 {tn}，需要一个 JSON 整数");
+            return result::ok(F"{v as int}");
+        }
+        if (tn == "float" || tn == "real")
+        {
+            if (v is int)
+                return result::ok(F"{v as int}.0");
+            if (v is real)
+                return result::ok(F"{v as real}");
+            return result::err("该成员是浮点类型，需要一个 JSON 数值");
+        }
+        if (tn == "string" || tn == "file_resource" || tn == "uuid")
+        {
+            if (!(v is string))
+                return result::err(F"该成员类型是 {tn}，需要一个 JSON 字符串");
+            return result::ok(v as string);
+        }
+        if (tn == "vec2" || tn == "ivec2" || tn == "vec3" || tn == "vec4"
+            || tn == "quat" || tn == "color")
+        {
+            let expected = (tn == "vec3") ? 3
+                | (tn == "vec2" || tn == "ivec2") ? 2
+                | 4;
+            let len_may = arrayLen(v);
+            if (len_may->is_none)
+                return result::err(F"该成员类型是 {tn}，需要一个长度 {expected} 的数值数组");
+            if (len_may->unwrap != expected)
+                return result::err(F"该成员类型是 {tn}，需要 {expected} 个数值，收到 {len_may->unwrap} 个");
+            return json_to_serialized(v);
+        }
+        if (tn == "Physics2D::vertex_list" || tn == "Light2D::BlockShadow::block_mesh"
+            || tn == "Light2D::Range::light_shape" || tn == "Particle::color_gradient"
+            || tn == "Particle::scalar_curve")
+        {
+            let len_may = arrayLen(v);
+            if (len_may->is_none)
+                return result::err(F"该成员类型是 {tn}，需要一个数值数组（扁平序列化）");
+            return json_to_serialized(v);
+        }
+        // 枚举（脚本类型、无成员）与自定义结构：整数或数组等通用 JSON 值
+        return json_to_serialized(v);
+    }
+
+    func normalizedPathTextForCompare(path: path_t)=> string
+    {
+        let mut text = normalize(path->to_string)->to_string->lower;
+        while (text->len > 1 && text->end_with("/"))
+            text = text->sub_len(0, text->len - 1);
+        return text;
+    }
+
+    // 路径是否位于项目根目录（workpath）内（含项目根自身）
+    pub func isWithinProject(path: path_t)=> bool
+    {
+        let p_str = normalizedPathTextForCompare(path);
+        let root = normalizedPathTextForCompare(workpath());
+        if (p_str == root)
+            return true;
+        let prefix = root + "/";
+        return p_str->begin_with(prefix);
+    }
+
+    // 路径是否就是项目根目录
+    pub func isProjectRoot(path: path_t)=> bool
+    {
+        return normalizedPathTextForCompare(path) == normalizedPathTextForCompare(workpath());
+    }
+
+    // 把裸世界路径补全 .je4world 后缀并解析为本地 path_t
+    pub func resolveWorldFilePath(path_input: string, add_suffix: bool)=> path_t
+    {
+        let trimmed = path_input->trim;
+        let resolved = resolveResourcePath(trimmed);
+        let text = resolved->to_string;
+        if (add_suffix && string::lower(extension(resolved)) != ".je4world")
+            return normalize(text + ".je4world");
+        return resolved;
     }
 }

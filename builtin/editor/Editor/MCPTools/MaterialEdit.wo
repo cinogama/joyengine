@@ -1,0 +1,692 @@
+// 材质编辑工具：模型、着色器列表、uniform 与纹理通道。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::worst;
+
+import je;
+import je::ecs;
+import je::graphic;
+import je::impl;
+import je::typeinfo;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::Action::AddComponent;
+import builtin::editor::Editor::Action::ModifyEntityShape;
+import builtin::editor::Editor::Action::ModifyEntityShaders;
+import builtin::editor::Editor::Action::ModifyEntityTexture;
+import builtin::editor::Editor::Action::ModifyShaderUniform;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using je::graphic;
+using je::towoo;
+using JEEditor::McpServer;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::Action;
+
+namespace JEEditor::Editor::MCPTools::MaterialEdit
+{
+    func findEuidEntity(w: world, euid_num: int)=> result<entity, string>
+    {
+        match (Shared::findEntityByEuid(w, euid_num))
+        {
+            value(e)? return result::ok(e);
+            none? return result::err(F"找不到 EUID 为 {euid_num} 的实体");
+        }
+    }
+
+    func entityEuid(e: entity)=> result<entity::impl::euid_t, string>
+    {
+        match (e->impl::get_entity_uid)
+        {
+            value(eid)? return result::ok(eid);
+            none? return result::err("实体缺少调试 EUID");
+        }
+    }
+
+    func isModelExt(ext: string)=> bool
+    {
+        return ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb"
+            || ext == ".dae" || ext == ".3ds" || ext == ".stl" || ext == ".ply"
+            || ext == ".blend" || ext == ".x" || ext == ".ms3d" || ext == ".lwo"
+            || ext == ".md2" || ext == ".md3" || ext == ".md5mesh" || ext == ".bvh"
+            || ext == ".ac" || ext == ".ase";
+    }
+
+    func isImageExt(ext: string)=> bool
+    {
+        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp"
+            || ext == ".tga" || ext == ".tif" || ext == ".tiff" || ext == ".gif"
+            || ext == ".webp" || ext == ".hdr" || ext == ".exr" || ext == ".dds"
+            || ext == ".ico" || ext == ".pvr" || ext == ".ktx" || ext == ".psd";
+    }
+
+    func numbersOf(v: dynamic)=> result<array<real>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err("需要一个数值数组");
+            value(arr)?
+            {
+                let out = []mut: vec<real>;
+                for (let item : arr)
+                {
+                    if (item is int)
+                        out->add((item as int) as real);
+                    else if (item is real)
+                        out->add(item as real);
+                    else
+                        return result::err("数组元素必须都是数字");
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    func intsOf(v: dynamic)=> result<array<int>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err("需要一个整数数组");
+            value(arr)?
+            {
+                let out = []mut: vec<int>;
+                for (let item : arr)
+                {
+                    if (!(item is int))
+                        return result::err("数组元素必须都是整数");
+                    out->add(item as int);
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    func parseUniformNewValue(
+        current: shader::uniform_variable, value: dynamic)=> result<shader::uniform_variable, string>
+    {
+        match (current)
+        {
+            integer(_)?
+            {
+                if (!(value is int))
+                    return result::err("uniform 类型为 int，需要一个整数");
+                return result::ok(shader::uniform_variable::integer(value as int));
+            }
+            integer2(_)?
+            {
+                let nums = intsOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 2) return result::err(F"uniform 类型为 int2，需要 2 个整数，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::integer2((a[0], a[1])));
+            }
+            integer3(_)?
+            {
+                let nums = intsOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 3) return result::err(F"uniform 类型为 int3，需要 3 个整数，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::integer3((a[0], a[1], a[2])));
+            }
+            integer4(_)?
+            {
+                let nums = intsOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 4) return result::err(F"uniform 类型为 int4，需要 4 个整数，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::integer4((a[0], a[1], a[2], a[3])));
+            }
+            float(_)?
+            {
+                if (value is int)
+                    return result::ok(shader::uniform_variable::float((value as int) as real));
+                if (value is real)
+                    return result::ok(shader::uniform_variable::float(value as real));
+                return result::err("uniform 类型为 float，需要一个数值");
+            }
+            float2(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 2) return result::err(F"uniform 类型为 float2，需要 2 个数值，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::float2((a[0], a[1])));
+            }
+            float3(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 3) return result::err(F"uniform 类型为 float3，需要 3 个数值，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::float3((a[0], a[1], a[2])));
+            }
+            float4(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 4) return result::err(F"uniform 类型为 float4，需要 4 个数值，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::float4((a[0], a[1], a[2], a[3])));
+            }
+            color(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len == 4)
+                    return result::ok(shader::uniform_variable::color((a[0], a[1], a[2], a[3])));
+                if (a->len == 3)
+                    return result::ok(shader::uniform_variable::color((a[0], a[1], a[2], 1.0)));
+                return result::err(F"uniform 类型为 color，需要 3 或 4 个线性 RGBA 数值，收到 {a->len} 个");
+            }
+            texture(_)?
+                return result::err("纹理采样器 uniform 请用 editor_material_set_texture 绑定纹理通道");
+            _?
+                return result::err("该 uniform 类型不支持写入");
+        }
+    }
+
+    // ---- set shape ----
+
+    mcp_object! MaterialSetShapeRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        path: string?: "模型文件路径（.obj/.fbx/.gltf 等，@/ 开头或绝对路径）；省略或传空字符串表示清除模型（回到未设置状态）",
+    }
+
+    decorator![Tool::register("editor_material_set_shape", "设置或清除实体的模型（Renderer::Shape 的顶点资源，ModifyEntityShape 可撤销动作）。设置时校验模型扩展名并加载 vertex；实体缺少 Renderer::Shape 组件时会先自动添加（附加一条添加组件撤销记录）；清除模型传 path 为空或省略。返回当前模型路径或内置顶点标记。")]
+    async! func editor_material_set_shape(
+        req: MaterialSetShapeRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let mut want_clear = true;
+        let mut local_path = normalize("");
+        let mut runtime_path = "";
+        match (req.path)
+        {
+            value(p)?
+            {
+                if (p->trim->len > 0)
+                {
+                    want_clear = false;
+                    let trimmed = p->trim;
+                    let ext = string::lower(extension(normalize(trimmed)));
+                    if (!isModelExt(ext))
+                        throw! F"不是模型文件扩展名（{ext}）：{trimmed}";
+                    local_path = Shared::resolveResourcePath(trimmed);
+                    if (!isfile(local_path))
+                        throw! F"模型文件不存在：{trimmed}";
+                    runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+                }
+            }
+            none?;
+        }
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+
+        // 缺少 Renderer::Shape 时先添加组件
+        if (e->get_component(Renderer::Shape::meta::typeinfo)->is_none)
+        {
+            if (want_clear)
+                throw! F"实体 #{req.euid} 缺少 Renderer::Shape 组件，无法清除模型";
+            let action_may = AddComponent::try_create(e, Renderer::Shape::meta::typeinfo);
+            if (action_may->is_none)
+                throw! "无法创建添加 Renderer::Shape 组件的动作";
+            let ticket = vp->doActionTracked(action_may->unwrap);
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            await! Shared::waitComponentPresent(w, req.euid, Renderer::Shape::meta::typeinfo, true, 20);
+        }
+
+        let found = findEuidEntity(w, req.euid);
+        if (found->is_err)
+            throw! found->unwrap_err;
+        let e2 = found->unwrap;
+        let eid_res = entityEuid(e2);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let old_shape = e2->get_shape();
+        let new_shape = want_clear
+            ? option::none: option<vertex>
+            | vertex::load(option::value(w->get_universe), runtime_path);
+        if (!want_clear && new_shape->is_none)
+            throw! F"无法加载模型：{Shared::runtimeResourcePath(local_path)}";
+
+        let ticket = vp->doActionTracked(
+            ModifyEntityShape::create(eid, old_shape, new_shape));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        if (want_clear)
+            Shared::put_null(r, "path");
+        else
+            Shared::put(r, "path", runtime_path as dynamic);
+        return_ok! Tool::Response::success(
+            want_clear ? F"已清除实体 #{req.euid} 的模型" | F"已为实体 #{req.euid} 设置模型 {runtime_path}",
+            option::value(r as dynamic));
+    }
+
+    // ---- shaders ----
+
+    mcp_object! MaterialAddShaderRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        path: string: "着色器文件路径（.shader，@/ 开头或绝对路径）",
+        index: int?: "插入位置（0..当前着色器数，等于长度时追加到末尾）；省略则追加到末尾",
+    }
+
+    decorator![Tool::register("editor_material_add_shader", "为实体添加一个着色器 pass（ModifyEntityShaders 可撤销动作）：校验 .shader 扩展名与可加载性，加载着色器实例后插入指定位置（缺省末尾）。实体缺少 Renderer::Shaders 组件时返回错误（请先用 editor_component_add）。返回新的着色器路径列表。")]
+    async! func editor_material_add_shader(
+        req: MaterialAddShaderRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let trimmed = req.path->trim;
+        let local_path = Shared::resolveResourcePath(trimmed);
+        if (string::lower(extension(local_path)) != ".shader")
+            throw! F"不是着色器文件（.shader）：{trimmed}";
+        if (!isfile(local_path))
+            throw! F"着色器文件不存在：{trimmed}";
+        let runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+        let loaded = shader::load(option::value(w->get_universe), runtime_path);
+        if (loaded->is_none)
+            throw! F"无法加载着色器：{runtime_path}";
+        let sinst = loaded->unwrap;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        if (e->get_component(Renderer::Shaders::meta::typeinfo)->is_none)
+            throw! F"实体 #{req.euid} 缺少 Renderer::Shaders 组件，请先用 editor_component_add 添加";
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let old_shaders = e->get_shaders();
+        let mut at = old_shaders->len;
+        match (req.index)
+        {
+            value(i)?
+            {
+                if (i < 0 || i > old_shaders->len)
+                    throw! F"index 须在 0 ~ {old_shaders->len} 之间，收到 {i}";
+                at = i;
+            }
+            none?;
+        }
+        let new_shaders = old_shaders->inlay(at, sinst);
+
+        let ticket = vp->doActionTracked(
+            ModifyEntityShaders::create(eid, old_shaders, new_shaders));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let paths = []mut: vec<dynamic>;
+        for (let s : new_shaders)
+        {
+            match (s->path)
+            {
+                value(p)? paths->add(p as dynamic);
+                none? paths->add(nil as dynamic);
+            }
+        }
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "index", at as dynamic);
+        Shared::put(r, "shader_count", new_shaders->len as dynamic);
+        Shared::put(r, "shaders", paths as dynamic);
+        return_ok! Tool::Response::success(
+            F"已为实体 #{req.euid} 添加着色器 {runtime_path}（位置 {at}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! MaterialRemoveShaderRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        index: int?: "要移除的着色器下标（从 0 开始）",
+        clear: bool?: "是否清空全部着色器；缺省 false",
+    }
+
+    decorator![Tool::register("editor_material_remove_shader", "移除实体的一个着色器 pass 或清空全部着色器（ModifyEntityShaders 可撤销动作）。传 clear=true 清空全部；否则必须传 index（0..着色器数-1）。实体缺少 Renderer::Shaders 组件或下标越界时返回错误。返回剩余着色器数量与路径列表。")]
+    async! func editor_material_remove_shader(
+        req: MaterialRemoveShaderRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        if (e->get_component(Renderer::Shaders::meta::typeinfo)->is_none)
+            throw! F"实体 #{req.euid} 缺少 Renderer::Shaders 组件";
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let old_shaders = e->get_shaders();
+        let mut clear = false;
+        match (req.clear)
+        {
+            value(v)? clear = v;
+            none?;
+        }
+
+        let mut new_shaders = old_shaders;
+        if (clear)
+            new_shaders = []: array<shader>;
+        else
+        {
+            if (req.index->is_none)
+                throw! "请指定 index 或 clear=true";
+            let idx = req.index->unwrap;
+            if (idx < 0 || idx >= old_shaders->len)
+                throw! F"着色器下标越界：{idx}（当前共 {old_shaders->len} 个）";
+            new_shaders = old_shaders->erase(idx);
+        }
+
+        let ticket = vp->doActionTracked(
+            ModifyEntityShaders::create(eid, old_shaders, new_shaders));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let paths = []mut: vec<dynamic>;
+        for (let s : new_shaders)
+        {
+            match (s->path)
+            {
+                value(p)? paths->add(p as dynamic);
+                none? paths->add(nil as dynamic);
+            }
+        }
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "shader_count", new_shaders->len as dynamic);
+        Shared::put(r, "shaders", paths as dynamic);
+        return_ok! Tool::Response::success(
+            F"已移除实体 #{req.euid} 的着色器（剩余 {new_shaders->len} 个）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! MaterialMoveShaderRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        from: int: "当前下标（0 开始）",
+        to: int: "目标下标（0 开始，移除后重新插入的位置）",
+    }
+
+    decorator![Tool::register("editor_material_move_shader", "调整实体着色器列表顺序（ModifyEntityShaders 可撤销动作）：把下标 from 的着色器移动到下标 to。from/to 越界时返回错误。")]
+    async! func editor_material_move_shader(
+        req: MaterialMoveShaderRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        if (e->get_component(Renderer::Shaders::meta::typeinfo)->is_none)
+            throw! F"实体 #{req.euid} 缺少 Renderer::Shaders 组件";
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let old_shaders = e->get_shaders();
+        if (req.from < 0 || req.from >= old_shaders->len)
+            throw! F"from 下标越界：{req.from}（当前共 {old_shaders->len} 个）";
+        if (req.to < 0 || req.to >= old_shaders->len)
+            throw! F"to 下标越界：{req.to}（当前共 {old_shaders->len} 个）";
+        if (req.from == req.to)
+        {
+            let r = Shared::object();
+            Shared::put(r, "euid", req.euid as dynamic);
+            Shared::put(r, "shader_count", old_shaders->len as dynamic);
+            return_ok! Tool::Response::success(
+                "着色器顺序未变化。", option::value(r as dynamic));
+        }
+        let sinst = old_shaders[req.from];
+        let new_shaders = old_shaders->erase(req.from)->inlay(req.to, sinst);
+
+        let ticket = vp->doActionTracked(
+            ModifyEntityShaders::create(eid, old_shaders, new_shaders));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "from", req.from as dynamic);
+        Shared::put(r, "to", req.to as dynamic);
+        return_ok! Tool::Response::success(
+            F"已把实体 #{req.euid} 的着色器从下标 {req.from} 移动到 {req.to}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- uniform ----
+
+    mcp_object! MaterialSetUniformRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        shader_index: int: "着色器下标（0 开始，见 editor_entity_get 的 material.shaders 顺序）",
+        name: string: "uniform 名（不能是 JE_ 开头的引擎内部 uniform，也不能是 texture 采样器）",
+        value: dynamic: "新值（JSON 值）：int 用整数；int2/3/4 用整数数组；float 用数值；float2/3/4 用数值数组；color 用 3 或 4 个线性 RGB(A) 数值数组",
+    }
+
+    decorator![Tool::register("editor_material_set_uniform", "设置实体某个着色器内用户可写 uniform 的值（ModifyShaderUniform 可撤销动作）。禁止写入 JE_ 开头的引擎内部 uniform 与 texture 采样器 uniform（纹理采样通道请用 editor_material_set_texture）。value 会按该 uniform 当前类型校验并转换（int/int2/3/4、float/float2/3/4、color）。返回 uniform 名与下标。")]
+    async! func editor_material_set_uniform(
+        req: MaterialSetUniformRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let uname = req.name->trim;
+        if (uname->len == 0)
+            throw! "name 不能为空";
+        if (uname->begin_with("JE_"))
+            throw! F"uniform {uname} 是引擎内部 uniform（JE_ 前缀），不可写入";
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        if (e->get_component(Renderer::Shaders::meta::typeinfo)->is_none)
+            throw! F"实体 #{req.euid} 缺少 Renderer::Shaders 组件";
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let shaders = e->get_shaders();
+        if (req.shader_index < 0 || req.shader_index >= shaders->len)
+            throw! F"着色器下标越界：{req.shader_index}（当前共 {shaders->len} 个）";
+        let sinst = shaders[req.shader_index];
+        let uniforms = sinst->get_uniforms;
+        let old_may = uniforms->get(uname);
+        if (old_may->is_none)
+            throw! F"着色器 {req.shader_index} 没有名为 {uname} 的 uniform";
+        let old_value = old_may->unwrap;
+
+        let new_res = parseUniformNewValue(old_value, req.value);
+        if (new_res->is_err)
+            throw! new_res->unwrap_err;
+        let new_value = new_res->unwrap;
+
+        let ticket = vp->doActionTracked(ModifyShaderUniform::create(
+            eid, req.shader_index, uname, old_value, new_value));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "shader_index", req.shader_index as dynamic);
+        Shared::put(r, "name", uname as dynamic);
+        return_ok! Tool::Response::success(
+            F"已设置实体 #{req.euid} 着色器 {req.shader_index} 的 uniform {uname}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- texture ----
+
+    mcp_object! MaterialSetTextureRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        pass: int: "纹理通道（pass，0 开始）",
+        path: string?: "图片文件路径（@/ 开头或绝对路径）；省略或空字符串表示解绑该通道",
+    }
+
+    decorator![Tool::register("editor_material_set_texture", "绑定或解绑实体 Renderer::Textures2D 的一个纹理通道（ModifyEntityTexture 可撤销动作）：path 提供图片文件时校验扩展名并加载纹理后绑定，path 省略/空则解绑。实体缺少 Renderer::Textures2D 组件时返回错误。返回通道与路径。")]
+    async! func editor_material_set_texture(
+        req: MaterialSetTextureRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+        if (req.pass < 0)
+            throw! F"pass 不能为负数，收到 {req.pass}";
+
+        let mut unbind = true;
+        let mut runtime_path = "";
+        let mut new_tex = option::none: option<texture2d>;
+        match (req.path)
+        {
+            value(p)?
+            {
+                if (p->trim->len > 0)
+                {
+                    unbind = false;
+                    let trimmed = p->trim;
+                    let local_path = Shared::resolveResourcePath(trimmed);
+                    let ext = string::lower(extension(local_path));
+                    if (!isImageExt(ext))
+                        throw! F"不是图片文件扩展名（{ext}）：{trimmed}";
+                    if (!isfile(local_path))
+                        throw! F"图片文件不存在：{trimmed}";
+                    runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+                    let loaded = texture2d::load(
+                        option::value(w->get_universe), runtime_path);
+                    if (loaded->is_none)
+                        throw! F"无法加载纹理：{runtime_path}";
+                    new_tex = loaded;
+                }
+            }
+            none?;
+        }
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        if (e->get_component(Renderer::Textures2D::meta::typeinfo)->is_none)
+            throw! F"实体 #{req.euid} 缺少 Renderer::Textures2D 组件";
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let old_tex = e->get_textures()->get(req.pass);
+        let ticket = vp->doActionTracked(ModifyEntityTexture::create(
+            eid, req.pass, old_tex, new_tex));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "pass", req.pass as dynamic);
+        if (unbind)
+            Shared::put_null(r, "path");
+        else
+            Shared::put(r, "path", runtime_path as dynamic);
+        return_ok! Tool::Response::success(
+            unbind ? F"已解绑实体 #{req.euid} 的纹理通道 {req.pass}"
+            | F"已绑定实体 #{req.euid} 的纹理通道 {req.pass} → {runtime_path}",
+            option::value(r as dynamic));
+    }
+}

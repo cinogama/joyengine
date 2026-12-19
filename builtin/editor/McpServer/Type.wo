@@ -168,7 +168,8 @@ namespace JEEditor::McpServer::Type
             };
 
         pub let is_mcp_type<T> =
-            type_traits::is_same:<T, int>
+            type_traits::is_same:<T, dynamic>
+                || type_traits::is_same:<T, int>
                 || type_traits::is_same:<T, real>
                 || type_traits::is_same:<T, bool>
                 || type_traits::is_same:<T, string>
@@ -212,7 +213,9 @@ namespace JEEditor::McpServer::Type
     {
         let ERRORMSG = "值的类型与预期不符";
 
-        if (dyn is T)
+        if (type_traits::is_same:<T, dynamic>)
+            return_ok! dyn;
+        else if (dyn is T)
             return_ok! dyn: T;
         else if (type_traits::is_same:<T, int>)
         {
@@ -280,7 +283,13 @@ namespace JEEditor::McpServer::Type
     pub func schema_of<T>()=> map<dynamic, dynamic>
         where type_traits::is_mcp_type:<T>;
     {
-        if (type_traits::is_same:<T, int>)
+        if (type_traits::is_same:<T, dynamic>)
+        {
+            // 任意 JSON 值（bool / int / real / string / array / object）
+            let schema = {}mut: map<dynamic, dynamic>;
+            return schema;
+        }
+        else if (type_traits::is_same:<T, int>)
         {
             let schema = {}mut: map<dynamic, dynamic>;
             schema->set("type" as dynamic, "integer" as dynamic);

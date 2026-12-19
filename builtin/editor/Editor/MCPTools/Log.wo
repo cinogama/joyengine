@@ -25,7 +25,7 @@ namespace JEEditor::Editor::MCPTools::Log
     let mut s_logs = []mut: vec<(impl::loglevel, string)>;
 
     // 缓冲上限：只保留最近的 MAX_LOGS 条
-    let MAX_LOGS = 1000;
+    let MAX_LOGS = 10000;
     // 未指定条数时返回的最近条数
     let DEFAULT_COUNT = 100;
 
@@ -81,10 +81,12 @@ namespace JEEditor::Editor::MCPTools::Log
     // 字段描述里的数字须与上面的 MAX_LOGS / DEFAULT_COUNT 一致
     mcp_object! LogQueryRequest
     {
-        count: int?: "最多返回的日志条数（取最近的记录）；缺省 100，范围 1 ~ 1000",
+        count: int?: "最多返回的日志条数（取最近的记录，过滤后计数）；缺省 100，范围 1 ~ 10000",
+        level: string?: "只保留指定等级的日志：NORMAL、INFO、WARNING、ERROR 或 FATAL（不区分大小写）；省略不按等级过滤",
+        contains: string?: "只保留消息中包含该文本（不区分大小写）的日志；省略不做文本过滤",
     }
 
-    decorator![Tool::register("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条，count 指定最多返回其中最近的多少条。")]
+    decorator![Tool::register("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条；可用 level 按等级过滤、contains 按文本子串过滤，count 指定最多返回其中最近的多少条（过滤后计数）。")]
     async! func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
     {
         // 工具与每帧排空的协程先后不定，先排空一次，取到此刻为止的全部日志
@@ -103,15 +105,45 @@ namespace JEEditor::Editor::MCPTools::Log
             }
         }
 
-        // 缓冲不足 count 条时有多少给多少
-        let mut first = s_logs->len - count;
+        let mut level_filter = "";
+        match (req.level)
+        {
+            value(lv)?
+            {
+                let up = lv->trim->upper;
+                if (up != "NORMAL" && up != "INFO" && up != "WARNING"
+                    && up != "ERROR" && up != "FATAL")
+                    throw! F"level 只能是 NORMAL/INFO/WARNING/ERROR/FATAL，收到 {lv}";
+                level_filter = up;
+            }
+            none?;
+        }
+        let mut needle = "";
+        match (req.contains)
+        {
+            value(t)? needle = t->lower;
+            none?;
+        }
+
+        // 过滤后取最近 count 条（缓冲不足时有多少给多少）
+        let filtered = []mut: vec<(impl::loglevel, string)>;
+        for (let (lvl, msg) : s_logs)
+        {
+            let name = levelName(lvl);
+            if (level_filter->len > 0 && name != level_filter)
+                continue;
+            if (needle->len > 0 && msg->lower->find(needle)->is_none)
+                continue;
+            filtered->add((lvl, msg));
+        }
+        let mut first = filtered->len - count;
         if (first < 0)
             first = 0;
-        let logs = s_logs->sub(first)->to_array;
+        let logs = filtered->sub(first)->to_array;
         let r = {}mut: map<dynamic, dynamic>;
         let items = []mut: vec<dynamic>;
 
-        let mut text = "当前没有日志记录。";
+        let mut text = "当前没有符合条件的日志记录。";
         if (!logs->empty)
         {
             text = F"最近 {logs->len} 条日志（最早在前）：";
