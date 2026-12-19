@@ -106,15 +106,15 @@ namespace JEEditor::Editor::Action
         }
         
         // 系统已存在于世界中时视为成功（幂等），避免撤销/重做交错时重复添加
-        pub func redo(self: AddWorldSystem, w: WorldEditorViewport)=> bool
+        pub func redo(self: AddWorldSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
-                none? return false;
+                none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
                     if (w->hasWorldSystem(systype))
-                        return true;
+                        return succeed();
                         
                     let world_instance = w->getWorld;
                     
@@ -122,28 +122,30 @@ namespace JEEditor::Editor::Action
                     // 组件数据，undo 移除系统时据此把世界还原回添加前的样子
                     do self.m_world_content->refresh_from(world_instance);
                     
-                    return world_instance->add_system(systype);
+                    if (!world_instance->add_system(systype))
+                        return fail(F"无法向世界添加系统 {self.m_system_type_name}");
+                    return succeed();
                 }
             }
         }
         
         // 系统已不在世界中时视为成功（幂等）
-        pub func undo(self: AddWorldSystem, w: WorldEditorViewport)=> bool
+        pub func undo(self: AddWorldSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
-                none? return false;
+                none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
                     if (!w->hasWorldSystem(systype))
-                        return true;
+                        return succeed();
                         
                     do w->getWorld->remove_system(systype);
                     
                     // 还原快照，撤销该系统运行期间对实体组件造成的修改
                     do self.m_world_content->restore_to(w->getWorld);
                     
-                    return true;
+                    return succeed();
                 }
             }
         }

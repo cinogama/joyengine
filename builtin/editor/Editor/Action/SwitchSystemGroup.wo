@@ -5,6 +5,7 @@ import je::ecs;
 import je::typeinfo;
 
 import pkg::interface;
+import pkg::try;
 
 import builtin::editor::Editor::WorldEditorViewport;
 
@@ -48,35 +49,33 @@ namespace JEEditor::Editor::Action
             };
         }
 
-        pub func redo(self: SwitchSystemGroup, w: WorldEditorViewport)=> bool
+        pub func redo(self: SwitchSystemGroup, w: WorldEditorViewport)=> ActionResult
         {
             // 调试运行时 -> 立即启用：移出调试列表，刷新快照后 add_system
             if (self.m_to_immediate)
             {
-                do self.m_runtime_side->undo(w);
+                try! _ = self.m_runtime_side->undo(w);
                 return self.m_world_side->redo(w);
             }
 
             // 立即启用 -> 调试运行时：移除系统并按快照还原世界，加入调试列表
-            let ok = self.m_world_side->undo(w);
-            if (ok)
-                do self.m_runtime_side->redo(w);
-            return ok;
+            try! _ = self.m_world_side->undo(w);
+            try! _ = self.m_runtime_side->redo(w);
+            return succeed();
         }
 
-        pub func undo(self: SwitchSystemGroup, w: WorldEditorViewport)=> bool
+        pub func undo(self: SwitchSystemGroup, w: WorldEditorViewport)=> ActionResult
         {
             // 撤销“转立即启用”：移除系统并按快照还原世界，放回调试列表
             if (self.m_to_immediate)
             {
-                let ok = self.m_world_side->undo(w);
-                if (ok)
-                    do self.m_runtime_side->redo(w);
-                return ok;
+                try! _ = self.m_world_side->undo(w);
+                try! _ = self.m_runtime_side->redo(w);
+                return succeed();
             }
 
             // 撤销“转调试运行时”：移出调试列表，刷新快照后重新 add_system
-            do self.m_runtime_side->undo(w);
+            try! _ = self.m_runtime_side->undo(w);
             return self.m_world_side->redo(w);
         }
 

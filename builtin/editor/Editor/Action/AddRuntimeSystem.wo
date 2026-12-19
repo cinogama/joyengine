@@ -33,29 +33,29 @@ namespace JEEditor::Editor::Action
         }
 
         // 系统已在调试系统列表中时视为成功（幂等）
-        pub func redo(self: AddRuntimeSystem, w: WorldEditorViewport)=> bool
+        pub func redo(self: AddRuntimeSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
-                none? return false;
+                none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
                     do w->addRuntimeSystem(systype);
-                    return true;
+                    return succeed();
                 }
             }
         }
 
         // 系统已不在调试系统列表中时视为成功（幂等）
-        pub func undo(self: AddRuntimeSystem, w: WorldEditorViewport)=> bool
+        pub func undo(self: AddRuntimeSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
-                none? return false;
+                none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
                     do w->removeRuntimeSystem(systype);
-                    return true;
+                    return succeed();
                 }
             }
         }

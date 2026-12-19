@@ -45,7 +45,7 @@ namespace JEEditor::Editor::Action
         }
 
         func applyUniformValue(
-            sinst: shader, uname: string, val: shader::uniform_variable)=> bool
+            sinst: shader, uname: string, val: shader::uniform_variable)=> ActionResult
         {
             match (val)
             {
@@ -68,9 +68,9 @@ namespace JEEditor::Editor::Action
                 color((v1, v2, v3, v4))?
                     do sinst->set_uniform_color(uname, (v1, v2, v3, v4));
                 // 采样器与未知类型的 uniform 没有写入口径
-                _? return false;
+                _? return fail(F"uniform {uname} 的类型不支持写入");
             }
-            return true;
+            return succeed();
         }
 
         func restoreUniformValue(
@@ -78,7 +78,7 @@ namespace JEEditor::Editor::Action
             eid: entity::impl::euid_t,
             shader_index: int,
             uname: string,
-            val: shader::uniform_variable)=> bool
+            val: shader::uniform_variable)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -91,19 +91,19 @@ namespace JEEditor::Editor::Action
                             let shaders = e->get_shaders();
                             // 着色器列表在操作创建后可能已变化，下标越界则操作失败
                             if (shader_index < 0 || shader_index >= shaders->len)
-                                return false;
+                                return fail(F"着色器下标 {shader_index} 越界");
                             return applyUniformValue(shaders[shader_index], uname, val);
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
-        pub func redo(self: ModifyShaderUniform, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyShaderUniform, w: WorldEditorViewport)=> ActionResult
         {
             return restoreUniformValue(
                 w, self.m_eid, self.m_shader_index, self.m_uniform_name, self.m_new_value);
         }
-        pub func undo(self: ModifyShaderUniform, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyShaderUniform, w: WorldEditorViewport)=> ActionResult
         {
             return restoreUniformValue(
                 w, self.m_eid, self.m_shader_index, self.m_uniform_name, self.m_old_value);

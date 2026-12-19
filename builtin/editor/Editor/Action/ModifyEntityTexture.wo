@@ -45,7 +45,7 @@ namespace JEEditor::Editor::Action
             w: WorldEditorViewport,
             eid: entity::impl::euid_t,
             pass: int,
-            tex: option<texture2d>)=> bool
+            tex: option<texture2d>)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -56,17 +56,17 @@ namespace JEEditor::Editor::Action
                         if (ueid == eid)
                         {
                             do e->bind_texture(pass, tex);
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
-        pub func redo(self: ModifyEntityTexture, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyEntityTexture, w: WorldEditorViewport)=> ActionResult
         {
             return applyTexture(w, self.m_eid, self.m_pass, self.m_new_texture);
         }
-        pub func undo(self: ModifyEntityTexture, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyEntityTexture, w: WorldEditorViewport)=> ActionResult
         {
             return applyTexture(w, self.m_eid, self.m_pass, self.m_old_texture);
         }

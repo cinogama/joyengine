@@ -27,12 +27,12 @@ namespace JEEditor::Editor::Action
                 as raw RemoveRuntimeSystem as RemoveRuntimeSystem;
         }
 
-        pub func redo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> ActionResult
         {
             return self as raw AddRuntimeSystem as AddRuntimeSystem->undo(w);
         }
 
-        pub func undo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRuntimeSystem, w: WorldEditorViewport)=> ActionResult
         {
             return self as raw AddRuntimeSystem as AddRuntimeSystem->redo(w);
         }

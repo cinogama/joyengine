@@ -49,41 +49,56 @@ namespace JEEditor::Editor::Action
             eid: entity::impl::euid_t,
             component_type_name: string,
             member_name: string,
-            dat: string)=> bool
+            dat: string)=> ActionResult
         {
-            return or(false) <| try!{
-                for (let e : w->getEntitySelector())
+            for (let e : w->getEntitySelector())
+            {
+                match (e->impl::get_entity_uid)
                 {
-                    match (e->impl::get_entity_uid)
+                    none?;
+                    value(ueid)?
                     {
-                        none?;
-                        value(ueid)?
+                        if (ueid != eid)
+                            continue;
+
+                        // 类型名可能已失效（类型被卸载等），加载失败则本次操作失败
+                        match (typeinfo::load(component_type_name))
                         {
-                            if (ueid != eid)
-                                continue;
-                                
-                            // 类型名可能已失效（类型被卸载等），加载失败则本次操作失败
-                            try! component_type = typeinfo::load(component_type_name);
-                            
-                            try! component_instance = e->get_component(component_type);
-                            try! (member_type, member_addr) = component_instance->get_member(member_name);
-                            
-                            return_value! towoo::unsafe::dynamic_parser::restore(
-                                member_type, member_addr, dat);
+                            none? return fail(F"无法加载组件类型 {component_type_name}");
+                            value(component_type)?
+                            {
+                                match (e->get_component(component_type))
+                                {
+                                    none? return fail(F"实体缺少组件 {component_type_name}");
+                                    value(component_instance)?
+                                    {
+                                        match (component_instance->get_member(member_name))
+                                        {
+                                            none? return fail(F"组件 {component_type_name} 缺少成员 {member_name}");
+                                            value((member_type, member_addr))?
+                                            {
+                                                if (towoo::unsafe::dynamic_parser::restore(
+                                                    member_type, member_addr, dat))
+                                                    return succeed();
+                                                return fail(F"无法还原成员 {component_type_name}.{member_name} 的值");
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
-                // 没有找到 euid 对应的实体……
-                return_value! false;
-            };
-            
+            }
+            // 没有找到 euid 对应的实体……
+            return fail("找不到目标实体");
         }
-        pub func redo(self: ModifyComponentMember, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyComponentMember, w: WorldEditorViewport)=> ActionResult
         {
             return restoreMemberValue(
                 w, self.m_eid, self.m_component_type_name, self.m_member_name, self.m_new_value);
         }
-        pub func undo(self: ModifyComponentMember, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyComponentMember, w: WorldEditorViewport)=> ActionResult
         {
             return restoreMemberValue(
                 w, self.m_eid, self.m_component_type_name, self.m_member_name, self.m_old_value);

@@ -840,6 +840,22 @@ namespace JEEditor::Editor
         {
             self.m_action_history->doAction(action);
         }
+
+        // 带结果凭据的编辑操作：成功结果/失败原因写入 ActionTicket，
+        // 供异步调用方（如 MCP 工具）等待并返回给模型
+        pub func doActionTracked<T>(self: WorldEditorViewport, action: T)=> ActionTicket
+            where require!(T: IAction);
+        {
+            return self.m_action_history->doActionTracked(action);
+        }
+        pub func undoTracked(self: WorldEditorViewport)=> ActionTicket
+        {
+            return self.m_action_history->undoTracked();
+        }
+        pub func redoTracked(self: WorldEditorViewport)=> ActionTicket
+        {
+            return self.m_action_history->redoTracked();
+        }
         
         // Donot save document for unsafed world viewport.
         pub func getAttrib(self: WorldEditorViewport)=> WindowsAttribute
