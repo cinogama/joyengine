@@ -239,6 +239,56 @@ namespace JEEditor::Editor::TilemapEditor
         }
 
         pub func mark_dirty(self: EditorState)=> void { self.m_dirty = true; }
+        // 文档状态与程序化入口辅助（供 MCP 工具等使用）
+        pub func is_dirty(self: EditorState)=> bool
+        {
+            return self.m_dirty || self.m_tileset_dirty->len > 0;
+        }
+        pub func can_undo(self: EditorState)=> bool
+        {
+            return self.m_undo->can_undo();
+        }
+        pub func can_redo(self: EditorState)=> bool
+        {
+            return self.m_undo->can_redo();
+        }
+        pub func map_doc(self: EditorState)=> option<tilemap::Tilemap>
+        {
+            match (self.m_context)
+            {
+                none? return option::none: option<tilemap::Tilemap>;
+                value(ctx)? return option::value(ctx.m_map);
+            }
+        }
+        pub func map_doc_path(self: EditorState)=> option<fsys::path_t>
+        {
+            match (self.m_context)
+            {
+                none? return option::none: option<fsys::path_t>;
+                value(ctx)?
+                {
+                    if (ctx.m_path->to_string == "")
+                        return option::none: option<fsys::path_t>;
+                    return option::value(ctx.m_path);
+                }
+            }
+        }
+        pub func tileset_doc(self: EditorState)=> option<tilemap::Tileset>
+        {
+            return self.m_tileset_only;
+        }
+        pub func active_layer(self: EditorState)=> int
+        {
+            return self.m_layer;
+        }
+        pub func set_active_layer(self: EditorState, layer: int)=> void
+        {
+            self.m_layer = layer;
+        }
+        pub func clear_undo(self: EditorState)=> void
+        {
+            do self.m_undo->clear();
+        }
 
         // 记录"该图集文档被地图编辑器修改过"：保存地图时一并保存这些
         // 图集（图集是独立文档，但两者共享同一实例，编辑实时生效）。

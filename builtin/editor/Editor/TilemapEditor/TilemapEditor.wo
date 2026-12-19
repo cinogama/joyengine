@@ -32,3 +32,4 @@ export import LayerPanel;
 export import PropertyPanel;
 export import UI;
 export import Window;
+export import DocumentApi;

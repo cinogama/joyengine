@@ -18,6 +18,7 @@ import builtin::editor::McpServer::Type;
 
 import builtin::editor::Editor::Project;
 import builtin::editor::Editor::Project::NativeModule;
+import builtin::editor::Editor::Project::ToWooCollection;
 import builtin::editor::Editor::ModulePrepare;
 import builtin::editor::Editor::ShaderUpdater;
 import builtin::editor::Editor::DebugRun;
@@ -223,7 +224,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
     // ---- freeze helper for editor-type / ToWoo reload ----
 
-    async! func freezeWorldsForJob()=> result<void, string>
+    pub async! func freezeWorldsForJob()=> result<void, string>
     {
         if (WorldEditorViewport::isWorldsFrozen())
             return result::err("当前世界已处于冻结/恢复流程中");
@@ -242,7 +243,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         return result::err("等待世界冻结超时");
     }
 
-    async! func restoreWorldsAfterJob()
+    pub async! func restoreWorldsAfterJob()
     {
         WorldEditorViewport::restoreAllWorlds();
         for (let mut i = 0; i < 300; i += 1)
@@ -461,5 +462,27 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         Shared::put(r, "count", sorted->len as dynamic);
         Shared::put(r, "modules", items as dynamic);
         return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! TowooVfsGenerateRequest
+    {
+    }
+
+    decorator![Tool::register("editor_towoo_vfs_generate", "重新生成 ToWoo 与原生模块使用的 .temp/vfs 临时文件树（把已注册虚拟文件从 VFS 落盘到项目 .temp/vfs；内部机制，低层调试用）。项目未打开或生成失败返回错误。")]
+    async! func editor_towoo_vfs_generate(
+        req: TowooVfsGenerateRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+        let res = Project::generateVFS();
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let vfs_path = workpath() / ".temp" / "vfs";
+        let r = Shared::object();
+        Shared::put(r, "vfs_path", vfs_path->to_string as dynamic);
+        return_ok! Tool::Response::success(
+            F"已重新生成 {vfs_path->to_string}。",
+            option::value(r as dynamic));
     }
 }

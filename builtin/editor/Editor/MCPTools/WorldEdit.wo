@@ -703,4 +703,58 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             F"已将系统 {systype->name} 移动到 {target} 分组。",
             option::value(r as dynamic));
     }
+    // ---- history ----
+
+    mcp_object! WorldHistoryGetRequest
+    {
+        world: string: "世界句柄",
+    }
+
+    decorator![Tool::register("editor_world_history_get", "查询指定世界的编辑历史（Practice）：dirty、can_undo / can_redo、当前历史总长度 history_length、当前历史指针 history_index（[0,index) 为已应用可撤销，[index,length) 为可重做）、待落实操作数 pending_operations，以及按顺序列出的 entries（每项 index / description / applied）。")]
+    async! func editor_world_history_get(
+        req: WorldHistoryGetRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let length = vp.m_action_history->historyLength;
+        let index = vp.m_action_history->historyIndex;
+        let entries = []mut: vec<dynamic>;
+        let lines = []mut: vec<string>;
+        for (let mut i = 0; i < length; i += 1)
+        {
+            let item = Shared::object();
+            Shared::put(item, "index", i as dynamic);
+            let mut desc = "";
+            match (vp.m_action_history->historyDescriptionAt(i))
+            {
+                value(text)? desc = text;
+                none?;
+            }
+            Shared::put(item, "description", desc as dynamic);
+            Shared::put(item, "applied", (i < index) as dynamic);
+            entries->add(item as dynamic);
+            let marker = i < index ? (i == index - 1 ? "（当前）" | "") | "（可重做）";
+            lines->add(F"{i + 1}. {desc}{marker}");
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "name", vp->getName as dynamic);
+        Shared::put(r, "dirty", vp.m_action_history->isDirty as dynamic);
+        Shared::put(r, "can_undo", vp->canUndo as dynamic);
+        Shared::put(r, "can_redo", vp->canRedo as dynamic);
+        Shared::put(r, "history_length", length as dynamic);
+        Shared::put(r, "history_index", index as dynamic);
+        Shared::put(r, "pending_operations",
+            vp.m_action_history->operationQueueLength as dynamic);
+        Shared::put(r, "entries", entries as dynamic);
+
+        let mut text = F"世界 {vp->getName} 编辑历史：共 {length} 条（已应用 {index} 条，可重做 {length - index} 条），dirty={vp.m_action_history->isDirty ? "是" | "否"}。";
+        for (let line : lines)
+            text += "\n" + line;
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
 }

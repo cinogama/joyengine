@@ -31,6 +31,7 @@ import je::towoo;
 import je::towoo::types;
 
 import pkg::fsys;
+import pkg::try;
 
 using std;
 using toml;
@@ -118,8 +119,90 @@ namespace JEEditor::Editor::Animation
             }
         }
 
+        // 公共构造器（供 MCP 等外部脚本按值类型构造 DataValue）
+        pub func make_int(v: int)=> DataValue
+        {
+            return DataValue::INT(v);
+        }
+        pub func make_float(v: real)=> DataValue
+        {
+            return DataValue::FLOAT(v);
+        }
+        pub func make_vec2(x: real, y: real)=> DataValue
+        {
+            return DataValue::VEC2((x, y));
+        }
+        pub func make_vec3(x: real, y: real, z: real)=> DataValue
+        {
+            return DataValue::VEC3((x, y, z));
+        }
+        pub func make_vec4(x: real, y: real, z: real, w: real)=> DataValue
+        {
+            return DataValue::VEC4((x, y, z, w));
+        }
+        pub func make_quat4(x: real, y: real, z: real)=> DataValue
+        {
+            return DataValue::QUAT4((x, y, z));
+        }
+        // 指定值类型的零值（默认初始关键帧值）
+        pub func zero_of(t: DataValueType)=> DataValue
+        {
+            if (t == DataValueType::INT)
+                return DataValue::INT(0);
+            if (t == DataValueType::FLOAT)
+                return DataValue::FLOAT(0.);
+            if (t == DataValueType::VEC2)
+                return DataValue::VEC2((0., 0.));
+            if (t == DataValueType::VEC3)
+                return DataValue::VEC3((0., 0., 0.));
+            if (t == DataValueType::VEC4)
+                return DataValue::VEC4((0., 0., 0., 0.));
+            return DataValue::QUAT4((0., 0., 0.));
+        }
+        // 转为 JSON 动态值：INT 为整数，FLOAT 为浮点，向量/四元数为数值数组
+        pub func to_json(self: DataValue)=> dynamic
+        {
+            match (self)
+            {
+                INT(i)? return i as dynamic;
+                FLOAT(r)? return r as dynamic;
+                VEC2((x, y))?
+                {
+                    let a = []mut: vec<dynamic>;
+                    a->add(x as dynamic);
+                    a->add(y as dynamic);
+                    return a as dynamic;
+                }
+                VEC3((x, y, z))?
+                {
+                    let a = []mut: vec<dynamic>;
+                    a->add(x as dynamic);
+                    a->add(y as dynamic);
+                    a->add(z as dynamic);
+                    return a as dynamic;
+                }
+                VEC4((x, y, z, w))?
+                {
+                    let a = []mut: vec<dynamic>;
+                    a->add(x as dynamic);
+                    a->add(y as dynamic);
+                    a->add(z as dynamic);
+                    a->add(w as dynamic);
+                    return a as dynamic;
+                }
+                QUAT4((x, y, z))?
+                {
+                    let a = []mut: vec<dynamic>;
+                    a->add(x as dynamic);
+                    a->add(y as dynamic);
+                    a->add(z as dynamic);
+                    return a as dynamic;
+                }
+            }
+        }
+
         // TOML 中的类型名（与缓存生成器 animation.wo 的约定一致）
-        func type_name(self: DataValue)=> string
+        pub func type_name(self: DataValue)=> string
         {
             match (self)
             {
@@ -222,7 +305,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    func value_type_of(v: DataValue)=> DataValueType
+    pub func value_type_of(v: DataValue)=> DataValueType
     {
         match (v)
         {
@@ -233,6 +316,28 @@ namespace JEEditor::Editor::Animation
             VEC4(_)? return DataValueType::VEC4;
             QUAT4(_)? return DataValueType::QUAT4;
         }
+    }
+
+    // 值类型名（int / float / vec2 / vec3 / vec4 / quat4）
+    pub func value_type_name(t: DataValueType)=> string
+    {
+        if (t == DataValueType::INT) return "int";
+        if (t == DataValueType::FLOAT) return "float";
+        if (t == DataValueType::VEC2) return "vec2";
+        if (t == DataValueType::VEC3) return "vec3";
+        if (t == DataValueType::VEC4) return "vec4";
+        return "quat4";
+    }
+    pub func value_type_from_name(name: string)=> option<DataValueType>
+    {
+        let lower = name->trim->lower;
+        if (lower == "int") return option::value(DataValueType::INT);
+        if (lower == "float") return option::value(DataValueType::FLOAT);
+        if (lower == "vec2") return option::value(DataValueType::VEC2);
+        if (lower == "vec3") return option::value(DataValueType::VEC3);
+        if (lower == "vec4") return option::value(DataValueType::VEC4);
+        if (lower == "quat4") return option::value(DataValueType::QUAT4);
+        return option::none: option<DataValueType>;
     }
 
     // ======================================================================
@@ -348,12 +453,12 @@ namespace JEEditor::Editor::Animation
     // 关键帧。切线只对 FREE 模式有意义；AUTO/LINEAR 在采样时即时计算
     //（与缓存生成器的烘焙规则一致，见 je::animation::curve）。
     pub type Keyframe: pub struct{
-        internal m_time: mut real,
-        internal m_value: mut DataValue,
-        internal m_interp: mut InterpMode,
-        internal m_tangent_mode: mut TangentMode,
-        internal m_free_in: vec<real>,   // 每通道入导数
-        internal m_free_out: vec<real>,  // 每通道出导数
+        pub m_time: mut real,
+        pub m_value: mut DataValue,
+        pub m_interp: mut InterpMode,
+        pub m_tangent_mode: mut TangentMode,
+        pub m_free_in: vec<real>,   // 每通道入导数
+        pub m_free_out: vec<real>,  // 每通道出导数
     }
     {
         pub func dup(self: Keyframe)=> Keyframe
@@ -387,9 +492,9 @@ namespace JEEditor::Editor::Animation
     }
 
     pub type Track: pub struct{
-        internal m_target: TrackTarget,
-        internal m_additive: mut bool,
-        internal m_keys: vec<Keyframe>,
+        pub m_target: TrackTarget,
+        pub m_additive: mut bool,
+        pub m_keys: vec<Keyframe>,
     }
     {
         pub func dup(self: Track)=> Track
@@ -534,8 +639,8 @@ namespace JEEditor::Editor::Animation
     }
 
     pub type AnimationEvent: pub struct{
-        internal m_time: mut real,
-        internal m_name: mut string,
+        pub m_time: mut real,
+        pub m_name: mut string,
     }
     {
         pub func dup(self: AnimationEvent)=> AnimationEvent
@@ -548,10 +653,10 @@ namespace JEEditor::Editor::Animation
     }
 
     pub type ActionData: pub struct{
-        internal m_loop_mode: mut LoopMode,
-        internal m_duration: mut real,   // <=0 表示取内容最大时间
-        internal m_tracks: vec<Track>,
-        internal m_events: vec<AnimationEvent>,
+        pub m_loop_mode: mut LoopMode,
+        pub m_duration: mut real,   // <=0 表示取内容最大时间
+        pub m_tracks: vec<Track>,
+        pub m_events: vec<AnimationEvent>,
     }
     {
         pub func dup(self: ActionData)=> ActionData
@@ -858,10 +963,10 @@ namespace JEEditor::Editor::Animation
     // AnimationContext
     // ======================================================================
     pub type AnimationContext: pub struct{
-        internal m_actions: map<string, ActionData>,
-        internal m_path: fsys::path_t,
+        pub m_actions: map<string, ActionData>,
+        pub m_path: fsys::path_t,
         // 当前编辑的动作名（编辑期选择状态）
-        internal m_selected_action: mut string,
+        pub m_selected_action: mut string,
     }
     {
         pub func create(path: fsys::path_t)
@@ -923,7 +1028,8 @@ namespace JEEditor::Editor::Animation
             }
             return result::ok(self);
         }
-        pub func save(self: AnimationContext)=> bool
+        // 无弹窗/无日志副作用版本：保存失败返回错误原因
+        pub func save_result(self: AnimationContext)=> result<void, string>
         {
             let root = toml::new_table();
 
@@ -964,10 +1070,19 @@ namespace JEEditor::Editor::Animation
 
             match (toml::save(root, self.m_path))
             {
+                ok(_)? return_ok!;
+                err(msg)?
+                    throw! F"保存动画 {self.m_path->to_string()} 失败：{msg}";
+            }
+        }
+        pub func save(self: AnimationContext)=> bool
+        {
+            match (self->save_result())
+            {
                 ok(_)? return true;
                 err(msg)?
                 {
-                    je::logerr(F"保存动画 {self.m_path->to_string()} 失败：{msg}");
+                    je::logerr(msg);
                     return false;
                 }
             }

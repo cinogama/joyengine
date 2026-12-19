@@ -108,6 +108,30 @@ namespace JEEditor::Editor
         {
             return !self.m_operation_queue->empty;
         }
+        // 当前历史总长度（含可重做的任务）。
+        pub func historyLength(self: Practice)=> int
+        {
+            return self.m_history->len;
+        }
+
+        // 当前历史指针：[0, index) 为已应用（可撤销），[index, length) 为可重做。
+        pub func historyIndex(self: Practice)=> int
+        {
+            return self.m_history_place_index;
+        }
+
+        pub func operationQueueLength(self: Practice)=> int
+        {
+            return self.m_operation_queue->len;
+        }
+
+        // 指定下标历史动作的描述；越界返回 none。
+        pub func historyDescriptionAt(self: Practice, index: int)=> option<string>
+        {
+            if (index < 0 || index >= self.m_history->len)
+                return option::none: option<string>;
+            return option::value(self.m_history[index]->describe());
+        }
 
         // 世界成功写入文件后调用：清除未保存标记。
         pub func markSaved(self: Practice)=> void

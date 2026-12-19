@@ -1,0 +1,178 @@
+// 调试运行（Play in Editor）控制工具：start / stop / status / set_ui_visible。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+
+import je::ecs;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Singleton::Universe;
+
+import Shared;
+
+using std;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::DebugRunTools
+{
+    // 开始运行后等待若干帧：让视口窗口关闭、沉浸模式生效、
+    // 暂停/挂载系统命令落地并恢复世界运行（对齐 DebugRun 的 5 帧等待）
+    let START_SETTLE_FRAMES = 8;
+    // 停止过渡的等待上限（帧）：覆盖关闭世界、重建快照与恢复 UI
+    let STOP_SETTLE_MAX_FRAMES = 600;
+
+    func statusJson()=> dynamic
+    {
+        let running = DebugRun::isDebugRunning();
+        let active = DebugRun::isDebugRunActive();
+        let transitioning = active && !running;
+        let ui_visible = DebugRun::isDebugRunUIVisible();
+        let worlds_frozen = WorldEditorViewport::isWorldsFrozen();
+        let worlds_frozen_engaged = WorldEditorViewport::isWorldsFrozenEngaged();
+        let world_count = Singleton::Universe::getUniverse()->get_all_worlds->len;
+        let viewports = WorldEditorViewport::getAllViewports();
+        let mut runtime_editing_count = 0;
+        for (let vp : viewports)
+            if (vp.m_is_runtime_editing)
+                runtime_editing_count += 1;
+
+        let r = Shared::object();
+        Shared::put(r, "running", running as dynamic);
+        Shared::put(r, "transitioning", transitioning as dynamic);
+        Shared::put(r, "active", active as dynamic);
+        Shared::put(r, "ui_visible", ui_visible as dynamic);
+        Shared::put(r, "worlds_frozen", worlds_frozen as dynamic);
+        Shared::put(r, "worlds_frozen_engaged", worlds_frozen_engaged as dynamic);
+        Shared::put(r, "world_count", world_count as dynamic);
+        Shared::put(r, "viewport_count", viewports->len as dynamic);
+        Shared::put(r, "runtime_editing_world_count", runtime_editing_count as dynamic);
+        return r as dynamic;
+    }
+
+    func statusText(label: string)=> string
+    {
+        let running = DebugRun::isDebugRunning();
+        let active = DebugRun::isDebugRunActive();
+        let ui_visible = DebugRun::isDebugRunUIVisible();
+        if (running)
+            return F"{label}：调试运行中（编辑器 UI 可见：{ui_visible ? "是" | "否"}）。";
+        if (active)
+            return F"{label}：调试运行停止过渡中。";
+        return F"{label}：当前未在调试运行（编辑器 UI 可见：{ui_visible ? "是" | "否"}）。";
+    }
+
+    mcp_object! DebugRunStartRequest
+    {
+    }
+
+    decorator![Tool::register("editor_debug_run_start", "开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界的调试运行系统加入世界、关闭世界视口并进入沉浸模式，随后延迟恢复世界运行。等待进入运行态后返回调试运行状态。没有世界、世界冻结中或已在调试运行（含停止过渡）时返回错误。")]
+    async! func editor_debug_run_start(
+        req: DebugRunStartRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        if (DebugRun::isDebugRunActive())
+            throw! "调试运行已在进行中（或正在停止过渡），不能重复开始";
+        if (WorldEditorViewport::isWorldsFrozen())
+            throw! "世界正在冻结/恢复中，不能开始调试运行";
+        if (Singleton::Universe::getUniverse()->get_all_worlds->len == 0)
+            throw! "当前没有打开的世界，无法开始调试运行";
+
+        if (!DebugRun::startDebugRun())
+            throw! "开始调试运行失败（状态已变化）";
+
+        for (let mut i = 0; i < START_SETTLE_FRAMES; i += 1)
+            yield!;
+        if (!DebugRun::isDebugRunning())
+            throw! "调试运行启动后未能保持运行状态";
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        return_ok! Tool::Response::success(
+            statusText("已开始调试运行"),
+            option::value(r as dynamic));
+    }
+
+    mcp_object! DebugRunStopRequest
+    {
+    }
+
+    decorator![Tool::register("editor_debug_run_stop", "停止调试运行：关闭运行期间的所有世界与运行期临时编辑视口，用运行前的快照重建世界与视口并恢复编辑 UI。注意：运行期间对世界/实体的所有改动都会随运行世界关闭而丢弃（除非已另行保存），编辑态恢复为开始运行前的快照。等待停止过渡完成后返回状态。当前未在调试运行或世界冻结已生效时返回错误。")]
+    async! func editor_debug_run_stop(
+        req: DebugRunStopRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        if (!DebugRun::isDebugRunActive())
+            throw! "当前未在调试运行";
+        if (WorldEditorViewport::isWorldsFrozenEngaged())
+            throw! "世界冻结已生效，暂时不能停止调试运行，请等待冻结/解冻结束后重试";
+
+        DebugRun::stopDebugRun();
+
+        for (let mut i = 0; i < STOP_SETTLE_MAX_FRAMES; i += 1)
+        {
+            if (!DebugRun::isDebugRunActive())
+                break;
+            yield!;
+        }
+        if (DebugRun::isDebugRunActive())
+            throw! "等待调试运行停止超时（过渡尚未完成）";
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        return_ok! Tool::Response::success(
+            statusText("已停止调试运行并恢复编辑现场"),
+            option::value(r as dynamic));
+    }
+
+    mcp_object! DebugRunStatusRequest
+    {
+    }
+
+    decorator![Tool::register("editor_debug_run_status", "查询调试运行状态：running（运行中）、transitioning（停止过渡中）、active（运行中或过渡中）、ui_visible（运行期间编辑器常规 UI 是否可见）、worlds_frozen / worlds_frozen_engaged、当前世界数 world_count、世界视口数 viewport_count 与运行期临时视口数 runtime_editing_world_count。")]
+    async! func editor_debug_run_status(
+        req: DebugRunStatusRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let r = statusJson();
+        let running = DebugRun::isDebugRunning();
+        let active = DebugRun::isDebugRunActive();
+        let ui_visible = DebugRun::isDebugRunUIVisible();
+        let mut text = "当前未在调试运行。";
+        if (running)
+            text = F"调试运行中（编辑器 UI 可见：{ui_visible ? "是" | "否"}）。";
+        else if (active)
+            text = "调试运行停止过渡中。";
+
+        return_ok! Tool::Response::success(text, option::value(r));
+    }
+
+    mcp_object! DebugRunUIVisibleRequest
+    {
+        visible: bool: "true 显示编辑器常规 UI（主菜单/状态栏/常规窗口），false 进入沉浸模式只留调试运行停止条",
+    }
+
+    decorator![Tool::register("editor_debug_run_set_ui_visible", "设置调试运行期间编辑器常规 UI 的显隐（等价于运行中按 Shift+F6 / 点击停止条按钮切换）：visible=true 显示主菜单/状态栏/常规窗口，visible=false 进入沉浸模式只留常驻的调试运行停止条。仅在调试运行中（非停止过渡）有效；返回更新后的状态。")]
+    async! func editor_debug_run_set_ui_visible(
+        req: DebugRunUIVisibleRequest)=> result<Tool::Response, string>
+    {
+        if (!DebugRun::isDebugRunning())
+            throw! "当前未在调试运行中（或正在停止过渡），无法切换运行期编辑器 UI 显隐";
+
+        if (DebugRun::isDebugRunUIVisible() != req.visible)
+            DebugRun::toggleDebugRunUI();
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        return_ok! Tool::Response::success(
+            statusText(req.visible ? "已显示运行期编辑器 UI" | "已进入运行期沉浸模式"),
+            option::value(r as dynamic));
+    }
+}

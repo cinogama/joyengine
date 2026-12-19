@@ -10,6 +10,7 @@ import pkg::toml;
 
 import je;
 import je::ecs;
+import je::graphic;
 import je::impl;
 import je::typeinfo;
 import je::towoo;
@@ -21,6 +22,7 @@ import builtin::editor::McpServer::Type;
 
 import builtin::editor::Editor::WorldEditorViewport;
 import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::EditSession;
 import builtin::editor::Editor::ResourcePath;
 import builtin::editor::Editor::EntityClipboard;
 import builtin::editor::Editor::ComponentPresets;
@@ -38,6 +40,7 @@ import builtin::editor::Editor::Action::RemoveRendererTextures;
 import builtin::editor::Editor::Action::RemoveRendererShape;
 import builtin::editor::Editor::Action::ModifyComponentMember;
 import builtin::gaming::Saving::Entity;
+import builtin::editor::Editor::Saving::Entity;
 
 import Shared;
 
@@ -51,6 +54,7 @@ using JEEditor::Editor::ResourcePath;
 using JEEditor::Editor::EntityClipboard;
 using JEEditor::Editor::ComponentPresets;
 using JEEditor::Editor::Action;
+using JEEditor::Editor::EditSession;
 
 namespace JEEditor::Editor::MCPTools::EntityEdit
 {
@@ -1101,6 +1105,298 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "results", results as dynamic);
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 的 {ctype->name} 共 {results->len} 个成员。",
+            option::value(r as dynamic));
+    }
+
+    // ---- duplicate ----
+
+    mcp_object! EntityDuplicateRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "要复制的源实体调试 EUID",
+        position: array<real>?: "副本生成位置（世界坐标 [x, y, z]）；与 offset 互斥；两者都省略时保持源实体原位置",
+        offset: array<real>?: "相对源实体世界位置的偏移 [dx, dy, dz]（需要源实体带 Translation 组件）；与 position 互斥",
+    }
+
+    decorator![Tool::register("editor_entity_duplicate", "复制指定实体为同一世界中的新实体（可撤销 CreateEntity 动作，分配全新 EUID、保留预设体派生关系并选中副本）。可用 position 指定副本世界位置，或用 offset 给出相对源实体的世界偏移；都省略时保持源位置。返回新实体 EUID。")]
+    async! func editor_entity_duplicate(
+        req: EntityDuplicateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+
+        if (req.position->is_value && req.offset->is_value)
+            throw! "position 与 offset 不能同时指定";
+
+        let mut spawn = option::none: option<vec3>;
+        match (req.position)
+        {
+            value(arr)?
+            {
+                let parsed = Shared::parseVec3Arg(arr, "position");
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                spawn = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        match (req.offset)
+        {
+            value(arr)?
+            {
+                let parsed = Shared::parseVec3Arg(arr, "offset");
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                let offset = parsed->unwrap;
+                match (e->towoo::get_component:<Transform::Translation>())
+                {
+                    none? throw! "源实体没有 Translation 组件，无法计算偏移后的世界位置；请改用 position";
+                    value(tr)?
+                    {
+                        let base = tr->get_global_pos;
+                        spawn = option::value(
+                            (base[0] + offset[0], base[1] + offset[1],
+                                base[2] + offset[2]) as vec3);
+                    }
+                }
+            }
+            none?;
+        }
+
+        let snapshot = JEEditor::Saving::Entity::save(e, false);
+        let action = CreateEntity::try_create_with_content_at(snapshot, spawn);
+        let created = await! applyCreateAction(vp, action);
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let euid = created->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", euid as dynamic);
+        Shared::put(r, "source_euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        return_ok! Tool::Response::success(
+            F"已复制实体 #{req.euid} 为新实体 #{euid}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- collider autofit ----
+
+    // 计算碰撞体“自动适配”的目标矩形（宽、高）：LocalScale × 模型包围盒。
+    // 与 Inspector.getColliderAutoFitExtent 同口径：无 Shape、未指派 model
+    // 或包围盒退化时模型按 (1,1,1)；负 scale 取绝对值；过小的边钳到 0.01。
+    func colliderAutoFitExtent(e: entity)=> (real, real)
+    {
+        let mut model_w = 1.;
+        let mut model_h = 1.;
+
+        match (e->towoo::get_component:<Renderer::Shape>())
+        {
+            none?;
+            value(shape)?
+            {
+                match (shape->get_vertex())
+                {
+                    none?;
+                    value(model)?
+                    {
+                        let (x0, y0, _, x1, y1, _) = model->aabb();
+                        if (x1 - x0 > 0. && y1 - y0 > 0.)
+                        {
+                            model_w = x1 - x0;
+                            model_h = y1 - y0;
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut sx = 1.;
+        let mut sy = 1.;
+        match (e->towoo::get_component:<Transform::LocalScale>())
+        {
+            none?;
+            value(ls)?
+            {
+                let s = ls.scale->get;
+                sx = s[0];
+                sy = s[1];
+            }
+        }
+
+        let mut w = mathf::abs(model_w * sx);
+        let mut h = mathf::abs(model_h * sy);
+        if (w < 0.01)
+            w = 0.01;
+        if (h < 0.01)
+            h = 0.01;
+        return (w, h);
+    }
+
+    mcp_object! ColliderAutofitRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        circle_fit: string?: "圆形碰撞体半径取法：circumscribed（外接圆，缺省）| max_half（按最大边一半）| min_half（按最小边一半）",
+    }
+
+    decorator![Tool::register("editor_collider_autofit", "按 LocalScale×模型包围盒自动适配实体的 2D 物理碰撞体尺寸（与检视面板右键“自动适配”同口径，不调整 Offset）：Box 设 size=(w,h)；Circle 设 radius（按 circle_fit 取外接圆/最大边一半/最小边一半，缺省 circumscribed）；Capsule 设 radius=min(w,h)/2 与 height=max(w,h)。要求实体带 Transform::LocalScale；Mesh 碰撞体不支持。每个修改的成员是一条可撤销的 ModifyComponentMember 记录。返回目标尺寸 extent 与修改列表。")]
+    async! func editor_collider_autofit(
+        req: ColliderAutofitRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let mut fit = "circumscribed";
+        match (req.circle_fit)
+        {
+            value(fit_text)?
+            {
+                let k = fit_text->trim->lower;
+                if (k != "circumscribed" && k != "max_half" && k != "min_half")
+                    throw! F"circle_fit 只能是 circumscribed / max_half / min_half，收到 {fit_text}";
+                fit = k;
+            }
+            none?;
+        }
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+
+        if (e->towoo::get_component:<Transform::LocalScale>->is_none)
+            throw! "实体缺少 Transform::LocalScale 组件，无法自动适配碰撞体";
+
+        let mut collider = "";
+        if (e->towoo::get_component:<Physics2D::Collider::Box>->is_value)
+            collider = "Physics2D::Collider::Box";
+        else if (e->towoo::get_component:<Physics2D::Collider::Circle>->is_value)
+            collider = "Physics2D::Collider::Circle";
+        else if (e->towoo::get_component:<Physics2D::Collider::Capsule>->is_value)
+            collider = "Physics2D::Collider::Capsule";
+        else if (e->towoo::get_component:<Physics2D::Collider::Mesh>->is_value)
+            throw! "Mesh 碰撞体不支持自动适配（顶点是自由多边形）";
+        else
+            throw! "实体没有 2D 物理碰撞体组件（Physics2D::Collider::Box / Circle / Capsule）";
+
+        // 先提交可能存在的进行中编辑手势，避免旧值过时
+        EditSession::commit();
+        for (let mut i = 0;
+            i < 20 && vp.m_action_history->hasPendingOperations;
+            i += 1)
+            yield!;
+
+        let (ext_w, ext_h) = colliderAutoFitExtent(e);
+        let changes = []mut: vec<dynamic>;
+
+        if (collider == "Physics2D::Collider::Box")
+        {
+            let new_serialized = Shared::vec2_to_serialized(
+                (ext_w, ext_h) as vec2);
+            let res = await! applyMemberSerializedChange(
+                vp, req.euid, collider, "size", new_serialized);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            let (old_s, new_s) = res->unwrap;
+            let item = Shared::object();
+            Shared::put(item, "component", collider as dynamic);
+            Shared::put(item, "member", "size" as dynamic);
+            Shared::put(item, "old_serialized", old_s as dynamic);
+            Shared::put(item, "new_serialized", new_s as dynamic);
+            Shared::put(item, "old_value", Shared::serialized_to_json(old_s));
+            Shared::put(item, "new_value", Shared::vec2_json((ext_w, ext_h) as vec2));
+            Shared::put(item, "changed", (old_s != new_s) as dynamic);
+            changes->add(item as dynamic);
+        }
+        else if (collider == "Physics2D::Collider::Circle")
+        {
+            let mut radius = mathf::sqrt(ext_w * ext_w + ext_h * ext_h) * 0.5;
+            if (fit == "max_half")
+                radius = (ext_h < ext_w ? ext_w | ext_h) * 0.5;
+            else if (fit == "min_half")
+                radius = (ext_w < ext_h ? ext_w | ext_h) * 0.5;
+            let new_serialized = F"{radius}";
+            let res = await! applyMemberSerializedChange(
+                vp, req.euid, collider, "radius", new_serialized);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            let (old_s, new_s) = res->unwrap;
+            let item = Shared::object();
+            Shared::put(item, "component", collider as dynamic);
+            Shared::put(item, "member", "radius" as dynamic);
+            Shared::put(item, "old_serialized", old_s as dynamic);
+            Shared::put(item, "new_serialized", new_s as dynamic);
+            Shared::put(item, "old_value", Shared::serialized_to_json(old_s));
+            Shared::put(item, "new_value", radius as dynamic);
+            Shared::put(item, "changed", (old_s != new_s) as dynamic);
+            changes->add(item as dynamic);
+        }
+        else
+        {
+            let new_radius = (ext_w < ext_h ? ext_w | ext_h) * 0.5;
+            let radius_s = F"{new_radius}";
+            let res_r = await! applyMemberSerializedChange(
+                vp, req.euid, collider, "radius", radius_s);
+            if (res_r->is_err)
+                throw! res_r->unwrap_err;
+            let (old_r, new_r) = res_r->unwrap;
+            let item_r = Shared::object();
+            Shared::put(item_r, "component", collider as dynamic);
+            Shared::put(item_r, "member", "radius" as dynamic);
+            Shared::put(item_r, "old_serialized", old_r as dynamic);
+            Shared::put(item_r, "new_serialized", new_r as dynamic);
+            Shared::put(item_r, "old_value", Shared::serialized_to_json(old_r));
+            Shared::put(item_r, "new_value", new_radius as dynamic);
+            Shared::put(item_r, "changed", (old_r != new_r) as dynamic);
+            changes->add(item_r as dynamic);
+
+            let new_height = ext_w < ext_h ? ext_h | ext_w;
+            let height_s = F"{new_height}";
+            let res_h = await! applyMemberSerializedChange(
+                vp, req.euid, collider, "height", height_s);
+            if (res_h->is_err)
+                throw! res_h->unwrap_err;
+            let (old_h, new_h) = res_h->unwrap;
+            let item_h = Shared::object();
+            Shared::put(item_h, "component", collider as dynamic);
+            Shared::put(item_h, "member", "height" as dynamic);
+            Shared::put(item_h, "old_serialized", old_h as dynamic);
+            Shared::put(item_h, "new_serialized", new_h as dynamic);
+            Shared::put(item_h, "old_value", Shared::serialized_to_json(old_h));
+            Shared::put(item_h, "new_value", new_height as dynamic);
+            Shared::put(item_h, "changed", (old_h != new_h) as dynamic);
+            changes->add(item_h as dynamic);
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "collider", collider as dynamic);
+        Shared::put(r, "extent",
+            Shared::vec2_json((ext_w, ext_h) as vec2));
+        Shared::put(r, "changes", changes as dynamic);
+        return_ok! Tool::Response::success(
+            F"已自动适配实体 #{req.euid} 的 {collider}（目标尺寸 {ext_w} x {ext_h}）。",
             option::value(r as dynamic));
     }
 }

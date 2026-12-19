@@ -1,0 +1,1640 @@
+// 瓦片地图 MCP 工具：读取、创建、保存/另存、尺寸、图层、图集引用、
+// 格子读写/绘制/填充/图章、逐格属性覆盖与撤销/重做。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::worst;
+
+import je;
+import je::graphic;
+import je::tilemap;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::TilemapEditor;
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::Browser;
+
+import Shared;
+import TilemapCommon;
+
+using std;
+using fsys;
+using je;
+using je::graphic;
+using je::tilemap;
+using JEEditor::McpServer;
+using JEEditor::Editor::TilemapEditor;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::Browser;
+
+namespace JEEditor::Editor::MCPTools::TilemapTools
+{
+    func appendSuffixIfMissing(dst: path_t, suffix: string)=> path_t
+    {
+        if (string::lower(extension(dst)) == suffix)
+            return dst;
+        return normalize(dst->to_string + suffix);
+    }
+
+    func requireMapFor(state: TilemapEditor::EditorState)
+        => result<tilemap::Tilemap, string>
+    {
+        return TilemapEditor::requireMap(state);
+    }
+
+    func validateLayer(map: tilemap::Tilemap, layer: int)=> option<string>
+    {
+        let (_, _, _, layer_count) = map->size();
+        if (layer < 0 || layer >= layer_count)
+            return option::value(F"图层下标越界：{layer}（共 {layer_count} 层）");
+        return option::none: option<string>;
+    }
+
+    func validateCell(
+        map: tilemap::Tilemap, layer: int, x: int, y: int)=> option<string>
+    {
+        match (validateLayer(map, layer))
+        {
+            value(err)? return option::value(err);
+            none?;
+        }
+        let (w, h, _, _) = map->size();
+        if (x < 0 || y < 0 || x >= w || y >= h)
+            return option::value(F"格子坐标越界：({x}, {y})（地图 {w}x{h}）");
+        return option::none: option<string>;
+    }
+
+    // ---- get ----
+
+    mcp_object! TilemapGetRequest
+    {
+        path: string?: "地图文件路径（@/ 或绝对路径）；省略使用当前打开的瓦片地图编辑器",
+        layer: int?: "可选：读取指定图层（从 0 起）的网格；省略不返回网格",
+        region: array<int>?: "可选：只读取网格的矩形区域 [x, y, w, h]（配合 layer）；整图超过 65536 格时须指定",
+    }
+
+    decorator![Tool::register("editor_tilemap_get", "读取瓦片地图文档：尺寸 width/height/tile_px/layer_count、引用的图集路径列表 tilesets、图层列表 layers（每层名称、显隐、锁定、z、rend_queue、selfshadow/blockshadow 模式与 factor、样式 shader 路径、用户 uniforms 对象与样式纹理槽 textures）、逐格属性覆盖摘要 cell_property_count / cell_property_cells（最多列出 200 项）。可选 layer 指定时返回该层网格 grid（行优先嵌套数组，附 grid_region）；可用 region=[x,y,w,h] 读取矩形区域，整图超 65536 格且未给 region 时报错。")]
+    async! func editor_tilemap_get(
+        req: TilemapGetRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_1 = requireMapFor(state);
+        if (map_res_1->is_err)
+            throw! map_res_1->unwrap_err;
+        let map = map_res_1->unwrap;
+
+        let (w, h, tile_px, layer_count) = map->size();
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "width", w as dynamic);
+        Shared::put(r, "height", h as dynamic);
+        Shared::put(r, "tile_px", tile_px as dynamic);
+        Shared::put(r, "layer_count", layer_count as dynamic);
+
+        let tilesets = []mut as vec<dynamic>;
+        for (let mut i = 0; i < map->tileset_count(); i += 1)
+            tilesets->add(map->tileset_path(i) as dynamic);
+        Shared::put(r, "tilesets", tilesets as dynamic);
+
+        let layers = []mut as vec<dynamic>;
+        for (let mut i = 0; i < layer_count; i += 1)
+            layers->add(TilemapCommon::layerJson(map, i));
+        Shared::put(r, "layers", layers as dynamic);
+
+        let entries = map->cell_property_entries();
+        Shared::put(r, "cell_property_count", entries->len as dynamic);
+        let sample = []mut as vec<dynamic>;
+        let mut sample_count = entries->len;
+        if (sample_count > 200)
+            sample_count = 200;
+        for (let mut i = 0; i < sample_count; i += 1)
+        {
+            let (elayer, ex, ey, ecount) = entries[i];
+            let eo = Shared::object();
+            Shared::put(eo, "layer", elayer as dynamic);
+            Shared::put(eo, "x", ex as dynamic);
+            Shared::put(eo, "y", ey as dynamic);
+            Shared::put(eo, "property_count", ecount as dynamic);
+            sample->add(eo as dynamic);
+        }
+        Shared::put(r, "cell_property_cells", sample as dynamic);
+        Shared::put(r, "cell_property_cells_truncated",
+            (entries->len > sample_count) as dynamic);
+
+        match (req.layer)
+        {
+            value(layer)?
+            {
+                match (validateLayer(map, layer))
+                {
+                    value(v_err)? throw! v_err;
+                    none?;
+                }
+                let mut gx = 0;
+                let mut gy = 0;
+                let mut gw = w;
+                let mut gh = h;
+                match (req.region)
+                {
+                    value(arr)?
+                    {
+                        if (arr->len != 4)
+                            throw! F"region 需要 [x, y, w, h] 四个整数，收到 {arr->len} 个值";
+                        gx = arr[0];
+                        gy = arr[1];
+                        gw = arr[2];
+                        gh = arr[3];
+                        if (gx < 0 || gy < 0 || gw <= 0 || gh <= 0
+                            || gx + gw > w || gy + gh > h)
+                            throw! F"region 超出地图范围：({gx},{gy},{gw},{gh})，地图 {w}x{h}";
+                    }
+                    none?;
+                }
+                if (gw * gh > 65536)
+                    throw! F"网格区域过大（{gw}x{gh}），请用 region 指定不超过 65536 格的区域";
+                let grid = map->layer_grid(layer);
+                let rows = []mut as vec<dynamic>;
+                for (let mut y = gy; y < gy + gh; y += 1)
+                {
+                    let row = []mut as vec<dynamic>;
+                    for (let mut x = gx; x < gx + gw; x += 1)
+                        row->add(grid[y * w + x] as dynamic);
+                    rows->add(row as dynamic);
+                }
+                Shared::put(r, "grid_layer", layer as dynamic);
+                let region_obj = Shared::object();
+                Shared::put(region_obj, "x", gx as dynamic);
+                Shared::put(region_obj, "y", gy as dynamic);
+                Shared::put(region_obj, "width", gw as dynamic);
+                Shared::put(region_obj, "height", gh as dynamic);
+                Shared::put(r, "grid_region", region_obj as dynamic);
+                Shared::put(r, "grid", rows as dynamic);
+            }
+            none?;
+        }
+        return_ok! Tool::Response::success(
+            F"瓦片地图 {w}x{h}（tile_px={tile_px}，{layer_count} 层，引用图集 {tilesets->len} 个）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- create ----
+
+    mcp_object! TilemapCreateRequest
+    {
+        path: string: "目标 .je4tilemap 文件路径（@/ 项目内路径或绝对路径，可省略后缀）",
+        width: int?: "地图宽度（格，1..65536；缺省 32）",
+        height: int?: "地图高度（格，1..65536；缺省 32）",
+        tile_px: int?: "瓦片像素尺寸（>0；缺省 32）",
+        layer_name: string?: "默认图层名称；省略保持引擎默认",
+        shader: string?: "默认图层样式着色器路径（@/ 或绝对路径）；缺省 @/resource/shader/TilemapUnlitBlend.shader",
+        overwrite: bool?: "目标已存在时是否覆盖（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tilemap_create", "新建瓦片地图源文件 .je4tilemap（不可撤销；默认 32x32、tile_px=32，默认图层指配 TilemapUnlitBlend.shader 或指定 shader）。可用 layer_name 重命名默认图层。目标已存在时须 overwrite=true；父目录必须存在。返回创建路径与尺寸。")]
+    async! func editor_tilemap_create(
+        req: TilemapCreateRequest)=> result<Tool::Response, string>
+    {
+        let trimmed = req.path->trim;
+        if (trimmed->len == 0)
+            throw! "path 不能为空";
+        let dst = appendSuffixIfMissing(
+            Shared::resolveResourcePath(trimmed), ".je4tilemap");
+        if (isdir(dst))
+            throw! F"目标路径是目录：{Shared::runtimeResourcePath(dst)}";
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        if (isfile(dst) && !overwrite)
+            throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖";
+        if (!isdir(parent(dst)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(dst))}";
+
+        let mut w = 32;
+        match (req.width) { value(v)? w = v; none?; }
+        let mut h = 32;
+        match (req.height) { value(v)? h = v; none?; }
+        let mut tile_px = 32;
+        match (req.tile_px) { value(v)? tile_px = v; none?; }
+        if (w < 1 || w > 65536)
+            throw! F"width 须在 1 ~ 65536 之间，收到 {w}";
+        if (h < 1 || h > 65536)
+            throw! F"height 须在 1 ~ 65536 之间，收到 {h}";
+        if (tile_px <= 0)
+            throw! F"tile_px 必须大于 0，收到 {tile_px}";
+
+        let mut shader_path = TilemapEditor::DEFAULT_LAYER_SHADER;
+        match (req.shader)
+        {
+            value(s)?
+            {
+                let st = s->trim;
+                if (st->len > 0)
+                    shader_path = ResourcePath::toRuntimeResourcePath(
+                        Shared::resolveResourcePath(st));
+            }
+            none?;
+        }
+        let shader_may = shader::load(option::none, shader_path);
+        if (shader_may->is_none)
+            throw! F"无法加载图层着色器：{shader_path}";
+
+        let map_maybe = tilemap::Tilemap::create(w, h, tile_px);
+        if (map_maybe->is_none)
+            throw! "创建瓦片地图文档失败";
+        let map = map_maybe->unwrap;
+        do map->set_layer_shader(0, shader_may);
+
+        let mut final_layer_name = "";
+        match (req.layer_name)
+        {
+            value(ln)?
+            {
+                let name_text = ln->trim;
+                if (name_text->len == 0)
+                    throw! "layer_name 不能为空";
+                let (_, visible, locked) = map->get_layer(0);
+                do map->set_layer(0, name_text, visible, locked);
+                final_layer_name = name_text;
+            }
+            none?;
+        }
+        if (final_layer_name->len == 0)
+        {
+            let (default_name, _, _) = map->get_layer(0);
+            final_layer_name = default_name;
+        }
+
+        if (isfile(dst))
+            do remove(dst);
+        let runtime_text = Shared::runtimeResourcePath(dst);
+        if (!TilemapEditor::save_map_document(map, runtime_text))
+            throw! F"写入瓦片地图文件失败：{runtime_text}";
+        do Browser::notifyFileSystemChanged();
+
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_text as dynamic);
+        Shared::put(r, "width", w as dynamic);
+        Shared::put(r, "height", h as dynamic);
+        Shared::put(r, "tile_px", tile_px as dynamic);
+        Shared::put(r, "layer_name", final_layer_name as dynamic);
+        Shared::put(r, "shader", shader_path as dynamic);
+        return_ok! Tool::Response::success(
+            F"已创建瓦片地图：{runtime_text}（{w}x{h}，tile_px={tile_px}）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- save / save_as ----
+
+    mcp_object! TilemapSaveRequest
+    {
+        path: string?: "地图文件路径；省略保存当前打开的瓦片地图编辑器文档",
+    }
+
+    decorator![Tool::register("editor_tilemap_save", "保存当前打开的地图文档（写回 .je4tilemap 源文件并重绑路径，同时保存地图编辑器中修改过的关联图集；不生成缓存）。省略 path 使用当前打开的地图编辑器；给出 path 会打开/切换该文件。地图尚未保存到文件时返回错误（请用 editor_tilemap_save_as）。返回保存路径、dirty 与 saved_tilesets。")]
+    async! func editor_tilemap_save(
+        req: TilemapSaveRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+
+        let res = TilemapEditor::saveMap(state);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let saved_tilesets = []mut as vec<dynamic>;
+        for (let p : res->unwrap)
+            saved_tilesets->add(p as dynamic);
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "saved", true as dynamic);
+        Shared::put(r, "saved_tilesets", saved_tilesets as dynamic);
+        return_ok! Tool::Response::success(
+            F"已保存瓦片地图：{TilemapEditor::mapPathText(state)}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapSaveAsRequest
+    {
+        path: string?: "源地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        output: string: "目标 .je4tilemap 路径（@/ 或绝对路径，可省略后缀）",
+        overwrite: bool?: "目标已存在时是否覆盖（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tilemap_save_as", "把当前地图另存为新的 .je4tilemap 路径（写盘并重绑文档路径，保留文档与撤销栈；同时保存关联图集）。目标已存在须 overwrite=true；父目录必须存在。返回新路径与状态。")]
+    async! func editor_tilemap_save_as(
+        req: TilemapSaveAsRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+
+        let out_text = req.output->trim;
+        if (out_text->len == 0)
+            throw! "output 不能为空";
+        let dst = appendSuffixIfMissing(
+            Shared::resolveResourcePath(out_text), ".je4tilemap");
+        if (isdir(dst))
+            throw! F"目标路径是目录：{Shared::runtimeResourcePath(dst)}";
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        if (isfile(dst) && !overwrite)
+            throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖";
+        if (!isdir(parent(dst)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(dst))}";
+
+        let res = TilemapEditor::saveMapAs(state, dst);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let saved_tilesets = []mut as vec<dynamic>;
+        for (let p : res->unwrap)
+            saved_tilesets->add(p as dynamic);
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "saved", true as dynamic);
+        Shared::put(r, "saved_tilesets", saved_tilesets as dynamic);
+        return_ok! Tool::Response::success(
+            F"瓦片地图已另存为：{TilemapEditor::mapPathText(state)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- resize ----
+
+    mcp_object! TilemapResizeRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        width: int: "新宽度（格，1..65536）",
+        height: int: "新高度（格，1..65536）",
+    }
+
+    decorator![Tool::register("editor_tilemap_resize", "调整地图尺寸（1..65536 格）：左上角对齐保留原网格，缩小尺寸时越界格与逐格属性被丢弃。结构性操作不可撤销：会清空撤销栈并置脏。")]
+    async! func editor_tilemap_resize(
+        req: TilemapResizeRequest)=> result<Tool::Response, string>
+    {
+        if (req.width < 1 || req.width > 65536)
+            throw! F"width 须在 1 ~ 65536 之间，收到 {req.width}";
+        if (req.height < 1 || req.height > 65536)
+            throw! F"height 须在 1 ~ 65536 之间，收到 {req.height}";
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_2 = requireMapFor(state);
+        if (map_res_2->is_err)
+            throw! map_res_2->unwrap_err;
+        let map = map_res_2->unwrap;
+        let (w, h, _, _) = map->size();
+        if (w == req.width && h == req.height)
+        {
+            let r = TilemapCommon::mapStateFields(state);
+            Shared::put(r, "changed", false as dynamic);
+            return_ok! Tool::Response::success(
+                "地图尺寸未变化。", option::value(r as dynamic));
+        }
+        do map->resize(req.width, req.height);
+        state->clear_undo();
+        state->mark_dirty();
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "width", req.width as dynamic);
+        Shared::put(r, "height", req.height as dynamic);
+        Shared::put(r, "changed", true as dynamic);
+        return_ok! Tool::Response::success(
+            F"地图尺寸已调整为 {req.width}x{req.height}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- layers ----
+
+    mcp_object! TilemapLayerAddRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        name: string?: "新图层名称；缺省 图层 N",
+        shader: string?: "图层样式着色器路径；缺省 @/resource/shader/TilemapUnlitBlend.shader；传空串表示不指定样式",
+    }
+
+    decorator![Tool::register("editor_tilemap_layer_add", "向地图添加空图层（按引擎默认 z/rend_queue，追加在末尾并设为活动图层）。可指定图层名称 name 与样式着色器 shader（缺省 TilemapUnlitBlend；空串不指定）。图层增删/移动/属性修改不可撤销。返回新图层下标与图层信息。")]
+    async! func editor_tilemap_layer_add(
+        req: TilemapLayerAddRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_3 = requireMapFor(state);
+        if (map_res_3->is_err)
+            throw! map_res_3->unwrap_err;
+        let map = map_res_3->unwrap;
+        let (_, _, _, layer_count) = map->size();
+
+        let mut layer_name = F"图层 {layer_count + 1}";
+        match (req.name)
+        {
+            value(n)?
+            {
+                let t = n->trim;
+                if (t->len == 0)
+                    throw! "name 不能为空";
+                layer_name = t;
+            }
+            none?;
+        }
+        let mut shader_path = TilemapEditor::DEFAULT_LAYER_SHADER;
+        let mut want_shader = true;
+        match (req.shader)
+        {
+            value(s)?
+            {
+                let t = s->trim;
+                if (t->len == 0)
+                    want_shader = false;
+                else
+                    shader_path = ResourcePath::toRuntimeResourcePath(
+                        Shared::resolveResourcePath(t));
+            }
+            none?;
+        }
+        let mut loaded_shader = option::none: option<shader>;
+        if (want_shader)
+        {
+            let sh_may = shader::load(option::none, shader_path);
+            if (sh_may->is_none)
+                throw! F"无法加载图层着色器：{shader_path}";
+            loaded_shader = sh_may;
+        }
+
+        let added = map->add_layer(layer_name);
+        if (added->is_none)
+            throw! "添加图层失败";
+        let idx = added->unwrap;
+        if (loaded_shader->is_value)
+            do map->set_layer_shader(idx, loaded_shader);
+        state->set_active_layer(idx);
+        state->mark_dirty();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", TilemapCommon::layerJson(map, idx));
+        return_ok! Tool::Response::success(
+            F"已添加图层 {layer_name}（下标 {idx}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapLayerIndexRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+    }
+
+    decorator![Tool::register("editor_tilemap_layer_remove", "删除指定图层（删除后该层网格与关联逐格属性移除，不可撤销；至少保留一个图层）。其后图层下标前移，活动图层跟随调整。")]
+    async! func editor_tilemap_layer_remove(
+        req: TilemapLayerIndexRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_4 = requireMapFor(state);
+        if (map_res_4->is_err)
+            throw! map_res_4->unwrap_err;
+        let map = map_res_4->unwrap;
+        let (_, _, _, layer_count) = map->size();
+        if (layer_count <= 1)
+            throw! "至少保留一个图层";
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+        if (!map->remove_layer(req.layer))
+            throw! F"删除图层 {req.layer} 失败";
+        let active = state->active_layer();
+        if (active > req.layer)
+            state->set_active_layer(active - 1);
+        if (active >= layer_count - 1)
+            state->set_active_layer(layer_count - 2);
+        state->mark_dirty();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "removed_layer", req.layer as dynamic);
+        return_ok! Tool::Response::success(
+            F"已删除图层 {req.layer}。", option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapLayerMoveRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "要移动的图层下标（从 0 起）",
+        new_position: int: "目标位置下标（从 0 起，0..layer_count-1）",
+    }
+
+    decorator![Tool::register("editor_tilemap_layer_move", "调整图层顺序：把 layer 移动到 new_position（索引值与图层列表位置一致）。活动图层跟随被移动的图层或下标变化。不可撤销。")]
+    async! func editor_tilemap_layer_move(
+        req: TilemapLayerMoveRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_5 = requireMapFor(state);
+        if (map_res_5->is_err)
+            throw! map_res_5->unwrap_err;
+        let map = map_res_5->unwrap;
+        let (_, _, _, layer_count) = map->size();
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+        if (req.new_position < 0 || req.new_position >= layer_count)
+            throw! F"new_position 越界：{req.new_position}（共 {layer_count} 层）";
+        let active = state->active_layer();
+        if (!map->move_layer(req.layer, req.new_position))
+            throw! F"移动图层 {req.layer} 到 {req.new_position} 失败";
+        if (active == req.layer)
+            state->set_active_layer(req.new_position);
+        else if (req.layer < active && req.new_position >= active)
+            state->set_active_layer(active - 1);
+        else if (req.layer > active && req.new_position <= active)
+            state->set_active_layer(active + 1);
+        state->mark_dirty();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", req.layer as dynamic);
+        Shared::put(r, "new_position", req.new_position as dynamic);
+        return_ok! Tool::Response::success(
+            F"已将图层 {req.layer} 移动到位置 {req.new_position}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapLayerSetRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        name: string?: "新图层名称（非空）",
+        visible: bool?: "是否可见",
+        locked: bool?: "是否锁定",
+        z: real?: "图层世界 z 偏移",
+        rend_queue: int?: "渲染队列值（Renderer::Rendqueue）",
+        selfshadow: string?: "自阴影模式：off / on / auto",
+        selfshadow_factor: real?: "自阴影覆盖强度（0..1）",
+        blockshadow: string?: "遮挡阴影模式：off / on / auto",
+        blockshadow_factor: real?: "遮挡阴影浓度（0..1）",
+    }
+
+    decorator![Tool::register("editor_tilemap_layer_set", "修改图层属性（至少指定一项）：name、visible、locked、z、rend_queue、selfshadow/blockshadow（off/on/auto）与对应 factor（0..1）。不可撤销。返回更新后的图层信息。")]
+    async! func editor_tilemap_layer_set(
+        req: TilemapLayerSetRequest)=> result<Tool::Response, string>
+    {
+        if (req.name->is_none && req.visible->is_none && req.locked->is_none
+            && req.z->is_none && req.rend_queue->is_none
+            && req.selfshadow->is_none && req.selfshadow_factor->is_none
+            && req.blockshadow->is_none && req.blockshadow_factor->is_none)
+            throw! "至少需要指定一个要修改的图层字段";
+
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_6 = requireMapFor(state);
+        if (map_res_6->is_err)
+            throw! map_res_6->unwrap_err;
+        let map = map_res_6->unwrap;
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let (cur_name, cur_visible, cur_locked) = map->get_layer(req.layer);
+        let mut new_name = cur_name;
+        let mut new_visible = cur_visible;
+        let mut new_locked = cur_locked;
+
+        match (req.name)
+        {
+            value(n)?
+            {
+                let t = n->trim;
+                if (t->len == 0)
+                    throw! "name 不能为空";
+                new_name = t;
+            }
+            none?;
+        }
+        match (req.visible)
+        {
+            value(v)? new_visible = v ? 1 | 0;
+            none?;
+        }
+        match (req.locked)
+        {
+            value(v)? new_locked = v ? 1 | 0;
+            none?;
+        }
+        let mut selfshadow_mode = option::none: option<int>;
+        match (req.selfshadow)
+        {
+            value(text)?
+            {
+                let parsed = tilemap::shadow_mode_from_toml_name(text);
+                if (parsed->is_none)
+                    throw! F"selfshadow 只能是 off / on / auto，收到 {text}";
+                selfshadow_mode = parsed;
+            }
+            none?;
+        }
+        let mut blockshadow_mode = option::none: option<int>;
+        match (req.blockshadow)
+        {
+            value(text)?
+            {
+                let parsed = tilemap::shadow_mode_from_toml_name(text);
+                if (parsed->is_none)
+                    throw! F"blockshadow 只能是 off / on / auto，收到 {text}";
+                blockshadow_mode = parsed;
+            }
+            none?;
+        }
+        match (req.selfshadow_factor)
+        {
+            value(f)?
+            {
+                if (f < 0. || f > 1.)
+                    throw! F"selfshadow_factor 须在 0..1 之间，收到 {f}";
+            }
+            none?;
+        }
+        match (req.blockshadow_factor)
+        {
+            value(f)?
+            {
+                if (f < 0. || f > 1.)
+                    throw! F"blockshadow_factor 须在 0..1 之间，收到 {f}";
+            }
+            none?;
+        }
+
+        do map->set_layer(req.layer, new_name, new_visible, new_locked);
+        match (req.z)
+        {
+            value(z)? do map->set_layer_z(req.layer, z);
+            none?;
+        }
+        match (req.rend_queue)
+        {
+            value(q)? do map->set_layer_rend_queue(req.layer, q);
+            none?;
+        }
+        match (selfshadow_mode)
+        {
+            value(m)? do map->set_layer_selfshadow(req.layer, m);
+            none?;
+        }
+        match (req.selfshadow_factor)
+        {
+            value(f)? do map->set_layer_selfshadow_factor(req.layer, f);
+            none?;
+        }
+        match (blockshadow_mode)
+        {
+            value(m)? do map->set_layer_blockshadow(req.layer, m);
+            none?;
+        }
+        match (req.blockshadow_factor)
+        {
+            value(f)? do map->set_layer_blockshadow_factor(req.layer, f);
+            none?;
+        }
+        state->mark_dirty();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", TilemapCommon::layerJson(map, req.layer));
+        return_ok! Tool::Response::success(
+            F"已更新图层 {req.layer} 的属性。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapLayerSetShaderRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        shader: string?: "着色器路径（@/ 或绝对路径）；省略保持当前着色器；传空串清除样式",
+        uniforms: dynamic?: "可选：要设置的用户 uniform 对象 {name: value}，类型按着色器声明校验",
+    }
+
+    decorator![Tool::register("editor_tilemap_layer_set_shader", "设置/清除图层样式着色器并可选设置用户 uniform 值：shader 省略保持当前着色器，空串清除样式（同时清掉 uniform）；uniforms 为对象 {uniform名: JSON值}，类型按着色器声明（int/int2..4/float/float2..4/color）校验，纹理采样器请用 editor_tilemap_layer_set_texture。不可撤销。返回更新后的图层信息。")]
+    async! func editor_tilemap_layer_set_shader(
+        req: TilemapLayerSetShaderRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_7 = requireMapFor(state);
+        if (map_res_7->is_err)
+            throw! map_res_7->unwrap_err;
+        let map = map_res_7->unwrap;
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        // 解析 uniforms JSON 对象并校验
+        let mut uniform_pairs = []mut as vec<(string, dynamic)>;
+        match (req.uniforms)
+        {
+            value(u)?
+            {
+                match (u->trycast:<dict<dynamic, dynamic>>())
+                {
+                    value(d)?
+                    {
+                        for (let (k, v) : d)
+                            uniform_pairs->add((k as string, v));
+                    }
+                    none? throw! "uniforms 必须是 JSON 对象 {name: value}";
+                }
+            }
+            none?;
+        }
+
+        let mut target_shader = option::none: option<shader>;
+        let mut set_shader = false;
+        match (req.shader)
+        {
+            value(shader_text)?
+            {
+                let t = shader_text->trim;
+                if (t->len == 0)
+                {
+                    target_shader = option::none: option<shader>;
+                    set_shader = true;
+                    if (uniform_pairs->len > 0)
+                        throw! "清除着色器时不能同时设置 uniforms";
+                }
+                else
+                {
+                    let runtime_path = ResourcePath::toRuntimeResourcePath(
+                        Shared::resolveResourcePath(t));
+                    let loaded = shader::load(option::none, runtime_path);
+                    if (loaded->is_none)
+                        throw! F"无法加载着色器：{runtime_path}";
+                    target_shader = loaded;
+                    set_shader = true;
+                }
+            }
+            none?;
+        }
+
+        let mut working_shader = option::none: option<shader>;
+        if (set_shader)
+            working_shader = target_shader;
+        else
+            working_shader = map->layer_shader(req.layer);
+
+        if (uniform_pairs->len > 0)
+        {
+            if (working_shader->is_none)
+                throw! "当前图层没有样式着色器，无法设置 uniform";
+            let sh = working_shader->unwrap;
+            let declared = sh->get_uniforms();
+            for (let (uname, uval) : uniform_pairs->to_array)
+            {
+                let mut current = option::none: option<shader::uniform_variable>;
+                for (let k : declared->keys)
+                    if (k == uname)
+                        current = option::value(declared[k]);
+                if (current->is_none)
+                    throw! F"着色器未声明 uniform：{uname}";
+                let parsed = TilemapCommon::parseUniformNewValue(
+                    current->unwrap, uval);
+                if (parsed->is_err)
+                    throw! F"uniform {uname} 值无效：{parsed->unwrap_err}";
+                TilemapCommon::applyUniformValue(sh, uname, parsed->unwrap);
+            }
+        }
+        if (set_shader)
+            do map->set_layer_shader(req.layer, target_shader);
+        state->mark_dirty();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", TilemapCommon::layerJson(map, req.layer));
+        return_ok! Tool::Response::success(
+            F"已更新图层 {req.layer} 的样式着色器。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapLayerSetTextureRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        slot: int: "纹理槽位（>= 1；槽 0 保留给图集源纹理）",
+        texture: string?: "纹理图片路径（@/ 或绝对路径）；省略或传空串表示清除该槽绑定",
+    }
+
+    decorator![Tool::register("editor_tilemap_layer_set_texture", "绑定或清除图层样式着色器的附加纹理槽（slot>=1；槽 0 保留）。传图片路径时加载纹理实例绑定；省略或空 texture 清除该槽绑定。不可撤销。返回更新后的图层信息。")]
+    async! func editor_tilemap_layer_set_texture(
+        req: TilemapLayerSetTextureRequest)=> result<Tool::Response, string>
+    {
+        if (req.slot < 1)
+            throw! F"slot 必须 >= 1（槽 0 保留给图集源纹理），收到 {req.slot}";
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_8 = requireMapFor(state);
+        if (map_res_8->is_err)
+            throw! map_res_8->unwrap_err;
+        let map = map_res_8->unwrap;
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let mut tex_opt = option::none: option<texture2d>;
+        match (req.texture)
+        {
+            value(p)?
+            {
+                let t = p->trim;
+                if (t->len > 0)
+                {
+                    let local_path = Shared::resolveResourcePath(t);
+                    if (!isfile(local_path))
+                        throw! F"纹理文件不存在：{t}";
+                    let runtime_text =
+                        ResourcePath::toRuntimeResourcePath(local_path);
+                    let loaded = texture2d::load(option::none, runtime_text);
+                    if (loaded->is_none)
+                        throw! F"无法加载纹理：{runtime_text}";
+                    tex_opt = loaded;
+                }
+            }
+            none?;
+        }
+        if (!map->set_layer_texture(req.layer, req.slot, tex_opt))
+            throw! F"设置图层纹理槽 {req.slot} 失败";
+        state->mark_dirty();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", TilemapCommon::layerJson(map, req.layer));
+        return_ok! Tool::Response::success(
+            F"已更新图层 {req.layer} 的纹理槽 {req.slot}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- tileset refs ----
+
+    mcp_object! TilemapTilesetRefAddRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        tileset: string: "要引用的 .je4tileset 文件路径（@/ 或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_tilemap_tileset_ref_add", "向地图引用表添加一个图集引用（追加到引用表末尾；图集文件须可打开）。引用表下标用于格子值编码与绘制工具；引用变化会清空编辑器画笔块。不可撤销。返回新引用下标与当前引用列表。")]
+    async! func editor_tilemap_tileset_ref_add(
+        req: TilemapTilesetRefAddRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_9 = requireMapFor(state);
+        if (map_res_9->is_err)
+            throw! map_res_9->unwrap_err;
+        let map = map_res_9->unwrap;
+        let local_path = Shared::resolveResourcePath(req.tileset->trim);
+        if (!isfile(local_path))
+            throw! F"图集文件不存在：{req.tileset}";
+        let runtime_text = ResourcePath::toRuntimeResourcePath(local_path);
+        let added = map->add_tileset(runtime_text);
+        if (added->is_none)
+            throw! F"引用图集失败：{runtime_text}（无法打开图集）";
+        let idx = added->unwrap;
+        state->clear_stamp();
+        state->mark_dirty();
+
+        let refs = []mut as vec<dynamic>;
+        for (let mut i = 0; i < map->tileset_count(); i += 1)
+            refs->add(map->tileset_path(i) as dynamic);
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "tileset_index", idx as dynamic);
+        Shared::put(r, "tilesets", refs as dynamic);
+        return_ok! Tool::Response::success(
+            F"已引用图集 {runtime_text}（下标 {idx}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapTilesetRefRemoveRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        tileset_index: int: "要移除的图集引用下标（从 0 起）",
+    }
+
+    decorator![Tool::register("editor_tilemap_tileset_ref_remove", "移除地图的一个图集引用（按引擎规则清理引用该图集的格子并重映射其余引用下标；同时清空编辑器画笔块）。不可撤销。返回剩余引用列表。")]
+    async! func editor_tilemap_tileset_ref_remove(
+        req: TilemapTilesetRefRemoveRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_10 = requireMapFor(state);
+        if (map_res_10->is_err)
+            throw! map_res_10->unwrap_err;
+        let map = map_res_10->unwrap;
+        let count = map->tileset_count();
+        if (req.tileset_index < 0 || req.tileset_index >= count)
+            throw! F"图集引用下标越界：{req.tileset_index}（共 {count} 个引用）";
+        if (!map->remove_tileset(req.tileset_index))
+            throw! F"移除图集引用 {req.tileset_index} 失败";
+        state->clear_stamp();
+        state->mark_dirty();
+
+        let refs = []mut as vec<dynamic>;
+        for (let mut i = 0; i < map->tileset_count(); i += 1)
+            refs->add(map->tileset_path(i) as dynamic);
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "tilesets", refs as dynamic);
+        return_ok! Tool::Response::success(
+            F"已移除图集引用 {req.tileset_index}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- cell get/set/draw/fill/stamp ----
+
+    mcp_object! TilemapCellRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        x: int: "格子 x",
+        y: int: "格子 y",
+    }
+
+    decorator![Tool::register("editor_tilemap_get_cell", "读取格子：编码值 raw_value、解码后 decoded（tileset_index / tile_id / is_auto；空格为 null）、可走性 walkable（is_walkable_on）、解码瓦片的元数据 tile（存在时含名称/kind/法线/音频系数/可通行性/默认属性）、属性解析结果 resolved_properties（逐格覆盖→瓦片默认→schema 默认，按瓦片所属图集 schema 列举）与逐格覆盖 overrides。")]
+    async! func editor_tilemap_get_cell(
+        req: TilemapCellRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_11 = requireMapFor(state);
+        if (map_res_11->is_err)
+            throw! map_res_11->unwrap_err;
+        let map = map_res_11->unwrap;
+        match (validateCell(map, req.layer, req.x, req.y))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let raw_value = map->get_tile(req.layer, req.x, req.y);
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", req.layer as dynamic);
+        Shared::put(r, "x", req.x as dynamic);
+        Shared::put(r, "y", req.y as dynamic);
+        Shared::put(r, "raw_value", raw_value as dynamic);
+        Shared::put(r, "walkable",
+            (map->is_walkable_on(req.layer, req.x, req.y) != 0) as dynamic);
+
+        let decoded_obj = Shared::object();
+        let mut ts_for_props = option::none: option<tilemap::Tileset>;
+        let mut has_decoded = false;
+        match (tilemap::decode_value(raw_value))
+        {
+            value((ts_idx, tile_id, is_auto))?
+            {
+                has_decoded = true;
+                Shared::put(decoded_obj, "tileset_index", ts_idx as dynamic);
+                Shared::put(decoded_obj, "tile_id", tile_id as dynamic);
+                Shared::put(decoded_obj, "is_auto", is_auto as dynamic);
+                let ts_path = map->tileset_path(ts_idx);
+                if (ts_path != "")
+                {
+                    let opened = tilemap::Tileset::open(ts_path);
+                    match (opened)
+                    {
+                        value(ts)?
+                        {
+                            ts_for_props = option::value(ts);
+                            Shared::put(r, "tile",
+                                TilemapCommon::tileMetaJson(ts, tile_id));
+                        }
+                        none?;
+                    }
+                }
+            }
+            none?;
+        }
+        Shared::put(r, "decoded",
+            has_decoded ? decoded_obj as dynamic | nil as dynamic);
+
+        let resolved = Shared::object();
+        match (ts_for_props)
+        {
+            value(ts)?
+            {
+                for (let mut i = 0; i < ts->property_count(); i += 1)
+                {
+                    let (pname, ptype) = ts->property_info(i);
+                    Shared::put(resolved, pname,
+                        TilemapCommon::cellPropertyJson(
+                            map, req.layer, req.x, req.y, pname, ptype, true));
+                }
+            }
+            none?;
+        }
+        Shared::put(r, "resolved_properties", resolved as dynamic);
+
+        let overrides = Shared::object();
+        for (let (pname, ptype) : TilemapCommon::cellOverrideInfos(
+                map, req.layer, req.x, req.y))
+            Shared::put(overrides, pname,
+                TilemapCommon::cellPropertyJson(
+                    map, req.layer, req.x, req.y, pname, ptype, false));
+        Shared::put(r, "overrides", overrides as dynamic);
+
+        return_ok! Tool::Response::success(
+            F"格子 ({req.x},{req.y}) 图层 {req.layer}：raw_value={raw_value}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapSetCellRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        x: int: "格子 x",
+        y: int: "格子 y",
+        clear: bool?: "true 清空格子（值为 0）；与 value / tileset_index+tile_id 互斥",
+        value: int?: "直接指定编码后的格子值",
+        tileset_index: int?: "按图集引用下标 + 瓦片 id 构造值（与 tile_id 成对）",
+        tile_id: int?: "瓦片 id（与 tileset_index 成对）",
+        auto: bool?: "tileset_index+tile_id 模式下是否按自动拼接类型编码（负值；缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tilemap_set_cell", "设置单个格子（可撤销笔划）：可用 clear=true 清空、value 直接指定编码值，或 tileset_index+tile_id(+auto) 构造编码值。值未变化时不产生撤销记录。返回新值 raw_value 与解码信息。")]
+    async! func editor_tilemap_set_cell(
+        req: TilemapSetCellRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_12 = requireMapFor(state);
+        if (map_res_12->is_err)
+            throw! map_res_12->unwrap_err;
+        let map = map_res_12->unwrap;
+        match (validateCell(map, req.layer, req.x, req.y))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let spec = TilemapCommon::parseCellValueSpec(
+            req.value, req.tileset_index, req.tile_id, req.auto, req.clear);
+        if (spec->is_err)
+            throw! spec->unwrap_err;
+        let new_value = spec->unwrap;
+
+        let old_value = map->get_tile(req.layer, req.x, req.y);
+        let changed = old_value != new_value;
+        if (changed)
+        {
+            state->begin_stroke(req.layer, "设置格子");
+            state->touch_cell(req.x, req.y, new_value);
+            state->end_stroke();
+        }
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", req.layer as dynamic);
+        Shared::put(r, "x", req.x as dynamic);
+        Shared::put(r, "y", req.y as dynamic);
+        Shared::put(r, "raw_value", new_value as dynamic);
+        Shared::put(r, "old_value", old_value as dynamic);
+        Shared::put(r, "changed", changed as dynamic);
+        return_ok! Tool::Response::success(
+            F"已设置格子 ({req.x},{req.y})：{old_value} -> {new_value}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapDrawRectRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        x: int: "矩形左上角 x",
+        y: int: "矩形左上角 y",
+        width: int: "矩形宽（格，>0）",
+        height: int: "矩形高（格，>0）",
+        clear: bool?: "true 清除区域（填 0）；与 value / tileset_index+tile_id 互斥",
+        value: int?: "填充的编码值",
+        tileset_index: int?: "图集引用下标（与 tile_id 成对）",
+        tile_id: int?: "瓦片 id（与 tileset_index 成对）",
+        auto: bool?: "是否按自动拼接类型编码（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tilemap_draw_rect", "矩形区域批量填充（一条可撤销笔划）：矩形必须完全位于地图内；值规格同 editor_tilemap_set_cell（clear / value / tileset_index+tile_id+auto）。返回填充的格子数。")]
+    async! func editor_tilemap_draw_rect(
+        req: TilemapDrawRectRequest)=> result<Tool::Response, string>
+    {
+        if (req.width <= 0 || req.height <= 0)
+            throw! F"矩形宽高必须大于 0：{req.width}x{req.height}";
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_13 = requireMapFor(state);
+        if (map_res_13->is_err)
+            throw! map_res_13->unwrap_err;
+        let map = map_res_13->unwrap;
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+        let (mw, mh, _, _) = map->size();
+        if (req.x < 0 || req.y < 0 || req.x + req.width > mw
+            || req.y + req.height > mh)
+            throw! F"矩形超出地图范围：({req.x},{req.y},{req.width},{req.height})，地图 {mw}x{mh}";
+
+        let spec = TilemapCommon::parseCellValueSpec(
+            req.value, req.tileset_index, req.tile_id, req.auto, req.clear);
+        if (spec->is_err)
+            throw! spec->unwrap_err;
+        let fill_value = spec->unwrap;
+
+        state->begin_stroke(req.layer, "矩形填充");
+        for (let mut y = req.y; y < req.y + req.height; y += 1)
+            for (let mut x = req.x; x < req.x + req.width; x += 1)
+                state->touch_cell(x, y, fill_value);
+        state->end_stroke();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", req.layer as dynamic);
+        Shared::put(r, "filled", (req.width * req.height) as dynamic);
+        Shared::put(r, "raw_value", fill_value as dynamic);
+        return_ok! Tool::Response::success(
+            F"已填充矩形 {req.width}x{req.height}（{req.width * req.height} 格）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapFloodFillRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        x: int: "起点 x",
+        y: int: "起点 y",
+        clear: bool?: "true 用 0 替换；与 value / tileset_index+tile_id 互斥",
+        value: int?: "替换用的编码值",
+        tileset_index: int?: "图集引用下标（与 tile_id 成对）",
+        tile_id: int?: "瓦片 id（与 tileset_index 成对）",
+        auto: bool?: "是否按自动拼接类型编码（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tilemap_flood_fill", "从起点格做 4 邻接连通域填充（一条可撤销笔划）：把与起点相同值的连通区域替换为指定值（值规格同 editor_tilemap_set_cell）；起点值与目标值相同则不修改。返回替换的格子数。")]
+    async! func editor_tilemap_flood_fill(
+        req: TilemapFloodFillRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_14 = requireMapFor(state);
+        if (map_res_14->is_err)
+            throw! map_res_14->unwrap_err;
+        let map = map_res_14->unwrap;
+        match (validateCell(map, req.layer, req.x, req.y))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let spec = TilemapCommon::parseCellValueSpec(
+            req.value, req.tileset_index, req.tile_id, req.auto, req.clear);
+        if (spec->is_err)
+            throw! spec->unwrap_err;
+        let replacement = spec->unwrap;
+
+        let (w, h, _, _) = map->size();
+        let target = map->get_tile(req.layer, req.x, req.y);
+        if (target == replacement)
+        {
+            let r = TilemapCommon::mapStateFields(state);
+            Shared::put(r, "changed", 0 as dynamic);
+            Shared::put(r, "raw_value", replacement as dynamic);
+            return_ok! Tool::Response::success(
+                "起点值与目标值相同，未做修改。", option::value(r as dynamic));
+        }
+
+        state->begin_stroke(req.layer, "填充");
+        let mut pending = []mut as vec<int>;
+        do pending->add(req.x + req.y * w);
+        let mut visited = {}mut: map<int, bool>;
+        visited->set(req.x + req.y * w, true);
+        let mut changed = 0;
+        while (pending->len > 0)
+        {
+            match (pending->pop())
+            {
+                value(cell)?
+                {
+                    let cx = cell % w;
+                    let cy = cell / w;
+                    if (map->get_tile(req.layer, cx, cy) == target)
+                    {
+                        state->touch_cell(cx, cy, replacement);
+                        changed += 1;
+                        if (cx > 0 && !visited->contains(cell - 1))
+                        {
+                            visited->set(cell - 1, true);
+                            pending->add(cell - 1);
+                        }
+                        if (cx + 1 < w && !visited->contains(cell + 1))
+                        {
+                            visited->set(cell + 1, true);
+                            pending->add(cell + 1);
+                        }
+                        if (cy > 0 && !visited->contains(cell - w))
+                        {
+                            visited->set(cell - w, true);
+                            pending->add(cell - w);
+                        }
+                        if (cy + 1 < h && !visited->contains(cell + w))
+                        {
+                            visited->set(cell + w, true);
+                            pending->add(cell + w);
+                        }
+                    }
+                }
+                none? break;
+            }
+        }
+        state->end_stroke();
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::put(r, "raw_value", replacement as dynamic);
+        return_ok! Tool::Response::success(
+            F"已填充 {changed} 个格子。", option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapStampRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        x: int: "落笔位置（目标区域左上角 x）",
+        y: int: "落笔位置（目标区域左上角 y）",
+        tileset_index: int: "图集引用下标（从 0 起，值编码用）",
+        source: int: "图集源纹理下标（从 0 起）",
+        left: int: "源网格框选左上角列",
+        top: int: "源网格框选左上角行",
+        width: int: "框选列数（>0）",
+        height: int: "框选行数（>0）",
+        auto: bool?: "true 按自动拼接类型编码（负值）；缺省 false 按原样",
+    }
+
+    decorator![Tool::register("editor_tilemap_stamp", "从图集源纹理网格框选 width×height 块，按原样（或 auto=true 自动拼接类型）编码绘制到地图 (x,y) 起的位置；伸出地图边界的格子跳过。一条可撤销笔划。返回写入的格子数。")]
+    async! func editor_tilemap_stamp(
+        req: TilemapStampRequest)=> result<Tool::Response, string>
+    {
+        if (req.width <= 0 || req.height <= 0)
+            throw! F"框选宽高必须大于 0：{req.width}x{req.height}";
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_15 = requireMapFor(state);
+        if (map_res_15->is_err)
+            throw! map_res_15->unwrap_err;
+        let map = map_res_15->unwrap;
+        match (validateLayer(map, req.layer))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let ts_count = map->tileset_count();
+        if (req.tileset_index < 0 || req.tileset_index >= ts_count)
+            throw! F"tileset_index 越界：{req.tileset_index}（共 {ts_count} 个引用）";
+        let ts_path = map->tileset_path(req.tileset_index);
+        let ts_may = tilemap::Tileset::open(ts_path);
+        if (ts_may->is_none)
+            throw! F"无法打开图集：{ts_path}";
+        let ts = ts_may->unwrap;
+        let src_count = ts->source_count();
+        if (req.source < 0 || req.source >= src_count)
+            throw! F"源纹理下标越界：{req.source}（共 {src_count} 个源）";
+        let (_, _, xcount, ycount) = ts->source_info(req.source);
+        if (req.left < 0 || req.top < 0
+            || req.left + req.width > xcount || req.top + req.height > ycount)
+            throw! F"框选区域超出图集源网格：({req.left},{req.top},{req.width},{req.height})，网格 {xcount}x{ycount}";
+
+        let mut auto = false;
+        match (req.auto)
+        {
+            value(a)? auto = a;
+            none?;
+        }
+        let (mw, mh, _, _) = map->size();
+        state->begin_stroke(req.layer, auto ? "自动图章" | "图章");
+        let mut written = 0;
+        for (let mut dy = 0; dy < req.height; dy += 1)
+        {
+            let ty = req.y + dy;
+            if (ty < 0 || ty >= mh)
+                continue;
+            for (let mut dx = 0; dx < req.width; dx += 1)
+            {
+                let tx = req.x + dx;
+                if (tx < 0 || tx >= mw)
+                    continue;
+                let tid = ts->tile_id_at(req.source,
+                    req.left + dx, req.top + dy);
+                let encoded = tid <= 0
+                    ? 0
+                    | (auto
+                        ? tilemap::auto_value(req.tileset_index, tid)
+                        | tilemap::tile_value(req.tileset_index, tid));
+                state->touch_cell(tx, ty, encoded);
+                written += 1;
+            }
+        }
+        state->end_stroke();
+        if (written == 0)
+            throw! "图章区域完全在地图外，未写入任何格子";
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", req.layer as dynamic);
+        Shared::put(r, "written", written as dynamic);
+        return_ok! Tool::Response::success(
+            F"已绘制图章 {req.width}x{req.height}，写入 {written} 格。",
+            option::value(r as dynamic));
+    }
+
+    // ---- cell properties ----
+
+    mcp_object! TilemapCellTarget
+    {
+        layer: int: "图层下标（从 0 起）",
+        x: int: "格子 x",
+        y: int: "格子 y",
+    }
+
+    mcp_object! TilemapCellPropertiesGetRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        layer: int: "图层下标（从 0 起）",
+        x: int: "格子 x",
+        y: int: "格子 y",
+    }
+
+    decorator![Tool::register("editor_tilemap_get_cell_properties", "读取指定格子的属性解析结果：resolved（逐格覆盖→瓦片默认→schema 默认，按该格解码瓦片所属图集的 schema 列举）与 overrides（逐格覆盖原值列表）。")]
+    async! func editor_tilemap_get_cell_properties(
+        req: TilemapCellPropertiesGetRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_16 = requireMapFor(state);
+        if (map_res_16->is_err)
+            throw! map_res_16->unwrap_err;
+        let map = map_res_16->unwrap;
+        match (validateCell(map, req.layer, req.x, req.y))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+
+        let raw_value = map->get_tile(req.layer, req.x, req.y);
+        let resolved = Shared::object();
+        match (tilemap::decode_value(raw_value))
+        {
+            value((ts_idx, _, _))?
+            {
+                let ts_path = map->tileset_path(ts_idx);
+                if (ts_path != "")
+                {
+                    let ts_may = tilemap::Tileset::open(ts_path);
+                    if (ts_may->is_value)
+                    {
+                        let ts = ts_may->unwrap;
+                        for (let mut i = 0; i < ts->property_count(); i += 1)
+                        {
+                            let (pname, ptype) = ts->property_info(i);
+                            Shared::put(resolved, pname,
+                                TilemapCommon::cellPropertyJson(
+                                    map, req.layer, req.x, req.y,
+                                    pname, ptype, true));
+                        }
+                    }
+                }
+            }
+            none?;
+        }
+        let overrides = Shared::object();
+        for (let (pname, ptype) : TilemapCommon::cellOverrideInfos(
+                map, req.layer, req.x, req.y))
+            Shared::put(overrides, pname,
+                TilemapCommon::cellPropertyJson(
+                    map, req.layer, req.x, req.y, pname, ptype, false));
+
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "layer", req.layer as dynamic);
+        Shared::put(r, "x", req.x as dynamic);
+        Shared::put(r, "y", req.y as dynamic);
+        Shared::put(r, "raw_value", raw_value as dynamic);
+        Shared::put(r, "resolved", resolved as dynamic);
+        Shared::put(r, "overrides", overrides as dynamic);
+        return_ok! Tool::Response::success(
+            F"已读取格子 ({req.x},{req.y}) 图层 {req.layer} 的属性。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapSetCellPropertyRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        cells: array<TilemapCellTarget>: "要设置逐格属性覆盖的格子列表（批量）",
+        name: string: "属性名（须存在于此格瓦片所属图集的 schema）",
+        type_name: string: "属性类型名：bool / string / int / float / vec2 / vec3 / vec4",
+        value: dynamic: "属性值（按类型：布尔/字符串/整数/数值/数值数组）",
+    }
+
+    decorator![Tool::register("editor_tilemap_set_cell_property", "批量设置多个格子的逐格属性覆盖（override）：属性名须存在于对应瓦片所属图集的 schema，值按 type_name 校验。无撤销（结构性属性修改）；置脏。返回成功设置的格子数。")]
+    async! func editor_tilemap_set_cell_property(
+        req: TilemapSetCellPropertyRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_17 = requireMapFor(state);
+        if (map_res_17->is_err)
+            throw! map_res_17->unwrap_err;
+        let map = map_res_17->unwrap;
+        if (req.cells->len == 0)
+            throw! "cells 不能为空";
+        let prop_name = req.name->trim;
+        if (prop_name->len == 0)
+            throw! "name 不能为空";
+        let ptype_may =
+            tilemap::property_type_from_toml_name(req.type_name->trim);
+        if (ptype_may->is_none)
+            throw! F"未知属性类型：{req.type_name}（支持 bool / string / int / float / vec2 / vec3 / vec4）";
+        let ptype = ptype_may->unwrap;
+
+        // 先校验全部格子
+        for (let mut i = 0; i < req.cells->len; i += 1)
+        {
+            let cell = req.cells[i];
+            match (validateCell(map, cell.layer, cell.x, cell.y))
+            {
+                value(v_err)? throw! v_err;
+                none?;
+            }
+        }
+        for (let mut i = 0; i < req.cells->len; i += 1)
+        {
+            let cell = req.cells[i];
+            let res = TilemapCommon::setCellPropertyValue(
+                map, cell.layer, cell.x, cell.y, prop_name, ptype, req.value);
+            if (res->is_err)
+                throw! F"cells[{i}] ({cell.x},{cell.y}) 图层 {cell.layer}：{res->unwrap_err}";
+        }
+        state->mark_dirty();
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "property", prop_name as dynamic);
+        Shared::put(r, "updated", req.cells->len as dynamic);
+        return_ok! Tool::Response::success(
+            F"已为 {req.cells->len} 个格子设置属性覆盖 {prop_name}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilemapClearCellPropertyRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+        cells: array<TilemapCellTarget>: "要清除逐格属性覆盖的格子列表（批量）",
+        name: string?: "要清除的属性名；省略则清除这些格子的全部逐格覆盖",
+    }
+
+    decorator![Tool::register("editor_tilemap_clear_cell_property", "批量清除格子的逐格属性覆盖：给出 name 只清除该属性，省略 name 清除这些格子的全部覆盖。无撤销；置脏。返回已检查的格子数。")]
+    async! func editor_tilemap_clear_cell_property(
+        req: TilemapClearCellPropertyRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_18 = requireMapFor(state);
+        if (map_res_18->is_err)
+            throw! map_res_18->unwrap_err;
+        let map = map_res_18->unwrap;
+        if (req.cells->len == 0)
+            throw! "cells 不能为空";
+        let mut clear_name = "";
+        let mut clear_all = true;
+        match (req.name)
+        {
+            value(n)?
+            {
+                clear_name = n->trim;
+                if (clear_name->len == 0)
+                    throw! "name 不能为空（略去 name 才表示清除全部覆盖）";
+                clear_all = false;
+            }
+            none?;
+        }
+        for (let mut i = 0; i < req.cells->len; i += 1)
+        {
+            let cell = req.cells[i];
+            match (validateCell(map, cell.layer, cell.x, cell.y))
+            {
+                value(v_err)? throw! v_err;
+                none?;
+            }
+        }
+        let mut cleared = 0;
+        for (let mut i = 0; i < req.cells->len; i += 1)
+        {
+            let cell = req.cells[i];
+            let infos = TilemapCommon::cellOverrideInfos(
+                map, cell.layer, cell.x, cell.y);
+            for (let (pname, ptype) : infos)
+            {
+                if (!clear_all && pname != clear_name)
+                    continue;
+                let res = TilemapCommon::clearCellPropertyValue(
+                    map, cell.layer, cell.x, cell.y, pname, ptype);
+                if (res->is_err)
+                    throw! F"cells[{i}] ({cell.x},{cell.y}) 图层 {cell.layer}：{res->unwrap_err}";
+                cleared += 1;
+            }
+        }
+        if (cleared > 0)
+            state->mark_dirty();
+        let r = TilemapCommon::mapStateFields(state);
+        Shared::put(r, "cleared", cleared as dynamic);
+        return_ok! Tool::Response::success(
+            F"已清除 {cleared} 项逐格属性覆盖。",
+            option::value(r as dynamic));
+    }
+
+    // ---- undo / redo ----
+
+    mcp_object! TilemapUndoRequest
+    {
+        path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
+    }
+
+    decorator![Tool::register("editor_tilemap_undo", "撤销地图编辑器上一次绘制笔划（格子/矩形/填充/图章等；结构性与逐格属性修改不入撤销栈）。没有可撤销操作时返回错误。返回撤销后的 dirty/can_undo/can_redo。")]
+    async! func editor_tilemap_undo(
+        req: TilemapUndoRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_19 = requireMapFor(state);
+        if (map_res_19->is_err)
+            throw! map_res_19->unwrap_err;
+        if (!state->can_undo())
+            throw! "没有可撤销的绘制操作";
+        state->undo();
+        let r = TilemapCommon::mapStateFields(state);
+        return_ok! Tool::Response::success(
+            "已撤销上一条绘制笔划。", option::value(r as dynamic));
+    }
+
+    decorator![Tool::register("editor_tilemap_redo", "重做地图编辑器上一次被撤销的绘制笔划。没有可重做操作时返回错误。返回重做后的 dirty/can_undo/can_redo。")]
+    async! func editor_tilemap_redo(
+        req: TilemapUndoRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveMapState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let map_res_20 = requireMapFor(state);
+        if (map_res_20->is_err)
+            throw! map_res_20->unwrap_err;
+        if (!state->can_redo())
+            throw! "没有可重做的绘制操作";
+        state->redo();
+        let r = TilemapCommon::mapStateFields(state);
+        return_ok! Tool::Response::success(
+            "已重做绘制笔划。", option::value(r as dynamic));
+    }
+}

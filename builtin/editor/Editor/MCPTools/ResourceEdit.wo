@@ -20,6 +20,9 @@ import builtin::editor::Editor::Browser;
 import builtin::editor::Editor::Template;
 import builtin::editor::Editor::Animation;
 import builtin::editor::Editor::TilemapEditor;
+import builtin::editor::Editor::TextureProperties;
+import builtin::editor::Editor::AudioProperties;
+import builtin::editor::Editor::Workflow;
 import builtin::editor::Editor::Project;
 import builtin::editor::Editor::ModulePrepare;
 import builtin::editor::Singleton;
@@ -37,6 +40,9 @@ using JEEditor::Editor::Browser;
 using JEEditor::Editor::Template;
 using JEEditor::Editor::Animation;
 using JEEditor::Editor::TilemapEditor;
+using JEEditor::Editor::TextureProperties;
+using JEEditor::Editor::AudioProperties;
+using JEEditor::Editor::Workflow;
 using JEEditor::Editor::Project;
 using JEEditor::Editor::ModulePrepare;
 using JEEditor::Singleton;
@@ -514,6 +520,360 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         Shared::put(r, "overwritten", existed_before as dynamic);
         return_ok! Tool::Response::success(
             F"已创建 {kind}：{runtime_path}（{created_note}）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- open ----
+
+    func isImagePath(path: path_t)=> bool
+    {
+        let ext = string::lower(extension(path));
+        return ext == ".png"
+            || ext == ".jpg"
+            || ext == ".jpeg"
+            || ext == ".bmp"
+            || ext == ".tga";
+    }
+
+    mcp_object! ResourceOpenRequest
+    {
+        path: string: "要打开的资源路径：@/ 项目内路径、!/ 引擎路径或绝对路径（world / animation / tilemap / tileset / 图片 / wav / *.je4workflows 目录）",
+    }
+
+    decorator![Tool::register("editor_resource_open", "用编辑器对应方式打开资源（只打开编辑器内部窗口，不调用系统外部程序）：.je4world → 世界视口；.je4animation → 动画编辑器（无弹窗；解析失败或当前编辑器有未保存修改时返回错误）；.je4tilemap → 瓦片地图编辑器；.je4tileset → 瓦片图集编辑器；图片（.png/.jpg/.jpeg/.bmp/.tga）→ 图片属性窗口；音频（.wav）→ 音频属性窗口；*.je4workflows 目录 → Workflow 编辑器集。返回 kind、path 及打开结果（世界附带句柄 handle）。不支持的扩展名或文件不存在时返回错误。")]
+    async! func editor_resource_open(
+        req: ResourceOpenRequest)=> result<Tool::Response, string>
+    {
+        let trimmed = req.path->trim;
+        if (trimmed->len == 0)
+            throw! "path 不能为空";
+        let path = Shared::resolveResourcePath(trimmed);
+        if (!exist(path))
+            throw! F"资源不存在：{trimmed}";
+
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+
+        if (isdir(path))
+        {
+            let ext = string::lower(extension(path));
+            if (ext != ".je4workflows")
+                throw! F"目录资源不能用编辑器打开：{trimmed}（仅支持 *.je4workflows 目录）";
+            let opened = Workflow::openWorkflowSet(path);
+            if (opened->is_err)
+                throw! F"打开 Workflow 编辑器失败：{opened->unwrap_err}";
+            Shared::put(r, "kind", "workflow_set" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开 Workflow 编辑器集：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+
+        let ext = string::lower(extension(path));
+        if (ext == ".je4world")
+        {
+            let world_path = Shared::resolveWorldFilePath(trimmed, true);
+            if (!isfile(world_path))
+                throw! F"世界文件不存在：{trimmed}";
+            let opened = WorldEditorViewport::tryOpenWorldEditorViewportFromFile(
+                world_path, option::none);
+            if (opened->is_err)
+                throw! opened->unwrap_err;
+            let vp = opened->unwrap;
+            await! Shared::waitViewportAppear(vp->getWorld, 30);
+            if (WorldEditorViewport::findWorldEditorViewport(vp->getWorld)->is_none)
+                throw! "世界视口打开失败：未能注册视口";
+            Shared::put(r, "kind", "world" as dynamic);
+            Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开世界 {vp->getName}（句柄 {Shared::worldHandle(vp)}）。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".je4animation")
+        {
+            let res = Animation::tryOpenAnimationEditorFromFile(path);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            Shared::put(r, "kind", "animation" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开动画编辑器：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".je4tilemap")
+        {
+            let res = TilemapEditor::tryOpenTilemapEditorFromFile(path);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            Shared::put(r, "kind", "tilemap" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开瓦片地图编辑器：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".je4tileset")
+        {
+            let res = TilemapEditor::tryOpenTilesetEditorFromFile(path);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            Shared::put(r, "kind", "tileset" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开瓦片图集编辑器：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (isImagePath(path))
+        {
+            TextureProperties::showTextureProperties(path);
+            Shared::put(r, "kind", "texture_properties" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开图片属性窗口：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".wav")
+        {
+            AudioProperties::showAudioProperties(path);
+            Shared::put(r, "kind", "audio_properties" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开音频属性窗口：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        throw! F"不支持用编辑器打开该类型资源：{trimmed}（支持 .je4world / .je4animation / .je4tilemap / .je4tileset / .png/.jpg/.jpeg/.bmp/.tga / .wav / *.je4workflows）";
+    }
+
+    // ---- workflow set create ----
+
+    func isValidWorkflowName(name: string)=> bool
+    {
+        let text = name->trim;
+        if (text->len == 0)
+            return false;
+        let chars = text->chars;
+        for (let mut i = 0; i < chars->len; i += 1)
+        {
+            let ch = chars[i]->to_string;
+            if (i == 0)
+            {
+                if (!chars[i]->is_alpha && ch != "_")
+                    return false;
+            }
+            else
+            {
+                if (!chars[i]->is_alnum && ch != "_")
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    func workflowVecHas(values: vec<string>, text: string)=> bool
+    {
+        for (let mut i = 0; i < values->len; i += 1)
+            if (values[i] == text)
+                return true;
+        return false;
+    }
+
+    func writeWorkflowTemplate(
+        ttype: Template::Type, dst: path_t, token: string, replacement: string,
+        do_replace: bool)=> result<void, string>
+    {
+        let content_may = Template::load(ttype);
+        if (content_may->is_none)
+            return result::err(F"无法加载内置模板：{dst->to_string}");
+        let content = do_replace
+            ? content_may->unwrap->replace(token, replacement)
+            | content_may->unwrap;
+        return ModulePrepare::writeAllText(dst, content);
+    }
+
+    mcp_object! ResourceCreateWorkflowRequest
+    {
+        path: string: "目标 Workflow 集目录路径（@/ 项目内路径；未带 .je4workflows 后缀时自动补全）",
+        eval_nodes: array<string>?: "可选：在 nodes/ 下创建的 Eval 节点名列表（workflow_eval_node 模板替换 $NODE_NAME$）",
+        flow_nodes: array<string>?: "可选：在 nodes/ 下创建的 Flow 节点名列表（workflow_flow_node 模板替换 $NODE_NAME$）",
+        types: array<string>?: "可选：在 nodes/types/ 下创建的自定义类型名列表（workflow_type 模板替换 $TYPE_NAME$）",
+    }
+
+    decorator![Tool::register("editor_resource_create_workflow", "创建新的 Workflow 集目录 <path>.je4workflows 及骨架文件（.gitattributes、editor.wo、runtime.wo、nodes.wo 节点清单、nodes/types/.gitkeepme 占位）；可选 eval_nodes / flow_nodes 在 nodes/ 下按模板生成 Eval/Flow 节点声明并生成 nodes.wo 导入清单，types 在 nodes/types/ 下生成自定义类型声明。名称为合法 Woolang 标识符且不得重复；目标目录已存在时报错。返回创建路径与生成条目。")]
+    async! func editor_resource_create_workflow(
+        req: ResourceCreateWorkflowRequest)=> result<Tool::Response, string>
+    {
+        let checked = requireProjectPath(req.path);
+        if (checked->is_err)
+            throw! checked->unwrap_err;
+        let target = appendSuffixIfMissing(
+            checked->unwrap, ".je4workflows");
+        if (exist(target))
+            throw! F"目标已存在：{Shared::runtimeResourcePath(target)}";
+        if (!isdir(parent(target)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(target))}";
+
+        let all_names = []mut as vec<string>;
+        let eval_names = []mut as vec<string>;
+        match (req.eval_nodes)
+        {
+            value(arr)?
+            {
+                for (let name_input : arr)
+                {
+                    let name_text = name_input->trim;
+                    if (!isValidWorkflowName(name_text))
+                        throw! F"eval_nodes 中的名称不是合法标识符：{name_input}";
+                    if (workflowVecHas(all_names, name_text))
+                        throw! F"名称重复：{name_text}";
+                    all_names->add(name_text);
+                    eval_names->add(name_text);
+                }
+            }
+            none?;
+        }
+        let flow_names = []mut as vec<string>;
+        match (req.flow_nodes)
+        {
+            value(arr)?
+            {
+                for (let name_input : arr)
+                {
+                    let name_text = name_input->trim;
+                    if (!isValidWorkflowName(name_text))
+                        throw! F"flow_nodes 中的名称不是合法标识符：{name_input}";
+                    if (workflowVecHas(all_names, name_text))
+                        throw! F"名称重复：{name_text}";
+                    all_names->add(name_text);
+                    flow_names->add(name_text);
+                }
+            }
+            none?;
+        }
+        let type_names = []mut as vec<string>;
+        match (req.types)
+        {
+            value(arr)?
+            {
+                for (let name_input : arr)
+                {
+                    let name_text = name_input->trim;
+                    if (!isValidWorkflowName(name_text))
+                        throw! F"types 中的名称不是合法标识符：{name_input}";
+                    if (workflowVecHas(all_names, name_text))
+                        throw! F"名称重复：{name_text}";
+                    all_names->add(name_text);
+                    type_names->add(name_text);
+                }
+            }
+            none?;
+        }
+
+        match (mkdir(target))
+        {
+            ok(_)?;
+            err(e)? throw! F"创建 Workflow 集目录失败：{e}";
+        }
+        let nodes_dir = target / "nodes";
+        let types_dir = nodes_dir / "types";
+        match (mkdir(nodes_dir))
+        {
+            ok(_)?;
+            err(e)? throw! F"Workflow 集目录已创建，但创建 nodes 目录失败：{e}";
+        }
+        match (mkdir(types_dir))
+        {
+            ok(_)?;
+            err(e)? throw! F"Workflow 集目录已创建，但创建 nodes/types 目录失败：{e}";
+        }
+        let wrote = ModulePrepare::writeAllText(
+            types_dir / ".gitkeepme", "");
+        if (wrote->is_err)
+            throw! F"Workflow 集目录已创建，但写入 .gitkeepme 失败：{wrote->unwrap_err}";
+
+        let skeleton = [
+            (Template::Type::WORKFLOW_GITATTRIBUTES, ".gitattributes"),
+            (Template::Type::WORKFLOW_EDITOR_LAUNCHER, "editor.wo"),
+            (Template::Type::WORKFLOW_RUNTIME, "runtime.wo"),
+        ];
+        for (let (ttype, fname) : skeleton)
+        {
+            let res = writeWorkflowTemplate(ttype, target / fname, "", "", false);
+            if (res->is_err)
+                throw! F"Workflow 集目录已创建，但写入 {fname} 失败：{res->unwrap_err}";
+        }
+        for (let node_name : eval_names->to_array)
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_EVAL_NODE,
+                nodes_dir / F"{node_name}.wo", "$NODE_NAME$", node_name, true);
+            if (res->is_err)
+                throw! F"写入节点 {node_name}.wo 失败：{res->unwrap_err}";
+        }
+        for (let node_name : flow_names->to_array)
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_FLOW_NODE,
+                nodes_dir / F"{node_name}.wo", "$NODE_NAME$", node_name, true);
+            if (res->is_err)
+                throw! F"写入节点 {node_name}.wo 失败：{res->unwrap_err}";
+        }
+        for (let type_name : type_names->to_array)
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_TYPE,
+                types_dir / F"{type_name}.wo", "$TYPE_NAME$", type_name, true);
+            if (res->is_err)
+                throw! F"写入类型 {type_name}.wo 失败：{res->unwrap_err}";
+        }
+
+        let mut has_nodes = false;
+        let mut manifest = "// Donot modify this file!";
+        for (let node_name : eval_names->to_array)
+        {
+            manifest += F"\nexport import nodes::{node_name};";
+            has_nodes = true;
+        }
+        for (let node_name : flow_names->to_array)
+        {
+            manifest += F"\nexport import nodes::{node_name};";
+            has_nodes = true;
+        }
+        for (let type_name : type_names->to_array)
+        {
+            manifest += F"\nexport import nodes::types::{type_name};";
+            has_nodes = true;
+        }
+        if (has_nodes)
+        {
+            let wrote_nodes = ModulePrepare::writeAllText(
+                target / "nodes.wo", manifest);
+            if (wrote_nodes->is_err)
+                throw! F"写入 nodes.wo 失败：{wrote_nodes->unwrap_err}";
+        }
+        else
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_NODES,
+                target / "nodes.wo", "", "", false);
+            if (res->is_err)
+                throw! F"写入 nodes.wo 失败：{res->unwrap_err}";
+        }
+
+        notifyBrowser();
+        let runtime_path = Shared::runtimeResourcePath(target);
+        let eval_items = []mut as vec<dynamic>;
+        for (let n : eval_names->to_array) eval_items->add(n as dynamic);
+        let flow_items = []mut as vec<dynamic>;
+        for (let n : flow_names->to_array) flow_items->add(n as dynamic);
+        let type_items = []mut as vec<dynamic>;
+        for (let n : type_names->to_array) type_items->add(n as dynamic);
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "eval_nodes", eval_items as dynamic);
+        Shared::put(r, "flow_nodes", flow_items as dynamic);
+        Shared::put(r, "types", type_items as dynamic);
+        return_ok! Tool::Response::success(
+            F"已创建 Workflow 集：{runtime_path}。",
             option::value(r as dynamic));
     }
 }

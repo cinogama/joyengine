@@ -6,6 +6,7 @@
 //（BeginAttrOpen 每帧以 open=true 重新进入），重复点击不会叠加弹窗。
 
 import pkg::std;
+import pkg::try;
 
 import je;
 import je::ecs;
@@ -47,6 +48,17 @@ namespace JEEditor::Editor::Animation
         return s_editor_singleton->is_value;
     }
 
+    // 取得当前打开的动画编辑器状态（未打开返回 none）；供 MCP 工具访问
+    // 窗口内文档与未保存修改。EditorState 的句柄/可变字段按引用语义共享。
+    pub func getOpenAnimationEditorState()=> option<EditorState>
+    {
+        match (s_editor_singleton)
+        {
+            none? return option::none: option<EditorState>;
+            value(editor)? return option::value(editor.m_state);
+        }
+    }
+
     // 从 .je4animation 文件打开动画编辑器：文件无法解析时以 MsgBox 报错；
     // 编辑器窗口已打开时重定向到新文件（脏数据先询问保存）。
     pub func openAnimationEditorFromFile(path: fsys::path_t)=> void
@@ -67,6 +79,37 @@ namespace JEEditor::Editor::Animation
                         editor->retargetTo(ctx);
                 }
         }
+    }
+
+    // 无弹窗版本：解析失败或现有编辑器有未保存修改时返回错误（不弹
+    // MsgBox / AskBox）；成功时与 openAnimationEditorFromFile 一样打开或
+    // 重定向动画编辑器窗口。
+    pub func tryOpenAnimationEditorFromFile(path: fsys::path_t)=> result<void, string>
+    {
+        match (AnimationContext::open(path))
+        {
+            err(msg)?
+            {
+                let path_str = path->to_string;
+                return result::err(F"无法打开动画文件 {path_str}：{msg}");
+            }
+            ok(ctx)?
+            {
+                match (s_editor_singleton)
+                {
+                    none?
+                        do show(AnimationEditor::create(ctx));
+                    value(editor)?
+                    {
+                        if (editor.m_state.m_dirty)
+                            return result::err(
+                                "动画编辑器当前有未保存修改，请先保存或关闭后再打开其他动画文件");
+                        editor->applyRetarget(ctx);
+                    }
+                }
+            }
+        }
+        return_ok!;
     }
 
     pub type AnimationEditor: struct{

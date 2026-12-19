@@ -44,7 +44,7 @@ MCP 客户端（ZCode 等）                 编辑器进程
 | `MainQueue.wo` | 主线程任务队列（编辑器单例）：每帧推进其中的任务 |
 | `Shared.wo` | 跨线程共享的单格，以及等待回执的轮询 |
 
-编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`，及 Phase 2 的 `WorldEdit.wo`、`Presets.wo`、`EntityEdit.wo`、`MaterialEdit.wo`、`PrefabEdit.wo`、`ResourceEdit.wo`、`AssetProps.wo`、`ProjectTools.wo`），共用辅助（路径/世界句柄/EUID 解析、动作等待、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`；由 `main.wo` 导入即注册。
+编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`，Phase 2 的 `WorldEdit.wo`、`Presets.wo`、`EntityEdit.wo`、`MaterialEdit.wo`、`PrefabEdit.wo`、`ResourceEdit.wo`、`AssetProps.wo`、`ProjectTools.wo`，Phase 3 的 `ViewportEdit.wo`、`DebugRunTools.wo`、`ModuleTools.wo`、`ExportTools.wo`、`AnimationTools.wo`、`TilemapCommon.wo`、`TilemapTools.wo`、`TilesetTools.wo`），共用辅助（路径/世界句柄/EUID 解析、动作等待、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`（瓦片地图/图集共用的状态解析、属性/uniform 转换与 JSON 构造在 `TilemapCommon.wo`）；动画/瓦片编辑器的文档级操作分别放在 `Editor/Animation/DocumentApi.wo` 与 `Editor/TilemapEditor/DocumentApi.wo`；由 `main.wo` 导入即注册。
 
 ### 依赖分层
 
@@ -351,12 +351,44 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 | `editor_texture_properties_get` / `set` | `path`、`color_space?` | 读取/写入 `.je4texture` |
 | `editor_audio_properties_get` / `set` | `path`、`streaming?`、`format?`、`quality?` | 读取/写入 `.je4audio` |
 | `editor_audio_buses_get` / `set` / `reset` | `buses`（key + gain）、`save?` | 读取/设置/重置音频总线增益 |
+| `editor_world_history_get` | `world` | 世界编辑历史：dirty/undo/redo、history_length/index、pending_operations、entries（index/description/applied） |
+| `editor_viewport_camera_set` | `world`、`position?`、`rotation?`、`is_2d?`、`light_2d?`、`orthographic_scale?`、`perspective_fov?`、`lock_mouse?` | 调试相机位姿/2D 投影/2D 光照/锁鼠标 |
+| `editor_viewport_gizmo_set` | `world`、`mode?`、`space?`、`layer?`、`lock_mouse?` | gizmo 模式/参考系/编辑层/锁鼠标 |
+| `editor_viewport_select` | `world`、`euid?` | 按 EUID 选中实体；省略 euid 清空选中 |
+| `editor_viewport_ui_view_set` | `world`、`zoom?`、`offset?`、`edit_locked?` | UI 编辑视图缩放/平移/编辑锁定 |
+| `editor_entity_duplicate` | `world`、`euid`、`position?` / `offset?` | 复制实体（可撤销 CreateEntity，保留 prefab 差异） |
+| `editor_collider_autofit` | `world`、`euid`、`circle_fit?` | Box/Circle/Capsule 碰撞体自动适配（ModifyComponentMember） |
+| `editor_debug_run_start` / `stop` / `status` / `set_ui_visible` | — / `visible` | 调试运行开始/停止/状态/运行期编辑器 UI 显隐 |
+| `editor_resource_open` | `path` | 用编辑器方式打开资源：世界/动画/瓦片/图集/图片属性/wav 属性/workflow 集 |
+| `editor_resource_create_workflow` | `path`、`eval_nodes?`、`flow_nodes?`、`types?` | 创建 Workflow 集骨架与节点/类型模板、生成 nodes.wo 清单 |
+| `editor_towoo_vfs_generate` | — | 重新生成 `.temp/vfs` |
+| `editor_module_build` | `module`、`config?` | 后台 CMake 构建；debug 冻结世界并热重载，release 仅编译 |
+| `editor_module_create` | `name`、`directory?`、`build?` | 新建 `.je4module` 目录与模板文件，可选立即构建装载 |
+| `editor_module_type_create` | `module`、`kind`、`name`、`members?`、`build?` | 生成组件/系统源文件并可选构建热重载 |
+| `editor_export_worlds_list` / `settings_get` / `settings_set` | — / 设置字段 | 导出可选启动世界清单；导出设置读取/校验并保存 `.temp/export_settings.toml` |
+| `editor_export_run` / `status` | `worlds?`、`resolution?`、`image_size_mb?`、`script_debug_level?` | 后台导出（删除重建 `.export`，等待完成）与状态/日志查询 |
+| `editor_animation_get` / `status_get` | `path?`、`action?`、`max_keys_per_track?` | 读取动画文档（文件或打开的编辑器）与窗口状态 |
+| `editor_animation_action_*` | `path?`、`action`、`loop?`、`duration?`、`new_name?`、`file`/`output` | 动作增删改/更新/复制/导入/导出 |
+| `editor_animation_track_*` | `path?`、`action?`、`track_index?`、`component`/`member`/`uniform`、`type_name?`、`value?`、`additive?` | 组件成员/uniform 轨道增删与叠加设置 |
+| `editor_animation_key_*` / `keys_*` | `path?`、`action?`、`track_index`、`key_index?`、`time?`、`value?`、`interp?`、`tangent?`、`tangent_in/out?`、`keys?`、`targets?` | 关键帧增改删、全轨道补帧、复制粘贴 |
+| `editor_animation_event_*` / `spritesheet_generate` | 事件时间/名称/下标；`cols`/`rows`/`frame_time?` | 事件增改删；精灵表 offset/tiling 轨道生成 |
+| `editor_animation_save` / `undo` / `redo` | `path?` | 保存动画文档（flush 值编辑）/快照撤销重做 |
+| `editor_tilemap_get` / `create` / `save` / `save_as` / `resize` | `path?`、`layer?`、`region?`、`width?`、`height?`、`tile_px?`、`layer_name?`、`shader?`、`overwrite?`、`output?` | 地图读取/创建/保存另存/尺寸调整 |
+| `editor_tilemap_layer_*` | `path?`、`layer`、`name?`、`visible?`、`locked?`、`z?`、`rend_queue?`、`selfshadow*?`、`blockshadow*?`、`shader?`、`uniforms?`、`slot?`、`texture?`、`new_position?` | 图层增删移与属性/样式着色器/纹理槽 |
+| `editor_tilemap_tileset_ref_add` / `remove` | `path?`、`tileset` / `tileset_index` | 图集引用表维护 |
+| `editor_tilemap_get_cell` / `set_cell` / `draw_rect` / `flood_fill` / `stamp` | `path?`、`layer`、坐标/区域、`clear?`、`value?`、`tileset_index?`、`tile_id?`、`auto?` 等 | 格子读取与可撤销绘制笔划（单格/矩形/填充/图章） |
+| `editor_tilemap_get_cell_properties` / `set_cell_property` / `clear_cell_property` | `cells`、`name?`、`type_name?`、`value?` | 逐格属性覆盖读取/批量设置/清除（无撤销） |
+| `editor_tilemap_undo` / `redo` | `path?` | 地图绘制笔划撤销/重做 |
+| `editor_tileset_get` / `create` / `save` / `save_as` | `path?`、`tile_id?`、`offset?`、`limit?`、`name?`、`overwrite?`、`output?` | 图集读取（源/schema/瓦片元数据）与创建保存另存 |
+| `editor_tileset_source_add` / `remove` / `source_extra_add` / `remove` / `set_pass` | `path?`、`source_index?`、`texture`、`tile_px?`、`pass?`、`extra_index?` | 图集源纹理与附加层级维护 |
+| `editor_tileset_property_add` / `remove` / `set_default` | `path?`、`name`、`type_name?`、`default?`、`value?` | 图集属性 schema 与默认值 |
+| `editor_tileset_tiles_set` / `tile_variants_*` / `tile_set_property` / `tile_clear_property` | `path?`、`tile_ids`、`tile_id?`、`variant_tile_id?`、`name?`、`walkable?`、`kind?`、`normal?`、`audio_*?`、`value?` | 瓦片元数据/自动图块变体/瓦片默认属性 |
 
 工具在启动时注册到 `Tool.wo` 的注册表，运行期间不变。`capabilities` 里声明了 `tools.listChanged: false`，客户端可以缓存工具表。
 
-### 结构化编辑器工具约定（Phase 1 / P0）
+### 结构化编辑器工具约定（Phase 1–3）
 
-`editor_*` 结构化工具按 `MCP_TODO_LIST.md` 分阶段实现：Phase 1（P0）只读查询与 Phase 2（P1）核心编辑闭环已落地；写操作一律走 Practice 可撤销动作并等待结果（不弹窗），文件/属性写入等不可撤销操作在工具描述中注明。公共约定：
+`editor_*` 结构化工具按 `MCP_TODO_LIST.md` 分阶段实现：Phase 1（P0）只读查询、Phase 2（P1）核心编辑闭环与 Phase 3（P2 专有编辑器与运行，及部分 P3）已落地；写操作一律走 Practice 可撤销动作并等待结果（不弹窗），文件/属性写入等不可撤销操作在工具描述中注明。公共约定：
 
 - **世界句柄。** 统一由 `editor_world_list` 返回 `handle`：已保存世界为 `@/` 运行时路径；未保存世界分配会话句柄 `session:<n>`（首次出现在 `editor_world_list` 时按需分配，世界关闭即失效，仅本次编辑器会话内有效）。世界工具都按句柄解析 `WorldEditorViewport`，不依赖窗口标题；未知句柄返回 `isError`。也可直接传 `@/` 路径或 `!/` 路径。
 - **资源路径。** 输入接受 `@/`（项目根）、`!/`（宿主数据目录）与绝对/相对路径；`editor_resource_list` 返回的 `path` 同样归一为 `@/`、`!/`（项目内/宿主数据目录外为绝对路径）。隐藏规则与资源管理器一致：`.` 开头的名称与 `.je4cache` / `.je4texture` / `.je4audio` / `.je4project` 视为隐藏；伴生文件通过 `satellites` 列在源文件条目上。
@@ -368,6 +400,10 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 - **资源写入边界。** `editor_resource_mkdir/rename/move/delete/create` 只允许操作项目根目录（`workpath()`）内的路径；删除 `.je4module` 目录需显式 `force=true`；资源重命名/移动会同步搬移 `.je4cache/.je4texture/.je4audio` 伴生文件，并对已打开的 `.je4world` 重定向视口路径。
 - **不可撤销写入。** 实体/组件/材质/预设体关联/世界系统与撤销重做走 Practice 动作；资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预设体文件本体写入、ToWoo 脚本编译、音频总线设置与导入/导出类操作不可撤销（相应工具描述已注明）。
 - **空值。** 结果 JSON 字段统一 snake_case；缺省/空值字段以 JSON `null` 表示。
+- **视口与调试运行。** `editor_viewport_camera_set` 按 CameraControl 规则切换 `Camera::OrthoProjection / PerspectiveProjection`（切到 2D 归零旋转并解除环视锁定；`orthographic_scale` / `perspective_fov` 直接写在新加组件句柄上），组件命令落地后重新查询调试相机返回状态。`editor_debug_run_*` 通过编辑器既有的 DebugRun 流程；停止后从运行前快照重建世界，运行期改动全部丢弃，未保存世界的 `session:<n>` 句柄会变化。
+- **动画/瓦片文档工具。** 编辑类工具都接受可选 `path`：省略时操作当前打开的对应编辑器窗口（未打开报错），给出路径时打开或切换到该文件（编辑器当前打开另一个文件且有未保存修改时返回错误）；窗口创建是异步的，解析函数会逐帧等待窗口注册。编辑作用于编辑器窗口的 `EditorState`（同步 UI、dirty 与快照撤销）。动画动作级操作（新建/删除/改名/复制/导入/导出）不入撤销栈；瓦片地图仅绘制笔划（单格/矩形/填充/图章）可撤销，图层/尺寸/逐格属性/图集编辑不可撤销。`editor_tilemap_save` 同时保存地图会话中被修改的关联图集（须已有路径）；`editor_tileset_property_set_default` 因引擎无直接 setter，通过移除并重新添加 schema 定义实现，会把属性顺序移到末尾。大网格读取需用 `region` 并限制在 65536 格内。
+- **模块与导出。** 模块构建使用隐藏的 `ModulePrepare` 工作线程执行 CMake，工具逐帧等待并可返回日志末尾；debug 配置成功后经冻结→后台线程热重载→解冻恢复世界（期间句柄变化同冻结工具），release 仅编译不装载；`editor_module_create` / `editor_module_type_create` 默认创建后立即 DEBUG 构建（可传 `build=false` 仅写文件）。`editor_export_run` 会先删除并重建项目 `.export`（破坏性），使用 `ExportSettings` 当前压缩设置，参数 `resolution`/`image_size_mb`/`script_debug_level`（调试等级覆盖仅本次生效，不写入设置）；后台打包并在工具内等待完成，失败返回含最近日志的错误；`editor_export_status` 可查询进行中/最近一次导出的日志与结果，暂不支持取消。
+- **Workflow 集。** `editor_resource_open` 对 `*.je4workflows` 目录调用 `Workflow::openWorkflowSet` 经 dumpling 加载集内 `editor.wo` 注册节点并打开编辑器；`editor_resource_create_workflow` 按模板生成 `.gitattributes`/`editor.wo`/`runtime.wo`/`nodes.wo` 与 `nodes/types/.gitkeepme`，可选 `eval_nodes`/`flow_nodes`/`types` 生成声明文件并在 `nodes.wo` 写入 `export import nodes::...` / `nodes::types::...`；Workflow 图编辑工具仍为 P3 待办。
 
 每个工具结果都包含两部分：
 
@@ -495,7 +531,7 @@ resources、prompts 等能力除了各自的方法之外，还涉及三处：`ca
 
 以下是当前没有做、后续开发会碰到的事项：
 
-- **编辑器的结构化工具。** Phase 1（P0 只读查询）与 Phase 2（P1 核心编辑闭环：世界管理/撤销重做/系统、实体与组件、变换/挂接、材质、预设体、资源写入、着色器/编辑器类型/ToWoo、纹理音频属性与总线）已落地，见上表与 `MCP_TODO_LIST.md`。调试运行、动画/瓦片地图/图集编辑器、导出、模块构建与创建、Workflow 编辑器等 P2/P3 能力仍留给后续阶段（可通过 REPL 完成）。
+- **编辑器的结构化工具。** Phase 1（P0 只读查询）、Phase 2（P1 核心编辑闭环）与 Phase 3（P2）已落地：视口相机/gizmo/选中/UI 视图、调试运行、世界历史、实体复制、碰撞体自动适配、资源打开、Workflow 集创建、模块构建/创建/类型生成、VFS 生成、导出（世界列表/设置/执行/状态）、动画编辑器全套、瓦片地图与图集编辑器全套，见上表与 `MCP_TODO_LIST.md`。尚未工具化：Workflow 图读取/保存/节点连线编辑（需基于 dumpling/GraphEditor 评估）、导出取消（引擎打包无取消能力）、瓦片编辑器交互状态；系统资源管理器/VS Code/外部程序打开按设计不建议工具化。这些能力仍可通过 REPL 完成。
 - **求值输出的回传。** `println` 等输出进入编辑器进程的标准输出，客户端看不到；目前能回传给模型的只有表达式的回显。`jedriver` 默认是没有控制台的 Win32 GUI 程序（`JE4_ENABLE_WIN32_CONSOLE` 关闭时），这些输出在编辑器里也无处可看。
 - **鉴权。** 在开放更多会改动项目的工具之前，应当加上访问令牌之类的校验，以及在执行高风险操作前让用户确认的途径。
 - **长耗时操作。** 工具可以 `yield!` 等待，但应答仍然只有最后的一次：没有进度通知，不能取消，流式输出也做不了。需要这些时要引入 SSE 应答流。

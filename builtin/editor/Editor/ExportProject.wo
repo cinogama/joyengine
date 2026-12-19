@@ -125,11 +125,11 @@ namespace JEEditor::Editor
     // 导出设置会通过 Singleton 保存到项目的 .temp/export_settings.toml，
     // 下次打开导出向导时恢复。
     pub type ExportSettings: struct{
-        m_compression_enabled: mut bool,
-        m_compression_level: mut int,
-        m_min_compress_size_kb: mut int,
-        m_skip_extensions: mut string,
-        m_script_debug_level: mut int,
+        pub m_compression_enabled: mut bool,
+        pub m_compression_level: mut int,
+        pub m_min_compress_size_kb: mut int,
+        pub m_skip_extensions: mut string,
+        pub m_script_debug_level: mut int,
     }
     {
         pub let SINGLETON_LABEL = "export_settings";
@@ -238,6 +238,35 @@ namespace JEEditor::Editor
             data->set("script_debug_level",
                 s_script_debug_level_options[self.m_script_debug_level].m_key);
             return option::value(data);
+        }
+
+        // 脚本调试等级下标 → 配置键（越界返回默认等级）；供 MCP 工具使用
+        pub func scriptDebugLevelKey(index: int)=> string
+        {
+            if (index < 0 || index >= s_script_debug_level_options->len)
+                return s_script_debug_level_options[k_default_script_debug_level].m_key;
+            return s_script_debug_level_options[index].m_key;
+        }
+
+        // 配置键 → 脚本调试等级下标；未知键返回 none（不区分大小写）
+        pub func scriptDebugLevelIndex(key: string)=> option<int>
+        {
+            let lower = key->trim->lower;
+            for (let mut i = 0; i < s_script_debug_level_options->len; i += 1)
+            {
+                if (s_script_debug_level_options[i].m_key == lower)
+                    return option::value(i);
+            }
+            return option::none: option<int>;
+        }
+
+        // 全部脚本调试等级配置键（none / functions / locations / full）
+        pub func scriptDebugLevelKeys()=> array<string>
+        {
+            let keys = []mut: vec<string>;
+            for (let option : s_script_debug_level_options)
+                keys->add(option.m_key);
+            return keys->to_array;
         }
     }
 
@@ -1106,7 +1135,74 @@ namespace JEEditor::Editor
 
             self.m_closed = true;
         }
-        
+
+        // 扫描项目中可选作启动世界的 .je4world，返回去重排序后的 @/ 打包键
+        // （已排除隐藏路径）；供 MCP 导出工具使用。
+        pub func scanExportWorlds()=> array<string>
+        {
+            let entries = scanWorlds();
+            let keys = []mut: vec<string>;
+            let seen = {}mut: map<string, bool>;
+            for (let entry : entries)
+            {
+                if (!seen->contains(entry.0))
+                {
+                    seen->set(entry.0, true);
+                    keys->add(entry.0);
+                }
+            }
+            return std::sort(keys->to_array, \a, b = a < b;);
+        }
+
+        // 无 UI 导出入口：用给定参数与当前 ExportSettings 的压缩设置执行打包。
+        // 须在后台线程中调用（prepare 用于收集日志）；返回失败原因，不弹窗。
+        pub func runExportWithSettings(
+            prepare: ModulePrepare, start_up_worlds: array<string>,
+            resolution: (int, int), image_size_mb: int,
+            script_debug_level: int)=> result<void, string>
+        {
+            if (resolution.0 <= 0 || resolution.1 <= 0)
+                return result::err(
+                    F"分辨率无效：{resolution.0}x{resolution.1}（宽高须大于 0）");
+            if (image_size_mb <= 0)
+                return result::err(
+                    F"镜像分片大小须大于 0 MB，收到 {image_size_mb}");
+            if (script_debug_level < 0
+                || script_debug_level >= s_script_debug_level_options->len)
+                return result::err(
+                    F"脚本调试等级下标无效：{script_debug_level}");
+            if (!Project::isLoaded())
+                return result::err("项目尚未打开");
+
+            let export_settings = apply:<ExportSettings>(
+                func(s){ return s; });
+
+            let settings = apply:<Project>(
+                func(proj)
+                {
+                    return Settings{
+                        m_project_name = projectName(),
+                        m_working_path = workpath(),
+                        m_start_up_worlds = start_up_worlds,
+                        m_resolution = resolution,
+                        m_image_size_mb = image_size_mb,
+                        m_compress_enabled = export_settings.m_compression_enabled,
+                        m_compression_level = export_settings.m_compression_level,
+                        m_min_compress_size_kb = export_settings.m_min_compress_size_kb,
+                        m_skip_extensions = export_settings.m_skip_extensions,
+                        m_script_debug_level = script_debug_level,
+                        m_modules = proj->getDeclaredModules(),
+                        m_towoo_components = existingEntries(
+                            proj->getAllToWooComponentNameAndPath()),
+                        m_towoo_systems = existingEntries(
+                            proj->getAllToWooSystemNameAndPath()),
+                        m_has_types_script = isfile(
+                            workpath() / "resource" / "editor" / "types.wo"),
+                    };
+                });
+            return runExportJob(prepare, settings);
+        }
+
         // ==========================
         //  后台打包任务
         // ==========================

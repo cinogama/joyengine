@@ -1,0 +1,1103 @@
+// 瓦片地图/图集 MCP 工具共用辅助：状态解析、JSON 构造、属性与 uniform 转换。
+import pkg::std;
+import pkg::fsys;
+import pkg::try;
+import pkg::worst;
+import pkg::async;
+import pkg::math;
+
+import je;
+import je::graphic;
+import je::tilemap;
+
+import builtin::editor::Editor::TilemapEditor;
+import builtin::editor::Editor::ResourcePath;
+
+import Shared;
+
+using std;
+using fsys;
+using math;
+using je;
+using je::graphic;
+using je::tilemap;
+using JEEditor::Editor::TilemapEditor;
+using JEEditor::Editor::ResourcePath;
+
+namespace JEEditor::Editor::MCPTools::TilemapCommon
+{
+    // ---- 状态解析 ----
+
+    pub async! func resolveMapState(path_opt: option<string>)
+        => result<TilemapEditor::EditorState, string>
+    {
+        let mut path_arg = option::none: option<path_t>;
+        match (path_opt)
+        {
+            value(p)?
+            {
+                let trimmed = p->trim;
+                if (trimmed->len > 0)
+                    path_arg = option::value(Shared::resolveResourcePath(trimmed));
+            }
+            none?;
+        }
+        let res = await! TilemapEditor::resolveMapEditState(path_arg);
+        return res;
+    }
+
+    pub async! func resolveTilesetState(path_opt: option<string>)
+        => result<TilemapEditor::EditorState, string>
+    {
+        let mut path_arg = option::none: option<path_t>;
+        match (path_opt)
+        {
+            value(p)?
+            {
+                let trimmed = p->trim;
+                if (trimmed->len > 0)
+                    path_arg = option::value(Shared::resolveResourcePath(trimmed));
+            }
+            none?;
+        }
+        let res = await! TilemapEditor::resolveTilesetEditState(path_arg);
+        return res;
+    }
+
+    pub func mapStateFields(state: TilemapEditor::EditorState)=> map<dynamic, dynamic>
+    {
+        let r = Shared::object();
+        Shared::put(r, "path", TilemapEditor::mapPathText(state) as dynamic);
+        Shared::put(r, "dirty", state->is_dirty() as dynamic);
+        Shared::put(r, "can_undo", state->can_undo() as dynamic);
+        Shared::put(r, "can_redo", state->can_redo() as dynamic);
+        Shared::put(r, "active_layer", state->active_layer() as dynamic);
+        return r;
+    }
+
+    pub func tilesetStateFields(state: TilemapEditor::EditorState)
+        => map<dynamic, dynamic>
+    {
+        let r = Shared::object();
+        let mut path_text = "";
+        match (state->tileset_doc())
+        {
+            value(ts)? path_text = ts->doc_path();
+            none?;
+        }
+        Shared::put(r, "path",
+            path_text->len > 0
+                ? ResourcePath::toRuntimeResourcePath(
+                    ResourcePath::toLocalResourcePath(path_text)) as dynamic
+                | "" as dynamic);
+        Shared::put(r, "dirty", state->is_dirty() as dynamic);
+        Shared::put(r, "can_undo", state->can_undo() as dynamic);
+        Shared::put(r, "can_redo", state->can_redo() as dynamic);
+        return r;
+    }
+
+    // ---- 动态值转换 ----
+
+    pub func dynReal(v: dynamic)=> result<real, string>
+    {
+        if (v is real)
+            return result::ok(v as real);
+        if (v is int)
+            return result::ok((v as int) as real);
+        return result::err("需要一个数值");
+    }
+
+    pub func dynInt(v: dynamic)=> result<int, string>
+    {
+        if (v is int)
+            return result::ok(v as int);
+        if (v is real)
+        {
+            let r = v as real;
+            if (r == math::floorf(r))
+                return result::ok(r as int);
+        }
+        return result::err("需要一个整数");
+    }
+
+    pub func dynRealArray(v: dynamic, n: int, what: string)
+        => result<array<real>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err(
+                F"{what} 需要由 {n} 个数值组成的数组");
+            value(arr)?
+            {
+                if (arr->len != n)
+                    return result::err(
+                        F"{what} 需要 {n} 个数值，收到 {arr->len} 个");
+                let out = []mut as vec<real>;
+                for (let elem : arr)
+                {
+                    if (elem is real)
+                        out->add(elem as real);
+                    else if (elem is int)
+                        out->add((elem as int) as real);
+                    else
+                        return result::err(F"{what} 的元素必须是数值");
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    // ---- 属性类型与值 ----
+
+    pub func propertyTypeName(ptype: int)=> string
+    {
+        return tilemap::property_type_toml_name(ptype);
+    }
+
+    func setCellPropertyChecked(
+        map: tilemap::Tilemap, layer: int, x: int, y: int,
+        name: string, ptype: int, value: dynamic,
+        clear: bool)=> result<void, string>
+    {
+        do layer;
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_bool(layer, x, y, name,
+                        option::none: option<bool>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            if (!(value is bool))
+                return result::err(F"属性 '{name}' 类型为 bool，需要布尔值");
+            if (!map->set_cell_property_bool(layer, x, y, name,
+                    option::value(value as bool)))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_string(layer, x, y, name,
+                        option::none: option<string>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            if (!(value is string))
+                return result::err(F"属性 '{name}' 类型为 string，需要字符串");
+            if (!map->set_cell_property_string(layer, x, y, name,
+                    option::value(value as string)))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_int(layer, x, y, name,
+                        option::none: option<int>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynInt(value);
+            if (parsed->is_err)
+                return result::err(F"属性 '{name}' 类型为 int：{parsed->unwrap_err}");
+            if (!map->set_cell_property_int(layer, x, y, name,
+                    option::value(parsed->unwrap)))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_real(layer, x, y, name,
+                        option::none: option<real>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynReal(value);
+            if (parsed->is_err)
+                return result::err(F"属性 '{name}' 类型为 float：{parsed->unwrap_err}");
+            if (!map->set_cell_property_real(layer, x, y, name,
+                    option::value(parsed->unwrap)))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_vec2(layer, x, y, name,
+                        option::none: option<(real, real)>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynRealArray(value, 2, F"属性 '{name}'（vec2）");
+            if (parsed->is_err)
+                return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            if (!map->set_cell_property_vec2(layer, x, y, name,
+                    option::value((a[0], a[1]))))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_vec3(layer, x, y, name,
+                        option::none: option<(real, real, real)>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynRealArray(value, 3, F"属性 '{name}'（vec3）");
+            if (parsed->is_err)
+                return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            if (!map->set_cell_property_vec3(layer, x, y, name,
+                    option::value((a[0], a[1], a[2]))))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            if (clear)
+            {
+                if (!map->set_cell_property_vec4(layer, x, y, name,
+                        option::none: option<(real, real, real, real)>))
+                    return result::err(F"清除格子属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynRealArray(value, 4, F"属性 '{name}'（vec4）");
+            if (parsed->is_err)
+                return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            if (!map->set_cell_property_vec4(layer, x, y, name,
+                    option::value((a[0], a[1], a[2], a[3]))))
+                return result::err(F"设置格子属性 '{name}' 失败（已有覆盖类型冲突）");
+            return_ok!;
+        }
+        return result::err(F"未知属性类型：{ptype}");
+    }
+
+    pub func setCellPropertyValue(
+        map: tilemap::Tilemap, layer: int, x: int, y: int,
+        name: string, ptype: int, value: dynamic)=> result<void, string>
+    {
+        return setCellPropertyChecked(
+            map, layer, x, y, name, ptype, value, false);
+    }
+
+    pub func clearCellPropertyValue(
+        map: tilemap::Tilemap, layer: int, x: int, y: int,
+        name: string, ptype: int)=> result<void, string>
+    {
+        return setCellPropertyChecked(
+            map, layer, x, y, name, ptype, nil as dynamic, true);
+    }
+
+    func setTilePropertyChecked(
+        ts: tilemap::Tileset, tile_id: int, name: string,
+        ptype: int, value: dynamic, clear: bool)=> result<void, string>
+    {
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_bool(tile_id, name,
+                        option::none: option<bool>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            if (!(value is bool))
+                return result::err(F"属性 '{name}' 类型为 bool，需要布尔值");
+            if (!ts->set_tile_property_bool(tile_id, name,
+                    option::value(value as bool)))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_string(tile_id, name,
+                        option::none: option<string>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            if (!(value is string))
+                return result::err(F"属性 '{name}' 类型为 string，需要字符串");
+            if (!ts->set_tile_property_string(tile_id, name,
+                    option::value(value as string)))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_int(tile_id, name,
+                        option::none: option<int>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynInt(value);
+            if (parsed->is_err)
+                return result::err(F"属性 '{name}' 类型为 int：{parsed->unwrap_err}");
+            if (!ts->set_tile_property_int(tile_id, name,
+                    option::value(parsed->unwrap)))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_real(tile_id, name,
+                        option::none: option<real>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynReal(value);
+            if (parsed->is_err)
+                return result::err(F"属性 '{name}' 类型为 float：{parsed->unwrap_err}");
+            if (!ts->set_tile_property_real(tile_id, name,
+                    option::value(parsed->unwrap)))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_vec2(tile_id, name,
+                        option::none: option<(real, real)>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynRealArray(value, 2, F"属性 '{name}'（vec2）");
+            if (parsed->is_err)
+                return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            if (!ts->set_tile_property_vec2(tile_id, name,
+                    option::value((a[0], a[1]))))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_vec3(tile_id, name,
+                        option::none: option<(real, real, real)>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynRealArray(value, 3, F"属性 '{name}'（vec3）");
+            if (parsed->is_err)
+                return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            if (!ts->set_tile_property_vec3(tile_id, name,
+                    option::value((a[0], a[1], a[2]))))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            if (clear)
+            {
+                if (!ts->set_tile_property_vec4(tile_id, name,
+                        option::none: option<(real, real, real, real)>))
+                    return result::err(F"清除瓦片属性 '{name}' 失败");
+                return_ok!;
+            }
+            let parsed = dynRealArray(value, 4, F"属性 '{name}'（vec4）");
+            if (parsed->is_err)
+                return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            if (!ts->set_tile_property_vec4(tile_id, name,
+                    option::value((a[0], a[1], a[2], a[3]))))
+                return result::err(F"设置瓦片属性 '{name}' 失败（类型冲突或瓦片无效）");
+            return_ok!;
+        }
+        return result::err(F"未知属性类型：{ptype}");
+    }
+
+    pub func setTilePropertyValue(
+        ts: tilemap::Tileset, tile_id: int, name: string,
+        ptype: int, value: dynamic)=> result<void, string>
+    {
+        return setTilePropertyChecked(ts, tile_id, name, ptype, value, false);
+    }
+
+    pub func clearTilePropertyValue(
+        ts: tilemap::Tileset, tile_id: int, name: string, ptype: int)
+        => result<void, string>
+    {
+        return setTilePropertyChecked(ts, tile_id, name, ptype, nil as dynamic, true);
+    }
+
+    func vec2Json(a: real, b: real)=> dynamic
+    {
+        let out = []mut as vec<dynamic>;
+        out->add(a as dynamic);
+        out->add(b as dynamic);
+        return out as dynamic;
+    }
+    func vec3Json(a: real, b: real, c: real)=> dynamic
+    {
+        let out = []mut as vec<dynamic>;
+        out->add(a as dynamic);
+        out->add(b as dynamic);
+        out->add(c as dynamic);
+        return out as dynamic;
+    }
+    func vec4Json(a: real, b: real, c: real, d: real)=> dynamic
+    {
+        let out = []mut as vec<dynamic>;
+        out->add(a as dynamic);
+        out->add(b as dynamic);
+        out->add(c as dynamic);
+        out->add(d as dynamic);
+        return out as dynamic;
+    }
+
+    pub func cellPropertyJson(
+        map: tilemap::Tilemap, layer: int, x: int, y: int,
+        name: string, ptype: int, resolved: bool)=> dynamic
+    {
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            let mut out = option::none: option<bool>;
+            if (resolved)
+                out = map->get_property_bool(layer, x, y, name);
+            else
+                out = map->get_cell_property_bool(layer, x, y, name);
+            if (out->is_value)
+                return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            let mut out = option::none: option<string>;
+            if (resolved)
+                out = map->get_property_string(layer, x, y, name);
+            else
+                out = map->get_cell_property_string(layer, x, y, name);
+            if (out->is_value)
+                return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            let mut out = option::none: option<int>;
+            if (resolved)
+                out = map->get_property_int(layer, x, y, name);
+            else
+                out = map->get_cell_property_int(layer, x, y, name);
+            if (out->is_value)
+                return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            let mut out = option::none: option<real>;
+            if (resolved)
+                out = map->get_property_real(layer, x, y, name);
+            else
+                out = map->get_cell_property_real(layer, x, y, name);
+            if (out->is_value)
+                return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            let mut out = option::none: option<(real, real)>;
+            if (resolved)
+                out = map->get_property_vec2(layer, x, y, name);
+            else
+                out = map->get_cell_property_vec2(layer, x, y, name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec2Json(t.0, t.1);
+            }
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            let mut out = option::none: option<(real, real, real)>;
+            if (resolved)
+                out = map->get_property_vec3(layer, x, y, name);
+            else
+                out = map->get_cell_property_vec3(layer, x, y, name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec3Json(t.0, t.1, t.2);
+            }
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            let mut out = option::none: option<(real, real, real, real)>;
+            if (resolved)
+                out = map->get_property_vec4(layer, x, y, name);
+            else
+                out = map->get_cell_property_vec4(layer, x, y, name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec4Json(t.0, t.1, t.2, t.3);
+            }
+            return nil as dynamic;
+        }
+        return nil as dynamic;
+    }
+
+    pub func tilesetDefaultPropertyJson(
+        ts: tilemap::Tileset, name: string, ptype: int)=> dynamic
+    {
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            let out = ts->property_default_bool(name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            let out = ts->property_default_string(name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            let out = ts->property_default_int(name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            let out = ts->property_default_real(name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            let out = ts->property_default_vec2(name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec2Json(t.0, t.1);
+            }
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            let out = ts->property_default_vec3(name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec3Json(t.0, t.1, t.2);
+            }
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            let out = ts->property_default_vec4(name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec4Json(t.0, t.1, t.2, t.3);
+            }
+            return nil as dynamic;
+        }
+        return nil as dynamic;
+    }
+
+    pub func tileDefaultPropertyJson(
+        ts: tilemap::Tileset, tile_id: int, name: string, ptype: int)
+        => dynamic
+    {
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            let out = ts->get_tile_property_bool(tile_id, name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            let out = ts->get_tile_property_string(tile_id, name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            let out = ts->get_tile_property_int(tile_id, name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            let out = ts->get_tile_property_real(tile_id, name);
+            if (out->is_value) return out->unwrap as dynamic;
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            let out = ts->get_tile_property_vec2(tile_id, name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec2Json(t.0, t.1);
+            }
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            let out = ts->get_tile_property_vec3(tile_id, name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec3Json(t.0, t.1, t.2);
+            }
+            return nil as dynamic;
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            let out = ts->get_tile_property_vec4(tile_id, name);
+            if (out->is_value)
+            {
+                let t = out->unwrap;
+                return vec4Json(t.0, t.1, t.2, t.3);
+            }
+            return nil as dynamic;
+        }
+        return nil as dynamic;
+    }
+
+    pub func findTilesetPropertyType(
+        ts: tilemap::Tileset, name: string)=> option<int>
+    {
+        let key = name->trim;
+        for (let mut i = 0; i < ts->property_count(); i += 1)
+        {
+            let (pname, ptype) = ts->property_info(i);
+            if (pname == key)
+                return option::value(ptype);
+        }
+        return option::none: option<int>;
+    }
+
+    pub func cellOverrideInfos(
+        map: tilemap::Tilemap, layer: int, x: int, y: int)
+        => array<(string, int)>
+    {
+        let mut count = 0;
+        for (let (elayer, ex, ey, ecount) : map->cell_property_entries())
+        {
+            if (elayer == layer && ex == x && ey == y)
+            {
+                count = ecount;
+                break;
+            }
+        }
+        let out = []mut as vec<(string, int)>;
+        for (let mut k = 0; k < count; k += 1)
+        {
+            match (map->cell_property_entry_property_info(layer, x, y, k))
+            {
+                value((pname, ptype))? out->add((pname, ptype));
+                none?;
+            }
+        }
+        return out->to_array;
+    }
+
+    // ---- 图层/瓦片/图集 JSON ----
+
+    pub func layerJson(map: tilemap::Tilemap, layer: int)=> dynamic
+    {
+        let o = Shared::object();
+        let (name, visible, locked) = map->get_layer(layer);
+        Shared::put(o, "index", layer as dynamic);
+        Shared::put(o, "name", name as dynamic);
+        Shared::put(o, "visible", (visible != 0) as dynamic);
+        Shared::put(o, "locked", (locked != 0) as dynamic);
+        Shared::put(o, "z", map->layer_z(layer) as dynamic);
+        Shared::put(o, "rend_queue", map->layer_rend_queue(layer) as dynamic);
+        Shared::put(o, "selfshadow",
+            tilemap::shadow_mode_toml_name(map->layer_selfshadow(layer)) as dynamic);
+        Shared::put(o, "selfshadow_factor",
+            map->layer_selfshadow_factor(layer) as dynamic);
+        Shared::put(o, "blockshadow",
+            tilemap::shadow_mode_toml_name(map->layer_blockshadow(layer)) as dynamic);
+        Shared::put(o, "blockshadow_factor",
+            map->layer_blockshadow_factor(layer) as dynamic);
+
+        let mut shader_path = "";
+        let mut has_shader = false;
+        match (map->layer_shader(layer))
+        {
+            value(sh)?
+            {
+                has_shader = true;
+                match (sh->path())
+                {
+                    value(p)? shader_path = p;
+                    none?;
+                }
+            }
+            none?;
+        }
+        Shared::put(o, "shader", shader_path as dynamic);
+        // 用户 uniform（不含 JE_ 引擎变量）
+        let uniforms = Shared::object();
+        if (has_shader)
+        {
+            let sh = map->layer_shader(layer)->unwrap;
+            let all = sh->get_uniforms();
+            for (let uname : all->keys)
+            {
+                if (uname->begin_with("JE_"))
+                    continue;
+                Shared::put(uniforms, uname, uniformJson(all[uname]));
+            }
+        }
+        Shared::put(o, "uniforms", uniforms as dynamic);
+
+        let textures = []mut as vec<dynamic>;
+        for (let mut k = 0; k < map->layer_texture_count(layer); k += 1)
+        {
+            let (slot, tex_opt) = map->layer_texture(layer, k);
+            if (tex_opt->is_none)
+                continue;
+            let tex = tex_opt->unwrap;
+            let mut tex_path = "";
+            match (tex->path())
+            {
+                value(p)? tex_path = p;
+                none?;
+            }
+            let to = Shared::object();
+            Shared::put(to, "slot", slot as dynamic);
+            Shared::put(to, "path", tex_path as dynamic);
+            textures->add(to as dynamic);
+        }
+        Shared::put(o, "textures", textures as dynamic);
+        return o as dynamic;
+    }
+
+    pub func tileMetaJson(ts: tilemap::Tileset, tile_id: int)=> dynamic
+    {
+        let o = Shared::object();
+        let (src, ix, iy, walkable) = ts->tile_info(tile_id);
+        Shared::put(o, "id", tile_id as dynamic);
+        Shared::put(o, "name", ts->tile_name(tile_id) as dynamic);
+        Shared::put(o, "source", src as dynamic);
+        Shared::put(o, "ix", ix as dynamic);
+        Shared::put(o, "iy", iy as dynamic);
+        Shared::put(o, "walkable", (walkable != 0) as dynamic);
+        Shared::put(o, "kind",
+            tilemap::tile_kind_toml_name(ts->tile_kind(tile_id)) as dynamic);
+        let (nx, ny, nz) = ts->tile_normal(tile_id);
+        Shared::put(o, "normal", vec3Json(nx, ny, nz));
+        let (occ, muf) = ts->tile_audio(tile_id);
+        Shared::put(o, "audio_occlusion", occ as dynamic);
+        Shared::put(o, "audio_muffle", muf as dynamic);
+        let variants = []mut as vec<dynamic>;
+        for (let mut k = 0; k < ts->tile_variant_count(tile_id); k += 1)
+            variants->add(ts->tile_variant(tile_id, k) as dynamic);
+        Shared::put(o, "variants", variants as dynamic);
+        let props = Shared::object();
+        for (let mut k = 0; k < ts->tile_def_property_count(tile_id); k += 1)
+        {
+            match (ts->tile_def_property_info(tile_id, k))
+            {
+                value((pname, ptype))? Shared::put(props, pname,
+                    tileDefaultPropertyJson(ts, tile_id, pname, ptype));
+                none?;
+            }
+        }
+        Shared::put(o, "properties", props as dynamic);
+        return o as dynamic;
+    }
+
+    pub func tilesetSourceJson(ts: tilemap::Tileset, index: int)=> dynamic
+    {
+        let o = Shared::object();
+        let (path, tile_px, xcount, ycount) = ts->source_info(index);
+        let (tex_w, tex_h) = ts->source_tex_size(index);
+        Shared::put(o, "index", index as dynamic);
+        Shared::put(o, "path", path as dynamic);
+        Shared::put(o, "tile_px", tile_px as dynamic);
+        Shared::put(o, "xcount", xcount as dynamic);
+        Shared::put(o, "ycount", ycount as dynamic);
+        Shared::put(o, "tex_width", tex_w as dynamic);
+        Shared::put(o, "tex_height", tex_h as dynamic);
+        let ids = ts->source_cell_ids(index);
+        let rows = []mut as vec<dynamic>;
+        for (let mut y = 0; y < ycount; y += 1)
+        {
+            let row = []mut as vec<dynamic>;
+            for (let mut x = 0; x < xcount; x += 1)
+            {
+                if (y * xcount + x < ids->len)
+                    row->add(ids[y * xcount + x] as dynamic);
+                else
+                    row->add(0 as dynamic);
+            }
+            rows->add(row as dynamic);
+        }
+        Shared::put(o, "cell_ids", rows as dynamic);
+        let extras = []mut as vec<dynamic>;
+        for (let mut k = 0; k < ts->source_extra_count(index); k += 1)
+        {
+            let (pass, extra_path) = ts->source_extra_info(index, k);
+            let (ew, eh) = ts->source_extra_tex_size(index, k);
+            let eo = Shared::object();
+            Shared::put(eo, "index", k as dynamic);
+            Shared::put(eo, "pass", pass as dynamic);
+            Shared::put(eo, "path", extra_path as dynamic);
+            Shared::put(eo, "tex_width", ew as dynamic);
+            Shared::put(eo, "tex_height", eh as dynamic);
+            extras->add(eo as dynamic);
+        }
+        Shared::put(o, "extras", extras as dynamic);
+        return o as dynamic;
+    }
+
+    // ---- uniform 转换 ----
+
+    func numbersOf(v: dynamic)=> result<array<real>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none?
+            {
+                if (v is int) return result::ok([(v as int) as real]);
+                if (v is real) return result::ok([v as real]);
+                return result::err("需要数值数组");
+            }
+            value(arr)?
+            {
+                let out = []mut as vec<real>;
+                for (let elem : arr)
+                {
+                    if (elem is real)
+                        out->add(elem as real);
+                    else if (elem is int)
+                        out->add((elem as int) as real);
+                    else
+                        return result::err("数值数组元素必须是数值");
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    func intsOf(v: dynamic)=> result<array<int>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err("需要整数数组");
+            value(arr)?
+            {
+                let out = []mut as vec<int>;
+                for (let elem : arr)
+                {
+                    let n = dynInt(elem);
+                    if (n->is_err)
+                        return result::err(n->unwrap_err);
+                    out->add(n->unwrap);
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    pub func uniformJson(v: shader::uniform_variable)=> dynamic
+    {
+        match (v)
+        {
+            integer(n)? return n as dynamic;
+            integer2(t)? return vec2Json(t.0 as real, t.1 as real);
+            integer3(t)? return vec3Json(t.0 as real, t.1 as real, t.2 as real);
+            integer4(t)? return vec4Json(
+                t.0 as real, t.1 as real, t.2 as real, t.3 as real);
+            float(x)? return x as dynamic;
+            float2(t)? return vec2Json(t.0, t.1);
+            float3(t)? return vec3Json(t.0, t.1, t.2);
+            float4(t)? return vec4Json(t.0, t.1, t.2, t.3);
+            color(t)? return vec4Json(t.0, t.1, t.2, t.3);
+            texture(slot)? return F"<texture slot {slot}>" as dynamic;
+            others? return "<unsupported>" as dynamic;
+        }
+    }
+
+    pub func parseUniformNewValue(
+        current: shader::uniform_variable, value: dynamic)
+        => result<shader::uniform_variable, string>
+    {
+        match (current)
+        {
+            integer(_)?
+            {
+                let n = dynInt(value);
+                if (n->is_err)
+                    return result::err(F"uniform 类型为 int：{n->unwrap_err}");
+                return result::ok(shader::uniform_variable::integer(n->unwrap));
+            }
+            integer2(_)?
+            {
+                let nums = intsOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 2)
+                    return result::err(F"uniform 类型为 int2，需要 2 个整数，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::integer2(
+                    (a[0], a[1])));
+            }
+            integer3(_)?
+            {
+                let nums = intsOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 3)
+                    return result::err(F"uniform 类型为 int3，需要 3 个整数，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::integer3(
+                    (a[0], a[1], a[2])));
+            }
+            integer4(_)?
+            {
+                let nums = intsOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 4)
+                    return result::err(F"uniform 类型为 int4，需要 4 个整数，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::integer4(
+                    (a[0], a[1], a[2], a[3])));
+            }
+            float(_)?
+            {
+                let n = dynReal(value);
+                if (n->is_err)
+                    return result::err(F"uniform 类型为 float：{n->unwrap_err}");
+                return result::ok(shader::uniform_variable::float(n->unwrap));
+            }
+            float2(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 2)
+                    return result::err(F"uniform 类型为 float2，需要 2 个数值，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::float2(
+                    (a[0], a[1])));
+            }
+            float3(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 3)
+                    return result::err(F"uniform 类型为 float3，需要 3 个数值，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::float3(
+                    (a[0], a[1], a[2])));
+            }
+            float4(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len != 4)
+                    return result::err(F"uniform 类型为 float4，需要 4 个数值，收到 {a->len} 个");
+                return result::ok(shader::uniform_variable::float4(
+                    (a[0], a[1], a[2], a[3])));
+            }
+            color(_)?
+            {
+                let nums = numbersOf(value);
+                if (nums->is_err) return result::err(nums->unwrap_err);
+                let a = nums->unwrap;
+                if (a->len == 4)
+                    return result::ok(shader::uniform_variable::color(
+                        (a[0], a[1], a[2], a[3])));
+                if (a->len == 3)
+                    return result::ok(shader::uniform_variable::color(
+                        (a[0], a[1], a[2], 1.0)));
+                return result::err(F"uniform 类型为 color，需要 3 或 4 个线性 RGBA 数值，收到 {a->len} 个");
+            }
+            texture(_)?
+                return result::err(
+                    "纹理采样器 uniform 请用 editor_tilemap_layer_set_texture 绑定纹理槽");
+            _?
+                return result::err("该 uniform 类型不支持写入");
+        }
+    }
+
+    pub func applyUniformValue(
+        sh: shader, name: string, updated: shader::uniform_variable)=> void
+    {
+        match (updated)
+        {
+            integer(n)? do sh->set_uniform(name, n);
+            integer2(t)? do sh->set_uniform(name, t);
+            integer3(t)? do sh->set_uniform(name, t);
+            integer4(t)? do sh->set_uniform(name, t);
+            float(x)? do sh->set_uniform(name, x);
+            float2(t)? do sh->set_uniform(name, t);
+            float3(t)? do sh->set_uniform(name, t);
+            float4(t)? do sh->set_uniform(name, t);
+            color(t)? do sh->set_uniform_color(name, t);
+            _?;
+        }
+    }
+
+    // ---- 地图值规格 ----
+
+    pub func parseCellValueSpec(
+        value_opt: option<int>, tileset_index_opt: option<int>,
+        tile_id_opt: option<int>, auto_opt: option<bool>,
+        clear_opt: option<bool>)=> result<int, string>
+    {
+        let mut clear = false;
+        match (clear_opt)
+        {
+            value(c)? clear = c;
+            none?;
+        }
+        if (clear)
+        {
+            if (value_opt->is_value || tileset_index_opt->is_value
+                || tile_id_opt->is_value)
+                return result::err("clear=true 与 value / tileset_index+tile_id 互斥");
+            return result::ok(0);
+        }
+        if (value_opt->is_value)
+            return result::ok(value_opt->unwrap);
+        if (tileset_index_opt->is_value && tile_id_opt->is_value)
+        {
+            let ts_idx = tileset_index_opt->unwrap;
+            let tid = tile_id_opt->unwrap;
+            if (ts_idx < 0)
+                return result::err(F"tileset_index 不能为负：{ts_idx}");
+            if (tid <= 0)
+                return result::err(F"tile_id 必须大于 0，收到 {tid}");
+            let mut auto = false;
+            match (auto_opt)
+            {
+                value(a)? auto = a;
+                none?;
+            }
+            return result::ok(auto
+                ? tilemap::auto_value(ts_idx, tid)
+                | tilemap::tile_value(ts_idx, tid));
+        }
+        return result::err(
+            "需要 clear=true、value 或 tileset_index+tile_id 之一来指定格子值");
+    }
+}
