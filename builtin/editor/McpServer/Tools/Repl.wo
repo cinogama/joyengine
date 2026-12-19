@@ -4,6 +4,7 @@ import pkg::decorator;
 import builtin::editor::McpServer::Session;
 import builtin::editor::McpServer::Tool;
 import builtin::editor::McpServer::Type;
+import builtin::editor::McpServer::Repl;
 
 using std;
 

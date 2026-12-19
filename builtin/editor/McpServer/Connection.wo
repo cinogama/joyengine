@@ -8,6 +8,7 @@ import pkg::worst;
 import Host;
 import Reply;
 import Session;
+import Repl;
 import Shared;
 import MainQueue;
 import Mcp;
