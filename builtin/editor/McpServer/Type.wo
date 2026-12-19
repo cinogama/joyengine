@@ -109,6 +109,26 @@ using std::type_traits;
                     + "        }\n";
             }
             result += body;
+            result += "    }\n";
+
+            result += "    pub func mcp_fields()=> array<JEEditor::McpServer::Type::FieldInfo>\n    {\n";
+            if (fields->empty)
+                result += "        return []: array<JEEditor::McpServer::Type::FieldInfo>;\n";
+            else
+            {
+                result += "        return [\n";
+                let mut first = true;
+                for (let (field_name, field_type, description) : fields)
+                {
+                    if (!first)
+                        result += ",\n";
+                    first = false;
+                    result += "            JEEditor::McpServer::Type::FieldInfo{ name = " + field_name->enstring
+                        + ", type_schema = JEEditor::McpServer::Type::schema_of:<" + field_type
+                        + ">(), description = " + description + " }";
+                }
+                result += "\n        ];\n";
+            }
             result += "    }\n}";
 
             return_ok! result;
@@ -119,25 +139,22 @@ using std::type_traits;
 
 namespace JEEditor::McpServer::Type
 {
-    type Example: struct{
-        field: string,
-    }
-    {
-        func parse(dat: dict<string, dynamic>)=> result<Example, string>
-        {
-            try! field = JEEditor::McpServer::Type::field:<string>(dat, "field");
-            return_ok! Example{
-                field = field,
-            };
-        }
-    }
+    // mcp_object 字段的元数据：字段名、类型对应的 JSON Schema、描述
+    pub type FieldInfo: pub struct{
+        pub name: string,
+        pub type_schema: map<dynamic, dynamic>,
+        pub description: string,
+    };
     
     namespace type_traits
     {
-        let is_mcp_object<T> = 
-            concept!{typeof<T>::parse: (dict<string, dynamic>)=> result<T, string>;};
+        pub let is_mcp_object<T> = 
+            concept!{
+                typeof<T>::parse: (dict<string, dynamic>)=> result<T, string>;
+                typeof<T>::mcp_fields: ()=> array<JEEditor::McpServer::Type::FieldInfo>;
+            };
 
-        let is_mcp_type<T> =
+        pub let is_mcp_type<T> =
             type_traits::is_same:<T, int>
                 || type_traits::is_same:<T, real>
                 || type_traits::is_same:<T, string>
@@ -182,9 +199,81 @@ namespace JEEditor::McpServer::Type
 
             return typeof<T>::parse(dat);
         }
+        else if (is_array:<T>)
+        {
+            try! arr = dyn->trycast:<array<dynamic>>()
+                -> ok_or(ERRORMSG);
+
+            let parsed = []mut: vec<array::item_t:<T>>;
+            for (let elem : arr)
+            {
+                try! v = parse:<array::item_t:<T>>(elem);
+                parsed->add(v);
+            }
+            return_ok! parsed->to_array()->unsafe::cast:<T>();
+        }
         
         throw! ERRORMSG;
     }
+    
+    // mcp_object 字段元数据 → MCP inputSchema 对象
+    pub func object_schema<T>()=> map<dynamic, dynamic>
+        where type_traits::is_mcp_object:<T>;
+    {
+        let schema = {}mut: map<dynamic, dynamic>;
+        schema->set("type" as dynamic, "object" as dynamic);
 
-    println <| parse:<Example>({} as dynamic)->unwrap;
+        let fields = typeof<T>::mcp_fields();
+        if (!fields->empty)
+        {
+            let properties = {}mut: map<dynamic, dynamic>;
+            let required = []mut: vec<dynamic>;
+            for (let field : fields)
+            {
+                let property = field.type_schema;
+                property->set("description" as dynamic, field.description as dynamic);
+                properties->set(field.name as dynamic, property as dynamic);
+                required->add(field.name as dynamic);
+            }
+            schema->set("properties" as dynamic, properties as dynamic);
+            schema->set("required" as dynamic, required as dynamic);
+        }
+        schema->set("additionalProperties" as dynamic, false as dynamic);
+        return schema;
+    }
+    
+    pub func schema_of<T>()=> map<dynamic, dynamic>
+        where type_traits::is_mcp_type:<T>;
+    {
+        if (type_traits::is_same:<T, int>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "integer" as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_same:<T, real>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "number" as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_same:<T, string>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "string" as dynamic);
+            return schema;
+        }
+        else if (is_array:<T>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "array" as dynamic);
+            schema->set("items" as dynamic, schema_of:<array::item_t:<T>>() as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_mcp_object:<T>)
+            return object_schema:<T>();
+
+        let schema = {}mut: map<dynamic, dynamic>;
+        return schema;
+    }
 }

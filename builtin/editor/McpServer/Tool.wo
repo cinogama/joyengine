@@ -1,0 +1,196 @@
+import pkg::std;
+import pkg::interface;
+import pkg::toml;
+import pkg::try;
+import pkg::decorator;
+
+import builtin::editor::Singleton;
+
+import Type;
+import Session;
+
+using std;
+using toml;
+using JEEditor::Singleton;
+
+namespace JEEditor::McpServer::Tool
+{
+    // 工具响应：给模型看的文本 + 结构化数据（可选）；failed 对应 MCP 的 isError
+    pub type Response: pub struct{
+        pub text: string,
+        pub structured: option<dynamic>,
+        pub failed: bool,
+    }
+    {
+        pub func success(text: string, structured: option<dynamic>)=> Response
+        {
+            return Response{
+                text = text,
+                structured = structured,
+                failed = false,
+            };
+        }
+
+        pub func failure(text: string, structured: option<dynamic>)=> Response
+        {
+            return Response{
+                text = text,
+                structured = structured,
+                failed = true,
+            };
+        }
+    }
+
+    // 工具调用结果：Ok 为正常返回，Failed 为工具执行失败（isError），Invalid 为参数不合法（协议错误）
+    pub union pub CallOutcome
+    {
+        Ok(Response),
+        Failed(string),
+        Invalid(string),
+    }
+
+    pub type Entry: pub struct{
+        pub name: string,
+        pub description: string,
+        pub input_schema: map<dynamic, dynamic>,
+        pub call: (dynamic)=> CallOutcome,
+    };
+
+    pub type Registry: struct{
+        m_entries: vec<Entry>,
+    }
+    {
+        pub let SINGLETON_LABEL = "mcp_server_tool_registry";
+
+        pub func createAndLoad(_: option<Toml>)=> Registry
+            where require!(Registry: ISingleton);
+        {
+            return Registry{
+                m_entries = []mut as vec<Entry>,
+            };
+        }
+    }
+
+    func add_entry(entry: Entry)
+    {
+        apply(func(registry: Registry){
+            registry.m_entries->add(entry);
+        });
+    }
+
+    // 函数修改器：配合 decorator! 使用，注册一个 (McpObject)=> result<Response, string> 工具函数。
+    // 参数 RequestT 的字段元数据由 mcp_object! 宏生成，用于构造 inputSchema 与解析 arguments。
+    pub func register<RequestT>(
+        f: (RequestT)=> result<Response, string>,
+        name: string,
+        description: string)=> (RequestT)=> result<Response, string>
+        where Type::type_traits::is_mcp_object:<RequestT>;
+    {
+        let input_schema = Type::object_schema:<RequestT>();
+        let entry = Entry{
+            name = name,
+            description = description,
+            input_schema = input_schema,
+            call = func(arguments: dynamic)=> CallOutcome
+            {
+                match (Type::parse:<RequestT>(arguments))
+                {
+                    err(message)? return CallOutcome::Invalid(message);
+                    ok(request)?
+                    {
+                        match (f(request))
+                        {
+                            err(message)? return CallOutcome::Failed(message);
+                            ok(response)? return CallOutcome::Ok(response);
+                        }
+                    }
+                }
+            },
+        };
+        add_entry(entry);
+        return f;
+    }
+
+    pub func list()=> array<Entry>
+    {
+        return apply(func(registry: Registry){
+            return registry.m_entries->to_array();
+        });
+    }
+
+    pub func call(name: string, arguments: dynamic)=> CallOutcome
+    {
+        let found = apply(func(registry: Registry){
+            for (let entry : registry.m_entries)
+                if (entry.name == name)
+                    return option::value(entry);
+            return option::none;
+        });
+
+        match (found)
+        {
+            none? return CallOutcome::Invalid(F"未知工具：{name}");
+            value(entry)? return entry.call(arguments);
+        }
+    }
+
+    // ---- REPL 工具 ----
+
+    mcp_object! ReplOpenRequest
+    {
+    }
+
+    mcp_object! ReplEvalRequest
+    {
+        session: string: "woolang_repl_open 返回的会话句柄",
+        code: string: "要执行的 Woolang 代码；结尾不带分号的表达式会回显其值",
+    }
+
+    mcp_object! ReplCloseRequest
+    {
+        session: string: "woolang_repl_open 返回的会话句柄",
+    }
+
+    [register("woolang_repl_open", "打开一个新的 Woolang REPL 会话，返回句柄 session。同一会话内的 import 与变量持续有效。编辑器退出时会话全部释放；同时存在的会话最多 64 个，超出时最早打开的会话会被回收。")]
+    func woolang_repl_open(req: ReplOpenRequest)=> result<Response, string>
+    {
+        do req;
+        let session = Sessions::open();
+        return result::ok(Response::success(
+            F"已创建 REPL 会话 {session}。",
+            option::value(session_result(session))));
+    }
+
+    decorator![register("woolang_repl_eval", "在指定 REPL 会话中执行一段 Woolang 代码（运行在编辑器主线程，可用 import je; 引入引擎 API；同一会话内的 import、using 与变量持续有效）。提交的代码要么是若干以分号结尾的语句：只执行、不回显；要么是单独一个结尾不带分号的表达式：求值并回显，结果在 value 中。语句后面直接跟一个不带分号的表达式会被判为 incomplete，且整段不执行——要取值，请把表达式单独提交一次。status 为 ok 表示执行成功；compile_error、incomplete、runtime_error、out_of_memory 表示执行失败，原因见 message。")]
+    func woolang_repl_eval(req: ReplEvalRequest)=> result<Response, string>
+    {
+        match (Sessions::eval(req.session, req.code))
+        {
+            err(message)? return result::err(message);
+            ok(outcome)?
+            {
+                match (outcome)
+                {
+                    Evaluated(echo)?
+                        return result::ok(Response::success(
+                            echo->or("（没有输出）"),
+                            option::value(outcome->to_json)));
+                    Failed(failure)?
+                        return result::ok(Response::failure(
+                            failure.1,
+                            option::value(outcome->to_json)));
+                }
+            }
+        }
+    }
+
+    decorator![register("woolang_repl_close", "释放指定的 REPL 会话及其中的上下文。会话用完后调用。")]
+    func woolang_repl_close(req: ReplCloseRequest)=> result<Response, string>
+    {
+        if (!Sessions::close(req.session))
+            return result::err(Sessions::NOT_FOUND);
+        return result::ok(Response::success(
+            F"已关闭 REPL 会话 {req.session}。",
+            option::value(session_result(req.session))));
+    }
+}

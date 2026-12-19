@@ -5,8 +5,8 @@ import je;
 import je::impl;
 
 import Reply;
-import Session;
 import JsonRpc;
+import Tool;
 
 using std;
 using je;
@@ -22,42 +22,6 @@ namespace JEEditor::McpServer::Mcp
     let LATEST_LEGACY = "2025-11-25";
 
     let INSTRUCTIONS = "该服务运行在 JoyECS 编辑器进程内，对当前项目提供 Woolang REPL。先用 woolang_repl_open 打开会话，再用 woolang_repl_eval 在会话中执行代码（同一会话内 import 与变量持续有效，可通过 import je; 使用引擎 API），用完后用 woolang_repl_close 释放。以分号结尾的代码只执行；要查看某个表达式的值，把它作为结尾不带分号的表达式单独提交一次。代码在编辑器主线程执行，会直接影响编辑中的项目。";
-
-    // 工具表（JSON）。静态且顺序固定，便于客户端缓存。
-    let TOOLS_JSON = @"
-    [
-      {
-        "name": "woolang_repl_open",
-        "description": "打开一个新的 Woolang REPL 会话，返回句柄 session。同一会话内的 import 与变量持续有效。编辑器退出时会话全部释放；同时存在的会话最多 64 个，超出时最早打开的会话会被回收。",
-        "inputSchema": { "type": "object", "additionalProperties": false }
-      },
-      {
-        "name": "woolang_repl_eval",
-        "description": "在指定 REPL 会话中执行一段 Woolang 代码（运行在编辑器主线程，可用 import je; 引入引擎 API；同一会话内的 import、using 与变量持续有效）。提交的代码要么是若干以分号结尾的语句：只执行、不回显；要么是单独一个结尾不带分号的表达式：求值并回显，结果在 value 中。语句后面直接跟一个不带分号的表达式会被判为 incomplete，且整段不执行——要取值，请把表达式单独提交一次。status 为 ok 表示执行成功；compile_error、incomplete、runtime_error、out_of_memory 表示执行失败，原因见 message。",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "session": { "type": "string", "description": "woolang_repl_open 返回的会话句柄" },
-            "code": { "type": "string", "description": "要执行的 Woolang 代码；结尾不带分号的表达式会回显其值" }
-          },
-          "required": ["session", "code"],
-          "additionalProperties": false
-        }
-      },
-      {
-        "name": "woolang_repl_close",
-        "description": "释放指定的 REPL 会话及其中的上下文。会话用完后调用。",
-        "inputSchema": {
-          "type": "object",
-          "properties": {
-            "session": { "type": "string", "description": "woolang_repl_open 返回的会话句柄" }
-          },
-          "required": ["session"],
-          "additionalProperties": false
-        }
-      }
-    ]
-    "@;
 
     func object()=> map<dynamic, dynamic>
     {
@@ -102,11 +66,11 @@ namespace JEEditor::McpServer::Mcp
         return false;
     }
 
-    // 把求值交给主线程执行的方式，由连接线程提供；服务停止时放弃等待并返回 none。
-    pub alias EvalRunner: (()=> result<Outcome, string>)=> option<result<Outcome, string>>;
+    // 把工具调用交给主线程执行的方式，由连接线程提供；服务停止时放弃等待并返回 none。
+    pub alias ToolRunner: (()=> Tool::CallOutcome)=> option<Tool::CallOutcome>;
 
     // POST /mcp：同一个端点同时服务现代版与旧版客户端，按请求开场的方式选择语义。
-    pub func handle(run: EvalRunner, request: http::Request, body: string)=> Reply
+    pub func handle(run: ToolRunner, request: http::Request, body: string)=> Reply
     {
         match (JsonRpc::parse(body))
         {
@@ -118,7 +82,7 @@ namespace JEEditor::McpServer::Mcp
         }
     }
 
-    func respond(run: EvalRunner, request: http::Request, message: JsonRpc::Message)=> Reply
+    func respond(run: ToolRunner, request: http::Request, message: JsonRpc::Message)=> Reply
     {
         // 通知，以及客户端对服务端请求的应答：收下即可，不应答
         if (message.m_id->is_none || message.m_method->is_none)
@@ -131,7 +95,7 @@ namespace JEEditor::McpServer::Mcp
     // 旧版客户端以 initialize 开场，此后按握手协商出的版本工作；
     // 现代版客户端不握手，每个请求的 _meta 里都声明协议版本（或至少版本头是 2026-07-28）。
     // 旧版的请求也可以带 _meta（如 progressToken），所以只认协议版本这个保留键。
-    func handle_request(run: EvalRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
+    func handle_request(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
     {
         let meta = JsonRpc::member(params, "_meta");
         let modern = JsonRpc::member(meta->or(nil as dynamic), JsonRpc::META_PROTOCOL_VERSION)->is_value
@@ -154,7 +118,7 @@ namespace JEEditor::McpServer::Mcp
     }
 
     // 现代版请求：先验 _meta，再验协议版本与请求头
-    func modern_request(run: EvalRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
+    func modern_request(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
     {
         match (JsonRpc::member_object(params, "_meta"))
         {
@@ -189,7 +153,7 @@ namespace JEEditor::McpServer::Mcp
     }
 
     // _meta 合格之后：协议版本须受支持，请求头须与正文一致
-    func checked_modern(run: EvalRunner, request: http::Request, id: dynamic, method: string, params: dynamic, version: string)=> Reply
+    func checked_modern(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic, version: string)=> Reply
     {
         if (version != MODERN_VERSION)
             return reject_data(400, id, JsonRpc::CODE_UNSUPPORTED_VERSION, "不支持的协议版本", supported(version));
@@ -227,7 +191,7 @@ namespace JEEditor::McpServer::Mcp
         return r as dynamic;
     }
 
-    func dispatch_modern(run: EvalRunner, id: dynamic, method: string, params: dynamic)=> Reply
+    func dispatch_modern(run: ToolRunner, id: dynamic, method: string, params: dynamic)=> Reply
     {
         if (method == "server/discover")
             return modern_result(id, discover_result());
@@ -263,13 +227,22 @@ namespace JEEditor::McpServer::Mcp
 
     func tools_result()=> map<dynamic, dynamic>
     {
+        let tools = []mut: vec<dynamic>;
+        for (let entry : Tool::list())
+        {
+            let desc = object();
+            desc->set("name" as dynamic, entry.name as dynamic);
+            desc->set("description" as dynamic, entry.description as dynamic);
+            desc->set("inputSchema" as dynamic, entry.input_schema as dynamic);
+            tools->add(desc as dynamic);
+        }
         let r = object();
-        r->set("tools" as dynamic, dynamic::deserialize(TOOLS_JSON)->unwrap);
+        r->set("tools" as dynamic, tools as dynamic);
         return r;
     }
 
     // 旧版请求：initialize 握手 + ping + tools/*
-    func legacy_request(run: EvalRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
+    func legacy_request(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
     {
         // 握手之后的请求会带 MCP-Protocol-Version；版本不支持则 400
         match (request.headers->get(JsonRpc::HEADER_PROTOCOL_VERSION))
@@ -306,7 +279,7 @@ namespace JEEditor::McpServer::Mcp
 
     // tools/call。参数不合法、工具不存在是协议错误（-32602）；
     // 工具执行中的失败是工具结果里的 isError，模型可据此自行修正后重试。
-    func call(run: EvalRunner, id: dynamic, params: dynamic, modern: bool)=> Reply
+    func call(run: ToolRunner, id: dynamic, params: dynamic, modern: bool)=> Reply
     {
         match (JsonRpc::text(params, "name"))
         {
@@ -317,7 +290,7 @@ namespace JEEditor::McpServer::Mcp
         }
     }
 
-    func invoke(run: EvalRunner, id: dynamic, name: string, params: dynamic, modern: bool)=> Reply
+    func invoke(run: ToolRunner, id: dynamic, name: string, params: dynamic, modern: bool)=> Reply
     {
         // arguments 缺省视为空对象
         let arguments = JsonRpc::member(params, "arguments")->or(object() as dynamic);
@@ -336,66 +309,10 @@ namespace JEEditor::McpServer::Mcp
     }
 
     // 执行工具。err 为协议错误（错误码 + 说明）；ok 为工具结果（成功与执行失败都在其中）。
-    func run_tool(run: EvalRunner, name: string, arguments: dynamic)=> result<map<dynamic, dynamic>, (int, string)>
+    func run_tool(run: ToolRunner, name: string, arguments: dynamic)=> result<map<dynamic, dynamic>, (int, string)>
     {
-        if (name == "woolang_repl_open")
-        {
-            let session = Sessions::open();
-            return result::ok(tool_result(option::value(session_result(session)), F"已创建 REPL 会话 {session}。", false));
-        }
-        if (name == "woolang_repl_close")
-        {
-            match (string_argument(arguments, "session"))
-            {
-                err(message)?
-                    return invalid(message);
-                ok(session)?
-                {
-                    if (!Sessions::close(session))
-                        return result::ok(tool_result(option::none, Sessions::NOT_FOUND, true));
-                    return result::ok(tool_result(option::value(session_result(session)), F"已关闭 REPL 会话 {session}。", false));
-                }
-            }
-        }
-        if (name == "woolang_repl_eval")
-        {
-            match (string_argument(arguments, "session"))
-            {
-                err(message)?
-                    return invalid(message);
-                ok(session)?
-                    return eval_tool(run, session, arguments);
-            }
-        }
-        return invalid(F"未知工具：{name}");
-    }
-
-    func invalid(message: string)=> result<map<dynamic, dynamic>, (int, string)>
-    {
-        return result::err((JsonRpc::CODE_INVALID_PARAMS, message));
-    }
-
-    // 工具参数里的字符串参数
-    func string_argument(arguments: dynamic, key: string)=> result<string, string>
-    {
-        match (JsonRpc::text(arguments, key))
-        {
-            none?
-                return result::err(F"缺少参数 {key}，或它不是字符串（arguments 必须是 JSON 对象）");
-            value(value)?
-                return result::ok(value);
-        }
-    }
-
-    // 求值必须在主线程进行
-    func eval_tool(run: EvalRunner, session: string, arguments: dynamic)=> result<map<dynamic, dynamic>, (int, string)>
-    {
-        let code = string_argument(arguments, "code");
-        if (code->is_err)
-            return invalid(code->unwrap_err);
-
         let outcome = run(func(){
-            return Sessions::eval(session, code->unwrap);
+            return Tool::call(name, arguments);
         });
         if (outcome->is_none)
             // 服务正在停止
@@ -403,23 +320,12 @@ namespace JEEditor::McpServer::Mcp
 
         match (outcome->unwrap)
         {
-            // 句柄不存在（或已请求关闭）：属于执行失败，模型可据此重新打开会话
-            err(message)?
+            Ok(response)?
+                return result::ok(tool_result(response.structured, response.text, response.failed));
+            Failed(message)?
                 return result::ok(tool_result(option::none, message, true));
-            ok(outcome)?
-                return result::ok(finish_eval(outcome));
-        }
-    }
-
-    // 求值结果 → 工具结果：回显（或失败原因）给模型看，结果对象放进 structuredContent
-    func finish_eval(outcome: Outcome)=> map<dynamic, dynamic>
-    {
-        match (outcome)
-        {
-            Evaluated(echo)?
-                return tool_result(option::value(outcome->to_json), echo->or("（没有输出）"), false);
-            Failed(failure)?
-                return tool_result(option::value(outcome->to_json), failure.1, true);
+            Invalid(message)?
+                return result::err((JsonRpc::CODE_INVALID_PARAMS, message));
         }
     }
 
