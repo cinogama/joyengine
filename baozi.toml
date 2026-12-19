@@ -111,5 +111,6 @@ src = "3rd/pkg"
 
 [dependence.http]
 path = "pkg"
+src = "3rd/pkg"
 
 [test_dependence]

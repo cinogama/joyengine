@@ -1,0 +1,95 @@
+import pkg::std;
+import pkg::worst;
+import pkg::try;
+import pkg::interface;
+import pkg::concept;
+import pkg::decorator;
+
+using std;
+using std::type_traits;
+
+// #macro mcp_object
+// {
+//     import pkg::std;
+//     import pkg::std::macro;
+//     import pkg::worst;
+
+// /*
+// mcp_object! RequstType
+// {
+// name: type: describe,
+// }
+// */
+// }
+
+namespace JEEditor::McpServer::Type
+{
+    type Example: struct{
+        field: string,
+    }
+    {
+        func parse(dat: dict<string, dynamic>)=> result<Example, string>
+        {
+            try! field = JEEditor::McpServer::Type::field:<string>(dat, "field");
+            return_ok! Example{
+                field = field,
+            };
+        }
+    }
+    
+    namespace type_traits
+    {
+        let is_mcp_object<T> = 
+            concept!{typeof<T>::parse: (dict<string, dynamic>)=> result<T, string>;};
+
+        let is_mcp_type<T> =
+            type_traits::is_same:<T, int>
+                || type_traits::is_same:<T, real>
+                || type_traits::is_same:<T, string>
+                || (is_array:<T>
+                    && !type_traits::is_same:<array::item_t:<T>, T>
+                    && is_mcp_type:<array::item_t:<T>>)
+                || is_mcp_object:<T>
+                ;
+    }
+    
+    pub func field<T>(dat: dict<string, dynamic>, field: string)
+    {
+        try! field = dat->get(field)
+            -> ok_or(F"缺少所需的 {field} 字段");
+            
+        try! data = parse:<T>(field)->or_map(\e = F"字段 {field}: {e}";);
+
+        return_ok! data;
+    }
+    
+    pub func parse<T>(dyn: dynamic)=> result<T, string>
+        where type_traits::is_mcp_type:<T>;
+    {
+        let ERRORMSG = "值的类型与预期不符";
+
+        if (dyn is T)
+            return_ok! dyn: T;
+        else if (type_traits::is_same:<T, int>)
+        {
+            if (dyn is real)
+                return_ok! dyn as int;
+        }
+        else if (type_traits::is_same:<T, real>)
+        {
+            if (dyn is int)
+                return_ok! dyn as real;
+        }
+        else if (type_traits::is_mcp_object:<T>)
+        {
+            try! dat = dyn->trycast:<dict<string, dynamic>>()
+                -> ok_or(ERRORMSG);
+
+            return typeof<T>::parse(dat);
+        }
+        
+        throw! ERRORMSG;
+    }
+
+    println <| parse:<Example>({} as dynamic)->unwrap;
+}
