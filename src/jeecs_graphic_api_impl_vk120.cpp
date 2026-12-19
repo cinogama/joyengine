@@ -176,6 +176,7 @@ namespace jeecs::graphic::api::vk120
     VK_API_DECL(vkCmdClearDepthStencilImage);               \
     VK_API_DECL(vkCmdBindDescriptorSets);                   \
     VK_API_DECL(vkCmdCopyBufferToImage);                    \
+    VK_API_DECL(vkCmdCopyImageToBuffer);                    \
     VK_API_DECL(vkCmdPipelineBarrier);                      \
     VK_API_DECL(vkCmdPushConstants);                        \
     VK_API_DECL(vkCmdDrawIndexed);                          \
@@ -3905,6 +3906,7 @@ namespace jeecs::graphic::api::vk120
                     texture,
                     vk_format_for_texture(format),
                     VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                    | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                     | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                     | (samples == VK_SAMPLE_COUNT_1_BIT
                         ? VK_IMAGE_USAGE_SAMPLED_BIT
@@ -5955,6 +5957,134 @@ namespace jeecs::graphic::api::vk120
 
         fbuffer->m_handle.m_ptr = frame_buffer_instance;
     }
+
+    je_gl_readback_state_t framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
+
+        auto* attachments =
+            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                framebuffer->m_output_attachments);
+        auto& attachment = attachments[attachment_index];
+        auto* image = static_cast<jevk12_texture*>(
+            attachment->resource()->m_handle.m_ptr);
+        if (image == nullptr || image->m_vk_texture_image == VK_NULL_HANDLE)
+            return je_gl_readback_state_t::FAILED;
+
+        const size_t byte_size =
+            readback->m_width * readback->m_height * 4;
+
+        // 先等待最近一帧渲染完成，保证拷贝读取到最新的帧内容且布局已落定。
+        {
+            const size_t frame_count = context->_vk_frames.size();
+            const size_t prev_frame_index =
+                (context->_vk_current_frame_index + frame_count - 1) % frame_count;
+            auto& prev_frame = context->_vk_frames[prev_frame_index];
+            if (prev_frame.m_submitted)
+            {
+                JE_VK_CHECK(context->vkWaitForFences(
+                    context->_vk_logic_device,
+                    1,
+                    &prev_frame.m_fence,
+                    VK_TRUE,
+                    UINT64_MAX));
+                prev_frame.m_submitted = false;
+            }
+        }
+
+        VkBuffer staging_buffer = VK_NULL_HANDLE;
+        VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+        VkDeviceSize staging_memory_offset = 0;
+        VkDeviceSize staging_memory_size = 0;
+        void* staging_mapped = nullptr;
+
+        context->alloc_vk_device_buffer_memory(
+            byte_size,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+            | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            &staging_buffer,
+            &staging_memory,
+            &staging_memory_offset,
+            &staging_memory_size,
+            &staging_mapped);
+
+        VkCommandBuffer command_buffer =
+            context->begin_temp_command_buffer_records();
+
+        const VkImageLayout old_layout = image->m_current_layout;
+        const bool need_transition =
+            old_layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        if (need_transition)
+        {
+            context->record_transition_barrier(
+                command_buffer, image,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        }
+
+        VkBufferImageCopy region = {};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = { 0, 0, 0 };
+        region.imageExtent = {
+            (uint32_t)readback->m_width,
+            (uint32_t)readback->m_height,
+            1 };
+
+        context->vkCmdCopyImageToBuffer(
+            command_buffer,
+            image->m_vk_texture_image,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            staging_buffer,
+            1,
+            &region);
+
+        if (need_transition)
+        {
+            image->m_current_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            context->record_transition_barrier(command_buffer, image, old_layout);
+            image->m_current_layout = old_layout;
+        }
+
+        // 在当前图形线程等待回读拷贝完成；调用方立即返回回执，后续通过状态查询读取。
+        context->end_temp_command_buffer_record(command_buffer);
+
+        memcpy(readback->m_pixels.data(), staging_mapped, byte_size);
+
+        context->vkDestroyBuffer(
+            context->_vk_logic_device, staging_buffer, nullptr);
+        context->free_vk_memory(
+            staging_memory,
+            staging_memory_offset,
+            staging_memory_size);
+
+        return je_gl_readback_state_t::READY;
+    }
+
+    je_gl_readback_state_t framebuf_readback_poll(
+        je_graphic_impl_context_t,
+        je_gl_readback_t*)
+    {
+        // begin 内已经完成并读取像素；正常流程不会走到这里。
+        return je_gl_readback_state_t::FAILED;
+    }
+
+    void framebuf_readback_abort(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        readback->m_backend_data = nullptr;
+    }
+
     void init_ubuffer(je_graphic_impl_context_t ctx, je_gl_uniform_buffer_t* ubuffer)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
@@ -6513,6 +6643,10 @@ void je_graphic_using_vk120_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = update_vertex;
     write_to_apis->framebuffer_update = update_framebuffer;
     write_to_apis->ubuffer_update = update_ubuffer;
+
+    write_to_apis->framebuffer_readback_begin = framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = framebuf_readback_abort;
 
     write_to_apis->shader_close = close_shader;
     write_to_apis->texture_2d_close = close_texture<je_gl_texture_2d_t>;

@@ -220,6 +220,38 @@ namespace je
             }
         }
         
+        // 帧缓冲区异步像素回读回执；由 framebuffer::readback_request 创建，
+        // 轮询状态，READY 后读取宽高与 RGBA8 像素（自底向上行序）。
+        pub type readback: pub gchandle
+        {
+            pub enum pub state
+            {
+                PENDING,
+                READY,
+                FAILED,
+            }
+
+            pub func close(self: readback)=> bool
+            {
+                return self as gchandle->close();
+            }
+
+            extern("libjoyecs", "wojeapi_readback_state")
+                pub func get_state(self: readback)=> state;
+
+            extern("libjoyecs", "wojeapi_readback_is_ready")
+                pub func is_ready(self: readback)=> bool;
+
+            extern("libjoyecs", "wojeapi_readback_width")
+                pub func width(self: readback)=> int;
+
+            extern("libjoyecs", "wojeapi_readback_height")
+                pub func height(self: readback)=> int;
+
+            extern("libjoyecs", "wojeapi_readback_pixels")
+                pub func pixels(self: readback)=> option<buffer>;
+        }
+
         pub type framebuffer: pub gchandle
         {
             pub enum pub color_format
@@ -241,6 +273,9 @@ namespace je
 
             extern("libjoyecs", "wojeapi_framebuffer_get_size")
                 pub func size(self: framebuffer)=> (int, int);
+
+            extern("libjoyecs", "wojeapi_framebuffer_readback_request")
+                pub func readback_request(self: framebuffer, attachment_index: int)=> option<readback>;
         }
         
         pub type uniformbuffer: pub gchandle

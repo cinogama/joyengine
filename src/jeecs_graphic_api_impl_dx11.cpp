@@ -14,6 +14,7 @@
 #include "jeecs_graphic_imgui_backend_api.hpp"
 
 #include <d3d11.h>
+#include <dxgi.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
@@ -162,6 +163,14 @@ namespace jeecs::graphic::api::dx11
 
         jegl_dx11_context::MSWRLComPtr<ID3D11Buffer> m_uniformbuf;
         UINT m_binding_place;
+    };
+    struct jedx11_readback
+    {
+        JECS_DISABLE_MOVE_AND_COPY(jedx11_readback);
+        jedx11_readback() = default;
+        ~jedx11_readback() = default;
+
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> m_staging;
     };
     struct jedx11_framebuffer
     {
@@ -1919,6 +1928,100 @@ namespace jeecs::graphic::api::dx11
         delete static_cast<jedx11_framebuffer*>(resource->m_handle.m_ptr);
     }
 
+    je_gl_readback_state_t dx11_framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        auto* context = static_cast<jegl_dx11_context*>(ctx);
+
+        auto* attachments =
+            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                framebuffer->m_output_attachments);
+        auto& attachment = attachments[attachment_index];
+        auto* source_texture = static_cast<jedx11_texture*>(
+            attachment->resource()->m_handle.m_ptr);
+        if (source_texture == nullptr || source_texture->m_texture.Get() == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        D3D11_TEXTURE2D_DESC source_desc;
+        source_texture->m_texture->GetDesc(&source_desc);
+        if (source_desc.SampleDesc.Count != 1)
+            return je_gl_readback_state_t::FAILED;
+
+        D3D11_TEXTURE2D_DESC staging_desc = source_desc;
+        staging_desc.Usage = D3D11_USAGE_STAGING;
+        staging_desc.BindFlags = 0;
+        staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        staging_desc.MiscFlags = 0;
+
+        auto* state = new jedx11_readback();
+        HRESULT hr = context->m_dx_device->CreateTexture2D(
+            &staging_desc, nullptr, state->m_staging.GetAddressOf());
+        if (FAILED(hr))
+        {
+            delete state;
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        context->m_dx_context->CopyResource(
+            state->m_staging.Get(), source_texture->m_texture.Get());
+        context->m_dx_context->Flush();
+
+        readback->m_backend_data = state;
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    je_gl_readback_state_t dx11_framebuf_readback_poll(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback)
+    {
+        auto* context = static_cast<jegl_dx11_context*>(ctx);
+        auto* state = static_cast<jedx11_readback*>(readback->m_backend_data);
+        if (state == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        HRESULT hr = context->m_dx_context->Map(
+            state->m_staging.Get(),
+            0,
+            D3D11_MAP_READ,
+            D3D11_MAP_FLAG_DO_NOT_WAIT,
+            &mapped);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+            return je_gl_readback_state_t::PENDING;
+
+        if (FAILED(hr))
+        {
+            delete state;
+            readback->m_backend_data = nullptr;
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        const size_t row_bytes = readback->m_width * 4;
+        const uint8_t* src = static_cast<const uint8_t*>(mapped.pData);
+        for (size_t y = 0; y < readback->m_height; ++y)
+        {
+            memcpy(readback->m_pixels.data() + y * row_bytes,
+                src + y * mapped.RowPitch,
+                row_bytes);
+        }
+
+        context->m_dx_context->Unmap(state->m_staging.Get(), 0);
+        delete state;
+        readback->m_backend_data = nullptr;
+        return je_gl_readback_state_t::READY;
+    }
+
+    void dx11_framebuf_readback_abort(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        delete static_cast<jedx11_readback*>(readback->m_backend_data);
+        readback->m_backend_data = nullptr;
+    }
+
     void dx11_ubuffer_init(
         je_graphic_impl_context_t ctx,
         je_gl_uniform_buffer_t* resource)
@@ -2544,6 +2647,10 @@ void je_graphic_using_dx11_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = dx11_vertex_update;
     write_to_apis->framebuffer_update = dx11_framebuf_update;
     write_to_apis->ubuffer_update = dx11_ubuffer_update;
+
+    write_to_apis->framebuffer_readback_begin = dx11_framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = dx11_framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = dx11_framebuf_readback_abort;
 
     write_to_apis->shader_close = dx11_shader_close;
     write_to_apis->texture_2d_close = dx11_texture_close<je_gl_texture_2d_t>;

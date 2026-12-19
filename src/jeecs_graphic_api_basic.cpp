@@ -645,6 +645,14 @@ struct je_gl_context_notifier_t
     cached_resource_blob_t _m_created_resource_blobs;   // 已经创建的资源 blob。
     inited_resource_set_t _m_created_resources;         // 已经初始化的资源集合。
     closing_resource_lock_free_list_t _m_closing_resources; // 等待销毁的资源列表。
+
+    // 异步像素回读队列；受 _m_readbacks_mx 保护。
+    // _m_pending_readbacks 存放尚未开始的请求，_m_active_readbacks 存放已开始、
+    // 等待后端完成的请求；图形线程每帧末尾处理，关闭上下文时全部标记失败。
+    mutex _m_readbacks_mx;
+    bool _m_readbacks_accepting;
+    vector<je_gl_readback_t*> _m_pending_readbacks;
+    vector<je_gl_readback_t*> _m_active_readbacks;
 };
 
 namespace jeecs::graphic
@@ -1543,6 +1551,132 @@ namespace jeecs::graphic
         resource_handle->m_modified = false;
         resource_handle->m_ptr = nullptr;
     }
+
+    namespace
+    {
+        void _jegl_readback_release(je_gl_readback_t* readback)
+        {
+            assert(readback != nullptr);
+            if (readback->m_ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1)
+            {
+                assert(readback->m_backend_data == nullptr);
+                assert(readback->m_framebuffer == nullptr);
+                delete readback;
+            }
+        }
+
+        void _jegl_readback_complete(
+            je_gl_readback_t* readback, je_gl_readback_state_t state)
+        {
+            assert(readback != nullptr);
+            assert(state == je_gl_readback_state_t::READY
+                || state == je_gl_readback_state_t::FAILED);
+            assert(readback->m_backend_data == nullptr);
+
+            if (readback->m_framebuffer != nullptr)
+            {
+                je_graphic_framebuf_close(readback->m_framebuffer);
+                readback->m_framebuffer = nullptr;
+            }
+
+            readback->m_state.store(state, std::memory_order_release);
+            _jegl_readback_release(readback);
+        }
+
+        void _jegl_process_readbacks(je_gl_context_t* thread)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+
+            vector<je_gl_readback_t*> pending;
+            vector<je_gl_readback_t*> active;
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                if (!notifier->_m_readbacks_accepting)
+                    return;
+                pending.swap(notifier->_m_pending_readbacks);
+                active.swap(notifier->_m_active_readbacks);
+            }
+
+            if (pending.empty() && active.empty())
+                return;
+
+            vector<je_gl_readback_t*> still_active;
+            still_active.reserve(active.size() + pending.size());
+
+            // 已发起的回读：轮询后端，完成后回收。
+            for (auto* readback : active)
+            {
+                const auto state = thread->m_apis->framebuffer_readback_poll(
+                    thread->m_graphic_impl_context, readback);
+                if (state == je_gl_readback_state_t::PENDING)
+                    still_active.push_back(readback);
+                else
+                    _jegl_readback_complete(readback, state);
+            }
+
+            // 新请求：确保帧缓冲与附件资源已初化后发起回读。
+            for (auto* readback : pending)
+            {
+                if (!prepare_framebuffer_resource(readback->m_framebuffer))
+                {
+                    _jegl_readback_complete(
+                        readback, je_gl_readback_state_t::FAILED);
+                    continue;
+                }
+
+                readback->m_pixels.resize(
+                    readback->m_width * readback->m_height * 4);
+
+                const auto state = thread->m_apis->framebuffer_readback_begin(
+                    thread->m_graphic_impl_context,
+                    readback,
+                    readback->m_framebuffer,
+                    readback->m_attachment_index);
+                if (state == je_gl_readback_state_t::PENDING)
+                    still_active.push_back(readback);
+                else
+                    _jegl_readback_complete(readback, state);
+            }
+
+            if (!still_active.empty())
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                for (auto* readback : still_active)
+                    notifier->_m_active_readbacks.push_back(readback);
+            }
+        }
+
+        void _jegl_cancel_all_readbacks(je_gl_context_t* thread)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+
+            vector<je_gl_readback_t*> pending;
+            vector<je_gl_readback_t*> active;
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                notifier->_m_readbacks_accepting = false;
+                pending.swap(notifier->_m_pending_readbacks);
+                active.swap(notifier->_m_active_readbacks);
+            }
+
+            for (auto* readback : active)
+            {
+                if (readback->m_backend_data != nullptr)
+                {
+                    thread->m_apis->framebuffer_readback_abort(
+                        thread->m_graphic_impl_context, readback);
+                    readback->m_backend_data = nullptr;
+                }
+                _jegl_readback_complete(
+                    readback, je_gl_readback_state_t::FAILED);
+            }
+            for (auto* readback : pending)
+            {
+                _jegl_readback_complete(
+                    readback, je_gl_readback_state_t::FAILED);
+            }
+        }
+    }
 }
 
 //////////////////////////////////// API /////////////////////////////////////////
@@ -1592,6 +1726,11 @@ void je_graphic_sync_init(je_gl_context_t* thread, bool isreboot)
 
     thread->m_graphic_impl_context = thread->m_apis->interface_startup(
         thread, &thread->m_config, isreboot);
+
+    {
+        lock_guard g1(thread->_m_thread_notifier->_m_readbacks_mx);
+        thread->_m_thread_notifier->_m_readbacks_accepting = true;
+    }
 
     ++thread->m_version;
 }
@@ -1697,6 +1836,9 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
                 _waiting_to_free_resource[cur_del_res] = false;
         }
 
+        // 在帧末（渲染命令提交之后）推进异步回读请求。
+        _jegl_process_readbacks(thread);
+
         do
         {
             lock_guard g1(notifier->m_update_mx);
@@ -1736,6 +1878,8 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
 
 bool je_graphic_sync_shutdown(je_gl_context_t* thread, bool isreboot)
 {
+    _jegl_cancel_all_readbacks(thread);
+
     thread->m_apis->interface_shutdown_before_resource_release(
         thread,
         thread->m_graphic_impl_context,
@@ -1849,6 +1993,7 @@ void je_graphic_sync_thread_callback_register(
         thread_handle->_m_thread_notifier->m_update_request_flag = false;
         thread_handle->_m_thread_notifier->m_graphic_reboot = false;
         thread_handle->_m_thread_notifier->_m_increased_gpu_memory_size = 0;
+        thread_handle->_m_thread_notifier->_m_readbacks_accepting = false;
         thread_handle->m_universe_instance = universe_instance;
         thread_handle->_m_frame_rend_work = frame_rend_work;
         thread_handle->_m_frame_rend_work_arg = arg;
@@ -2058,6 +2203,149 @@ void je_graphic_framebuf_close(je_gl_frame_buffer_t* framebuf)
         free(attachments);
         _jegl_free_resource_instance(new resource_to_destroy(framebuf));
     }
+}
+
+je_gl_readback_t* je_graphic_framebuf_readback_request(
+    je_gl_frame_buffer_t* framebuffer,
+    size_t attachment_index)
+{
+    assert(framebuffer != nullptr);
+
+    auto* graphic_thread = framebuffer->m_handle.m_graphic_thread;
+    if (graphic_thread == nullptr)
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: framebuffer %p is not initialized on a graphic thread.",
+            framebuffer);
+        return nullptr;
+    }
+
+    if (attachment_index >= framebuffer->m_attachment_count)
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: attachment index %zu is out of range (%zu).",
+            attachment_index, framebuffer->m_attachment_count);
+        return nullptr;
+    }
+
+    auto* attachments =
+        reinterpret_cast<basic::resource<texture2d>*>(
+            framebuffer->m_output_attachments);
+    auto& attachment = attachments[attachment_index];
+    const auto* attachment_texture = attachment->resource();
+    if ((attachment_texture->m_format & JE_GL_TEXTURE_FORMAT_DEPTH)
+        || (attachment_texture->m_format & JE_GL_TEXTURE_FORMAT_COLOR_DEPTH_MASK)
+            != JE_GL_TEXTURE_FORMAT_RGBA
+        || (attachment_texture->m_format & JE_GL_TEXTURE_FORMAT_FLOAT16))
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: only RGBA8 color attachments are supported (index %zu).",
+            attachment_index);
+        return nullptr;
+    }
+
+    auto* readback = new je_gl_readback_t();
+    readback->m_ref_count.store(1, std::memory_order_relaxed);
+    readback->m_state.store(
+        je_gl_readback_state_t::PENDING, std::memory_order_relaxed);
+    readback->m_framebuffer = framebuffer;
+    readback->m_attachment_index = attachment_index;
+    readback->m_width = attachment_texture->m_width;
+    readback->m_height = attachment_texture->m_height;
+    readback->m_backend_data = nullptr;
+
+    je_graphic_resource_handle_share(&framebuffer->m_handle);
+
+    auto* notifier = graphic_thread->_m_thread_notifier;
+    bool queued = false;
+    {
+        lock_guard g1(notifier->_m_readbacks_mx);
+        if (notifier->_m_readbacks_accepting)
+        {
+            // 一份引用归调用方，一份归图形线程任务。
+            readback->m_ref_count.fetch_add(1, std::memory_order_relaxed);
+            notifier->_m_pending_readbacks.push_back(readback);
+            queued = true;
+        }
+    }
+
+    if (!queued)
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: graphic context is shutting down.");
+        je_graphic_framebuf_close(framebuffer);
+        delete readback;
+        return nullptr;
+    }
+
+    return readback;
+}
+
+je_gl_readback_state_t je_graphic_readback_state(
+    const je_gl_readback_t* readback)
+{
+    assert(readback != nullptr);
+    return readback->m_state.load(std::memory_order_acquire);
+}
+
+bool je_graphic_readback_is_ready(
+    const je_gl_readback_t* readback)
+{
+    assert(readback != nullptr);
+    return readback->m_state.load(std::memory_order_acquire)
+        == je_gl_readback_state_t::READY;
+}
+
+size_t je_graphic_readback_width(
+    const je_gl_readback_t* readback)
+{
+    assert(readback != nullptr);
+    if (readback->m_state.load(std::memory_order_acquire)
+        != je_gl_readback_state_t::READY)
+        return 0;
+    return readback->m_width;
+}
+
+size_t je_graphic_readback_height(
+    const je_gl_readback_t* readback)
+{
+    assert(readback != nullptr);
+    if (readback->m_state.load(std::memory_order_acquire)
+        != je_gl_readback_state_t::READY)
+        return 0;
+    return readback->m_height;
+}
+
+bool je_graphic_readback_pixels_read(
+    const je_gl_readback_t* readback,
+    /* OPTIONAL: If *inout_length == 0 */ void* dst,
+    size_t* inout_length)
+{
+    assert(readback != nullptr);
+    assert(inout_length != nullptr);
+    assert(dst != nullptr || *inout_length == 0);
+
+    if (readback->m_state.load(std::memory_order_acquire)
+        != je_gl_readback_state_t::READY)
+        return false;
+
+    const size_t actual_length =
+        readback->m_width * readback->m_height * 4;
+    const size_t dst_capacity = *inout_length;
+    const size_t copy_length =
+        actual_length < dst_capacity ? actual_length : dst_capacity;
+
+    if (copy_length > 0)
+        memcpy(dst, readback->m_pixels.data(), copy_length);
+
+    *inout_length = actual_length;
+    return true;
+}
+
+void je_graphic_readback_close(je_gl_readback_t* readback)
+{
+    assert(readback != nullptr);
+    _jegl_readback_release(readback);
 }
 
 void je_graphic_uniformbuf_close(je_gl_uniform_buffer_t* ubuffer)

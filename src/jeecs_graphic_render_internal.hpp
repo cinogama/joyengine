@@ -11,6 +11,10 @@
 #include "jeecs/graphic.hpp"
 #include "jeecs/graphic.hpp"
 
+#include <atomic>
+#include <cstdint>
+#include <vector>
+
 // Refcounted CPU-side pipeline description. The backend owns any native
 // pipeline object and stores it in m_backend_ptr.
 struct je_gl_pipeline_t
@@ -40,6 +44,39 @@ struct je_gl_sampler_t
     bool m_backend_initialized;
 };
 static_assert(offsetof(je_gl_sampler_t, m_handle) == 0);
+
+// 帧缓冲异步像素回读回执。
+// 状态与像素由图形线程写入，调用线程通过 m_state 的 acquire/release 同步读取；
+// m_ref_count 由调用方句柄与图形线程任务各持有一份，最后一份释放时销毁对象。
+struct je_gl_readback_t
+{
+    je_gl_readback_t()
+        : m_ref_count(1)
+        , m_state(je_gl_readback_state_t::PENDING)
+        , m_framebuffer(nullptr)
+        , m_attachment_index(0)
+        , m_width(0)
+        , m_height(0)
+        , m_pixels()
+        , m_backend_data(nullptr)
+    {
+    }
+    je_gl_readback_t(const je_gl_readback_t&) = delete;
+    je_gl_readback_t& operator=(const je_gl_readback_t&) = delete;
+
+    std::atomic<uint32_t> m_ref_count;
+    std::atomic<je_gl_readback_state_t> m_state;
+
+    // 请求发起时保留的帧缓冲区引用；回读完成/取消时释放并置空。
+    je_gl_frame_buffer_t* m_framebuffer;
+    size_t m_attachment_index;
+    size_t m_width;
+    size_t m_height;
+    // 完成后为 width * height * 4 字节 RGBA8 像素数据（自底向上行序）。
+    std::vector<uint8_t> m_pixels;
+    // 后端私有回读状态；begin 设置，poll 完成或 abort 时释放并置空。
+    void* m_backend_data;
+};
 
 namespace jeecs::graphic
 {

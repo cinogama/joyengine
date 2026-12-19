@@ -745,6 +745,27 @@ static_assert(
     std::is_trivial_v<je_gl_frame_buffer_t> && 0 == offsetof(je_gl_frame_buffer_t, m_handle));
 
 /*
+je_gl_readback_state_t [枚举]
+帧缓冲异步像素回读回执的状态
+    * PENDING：回读请求尚未完成
+    * READY：像素数据已就绪，可以读取宽高与像素
+    * FAILED：回读失败（例如图形上下文关闭或后端不支持）
+*/
+enum class je_gl_readback_state_t : uint8_t
+{
+    PENDING,
+    READY,
+    FAILED,
+};
+
+/*
+je_gl_readback_t [类型]
+帧缓冲区异步像素回读的回执句柄；由 je_graphic_framebuf_readback_request 创建，
+由 je_graphic_readback_close 释放。具体定义由引擎内部持有。
+*/
+typedef struct je_gl_readback_t je_gl_readback_t;
+
+/*
 je_gl_uniform_buffer_t [类型]
 一致变量缓冲区原始数据，储存有一致变量的数据和容量等信息
 */
@@ -889,6 +910,13 @@ typedef void (*je_gl_graphic_api_vertex_close_func_t)(je_graphic_impl_context_t,
 typedef void (*je_gl_graphic_api_framebuffer_init_func_t)(je_graphic_impl_context_t, je_gl_frame_buffer_t*);
 typedef void (*je_gl_graphic_api_framebuffer_update_func_t)(je_graphic_impl_context_t, je_gl_frame_buffer_t*);
 typedef void (*je_gl_graphic_api_framebuffer_close_func_t)(je_graphic_impl_context_t, je_gl_frame_buffer_t*);
+
+typedef je_gl_readback_state_t (*je_gl_graphic_api_framebuffer_readback_begin_func_t)(
+    je_graphic_impl_context_t, je_gl_readback_t*, je_gl_frame_buffer_t*, size_t);
+typedef je_gl_readback_state_t (*je_gl_graphic_api_framebuffer_readback_poll_func_t)(
+    je_graphic_impl_context_t, je_gl_readback_t*);
+typedef void (*je_gl_graphic_api_framebuffer_readback_abort_func_t)(
+    je_graphic_impl_context_t, je_gl_readback_t*);
 
 typedef void (*je_gl_graphic_api_ubuffer_init_func_t)(je_graphic_impl_context_t, je_gl_uniform_buffer_t*);
 typedef void (*je_gl_graphic_api_ubuffer_update_func_t)(
@@ -1169,6 +1197,33 @@ struct je_gl_graphic_api_t
     je_gl_graphic_api_framebuffer_close_func_t framebuffer_close;
 
     /*
+    je_gl_graphic_api_t::framebuffer_readback_begin [成员]
+    在图形线程中开始一次帧缓冲区颜色附件的异步像素回读：readback 的 m_width / m_height
+    与目标附件已由引擎中间层准备好，图形实现应当在这里保存原生回读资源到 readback 的
+    m_backend_data，并返回当前状态：
+        * PENDING：回读已发起，后续帧通过 framebuffer_readback_poll 轮询；
+        * READY：像素已写入 readback 的 m_pixels（width * height * 4 字节 RGBA8）；
+        * FAILED：发起失败，不得遗留原生资源。
+    */
+    je_gl_graphic_api_framebuffer_readback_begin_func_t framebuffer_readback_begin;
+
+    /*
+    je_gl_graphic_api_t::framebuffer_readback_poll [成员]
+    在后续帧的图形线程中轮询已开始的异步回读：
+        * PENDING：尚未完成，保持现有原生状态；
+        * READY：将 width * height * 4 字节 RGBA8 像素写入 readback->m_pixels 并释放原生资源；
+        * FAILED：回读失败，并释放原生资源。
+    */
+    je_gl_graphic_api_framebuffer_readback_poll_func_t framebuffer_readback_poll;
+
+    /*
+    je_gl_graphic_api_t::framebuffer_readback_abort [成员]
+    图形线程上下文关闭或重启时，放弃尚未完成的回读并释放 begin 分配的原生资源；
+    若尚未开始（m_backend_data 为空）也应当安全处理。
+    */
+    je_gl_graphic_api_framebuffer_readback_abort_func_t framebuffer_readback_abort;
+
+    /*
     je_gl_graphic_api_t::ubuffer_close [成员]
     图形接口关闭一致变量缓冲区资源，当一个一致变量缓冲区资源被释放时，引擎中间层将调用此接口，
     图形实现应当在此接口中完成一致变量缓冲区资源的释放工作。
@@ -1355,6 +1410,8 @@ typedef je_gl_texture_msaa_t je_GlTextureMsaa;
 typedef je_gl_vertex_t je_GlVertex;
 typedef je_gl_shader_t je_GlShader;
 typedef je_gl_frame_buffer_t je_GlFrameBuffer;
+typedef je_gl_readback_state_t je_GlReadbackState;
+typedef je_gl_readback_t je_GlReadback;
 typedef je_gl_uniform_buffer_t je_GlUniformBuffer;
 typedef je_gl_frame_buffer_clear_operation_t je_GlFrameBufferClearOperation;
 typedef je_gl_pipeline_t je_GlPipeline;
@@ -1426,6 +1483,9 @@ typedef je_gl_graphic_api_vertex_close_func_t je_GlGraphicApiVertexCloseFunc;
 typedef je_gl_graphic_api_framebuffer_init_func_t je_GlGraphicApiFrameBufferInitFunc;
 typedef je_gl_graphic_api_framebuffer_update_func_t je_GlGraphicApiFrameBufferUpdateFunc;
 typedef je_gl_graphic_api_framebuffer_close_func_t je_GlGraphicApiFrameBufferCloseFunc;
+typedef je_gl_graphic_api_framebuffer_readback_begin_func_t je_GlGraphicApiFrameBufferReadbackBeginFunc;
+typedef je_gl_graphic_api_framebuffer_readback_poll_func_t je_GlGraphicApiFrameBufferReadbackPollFunc;
+typedef je_gl_graphic_api_framebuffer_readback_abort_func_t je_GlGraphicApiFrameBufferReadbackAbortFunc;
 typedef je_gl_graphic_api_ubuffer_init_func_t je_GlGraphicApiUBufferInitFunc;
 typedef je_gl_graphic_api_ubuffer_update_func_t je_GlGraphicApiUBufferUpdateFunc;
 typedef je_gl_graphic_api_ubuffer_close_func_t je_GlGraphicApiUBufferCloseFunc;
@@ -1885,6 +1945,87 @@ je_graphic_framebuf_close [基本接口]
     jegl_share_resource
 */
 JE_API void je_graphic_framebuf_close(je_gl_frame_buffer_t* framebuffer);
+
+/*
+je_graphic_framebuf_readback_request [基本接口]
+为帧缓冲区的一个颜色附件发起异步像素回读，立即返回回执对象
+    * framebuffer 必须已在图形线程初始化（至少被渲染或提交过一次），否则返回 nullptr
+    * attachment_index 是帧缓冲区附件列表下标（颜色附件在前，深度附件在后），指向的
+        附件必须是 8 位 RGBA 格式（可带 SRGB）；传入深度附件、FLOAT16/MONO 附件或
+        越界下标时返回 nullptr
+    * 回读在发起后的图形线程帧中完成；发起后不要依赖具体完成时刻，应轮询回执状态
+    * 回读期间会额外持有 framebuffer 的引用，提前关闭 framebuffer 不影响已发起的回读
+    * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
+        未完成时关闭也是安全的
+请参见：
+    je_graphic_readback_state
+    je_graphic_readback_is_ready
+    je_graphic_readback_width
+    je_graphic_readback_height
+    je_graphic_readback_pixels_read
+    je_graphic_readback_close
+*/
+JE_API /* OPTIONAL: 帧缓冲区未初始化、附件不可回读或图形上下文正在关闭时返回 nullptr */
+je_gl_readback_t* je_graphic_framebuf_readback_request(
+    je_gl_frame_buffer_t* framebuffer,
+    size_t attachment_index);
+
+/*
+je_graphic_readback_state [基本接口]
+查询异步回读回执的当前状态（线程安全，可在任意线程调用）
+    * PENDING：尚未完成
+    * READY：像素数据已就绪
+    * FAILED：回读失败（例如图形上下文关闭或后端不支持）
+*/
+JE_API je_gl_readback_state_t je_graphic_readback_state(
+    const je_gl_readback_t* readback);
+
+/*
+je_graphic_readback_is_ready [基本接口]
+检查回执是否已就绪（等价于状态为 READY）
+*/
+JE_API bool je_graphic_readback_is_ready(
+    const je_gl_readback_t* readback);
+
+/*
+je_graphic_readback_width [基本接口]
+读取回执对应帧的宽度；回执未就绪或失败时返回 0
+*/
+JE_API size_t je_graphic_readback_width(
+    const je_gl_readback_t* readback);
+
+/*
+je_graphic_readback_height [基本接口]
+读取回执对应帧的高度；回执未就绪或失败时返回 0
+*/
+JE_API size_t je_graphic_readback_height(
+    const je_gl_readback_t* readback);
+
+/*
+je_graphic_readback_pixels_read [基本接口]
+从已就绪的回执读取 RGBA8 像素数据
+    * 像素数据按行紧密排列，共 width * height * 4 字节；第 0 行为引擎纹理约定
+        的 V=0 侧（自底向上行序），不包含对齐填充
+    * inout_length 传入 dst 的容量（字节），成功返回时被改写为像素数据的实际长度
+    * 容量不足时只复制前 inout_length 个字节，调用方可据此重新分配后再次读取
+    * dst == nullptr 时 inout_length 必须为 0，此时仅查询像素数据长度
+    * 回执未就绪或已失败时返回 false，不写入 dst 且不修改 inout_length
+*/
+JE_API bool je_graphic_readback_pixels_read(
+    const je_gl_readback_t* readback,
+    /* OPTIONAL: If *inout_length == 0 */ void* dst,
+    size_t* inout_length);
+
+/*
+je_graphic_readback_close [基本接口]
+释放回执句柄
+    * 每个请求返回的回执必须且只能调用一次本函数
+    * 回读尚未完成时调用也是安全的：图形线程会继续完成或取消回读并回收内部资源，
+        但调用方不得再访问该回执
+请参见：
+    je_graphic_framebuf_readback_request
+*/
+JE_API void je_graphic_readback_close(je_gl_readback_t* readback);
 
 ///////////////////////////// UNIFORM BUFFER /////////////////////////////
 

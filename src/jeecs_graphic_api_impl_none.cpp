@@ -181,6 +181,22 @@ namespace jeecs::graphic::api::none
     {
     }
 
+    je_gl_readback_state_t framebuf_readback_begin(
+        je_graphic_impl_context_t, je_gl_readback_t*,
+        je_gl_frame_buffer_t*, size_t)
+    {
+        return je_gl_readback_state_t::FAILED;
+    }
+    je_gl_readback_state_t framebuf_readback_poll(
+        je_graphic_impl_context_t, je_gl_readback_t*)
+    {
+        return je_gl_readback_state_t::FAILED;
+    }
+    void framebuf_readback_abort(
+        je_graphic_impl_context_t, je_gl_readback_t*)
+    {
+    }
+
                                             // Render API (v2) no-ops.
     void render_pipeline_init(je_graphic_impl_context_t, je_gl_pipeline_t*)
     {
@@ -302,6 +318,10 @@ void je_graphic_using_none_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_close = close_vertex;
     write_to_apis->framebuffer_close = close_framebuffer;
     write_to_apis->ubuffer_close = close_ubuffer;
+
+    write_to_apis->framebuffer_readback_begin = framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = framebuf_readback_abort;
 
     write_to_apis->pipeline_init = render_pipeline_init;
     write_to_apis->pipeline_close = render_pipeline_close;

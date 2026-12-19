@@ -553,6 +553,25 @@ namespace jeecs::graphic::api::metal
             }
         }
     };
+    struct metal_readback
+    {
+        JECS_DISABLE_MOVE_AND_COPY(metal_readback);
+
+        MTL::Buffer* m_buffer;
+        MTL::CommandBuffer* m_command_buffer;
+        size_t m_bytes_per_row;
+
+        metal_readback(
+            MTL::Buffer* buffer,
+            MTL::CommandBuffer* command_buffer,
+            size_t bytes_per_row)
+            : m_buffer(buffer)
+            , m_command_buffer(command_buffer)
+            , m_bytes_per_row(bytes_per_row)
+        {
+        }
+        ~metal_readback() = default;
+    };
 
     metal_resource_shader_blob::shared_state::~shared_state()
     {
@@ -1717,6 +1736,125 @@ namespace jeecs::graphic::api::metal
     {
         delete static_cast<metal_framebuffer*>(fbuffer->m_handle.m_ptr);
     }
+
+    je_gl_readback_state_t framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        jegl_metal_context* metal_context =
+            static_cast<jegl_metal_context*>(ctx);
+
+        auto* attachments =
+            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                framebuffer->m_output_attachments);
+        auto& attachment = attachments[attachment_index];
+        auto* metal_tex = static_cast<metal_texture*>(
+            attachment->resource()->m_handle.m_ptr);
+        if (metal_tex == nullptr || metal_tex->m_texture == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        const size_t width = readback->m_width;
+        const size_t height = readback->m_height;
+        const size_t row_bytes = width * 4;
+        // Metal 的 texture -> buffer 拷贝要求行跨度按 256 字节对齐。
+        const size_t aligned_row_bytes = (row_bytes + 255) & ~size_t(255);
+        const size_t buffer_size = aligned_row_bytes * height;
+
+        MTL::Buffer* buffer = metal_context->m_metal_device->newBuffer(
+            (NS::UInteger)buffer_size, MTL::ResourceStorageModeShared);
+        if (buffer == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        MTL::CommandBuffer* command_buffer =
+            metal_context->m_command_queue->commandBuffer();
+        if (command_buffer == nullptr)
+        {
+            buffer->release();
+            return je_gl_readback_state_t::FAILED;
+        }
+        command_buffer->retain();
+
+        MTL::BlitCommandEncoder* blit = command_buffer->blitCommandEncoder();
+        if (blit == nullptr)
+        {
+            command_buffer->release();
+            buffer->release();
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        blit->copyFromTexture(
+            metal_tex->m_texture,
+            0, 0,
+            MTL::Origin(0, 0, 0),
+            MTL::Size((NS::UInteger)width, (NS::UInteger)height, 1),
+            buffer,
+            0,
+            (NS::UInteger)aligned_row_bytes,
+            (NS::UInteger)buffer_size);
+        blit->endEncoding();
+        command_buffer->commit();
+
+        readback->m_backend_data = new metal_readback(
+            buffer, command_buffer, aligned_row_bytes);
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    je_gl_readback_state_t framebuf_readback_poll(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        auto* state = static_cast<metal_readback*>(readback->m_backend_data);
+        if (state == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        const MTL::CommandBufferStatus status =
+            state->m_command_buffer->status();
+        if (status == MTL::CommandBufferStatusCompleted)
+        {
+            const size_t row_bytes = readback->m_width * 4;
+            const uint8_t* src =
+                static_cast<const uint8_t*>(state->m_buffer->contents());
+            for (size_t y = 0; y < readback->m_height; ++y)
+            {
+                memcpy(readback->m_pixels.data() + y * row_bytes,
+                    src + y * state->m_bytes_per_row,
+                    row_bytes);
+            }
+
+            state->m_command_buffer->release();
+            state->m_buffer->release();
+            delete state;
+            readback->m_backend_data = nullptr;
+            return je_gl_readback_state_t::READY;
+        }
+        if (status == MTL::CommandBufferStatusError)
+        {
+            state->m_command_buffer->release();
+            state->m_buffer->release();
+            delete state;
+            readback->m_backend_data = nullptr;
+            return je_gl_readback_state_t::FAILED;
+        }
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    void framebuf_readback_abort(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        auto* state = static_cast<metal_readback*>(readback->m_backend_data);
+        if (state != nullptr)
+        {
+            state->m_command_buffer->waitUntilCompleted();
+            state->m_command_buffer->release();
+            state->m_buffer->release();
+            delete state;
+            readback->m_backend_data = nullptr;
+        }
+    }
+
     void close_ubuffer(je_graphic_impl_context_t, je_gl_uniform_buffer_t* ubuffer)
     {
         delete static_cast<metal_uniform_buffer*>(ubuffer->m_handle.m_ptr);
@@ -2577,6 +2715,10 @@ void je_graphic_using_metal_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = update_vertex;
     write_to_apis->framebuffer_update = update_framebuffer;
     write_to_apis->ubuffer_update = update_ubuffer;
+
+    write_to_apis->framebuffer_readback_begin = framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = framebuf_readback_abort;
 
     write_to_apis->shader_close = close_shader;
     write_to_apis->texture_2d_close = close_texture<je_gl_texture_2d_t>;

@@ -26,6 +26,24 @@ using namespace std;
 using namespace jeecs;
 using namespace jeecs::graphic::shader_wrapper;
 
+namespace
+{
+    struct wo_readback_handle
+    {
+        je_gl_readback_t* m_readback;
+
+        explicit wo_readback_handle(je_gl_readback_t* readback)
+            : m_readback(readback)
+        {
+        }
+        ~wo_readback_handle()
+        {
+            if (m_readback != nullptr)
+                je_graphic_readback_close(m_readback);
+        }
+    };
+}
+
 // Editor graphic helpers
 WOORT_API woort_api wojeapi_mark_shared_glresource_outdated(void)
 {
@@ -985,6 +1003,71 @@ WOORT_API woort_api wojeapi_framebuffer_get_size(void)
     woort_struct_set_int(WOORT_RETURN_SLOT, 1, (woort_Int)sz.y);
 
     return woort_ret();
+}
+
+WOORT_API woort_api wojeapi_framebuffer_readback_request(void)
+{
+    auto* loaded_framebuffer =
+        (basic::resource<graphic::framebuffer> *)woort_gcpointer(0);
+    const size_t attachment_index = (size_t)woort_int(1);
+
+    je_gl_readback_t* readback = je_graphic_framebuf_readback_request(
+        loaded_framebuffer->get()->resource(), attachment_index);
+    if (readback == nullptr)
+        return woort_ret_option_none();
+
+    return woort_ret_option_gchandle(
+        new wo_readback_handle(readback),
+        WOORT_IGNORE,
+        [](void* ptr)
+        {
+            delete (wo_readback_handle*)ptr;
+        },
+        nullptr);
+}
+
+WOORT_API woort_api wojeapi_readback_state(void)
+{
+    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
+    const auto state = je_graphic_readback_state(holder->m_readback);
+    return woort_ret_int((woort_Int)static_cast<int>(state));
+}
+
+WOORT_API woort_api wojeapi_readback_is_ready(void)
+{
+    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
+    return woort_ret_bool(je_graphic_readback_is_ready(holder->m_readback));
+}
+
+WOORT_API woort_api wojeapi_readback_width(void)
+{
+    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
+    return woort_ret_int(
+        (woort_Int)je_graphic_readback_width(holder->m_readback));
+}
+
+WOORT_API woort_api wojeapi_readback_height(void)
+{
+    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
+    return woort_ret_int(
+        (woort_Int)je_graphic_readback_height(holder->m_readback));
+}
+
+WOORT_API woort_api wojeapi_readback_pixels(void)
+{
+    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
+    je_gl_readback_t* readback = holder->m_readback;
+
+    size_t length = 0;
+    if (!je_graphic_readback_pixels_read(readback, nullptr, &length))
+        return woort_ret_option_none();
+
+    vector<uint8_t> pixels(length);
+    size_t capacity = length;
+    if (!je_graphic_readback_pixels_read(readback, pixels.data(), &capacity))
+        return woort_ret_option_none();
+
+    return woort_ret_option_buffer(pixels.data(), capacity);
 }
 
 /////////////////////////// RENDCHAIN API ///////////////////////////
