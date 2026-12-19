@@ -23,8 +23,10 @@ namespace JEEditor::Editor::MCPTools::Log
     let mut s_running = false;
     let mut s_logs = []mut: vec<(impl::loglevel, string)>;
 
-    // 缓冲上限：查询一次返回整个缓冲，条数太多会撑爆模型的上下文
-    let MAX_LOGS = 100;
+    // 缓冲上限：只保留最近的 MAX_LOGS 条
+    let MAX_LOGS = 1000;
+    // 未指定条数时返回的最近条数
+    let DEFAULT_COUNT = 100;
 
     pub func start()
     {
@@ -75,19 +77,36 @@ namespace JEEditor::Editor::MCPTools::Log
         return "FATAL";
     }
 
+    // 字段描述里的数字须与上面的 MAX_LOGS / DEFAULT_COUNT 一致
     mcp_object! LogQueryRequest
     {
+        count: int?: "最多返回的日志条数（取最近的记录）；缺省 100，范围 1 ~ 1000",
     }
 
-    decorator![Tool::register("editor_log_query", "查询 JoyECS 编辑器当前的引擎日志：返回编辑器启动以来最近的 100 条日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出；更早的日志不再保留。")]
+    decorator![Tool::register("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条，count 指定最多返回其中最近的多少条。")]
     func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
     {
-        do req;
-
         // 工具与每帧排空的协程先后不定，先排空一次，取到此刻为止的全部日志
         drain();
 
-        let logs = s_logs->to_array;
+        // 条数缺省为 DEFAULT_COUNT；超出 [1, MAX_LOGS] 的是参数错误
+        let mut count = DEFAULT_COUNT;
+        match (req.count)
+        {
+            none?;
+            value(wanted)?
+            {
+                if (wanted < 1 || wanted > MAX_LOGS)
+                    return result::err(F"count 须在 1 ~ {MAX_LOGS} 之间，收到 {wanted}");
+                count = wanted;
+            }
+        }
+
+        // 缓冲不足 count 条时有多少给多少
+        let mut first = s_logs->len - count;
+        if (first < 0)
+            first = 0;
+        let logs = s_logs->sub(first)->to_array;
         let r = {}mut: map<dynamic, dynamic>;
         let items = []mut: vec<dynamic>;
 
