@@ -8,19 +8,114 @@ import pkg::decorator;
 using std;
 using std::type_traits;
 
-// #macro mcp_object
-// {
-//     import pkg::std;
-//     import pkg::std::macro;
-//     import pkg::worst;
+#macro mcp_object
+{
+    import pkg::std;
+    import pkg::std::macro;
+    import pkg::worst::macro;
+    import pkg::try;
 
-// /*
-// mcp_object! RequstType
-// {
-// name: type: describe,
-// }
-// */
-// }
+    /*
+    mcp_object! RequestType
+    {
+        name: type: "描述",
+    }
+    */
+
+    return or("") <|
+        try!
+        {
+            let (name_token_type, type_name) = lexer->next_token;
+            if (name_token_type != std::token_type::l_identifier)
+                throw! "mcp_object! 后面需要一个类型名。";
+
+            if (lexer->next != "{")
+                throw! "mcp_object! 的字段列表必须以 '{' 开始。";
+
+            let fields = []mut: vec<(string, string, string)>;
+            for (;;)
+            {
+                let token = lexer->peek;
+                if (token == "")
+                    throw! "mcp_object! 的字段列表意外结束。";
+                else if (token == "}")
+                {
+                    do lexer->next;
+                    break;
+                }
+                else if (token == ",")
+                {
+                    do lexer->next;
+                    continue;
+                }
+
+                let (field_token_type, field_name) = lexer->next_token;
+                if (field_token_type != std::token_type::l_identifier)
+                    throw! "mcp_object! 的字段名必须是标识符。";
+
+                if (lexer->next != ":")
+                    throw! "mcp_object! 的字段名后应为 ':'。";
+
+                try! field_type = lexer->try_next_type
+                    -> map(\t = t->to_string();)
+                    -> ok_or("mcp_object! 的字段缺少类型。");
+
+                if (lexer->next != ":")
+                    throw! "mcp_object! 的字段缺少描述字符串。";
+
+                let (description_token_type, _) = lexer->peek_token;
+                if (description_token_type != std::token_type::l_literal_string
+                    && description_token_type != std::token_type::l_literal_raw_string)
+                    throw! "mcp_object! 的字段描述必须是字符串字面量。";
+                let description = lexer->next;
+
+                let separator = lexer->peek;
+                if (separator != "," && separator != "}")
+                    throw! "mcp_object! 的字段描述后应为 ',' 或 '}'。";
+
+                fields->add((field_name, field_type->trim, description));
+            }
+
+            let mut result = "type " + type_name + ": struct{\n";
+            for (let (field_name, field_type, _) : fields)
+            {
+                result += "    pub " + field_name + ": " + field_type + ",\n";
+            }
+            result += "}\n{\n    pub func parse(dat: dict<string, dynamic>)=> result<" + type_name + ", string>\n    {\n";
+
+            let mut body = "";
+            if (fields->empty)
+                body += "        do dat;\n";
+
+            body += "        return result::ok(" + type_name + "{\n";
+            for (let (field_name, _, _) : fields)
+            {
+                body += "            " + field_name + " = v_" + field_name + ",\n";
+            }
+            body += "        });\n";
+
+            let mut i = fields->len;
+            while (i > 0)
+            {
+                i -= 1;
+                let (field_name, field_type, _) = fields[i];
+                body = "        match (JEEditor::McpServer::Type::field:<" + field_type + ">(dat, " + field_name->enstring + "))\n"
+                    + "        {\n"
+                    + "            err(e)? return result::err(e);\n"
+                    + "            ok(v_" + field_name + ")?\n"
+                    + "            {\n"
+                    + body
+                    + "            }\n"
+                    + "        }\n";
+            }
+            result += body;
+            result += "    }\n}";
+
+            return_ok! result;
+        } catch! e {
+            lexer->error(e);
+        };
+}
 
 namespace JEEditor::McpServer::Type
 {
