@@ -1,0 +1,672 @@
+// 实体查询工具：editor_entity_list、editor_entity_get。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::graphic;
+import je::typeinfo;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using je::graphic;
+using je::towoo;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::Entity
+{
+    func euidValue(e: entity)=> option<int>
+    {
+        return Shared::euidNumber(e);
+    }
+
+    func optionIntJson(v: option<int>)=> dynamic
+    {
+        match (v)
+        {
+            value(n)? return n as dynamic;
+            none? return nil as dynamic;
+        }
+    }
+
+    // 父锚点 uid → 父实体 EUID 数值。过滤口径与实体列表一致：
+    // include_internal 为 false 时跳过 Editor::Invisible 内部实体。
+    func buildAnchorToEuid(w: world, include_internal: bool)=> map<string, int>
+    {
+        let result = map::create:<string, int>(0);
+        for (let e : w->impl::get_all_entities)
+        {
+            if (!include_internal && Shared::isHiddenEntity(e))
+                continue;
+            let euid_may = euidValue(e);
+            if (euid_may->is_none)
+                continue;
+            let euid_num = euid_may->unwrap;
+            match (e->impl::get_anchor_uid)
+            {
+                value(anchor_uid)? result->set(anchor_uid, euid_num);
+                none?;
+            }
+        }
+        return result;
+    }
+
+    func parentEuidOf(e: entity, anchor_to_euid: map<string, int>)=> option<int>
+    {
+        match (e->impl::get_parent_anchor_uid)
+        {
+            none? return option::none;
+            value(parent_uid)? return anchor_to_euid->get(parent_uid);
+        }
+    }
+
+    // ---- 材质摘要 ----
+
+    func intArray2(v: (int, int))=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v.0 as dynamic);
+        arr->add(v.1 as dynamic);
+        return arr as dynamic;
+    }
+
+    func intArray3(v: (int, int, int))=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v.0 as dynamic);
+        arr->add(v.1 as dynamic);
+        arr->add(v.2 as dynamic);
+        return arr as dynamic;
+    }
+
+    func intArray4(v: (int, int, int, int))=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v.0 as dynamic);
+        arr->add(v.1 as dynamic);
+        arr->add(v.2 as dynamic);
+        arr->add(v.3 as dynamic);
+        return arr as dynamic;
+    }
+
+    func realArray2(v: (real, real))=> dynamic
+    {
+        return Shared::vec2_json(v as vec2);
+    }
+
+    func realArray3(v: (real, real, real))=> dynamic
+    {
+        return Shared::vec3_json(v as vec3);
+    }
+
+    func realArray4(v: (real, real, real, real))=> dynamic
+    {
+        return Shared::vec4_json(v as vec4);
+    }
+
+    func uniformJson(uname: string, uvar: shader::uniform_variable)=> dynamic
+    {
+        let item = Shared::object();
+        Shared::put(item, "name", uname as dynamic);
+        Shared::put(item, "internal", uname->begin_with("JE_") as dynamic);
+
+        match (uvar)
+        {
+            integer(v)?
+            {
+                Shared::put(item, "type", "int" as dynamic);
+                Shared::put(item, "value", v as dynamic);
+            }
+            integer2(v)?
+            {
+                Shared::put(item, "type", "int2" as dynamic);
+                Shared::put(item, "value", intArray2(v));
+            }
+            integer3(v)?
+            {
+                Shared::put(item, "type", "int3" as dynamic);
+                Shared::put(item, "value", intArray3(v));
+            }
+            integer4(v)?
+            {
+                Shared::put(item, "type", "int4" as dynamic);
+                Shared::put(item, "value", intArray4(v));
+            }
+            float(v)?
+            {
+                Shared::put(item, "type", "float" as dynamic);
+                Shared::put(item, "value", v as dynamic);
+            }
+            float2(v)?
+            {
+                Shared::put(item, "type", "float2" as dynamic);
+                Shared::put(item, "value", realArray2(v));
+            }
+            float3(v)?
+            {
+                Shared::put(item, "type", "float3" as dynamic);
+                Shared::put(item, "value", realArray3(v));
+            }
+            float4(v)?
+            {
+                Shared::put(item, "type", "float4" as dynamic);
+                Shared::put(item, "value", realArray4(v));
+            }
+            color(v)?
+            {
+                Shared::put(item, "type", "color" as dynamic);
+                Shared::put(item, "value", realArray4(v));
+            }
+            texture(pass_id)?
+            {
+                Shared::put(item, "type", "texture" as dynamic);
+                Shared::put(item, "value", pass_id as dynamic);
+                Shared::put(item, "sampler_pass", pass_id as dynamic);
+            }
+            _?
+            {
+                Shared::put(item, "type", "others" as dynamic);
+                Shared::put_null(item, "value");
+            }
+        }
+        return item as dynamic;
+    }
+
+    func materialJson(e: entity)=> dynamic
+    {
+        let m = Shared::object();
+
+        Shared::put(m, "has_shape_component",
+            e->get_component(Renderer::Shape::meta::typeinfo)->is_value as dynamic);
+        match (e->get_shape())
+        {
+            none? Shared::put_null(m, "shape");
+            value(shape)?
+            {
+                let sj = Shared::object();
+                match (shape->path)
+                {
+                    value(p)?
+                    {
+                        Shared::put(sj, "path", p as dynamic);
+                        Shared::put(sj, "source", "model" as dynamic);
+                    }
+                    none?
+                    {
+                        Shared::put_null(sj, "path");
+                        Shared::put(sj, "source", "builtin" as dynamic);
+                    }
+                }
+                Shared::put(m, "shape", sj as dynamic);
+            }
+        }
+
+        Shared::put(m, "has_shaders_component",
+            e->get_component(Renderer::Shaders::meta::typeinfo)->is_value as dynamic);
+        let shader_items = []mut: vec<dynamic>;
+        for (let sinst : e->get_shaders())
+        {
+            let sj = Shared::object();
+            match (sinst->path)
+            {
+                value(p)? Shared::put(sj, "path", p as dynamic);
+                none? Shared::put_null(sj, "path");
+            }
+            let uniforms = sinst->get_uniforms;
+            let sorted_unames = std::sort(uniforms->keys, \a, b = a < b;);
+            let uitems = []mut: vec<dynamic>;
+            for (let uname : sorted_unames)
+                uitems->add(uniformJson(uname, uniforms->get(uname)->unwrap));
+            Shared::put(sj, "uniforms", uitems as dynamic);
+            shader_items->add(sj as dynamic);
+        }
+        Shared::put(m, "shaders", shader_items as dynamic);
+
+        Shared::put(m, "has_textures_component",
+            e->get_component(Renderer::Textures2D::meta::typeinfo)->is_value as dynamic);
+        let texture_items = []mut: vec<dynamic>;
+        let textures = e->get_textures();
+        let sorted_passes = std::sort(textures->keys, \a, b = a < b;);
+        for (let pass_id : sorted_passes)
+        {
+            let tex = textures->get(pass_id)->unwrap;
+            let tj = Shared::object();
+            Shared::put(tj, "pass", pass_id as dynamic);
+            match (tex->path)
+            {
+                value(p)? Shared::put(tj, "path", p as dynamic);
+                none? Shared::put_null(tj, "path");
+            }
+            texture_items->add(tj as dynamic);
+        }
+        Shared::put(m, "textures", texture_items as dynamic);
+
+        return m as dynamic;
+    }
+
+    func componentJson(e: entity, ctype: typeinfo)=> dynamic
+    {
+        let comp = Shared::object();
+        Shared::put(comp, "type", ctype->name as dynamic);
+        let members = []mut: vec<dynamic>;
+
+        match (e->get_component(ctype))
+        {
+            value(component)?
+            {
+                for (let (mname, mtype, mhandle) : component->get_members)
+                {
+                    let m = Shared::object();
+                    Shared::put(m, "name", mname as dynamic);
+                    match (mtype->script_name)
+                    {
+                        value(sn)? Shared::put(m, "type", sn as dynamic);
+                        none? Shared::put(m, "type", mtype->name as dynamic);
+                    }
+                    match (unsafe::dynamic_parser::save(mtype, mhandle))
+                    {
+                        value(serialized)?
+                        {
+                            Shared::put(m, "serialized", serialized as dynamic);
+                            Shared::put(m, "value",
+                                Shared::serialized_member_to_json(mtype, serialized));
+                        }
+                        none?
+                        {
+                            Shared::put_null(m, "serialized");
+                            Shared::put_null(m, "value");
+                        }
+                    }
+                    members->add(m as dynamic);
+                }
+            }
+            none?;
+        }
+
+        Shared::put(comp, "members", members as dynamic);
+        return comp as dynamic;
+    }
+
+    func transformsJson(e: entity)=> dynamic
+    {
+        let t = Shared::object();
+        let local_part = Shared::object();
+        match (e->towoo::get_component:<Transform::LocalPosition>())
+        {
+            value(lp)? Shared::put(local_part, "position", Shared::vec3_json(lp.pos->get));
+            none? Shared::put_null(local_part, "position");
+        }
+        match (e->towoo::get_component:<Transform::LocalRotation>())
+        {
+            value(lr)?
+            {
+                let q = lr.rot->get;
+                Shared::put(local_part, "rotation", Shared::quat_json(q));
+                Shared::put(local_part, "rotation_euler_deg",
+                    Shared::vec3_json(q->euler_angle));
+            }
+            none?
+            {
+                Shared::put_null(local_part, "rotation");
+                Shared::put_null(local_part, "rotation_euler_deg");
+            }
+        }
+        match (e->towoo::get_component:<Transform::LocalScale>())
+        {
+            value(ls)? Shared::put(local_part, "scale", Shared::vec3_json(ls.scale->get));
+            none? Shared::put_null(local_part, "scale");
+        }
+        Shared::put(t, "local", local_part as dynamic);
+
+        let world = Shared::object();
+        match (e->towoo::get_component:<Transform::Translation>())
+        {
+            value(tr)?
+            {
+                Shared::put(world, "position", Shared::vec3_json(tr->get_global_pos));
+                let q = tr->get_global_rot;
+                Shared::put(world, "rotation", Shared::quat_json(q));
+                Shared::put(world, "rotation_euler_deg",
+                    Shared::vec3_json(q->euler_angle));
+            }
+            none?
+            {
+                Shared::put_null(world, "position");
+                Shared::put_null(world, "rotation");
+                Shared::put_null(world, "rotation_euler_deg");
+            }
+        }
+        Shared::put(t, "world", world as dynamic);
+        return t as dynamic;
+    }
+
+    // ---- editor_entity_list ----
+
+    mcp_object! EntityListRequest
+    {
+        world: string: "世界句柄（editor_world_list 返回的 handle）",
+        include_internal: bool?: "是否包含带 Editor::Invisible 的编辑器内部实体，并在组件列表中包含 Editor::* 内部组件；缺省 false",
+        name_filter: string?: "按实体名做子串过滤（不区分大小写）",
+        component_filter: string?: "只返回包含该组件类型（全名，例如 Renderer::Shaders）的实体",
+        offset: int?: "分页起始下标；缺省 0",
+        limit: int?: "最多返回条目数；缺省 200，范围 1 ~ 1000",
+    }
+
+    decorator![Tool::register("editor_entity_list", "列出指定世界中的实体，按 EUID 升序排列。每个条目包含调试 EUID euid、名称 name、父实体 EUID parent_euid（根实体为 null）、是否根实体 is_root、子实体 EUID 列表 child_euids、组件类型名列表 components（默认不含 Editor::* 内部组件）、预设体路径 prefab（未挂预设体为 null）、是否带 Editor::Invisible 标记 hidden。默认过滤 Editor::Invisible 内部实体；没有调试 EUID 的实体不列出（无法用 EUID 定位）。支持 name_filter（不区分大小写子串）、component_filter（组件全名）、offset / limit 分页。total 为过滤后总数，count 为本次返回数。")]
+    async! func editor_entity_list(req: EntityListRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let mut include_internal = false;
+        match (req.include_internal)
+        {
+            value(v)? include_internal = v;
+            none?;
+        }
+        let mut name_filter = "";
+        match (req.name_filter)
+        {
+            value(f)? name_filter = f->trim->lower;
+            none?;
+        }
+        let mut component_filter = "";
+        match (req.component_filter)
+        {
+            value(f)? component_filter = f->trim;
+            none?;
+        }
+        let mut offset = 0;
+        match (req.offset)
+        {
+            value(v)? offset = v;
+            none?;
+        }
+        if (offset < 0)
+            throw! F"offset 不能为负数，收到 {offset}";
+
+        let mut limit = 200;
+        match (req.limit)
+        {
+            value(v)?
+            {
+                if (v < 1 || v > 1000)
+                    throw! F"limit 须在 1 ~ 1000 之间，收到 {v}";
+                limit = v;
+            }
+            none?;
+        }
+
+        let mut comp_type = option::none: option<typeinfo>;
+        if (component_filter->len > 0)
+        {
+            let loaded = typeinfo::load(component_filter);
+            if (loaded->is_none)
+                throw! F"未知组件类型：{component_filter}";
+            comp_type = option::value(loaded->unwrap);
+        }
+
+        let anchor_to_euid = buildAnchorToEuid(w, include_internal);
+        let children_map = map::create:<int, vec<int>>(0);
+        let candidates = []mut: vec<(int, entity)>;
+
+        for (let e : w->impl::get_all_entities)
+        {
+            if (!include_internal && Shared::isHiddenEntity(e))
+                continue;
+            let euid_may = euidValue(e);
+            if (euid_may->is_none)
+                continue;
+            let euid_num = euid_may->unwrap;
+
+            // 建立父子映射（不受名称/组件过滤影响，保证层级完整）
+            match (parentEuidOf(e, anchor_to_euid))
+            {
+                value(peid)?
+                    match (children_map->get(peid))
+                    {
+                        none?
+                        {
+                            let list = []mut: vec<int>;
+                            list->add(euid_num);
+                            children_map->set(peid, list);
+                        }
+                        value(list)? list->add(euid_num);
+                    }
+                none?;
+            }
+
+            if (name_filter->len > 0
+                && e->impl::name->lower->find(name_filter)->is_none)
+                continue;
+            match (comp_type)
+            {
+                value(ct)?
+                    if (e->get_component(ct)->is_none)
+                        continue;
+                none?;
+            }
+            candidates->add((euid_num, e));
+        }
+
+        let sorted = std::sort(candidates->to_array,
+            \(le, _), (re, _) = le < re;);
+        let total = sorted->len;
+
+        let items = []mut: vec<dynamic>;
+        let mut text = F"世界 {vp->getName} 共 {total} 个实体";
+        if (offset > 0 || total > limit)
+            text += F"（offset={offset}，limit={limit}）";
+        text += "：";
+
+        let mut i = offset;
+        while (i < total && items->len < limit)
+        {
+            let (euid_num, e) = sorted[i];
+            let parent_euid = parentEuidOf(e, anchor_to_euid);
+
+            let item = Shared::object();
+            Shared::put(item, "euid", euid_num as dynamic);
+            Shared::put(item, "name", e->impl::name as dynamic);
+            Shared::put(item, "parent_euid", optionIntJson(parent_euid));
+            Shared::put(item, "is_root", parent_euid->is_none as dynamic);
+
+            let child_items = []mut: vec<dynamic>;
+            match (children_map->get(euid_num))
+            {
+                value(list)?
+                    for (let cid : list)
+                        child_items->add(cid as dynamic);
+                none?;
+            }
+            Shared::put(item, "child_euids", child_items as dynamic);
+
+            let comp_names = Shared::entityComponentNames(e, include_internal);
+            Shared::put(item, "components", comp_names as dynamic);
+            match (e->impl::get_prefab_path)
+            {
+                value(p)?
+                    if (p->len > 0)
+                        Shared::put(item, "prefab", p as dynamic);
+                    else
+                        Shared::put_null(item, "prefab");
+                none? Shared::put_null(item, "prefab");
+            }
+            Shared::put(item, "hidden", Shared::isHiddenEntity(e) as dynamic);
+            items->add(item as dynamic);
+
+            let mut display_name = e->impl::name;
+            if (display_name->len == 0)
+                display_name = "<匿名实体>";
+            text += F"\n- #{euid_num} {display_name}";
+            if (!comp_names->empty)
+            {
+                text += " [";
+                for (let mut ci = 0; ci < comp_names->len; ci += 1)
+                {
+                    if (ci > 0)
+                        text += ", ";
+                    text += comp_names[ci];
+                }
+                text += "]";
+            }
+            i += 1;
+        }
+        if (items->empty)
+            text = F"世界 {vp->getName} 中没有符合条件的实体。";
+
+        let r = Shared::object();
+        Shared::put(r, "total", total as dynamic);
+        Shared::put(r, "offset", offset as dynamic);
+        Shared::put(r, "limit", limit as dynamic);
+        Shared::put(r, "count", items->len as dynamic);
+        Shared::put(r, "entities", items as dynamic);
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- editor_entity_get ----
+
+    mcp_object! EntityGetRequest
+    {
+        world: string: "世界句柄（editor_world_list 返回的 handle）",
+        euid: int: "实体调试 EUID（editor_entity_list 返回的 euid）",
+        include_internal: bool?: "是否在 components 中包含 Editor::* 内部组件，以及父子关系包含内部实体；缺省 false",
+    }
+
+    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value）、局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
+    async! func editor_entity_get(req: EntityGetRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+
+        let mut include_internal = false;
+        match (req.include_internal)
+        {
+            value(v)? include_internal = v;
+            none?;
+        }
+
+        let anchor_to_euid = buildAnchorToEuid(w, include_internal);
+
+        let item = Shared::object();
+        Shared::put(item, "euid", req.euid as dynamic);
+        Shared::put(item, "name", e->impl::name as dynamic);
+        Shared::put(item, "hidden", Shared::isHiddenEntity(e) as dynamic);
+
+        let parent_euid = parentEuidOf(e, anchor_to_euid);
+        Shared::put(item, "parent_euid", optionIntJson(parent_euid));
+        match (parent_euid)
+        {
+            value(peid)?
+            {
+                let parent_found = Shared::findEntityByEuid(w, peid);
+                if (parent_found->is_value)
+                    Shared::put(item, "parent_name",
+                        parent_found->unwrap->impl::name as dynamic);
+                else
+                    Shared::put_null(item, "parent_name");
+            }
+            none? Shared::put_null(item, "parent_name");
+        }
+
+        let child_items = []mut: vec<dynamic>;
+        for (let other : w->impl::get_all_entities)
+        {
+            if (!include_internal && Shared::isHiddenEntity(other))
+                continue;
+            let other_euid_may = euidValue(other);
+            if (other_euid_may->is_none)
+                continue;
+            let other_euid = other_euid_may->unwrap;
+            if (other_euid == req.euid)
+                continue;
+            match (parentEuidOf(other, anchor_to_euid))
+            {
+                value(peid)?
+                    if (peid == req.euid)
+                        child_items->add(other_euid as dynamic);
+                none?;
+            }
+        }
+        Shared::put(item, "child_euids", child_items as dynamic);
+
+        match (e->impl::get_prefab_path)
+        {
+            value(p)?
+                if (p->len > 0)
+                    Shared::put(item, "prefab", p as dynamic);
+                else
+                    Shared::put_null(item, "prefab");
+            none? Shared::put_null(item, "prefab");
+        }
+
+        // 组件列表：按类型名排序
+        let comp_entries = []mut: vec<(string, dynamic)>;
+        for (let ctype : e->impl::get_components_types)
+        {
+            if (!include_internal && ctype->name->begin_with("Editor::"))
+                continue;
+            comp_entries->add((ctype->name, componentJson(e, ctype)));
+        }
+        let sorted_comps = std::sort(comp_entries->to_array,
+            \(lname, _), (rname, _) = lname < rname;);
+        let comp_items = []mut: vec<dynamic>;
+        let mut comp_text = "";
+        for (let (cname, cjson) : sorted_comps)
+        {
+            comp_items->add(cjson);
+            if (comp_text->len > 0)
+                comp_text += "、";
+            comp_text += cname;
+        }
+        Shared::put(item, "components", comp_items as dynamic);
+        Shared::put(item, "transform", transformsJson(e));
+        Shared::put(item, "material", materialJson(e));
+
+        let mut display_name = e->impl::name;
+        if (display_name->len == 0)
+            display_name = "<匿名实体>";
+        let mut text = F"实体 #{req.euid} {display_name}";
+        if (comp_text->len > 0)
+            text += F"\n组件：{comp_text}";
+        else
+            text += "\n没有可显示的组件。";
+        match (parent_euid)
+        {
+            value(peid)? text += F"\n父实体 EUID：{peid}";
+            none?;
+        }
+        if (!child_items->empty)
+            text += F"\n子实体数：{child_items->len}";
+
+        return_ok! Tool::Response::success(text, option::value(item as dynamic));
+    }
+}

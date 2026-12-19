@@ -1,0 +1,310 @@
+// 世界列表与状态工具：editor_world_list、editor_world_get。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::typeinfo;
+
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::Practice;
+
+import Shared;
+
+using std;
+using je;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::World
+{
+    func gizmoModeName(vp: WorldEditorViewport)=> string
+    {
+        if (vp.m_gizmo_mode == WorldEditorViewport::GizmoMode::TRANSLATE)
+            return "translate";
+        if (vp.m_gizmo_mode == WorldEditorViewport::GizmoMode::ROTATE)
+            return "rotate";
+        return "scale";
+    }
+
+    func gizmoSpaceName(vp: WorldEditorViewport)=> string
+    {
+        if (vp.m_gizmo_space == WorldEditorViewport::GizmoSpace::LOCAL)
+            return "local";
+        return "global";
+    }
+
+    func gizmoLayerName(vp: WorldEditorViewport)=> string
+    {
+        if (vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::ALL)
+            return "all";
+        if (vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::TRANSFORM)
+            return "transform";
+        if (vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::COLLIDER)
+            return "collider";
+        if (vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::LIGHT2D)
+            return "light2d";
+        if (vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::PARTICLE)
+            return "particle";
+        return "audio";
+    }
+
+    // 调试摄像机状态：位置/旋转（四元数 + 欧拉角）、2D 投影、2D 光照、
+    // 正交 scale / 透视 FOV。视口没有调试摄像机时返回 null。
+    func cameraStateJson(vp: WorldEditorViewport)=> dynamic
+    {
+        let mut found = option::none: option<entity>;
+        for (let e : vp.m_debug_camera_selector)
+        {
+            found = option::value(e);
+            break;
+        }
+        if (found->is_none)
+            return nil as dynamic;
+        let camera = found->unwrap;
+
+        let cam = Shared::object();
+
+        match (camera->towoo::get_component:<Transform::LocalPosition>())
+        {
+            value(lp)? Shared::put(cam, "position", Shared::vec3_json(lp.pos->get));
+            none? Shared::put_null(cam, "position");
+        }
+        match (camera->towoo::get_component:<Transform::LocalRotation>())
+        {
+            value(lr)?
+            {
+                let q = lr.rot->get;
+                Shared::put(cam, "rotation", Shared::quat_json(q));
+                Shared::put(cam, "rotation_euler_deg",
+                    Shared::vec3_json(q->euler_angle));
+            }
+            none?
+            {
+                Shared::put_null(cam, "rotation");
+                Shared::put_null(cam, "rotation_euler_deg");
+            }
+        }
+
+        let is_2d =
+            camera->towoo::get_component:<Camera::OrthoProjection>->is_value;
+        let light_2d =
+            camera->get_component(Light2D::CameraPostPass::meta::typeinfo)->is_value
+            && camera->get_component(Renderer::Shaders::meta::typeinfo)->is_value;
+        Shared::put(cam, "is_2d", is_2d as dynamic);
+        Shared::put(cam, "light_2d", light_2d as dynamic);
+
+        match (camera->towoo::get_component:<Camera::OrthoProjection>())
+        {
+            value(ortho)?
+                Shared::put(cam, "orthographic_scale",
+                    ortho.scale->get as dynamic);
+            none? Shared::put_null(cam, "orthographic_scale");
+        }
+        match (camera->towoo::get_component:<Camera::PerspectiveProjection>())
+        {
+            value(persp)?
+                Shared::put(cam, "perspective_fov",
+                    persp.angle->get as dynamic);
+            none? Shared::put_null(cam, "perspective_fov");
+        }
+        return cam as dynamic;
+    }
+
+    func selectedEuidJson(vp: WorldEditorViewport)=> dynamic
+    {
+        match (vp->getSelectedEntityId)
+        {
+            value(euid)? return (euid as handle as int) as dynamic;
+            none? return nil as dynamic;
+        }
+    }
+
+    func countEntities(vp: WorldEditorViewport)=> int
+    {
+        let mut count = 0;
+        for (let e : vp.m_all_entity_selector)
+        {
+            do e;
+            count += 1;
+        }
+        return count;
+    }
+
+    func systemNames(w: world)=> dynamic
+    {
+        let names = []mut: vec<string>;
+        for (let t : w->impl::get_all_systems)
+            names->add(t->name);
+        let sorted = std::sort(names->to_array, \a, b = a < b;);
+        let items = []mut: vec<dynamic>;
+        for (let name : sorted)
+            items->add(name as dynamic);
+        return items as dynamic;
+    }
+
+    func runtimeSystemNames(vp: WorldEditorViewport)=> dynamic
+    {
+        let names = []mut: vec<string>;
+        for (let t : vp->getRuntimeSystems)
+            names->add(t->name);
+        let sorted = std::sort(names->to_array, \a, b = a < b;);
+        let items = []mut: vec<dynamic>;
+        for (let name : sorted)
+            items->add(name as dynamic);
+        return items as dynamic;
+    }
+
+    func worldStateJson(vp: WorldEditorViewport, focused: bool)=> dynamic
+    {
+        let w = vp->getWorld;
+        let item = Shared::object();
+        Shared::put(item, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(item, "name", vp->getName as dynamic);
+        match (vp->getSavingPath)
+        {
+            value(path)?
+                Shared::put(item, "path",
+                    Shared::runtimeResourcePath(path) as dynamic);
+            none? Shared::put_null(item, "path");
+        }
+        Shared::put(item, "dirty", vp.m_action_history->isDirty as dynamic);
+        Shared::put(item, "focused", focused as dynamic);
+        Shared::put(item, "runtime_editing", vp.m_is_runtime_editing as dynamic);
+        Shared::put(item, "entity_count", countEntities(vp) as dynamic);
+        Shared::put(item, "system_count",
+            w->impl::get_all_systems->len as dynamic);
+        Shared::put(item, "runtime_system_count",
+            vp->getRuntimeSystems->len as dynamic);
+        Shared::put(item, "can_undo", vp->canUndo as dynamic);
+        Shared::put(item, "can_redo", vp->canRedo as dynamic);
+        Shared::put(item, "selected_euid", selectedEuidJson(vp));
+        return item as dynamic;
+    }
+
+    mcp_object! WorldListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_world_list", "列出编辑器中所有已打开的世界视口。每个世界包含句柄 handle（已保存世界为 @/ 运行时路径；未保存世界为会话句柄 session:<n>，仅在本次编辑器会话内有效）、名称 name、保存路径 path（未保存为 null）、未保存修改标记 dirty、是否当前聚焦 focused、是否调试运行的运行期临时视口 runtime_editing、实体数 entity_count（不含 Editor::Invisible 内部实体）、立即启用系统数 system_count、调试运行系统数 runtime_system_count、是否可撤销/重做 can_undo / can_redo、当前选中实体 EUID selected_euid（无选中为 null）。后续世界/实体/组件工具都以这里的 handle 指定世界。")]
+    async! func editor_world_list(req: WorldListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let mut focused_world = option::none: option<world>;
+        match (WorldEditorViewport::getLastFocused())
+        {
+            value(focused)? focused_world = option::value(focused->getWorld);
+            none?;
+        }
+
+        let viewports = WorldEditorViewport::getAllViewports();
+        let items = []mut: vec<dynamic>;
+        let mut text = "当前没有打开的世界。";
+        if (!viewports->empty)
+        {
+            text = F"共 {viewports->len} 个已打开的世界：";
+            for (let vp : viewports)
+            {
+                let mut focused = false;
+                match (focused_world)
+                {
+                    value(fw)?
+                    {
+                        if (std::is_same(fw, vp->getWorld))
+                            focused = true;
+                    }
+                    none?;
+                }
+                items->add(worldStateJson(vp, focused));
+
+                let handle = Shared::worldHandle(vp);
+                let mut state = "";
+                if (vp.m_action_history->isDirty)
+                    state += " [有未保存修改]";
+                if (vp.m_is_runtime_editing)
+                    state += " [运行期临时视口]";
+                if (focused)
+                    state += " [聚焦]";
+                text += F"\n- {handle}：{vp->getName}{state}";
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "count", viewports->len as dynamic);
+        Shared::put(r, "worlds", items as dynamic);
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! WorldGetRequest
+    {
+        world: string: "世界句柄（editor_world_list 返回的 handle）",
+    }
+
+    decorator![Tool::register("editor_world_get", "获取指定世界的完整状态：名称、保存路径、未保存修改、撤销/重做状态、立即启用的系统列表 systems、调试运行/导出时才启用的系统列表 runtime_systems、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。")]
+    async! func editor_world_get(req: WorldGetRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "name", vp->getName as dynamic);
+        match (vp->getSavingPath)
+        {
+            value(path)?
+                Shared::put(r, "path",
+                    Shared::runtimeResourcePath(path) as dynamic);
+            none? Shared::put_null(r, "path");
+        }
+        Shared::put(r, "dirty", vp.m_action_history->isDirty as dynamic);
+        Shared::put(r, "runtime_editing", vp.m_is_runtime_editing as dynamic);
+        Shared::put(r, "can_undo", vp->canUndo as dynamic);
+        Shared::put(r, "can_redo", vp->canRedo as dynamic);
+        Shared::put(r, "systems", systemNames(vp->getWorld));
+        Shared::put(r, "runtime_systems", runtimeSystemNames(vp));
+        Shared::put(r, "selected_euid", selectedEuidJson(vp));
+
+        let editor = Shared::object();
+        Shared::put(editor, "camera", cameraStateJson(vp));
+        let gizmo = Shared::object();
+        Shared::put(gizmo, "mode", gizmoModeName(vp) as dynamic);
+        Shared::put(gizmo, "space", gizmoSpaceName(vp) as dynamic);
+        Shared::put(gizmo, "layer", gizmoLayerName(vp) as dynamic);
+        Shared::put(editor, "gizmo", gizmo as dynamic);
+        Shared::put(editor, "lock_mouse", vp.m_lock_mouse_on_look as dynamic);
+        Shared::put(r, "editor", editor as dynamic);
+
+        let mut text = F"世界 {vp->getName}（句柄 {Shared::worldHandle(vp)}）";
+        match (vp->getSavingPath)
+        {
+            value(path)?
+                text += F"，保存路径 {Shared::runtimeResourcePath(path)}";
+            none? text += "，尚未保存到文件";
+        }
+        if (vp.m_action_history->isDirty)
+            text += " [有未保存修改]";
+        text += F"\ngizmo：{gizmoModeName(vp)} / {gizmoSpaceName(vp)} / {gizmoLayerName(vp)}，锁定鼠标：{vp.m_lock_mouse_on_look ? "是" | "否"}";
+        match (vp->getSelectedEntityId)
+        {
+            value(euid)? text += F"\n选中实体 EUID：{euid as handle as int}";
+            none? text += "\n未选中实体";
+        }
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

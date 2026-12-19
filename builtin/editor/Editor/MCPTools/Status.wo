@@ -1,0 +1,83 @@
+// 编辑器总体状态查询工具：editor_status_get。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::Project;
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::GUI::Windows;
+
+import Shared;
+
+using std;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::Status
+{
+    mcp_object! StatusRequest
+    {
+    }
+
+    decorator![Tool::register("editor_status_get", "查询 JoyECS 编辑器当前的整体状态：项目是否就绪、世界是否处于冻结/恢复过渡、是否正在调试运行（含停止过渡）及编辑器 UI 是否可见、是否处于沉浸模式、打开的窗口/世界数量、是否存在运行期临时视口。修改类工具执行前可先查它：busy 为 true 或 editable 为 false 时应暂缓写操作。")]
+    async! func editor_status_get(req: StatusRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let project_ready = Project::isLoaded();
+        let worlds_frozen = WorldEditorViewport::isWorldsFrozen();
+        let worlds_frozen_engaged = WorldEditorViewport::isWorldsFrozenEngaged();
+        let freeze_transition = WorldEditorViewport::isWorldsFreezeTransitionInProgress();
+        let debug_active = DebugRun::isDebugRunActive();
+        let debug_running = DebugRun::isDebugRunning();
+        let debug_ui_visible = DebugRun::isDebugRunUIVisible();
+        let immersive = JEEditor::GUI::Windows::isImmersiveMode();
+
+        let window_count = JEEditor::GUI::Windows::impl::getAllWindows()->len;
+        let viewports = WorldEditorViewport::getAllViewports();
+        let world_count = viewports->len;
+
+        let mut runtime_editing_count = 0;
+        for (let vp : viewports)
+            if (vp.m_is_runtime_editing)
+                runtime_editing_count += 1;
+
+        let mut focused_world = nil as dynamic;
+        match (WorldEditorViewport::getLastFocused())
+        {
+            none?;
+            value(vp)? focused_world = Shared::worldHandle(vp) as dynamic;
+        }
+
+        let busy = worlds_frozen || debug_active;
+        let editable = project_ready && !busy;
+
+        let r = Shared::object();
+        Shared::put(r, "project_ready", project_ready as dynamic);
+        Shared::put(r, "worlds_frozen", worlds_frozen as dynamic);
+        Shared::put(r, "worlds_frozen_engaged", worlds_frozen_engaged as dynamic);
+        Shared::put(r, "worlds_freeze_transitioning", freeze_transition as dynamic);
+        Shared::put(r, "debug_run_active", debug_active as dynamic);
+        Shared::put(r, "debug_run_running", debug_running as dynamic);
+        Shared::put(r, "debug_run_ui_visible", debug_ui_visible as dynamic);
+        Shared::put(r, "immersive", immersive as dynamic);
+        Shared::put(r, "window_count", window_count as dynamic);
+        Shared::put(r, "world_count", world_count as dynamic);
+        Shared::put(r, "runtime_editing_world_count", runtime_editing_count as dynamic);
+        Shared::put(r, "focused_world", focused_world);
+        Shared::put(r, "busy", busy as dynamic);
+        Shared::put(r, "editable", editable as dynamic);
+
+        let mut text = F"项目：{project_ready ? "已就绪" | "未打开"}\n";
+        text += F"世界冻结：{worlds_frozen ? "是" | "否"}（冻结已生效：{worlds_frozen_engaged ? "是" | "否"}，冻结过渡中：{freeze_transition ? "是" | "否"}）\n";
+        text += F"调试运行：{debug_running ? "运行中" | "未运行"}（活动：{debug_active ? "是" | "否"}，编辑器 UI 可见：{debug_ui_visible ? "是" | "否"}，沉浸模式：{immersive ? "是" | "否"}）\n";
+        text += F"打开的窗口：{window_count}，已打开世界：{world_count}（运行期临时视口 {runtime_editing_count} 个）\n";
+        text += F"可写：{editable ? "是" | "否"}（忙碌：{busy ? "是" | "否"}）";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

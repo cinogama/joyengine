@@ -1,0 +1,430 @@
+// 编辑器 MCP 工具共用设施：JSON 值构造、dynamic_parser 序列化文本解码、
+// 运行时路径 / 世界句柄 / 实体 EUID 解析与忙碌守卫。
+// 只放不依赖具体工具的通用逻辑；工具按领域各自放在同目录的 <Domain>.wo。
+
+import pkg::std;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::graphic;
+import je::typeinfo;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::DebugRun;
+
+using std;
+using fsys;
+using je;
+using JEEditor::Editor::ResourcePath;
+
+namespace JEEditor::Editor::MCPTools::Shared
+{
+    // 新建一个空 JSON 对象（可变 map，直接 set 字段后 as dynamic 即可序列化）
+    pub func object()=> map<dynamic, dynamic>
+    {
+        return {}mut: map<dynamic, dynamic>;
+    }
+
+    pub func put(target: map<dynamic, dynamic>, key: string, value: dynamic)=> void
+    {
+        target->set(key as dynamic, value);
+    }
+
+    pub func put_null(target: map<dynamic, dynamic>, key: string)=> void
+    {
+        target->set(key as dynamic, nil as dynamic);
+    }
+
+    pub func vec2_json(v: vec2)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v[0] as dynamic);
+        arr->add(v[1] as dynamic);
+        return arr as dynamic;
+    }
+
+    pub func vec3_json(v: vec3)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v[0] as dynamic);
+        arr->add(v[1] as dynamic);
+        arr->add(v[2] as dynamic);
+        return arr as dynamic;
+    }
+
+    pub func vec4_json(v: vec4)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v[0] as dynamic);
+        arr->add(v[1] as dynamic);
+        arr->add(v[2] as dynamic);
+        arr->add(v[3] as dynamic);
+        return arr as dynamic;
+    }
+
+    pub func quat_json(q: quat)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(q[0] as dynamic);
+        arr->add(q[1] as dynamic);
+        arr->add(q[2] as dynamic);
+        arr->add(q[3] as dynamic);
+        return arr as dynamic;
+    }
+
+    // ---- dynamic_parser 序列化文本 ↔ JSON 值 ----
+
+    func isIntegerLiteral(s: string)=> bool
+    {
+        if (s->len == 0)
+            return false;
+        let mut begin = 0;
+        if (s[0] == '-' || s[0] == '+')
+        {
+            if (s->len == 1)
+                return false;
+            begin = 1;
+        }
+        for (let mut i = begin; i < s->len; i += 1)
+        {
+            if (!char::is_number(s[i]))
+                return false;
+        }
+        return true;
+    }
+
+    func isRealLiteral(s: string)=> bool
+    {
+        if (s->len == 0)
+            return false;
+        let mut begin = 0;
+        if (s[0] == '-' || s[0] == '+')
+        {
+            if (s->len == 1)
+                return false;
+            begin = 1;
+        }
+
+        let mut dots = 0;
+        let mut has_digit = false;
+        let mut i = begin;
+        while (i < s->len)
+        {
+            let c = s[i];
+            if (char::is_number(c))
+                has_digit = true;
+            else if (c == '.')
+            {
+                dots += 1;
+                if (dots > 1)
+                    return false;
+            }
+            else if (c == 'e' || c == 'E')
+            {
+                if (!has_digit)
+                    return false;
+                i += 1;
+                if (i >= s->len)
+                    return false;
+                if (s[i] == '+' || s[i] == '-')
+                    i += 1;
+                if (i >= s->len)
+                    return false;
+                for (let mut j = i; j < s->len; j += 1)
+                    if (!char::is_number(s[j]))
+                        return false;
+                return true;
+            }
+            else
+                return false;
+            i += 1;
+        }
+        return dots > 0 && has_digit;
+    }
+
+    // dynamic_parser 的序列化文本 → JSON 动态值。
+    // 序列化格式约定：bool 为 true/false，整数/浮点为十进制文本（浮点带 . 或指数），
+    // 向量与多种结构体为 JSON 数组（[x,y,z] 等）。字符串等文本类型的序列化
+    // 就是原文（"123" 仍是字符串），解析组件成员时用 serialized_member_to_json
+    // 按成员类型绕过这里的数值猜测。
+    pub func serialized_to_json(text: string)=> dynamic
+    {
+        let s = text->trim;
+        if (s == "true")
+            return true as dynamic;
+        if (s == "false")
+            return false as dynamic;
+        if (isIntegerLiteral(s))
+            return (s as int) as dynamic;
+        if (isRealLiteral(s))
+            return (s as real) as dynamic;
+        if (s->len >= 2 && s[0] == '[' && s[s->len - 1] == ']')
+        {
+            match (array::deserialize(s))
+            {
+                value(arr)? return arr as dynamic;
+                none?;
+            }
+        }
+        return text as dynamic;
+    }
+
+    // 按成员类型的脚本名解码序列化文本：string / uuid / file_resource 保持字符串，
+    // 其余按序列化格式解码（把枚举的整数字符串还原成整数，向量还原成数组等）。
+    pub func serialized_member_to_json(member_type: typeinfo, serialized: string)=> dynamic
+    {
+        let script_name = member_type->script_name->or(member_type->name);
+        if (script_name == "string" || script_name == "file_resource" || script_name == "uuid")
+            return serialized as dynamic;
+        return serialized_to_json(serialized);
+    }
+
+    // JSON 动态值 → dynamic_parser 序列化文本（写组件成员等场合使用）。
+    // 支持 bool / int / real / string / array<dynamic>；字符串原样返回。
+    pub func json_to_serialized(v: dynamic)=> result<string, string>
+    {
+        if (v is bool)
+            return result::ok((v as bool) ? "true" | "false");
+        if (v is int)
+            return result::ok(F"{v as int}");
+        if (v is real)
+            return result::ok(F"{v as real}");
+        if (v is string)
+            return result::ok(v as string);
+
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(arr)?
+            {
+                let mut out = "[";
+                for (let mut i = 0; i < arr->len; i += 1)
+                {
+                    if (i > 0)
+                        out += ",";
+                    match (json_to_serialized(arr[i]))
+                    {
+                        err(e)? return result::err(e);
+                        ok(s)? out += s;
+                    }
+                }
+                out += "]";
+                return result::ok(out);
+            }
+            none?;
+        }
+        return result::err("只支持 JSON 的 bool / int / real / string / array 值");
+    }
+
+    // ---- 路径 ----
+
+    // 解析资源路径输入：空 / @ / @/ 为项目根，@/ 相对项目根，!/ 相对宿主数据目录，
+    // 其他按当前工作目录（项目根）或绝对路径解析。
+    pub func resolveResourcePath(path_input: string)=> path_t
+    {
+        let trimmed = path_input->trim;
+        if (trimmed == "" || trimmed == "@" || trimmed == "@/")
+            return normalize(workpath()->to_string);
+        if (trimmed->begin_with("@/"))
+            return normalize((workpath() / trimmed->sub(2))->to_string);
+        if (trimmed->begin_with("!/"))
+            return normalize((normalize(std::host_path()) / trimmed->sub(2))->to_string);
+        return normalize(trimmed);
+    }
+
+    // 本地路径 → 运行时资源路径：项目内 @/，宿主数据目录内 !/，否则绝对路径。
+    pub func runtimeResourcePath(path: path_t)=> string
+    {
+        let mut abs_text = normalize(path->to_string)->to_string;
+        while (abs_text->len > 1
+            && (abs_text->end_with("/") || abs_text->end_with("\\")))
+            abs_text = abs_text->sub_len(0, abs_text->len - 1);
+        let abs = normalize(abs_text);
+        let work_root = normalize(workpath()->to_string);
+        if (abs->to_string == work_root->to_string)
+            return "@/";
+        match (relative(abs, work_root))
+        {
+            ok(rel)?
+            {
+                if (rel->len > 0 && rel != "." && !rel->begin_with(".."))
+                    return "@/" + rel;
+            }
+            err(_)?;
+        }
+        let host_root = normalize(std::host_path());
+        if (abs->to_string == host_root->to_string)
+            return "!/";
+        match (relative(abs, host_root))
+        {
+            ok(rel)?
+            {
+                if (rel->len > 0 && rel != "." && !rel->begin_with(".."))
+                    return "!/" + rel;
+            }
+            err(_)?;
+        }
+        return abs->to_string;
+    }
+
+    // ---- 忙碌守卫 ----
+
+    // 世界被冻结（含恢复过渡）或处于调试运行（含停止过渡）时返回原因；
+    // 写操作工具在入口检查，返回原因作为工具执行失败（isError）。
+    pub func busyReason()=> option<string>
+    {
+        if (WorldEditorViewport::isWorldsFrozen())
+            return option::value("当前世界处于冻结/恢复流程中，暂时无法编辑，请稍后再试");
+        if (DebugRun::isDebugRunActive())
+            return option::value("当前正处于调试运行中，暂时无法编辑，请先停止调试运行");
+        return option::none;
+    }
+
+    // ---- 世界句柄 ----
+
+    let mut s_session_world_serial = 0;
+    let s_world_by_handle = map::create:<string, world>(0);
+    let s_handle_by_world = map::create:<world, string>(0);
+
+    func pruneWorldHandles()
+    {
+        let dead_handles = []mut: vec<string>;
+        for (let (handle, w) : s_world_by_handle)
+        {
+            if (WorldEditorViewport::findWorldEditorViewport(w)->is_none)
+                dead_handles->add(handle);
+        }
+        for (let handle : dead_handles)
+        {
+            match (s_world_by_handle->get(handle))
+            {
+                value(w)?
+                {
+                    do s_handle_by_world->remove(w);
+                    do s_world_by_handle->remove(handle);
+                }
+                none?;
+            }
+        }
+    }
+
+    // 世界句柄：已保存世界为 @/ 运行时路径；未保存世界分配会话句柄 session:<n>。
+    // 会话句柄在本次编辑器会话内保持稳定（世界关闭即失效）。
+    pub func worldHandle(vp: WorldEditorViewport)=> string
+    {
+        match (vp->getSavingPath)
+        {
+            value(path)? return runtimeResourcePath(path);
+            none?;
+        }
+        pruneWorldHandles();
+        let w = vp->getWorld;
+        match (s_handle_by_world->get(w))
+        {
+            value(handle)? return handle;
+            none?;
+        }
+        s_session_world_serial += 1;
+        let handle = F"session:{s_session_world_serial}";
+        s_world_by_handle->set(handle, w);
+        s_handle_by_world->set(w, handle);
+        return handle;
+    }
+
+    pub func findWorldByHandle(handle: string)=> option<WorldEditorViewport>
+    {
+        let trimmed = handle->trim;
+        if (trimmed->len == 0)
+            return option::none;
+
+        if (trimmed->begin_with("@/") || trimmed->begin_with("!/"))
+        {
+            let path = ResourcePath::toLocalResourcePath(trimmed);
+            return WorldEditorViewport::findWorldEditorViewportByPath(path);
+        }
+
+        pruneWorldHandles();
+        match (s_world_by_handle->get(trimmed))
+        {
+            value(w)? return WorldEditorViewport::findWorldEditorViewport(w);
+            none?;
+        }
+
+        // 容错：直接传入项目内路径或绝对路径
+        let local_path = ResourcePath::toLocalResourcePath(trimmed);
+        return WorldEditorViewport::findWorldEditorViewportByPath(local_path);
+    }
+
+    pub func resolveWorld(handle: string)=> result<WorldEditorViewport, string>
+    {
+        match (findWorldByHandle(handle))
+        {
+            value(vp)? return result::ok(vp);
+            none?
+                return result::err(
+                    F"找不到世界句柄 \"{handle}\"：世界可能已关闭，可用 editor_world_list 查看当前打开的世界");
+        }
+    }
+
+    // ---- 实体 EUID ----
+
+    pub func euidNumber(e: entity)=> option<int>
+    {
+        match (e->impl::get_entity_uid)
+        {
+            none? return option::none;
+            value(euid)? return option::value(euid as handle as int);
+        }
+    }
+
+    // 按调试 EUID 数值在世界的全部实体（含编辑器内部实体）中反查实体；
+    // 工具内不跨 yield! 持有 entity 句柄，每次都重新查询。
+    pub func findEntityByEuid(w: world, euid_num: int)=> option<entity>
+    {
+        for (let e : w->impl::get_all_entities)
+        {
+            match (euidNumber(e))
+            {
+                value(n)?
+                    if (n == euid_num)
+                        return option::value(e);
+                none?;
+            }
+        }
+        return option::none;
+    }
+
+    pub func isHiddenEntity(e: entity)=> bool
+    {
+        return e->towoo::get_component:<Editor::Invisible>->is_value;
+    }
+
+    pub func entityComponentNames(e: entity, include_internal: bool)=> array<string>
+    {
+        let names = []mut: vec<string>;
+        for (let ctype : e->impl::get_components_types)
+        {
+            let name = ctype->name;
+            if (!include_internal && name->begin_with("Editor::"))
+                continue;
+            names->add(name);
+        }
+        return names->to_array;
+    }
+
+    pub func euidJson(e: entity)=> dynamic
+    {
+        match (euidNumber(e))
+        {
+            value(n)? return n as dynamic;
+            none? return nil as dynamic;
+        }
+    }
+}

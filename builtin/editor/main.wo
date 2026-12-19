@@ -30,6 +30,12 @@ import McpServer::Service;
 // 编辑器提供给 MCP 服务的工具，导入即注册
 import Editor::MCPTools::Panic;
 import Editor::MCPTools::Log;
+import Editor::MCPTools::Status;
+import Editor::MCPTools::Types;
+import Editor::MCPTools::ProjectInfo;
+import Editor::MCPTools::Resource;
+import Editor::MCPTools::World;
+import Editor::MCPTools::Entity;
 
 import Singleton;
 import Singleton::Universe;

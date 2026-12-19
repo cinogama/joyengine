@@ -44,7 +44,7 @@ MCP 客户端（ZCode 等）                 编辑器进程
 | `MainQueue.wo` | 主线程任务队列（编辑器单例）：每帧推进其中的任务 |
 | `Shared.wo` | 跨线程共享的单格，以及等待回执的轮询 |
 
-编辑器侧的工具（`editor_log_query`、`editor_panic_query`）不在这个目录里：每个工具一个文件，放在 `builtin/editor/Editor/MCPTools/`，由 `main.wo` 导入即注册。
+编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`），共用辅助（路径/世界句柄/EUID 解析、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`；由 `main.wo` 导入即注册。
 
 ### 依赖分层
 
@@ -311,8 +311,29 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 | `woolang_repl_close` | `session` | 释放会话 |
 | `editor_log_query` | `count?` | 查询最近的引擎日志 |
 | `editor_panic_query` | — | 查询正在展示的 Panic 窗口 |
+| `editor_status_get` | — | 编辑器整体状态：项目是否就绪、世界冻结/恢复过渡、调试运行/过渡、窗口/世界计数、`busy`/`editable` |
+| `editor_type_list` | `kind?`、`name_filter?` | 列出已注册的组件/系统类型 |
+| `editor_type_get` | `name` | 某类型的成员列表与成员类型 |
+| `editor_project_get` | — | 项目路径映射、editor 脚本是否存在、声明/已装载模块、ToWoo 清单 |
+| `editor_resource_list` | `path?`、`include_hidden?` | 列出目录条目：资产种类、大小、隐藏标记、伴生文件 |
+| `editor_world_list` | — | 所有已打开世界的句柄、路径、dirty/undo、实体/系统计数、聚焦 |
+| `editor_world_get` | `world` | 单世界完整状态：系统、选中 EUID、相机、gizmo、锁定鼠标 |
+| `editor_entity_list` | `world`、`include_internal?`、`name_filter?`、`component_filter?`、`offset?`、`limit?` | 列出实体：EUID、名称、父子关系、组件名、预设体、隐藏标记 |
+| `editor_entity_get` | `world`、`euid`、`include_internal?` | 实体详情：组件成员序列化值/JSON 值、局部/世界变换、材质摘要 |
 
 工具在启动时注册到 `Tool.wo` 的注册表，运行期间不变。`capabilities` 里声明了 `tools.listChanged: false`，客户端可以缓存工具表。
+
+### 结构化编辑器工具约定（Phase 1 / P0）
+
+上述 `editor_*` 结构化工具当前全部是只读查询。写操作工具按 `MCP_TODO_LIST.md` 分阶段实现；实现时遵守这里的公共约定：
+
+- **世界句柄。** 统一由 `editor_world_list` 返回 `handle`：已保存世界为 `@/` 运行时路径；未保存世界分配会话句柄 `session:<n>`（首次出现在 `editor_world_list` 时按需分配，世界关闭即失效，仅本次编辑器会话内有效）。世界工具都按句柄解析 `WorldEditorViewport`，不依赖窗口标题；未知句柄返回 `isError`。也可直接传 `@/` 路径或 `!/` 路径。
+- **资源路径。** 输入接受 `@/`（项目根）、`!/`（宿主数据目录）与绝对/相对路径；`editor_resource_list` 返回的 `path` 同样归一为 `@/`、`!/`（项目内/宿主数据目录外为绝对路径）。隐藏规则与资源管理器一致：`.` 开头的名称与 `.je4cache` / `.je4texture` / `.je4audio` / `.je4project` 视为隐藏；伴生文件通过 `satellites` 列在源文件条目上。
+- **实体 EUID。** 实体用调试 EUID（整数）定位。没有调试 EUID 的编辑器内部实体不列出；工具内不跨 `yield!` 持有 `entity` 句柄，每次都重新按 EUID 查询。
+- **动态值。** 组件成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按成员类型解码的 JSON 值）：`bool` 为布尔，整数/浮点为数字，`string`/`uuid`/`file_resource` 保持字符串，枚举为整数，向量与自定义扁平结构为数值数组。需要写入动态值时使用 `Shared::json_to_serialized`（支持 bool / int / real / string / array<dynamic>）。
+- **参数类型。** `mcp_object!` 支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object`；可选字段在类型后加 `?`，缺省时字段为 `option::none`，`inputSchema` 里对应 `"type": "boolean"` 等标准 JSON Schema 类型且不列入 `required`。
+- **忙碌守卫与等待。** `editor_status_get` 汇报 `project_ready` / `worlds_frozen` / `debug_run_active` / `busy` / `editable`。写工具在入口用 `Shared::busyReason()` 拒绝冻结/恢复过渡与调试运行期间的操作；结构变更用 `Practice::doActionTracked` 提交，再 `await! Practice::waitAction(ticket)` 等待动作落实（失败原因原样作为 `isError` 返回，不弹模态框）。
+- **空值。** 结果 JSON 字段统一 snake_case；缺省/空值字段以 JSON `null` 表示。
 
 每个工具结果都包含两部分：
 
@@ -382,9 +403,9 @@ async! func example(req: ExampleRequest)=> result<Tool::Response, string>
 ### 新增一个工具
 
 1. 新建 `builtin/editor/Editor/MCPTools/<Tool>.wo`（命名空间 `JEEditor::Editor::MCPTools::<Tool>`），在 `main.wo` 里 `import` 它——导入即注册。文件需要 `import pkg::async;`、`import pkg::decorator;` 与 `McpServer::Tool`、`McpServer::Type`。
-2. 用 `mcp_object!` 声明参数类型：每个字段写 `名字: 类型: "描述"`，类型后加 `?` 的是可选字段。字段与描述生成 `inputSchema`，也用来解析 `arguments`。
+2. 用 `mcp_object!` 声明参数类型：每个字段写 `名字: 类型: "描述"`，类型后加 `?` 的是可选字段。支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object`；字段与描述生成 `inputSchema`（如 `bool` → `"type": "boolean"`），也用来解析 `arguments`。
 3. 写工具函数并用 `decorator![Tool::register("工具名", "描述")]` 注册（见「工具函数」）。描述是模型判断何时调用、如何传参的唯一依据，参数上的约束与容易踩的坑都要写进去（`woolang_repl_eval` 的描述就是范例）。
-4. 工具函数在主线程上执行，可以直接访问编辑器状态；需要等待时 `yield!`，不要用阻塞的方式等。
+4. 工具函数在主线程上执行，可以直接访问编辑器状态；需要等待时 `yield!`，不要用阻塞的方式等。共用辅助在 `Editor/MCPTools/Shared.wo`：路径归一（`resolveResourcePath` / `runtimeResourcePath`）、世界句柄（`worldHandle` / `resolveWorld`）、实体查找（`findEntityByEuid`）、动态值解码（`serialized_member_to_json` / `json_to_serialized`）与忙碌守卫（`busyReason`）；动作落实用 `doActionTracked` + `await! Practice::waitAction(ticket)`。
 5. 执行过程中可以预期的失败（找不到对象、操作不被允许）返回 `result::err`（`isError: true`）并说明原因；只有请求本身不合法才是协议错误，框架已经代为处理。
 
 如果工具表在运行期间会变化，需要把 `capabilities` 里的 `tools.listChanged` 改成 `true`，并相应调整缓存提示——届时还需要给客户端推送变更通知的途径（`subscriptions/listen`），目前尚未实现。
@@ -440,7 +461,7 @@ resources、prompts 等能力除了各自的方法之外，还涉及三处：`ca
 
 以下是当前没有做、后续开发会碰到的事项：
 
-- **编辑器的结构化工具。** 现在让 AI 直接写 REPL 代码来操作编辑器，每一步都要求模型对编辑器内部 API 有准确的了解。把常用的查询与修改（实体、组件、资源、世界）做成参数明确的工具，是这套机制下一步最自然的扩展。
+- **编辑器的结构化工具。** Phase 1（P0 只读查询）已落地：状态、类型、项目、资源列表、世界列表/详情、实体列表/详情（见上表与 `MCP_TODO_LIST.md`）。实体/组件/材质/预设体/资源写入、调试运行、模块构建与导出等写操作仍留给后续阶段，目前可通过 REPL 完成。
 - **求值输出的回传。** `println` 等输出进入编辑器进程的标准输出，客户端看不到；目前能回传给模型的只有表达式的回显。`jedriver` 默认是没有控制台的 Win32 GUI 程序（`JE4_ENABLE_WIN32_CONSOLE` 关闭时），这些输出在编辑器里也无处可看。
 - **鉴权。** 在开放更多会改动项目的工具之前，应当加上访问令牌之类的校验，以及在执行高风险操作前让用户确认的途径。
 - **长耗时操作。** 工具可以 `yield!` 等待，但应答仍然只有最后的一次：没有进度通知，不能取消，流式输出也做不了。需要这些时要引入 SSE 应答流。

@@ -9,6 +9,12 @@
 | `woolang_repl_open` / `woolang_repl_eval` / `woolang_repl_close` | Woolang REPL 会话 |
 | `editor_log_query` | 查询最近的引擎日志 |
 | `editor_panic_query` | 查询正在展示的 Panic 窗口 |
+| `editor_status_get` | 编辑器整体状态（项目就绪、冻结/调试运行、窗口/世界计数、忙碌守卫） |
+| `editor_type_list` / `editor_type_get` | 查询注册的组件/系统类型及其成员 |
+| `editor_project_get` | 项目路径映射、editor 脚本、模块与 ToWoo 清单 |
+| `editor_resource_list` | 列出项目/引擎目录条目、资产种类与伴生文件 |
+| `editor_world_list` / `editor_world_get` | 已打开世界的句柄、状态与视口编辑器状态 |
+| `editor_entity_list` / `editor_entity_get` | 实体列表（层级/组件/预设体）与实体详情（成员值/变换/材质摘要） |
 
 优先级：
 
@@ -23,18 +29,18 @@
 
 ### 1. MCP 框架补强
 
-- [ ] **`Type.wo` 支持 `bool`**：目前 `is_mcp_type` 只支持 `int / real / string / array / mcp_object`，大量属性是布尔（visible、locked、additive、streaming、walkable 等）。
+- [x] **`Type.wo` 支持 `bool`**：`is_mcp_type` / `parse` / `schema_of` 已支持 `bool`（JSON Schema `"type": "boolean"`）。
 - [ ] **枚举与受控字符串约定**：如 `loop=none|loop|pingpong`、`interp=constant|linear|hermite`、`kind=plain|rpgmaker_xp|blob47|rpgmaker_vx`。可以暂用 string 字段 + 服务端校验，或扩展 JSON Schema enum。
-- [ ] **动态值的统一表示**：组件成员、shader uniform、瓦片属性等都有"类型由运行时决定"的值。需要统一约定 JSON 值（int/real/bool/string/array<real>）如何映射到 `towoo::unsafe::dynamic_parser`（目前其 `save` / `restore` 是脚本风格字符串）。
-- [ ] **公共句柄与解析约定**：
-  - 世界：已保存路径（`@/...`）或未保存世界的会话句柄；工具统一通过句柄解析 `WorldEditorViewport`，不要依赖窗口标题。
-  - 实体：调试 EUID（字符串/整数形式）；**工具内绝不跨 `yield!` 持有 `entity` 句柄**，每次都用 EUID 重新查询。
-  - 资源：统一接受/返回 `@/`（项目内）与 `!/`（引擎内）运行时路径。
-- [ ] **异步等待与忙碌守卫**：封装 helper，在结构变更（创建/销毁/挂接/加组件/改系统）后等待命令落地；在 `isWorldsFrozen()`、`DebugRun::isDebugRunActive()`、世界过渡中拒绝或等待。模块构建 / ToWoo 重载 / 导出要等待应用冻结或后台任务完成。
-- [ ] **工具不使用模态窗口**：现有不少流程通过 `AskBox / MsgBox / InputBox` 交互（关闭未保存世界、覆盖确认、错误弹窗）。MCP 工具必须调用底层函数并返回 `result::err`（`isError`），不能弹窗卡住主线程。
+- [x] **动态值的统一表示**：已约定 JSON 值（bool/int/real/string/array）与 `dynamic_parser` 序列化文本的互转，实现在 `Editor/MCPTools/Shared.wo`：`serialized_member_to_json`（按成员类型解码 string/uuid/file_resource 并还原枚举/向量/扁平结构）、`serialized_to_json`、`json_to_serialized`。
+- [x] **公共句柄与解析约定**：
+  - 世界：已保存路径（`@/...`）或未保存世界的会话句柄 `session:<n>`；工具统一通过句柄解析 `WorldEditorViewport`，不依赖窗口标题。已实现 `Shared::worldHandle` / `findWorldByHandle` / `resolveWorld`。
+  - 实体：调试 EUID（整数）；**工具内绝不跨 `yield!` 持有 `entity` 句柄**，每次都用 EUID 重新查询。已实现 `Shared::findEntityByEuid`。
+  - 资源：统一接受/返回 `@/`（项目内）与 `!/`（引擎内）运行时路径。已实现 `Shared::resolveResourcePath` / `runtimeResourcePath`。
+- [ ] **异步等待与忙碌守卫**（部分完成）：`Shared::busyReason()` 已提供冻结/恢复过渡与调试运行守卫；`Practice::doActionTracked` + `Practice::waitAction` 已就绪并验证通过 ticket 回传结果。模块构建 / ToWoo 重载 / 导出等待随对应 Phase 2+ 写工具补齐。
+- [ ] **工具不使用模态窗口**：现有不少流程通过 `AskBox / MsgBox / InputBox` 交互（关闭未保存世界、覆盖确认、错误弹窗）。MCP 工具必须调用底层函数并返回 `result::err`（`isError`），不能弹窗卡住主线程。现有 P0 只读工具均不弹窗；后续写工具逐个无弹窗化。
 - [ ] **撤销/保存语义**：实体/世界修改尽量走 `Practice::doAction` 的动作；对不走撤销的写操作（写 `.je4texture`、`.je4audio`、预设体文件、模块文件等）在描述里明确。
 - [ ] **权限与安全**：按 `doc/editor/mcp.md` 的已知限制，开放写入类工具前应加访问令牌/鉴权；删除、覆盖、导出、停止调试运行等高风险操作要有明确描述与保护。
-- [ ] **工具文件组织**：按领域拆分 `Editor/MCPTools/<Domain>.wo`（World/Entity/Viewport/Material/Resource/Module/Tilemap/Animation/Audio/Export/Status…），由 `main.wo` 导入注册；共用解析/等待逻辑放 `MCPTools/Shared.wo`。
+- [x] **工具文件组织**：共用逻辑在 `Editor/MCPTools/Shared.wo`；已按领域建立 `Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`，由 `main.wo` 导入即注册。后续领域按同样方式追加。
 
 ### 2. 编辑器自身需补齐或抽出的能力
 
@@ -57,9 +63,9 @@
 
 ### 2.1 编辑器状态、类型与诊断
 
-- [ ] **P0** `editor_status_get` — 当前编辑器状态：项目是否就绪、世界是否冻结/过渡中、调试运行是否进行/过渡、是否处于运行期编辑、打开的窗口数、已打开世界数等；写入工具可先查它。
-- [ ] **P0** `editor_type_list` — 注册的组件类型与系统类型列表，支持按 kind/名称过滤（`typeinfo::get_all_components_types / get_all_systems_types`）。
-- [ ] **P0** `editor_type_get` — 某类型的成员列表与成员类型（`typeinfo::get_members_info`），供模型知道可写字段和类型。
+- [x] **P0** `editor_status_get` — 已实现：项目是否就绪、冻结/恢复过渡、调试运行/停止过渡、编辑器 UI 是否可见/沉浸模式、窗口数、世界数、运行期临时视口数、聚焦世界句柄、`busy` / `editable`。
+- [x] **P0** `editor_type_list` — 已实现：`kind`（component/system/all）与 `name_filter`（不区分大小写子串）过滤，返回 name/id/kind/script_name/editor_internal。
+- [x] **P0** `editor_type_get` — 已实现：返回 kind/id/script_name/editor_internal、成员名、成员类型（name、script_name、type_id）。
 - [ ] **P1** `editor_diagnostics_get` — 结构化诊断信息：引擎版本 / commit / 构建信息、Woolang / WooRT 版本、平台、项目根目录、已打开世界及路径、已声明模块（对应 `Diagnostics::copyDiagnosticInfo`，不需要写剪贴板）。
 - [ ] **P1** `editor_entity_presets_list` — 快速创建预设与常用组件组合表：预设标签、实体名、组件集合、默认着色器；组件组合名称与组件名（`EntityClipboard::ENTITY_PRESET_GROUPS`、`ComponentPresets::s_component_presets`）。
 - [ ] **P1** 增强 `editor_log_query`：等级过滤、文本过滤、较大的缓冲 / 增量游标（当前 1000 条；LogBrowser 是 10000 条），长任务期间便于轮询。
@@ -67,8 +73,8 @@
 
 ### 2.2 项目与资源（文件浏览器能力）
 
-- [ ] **P0** `editor_project_get` — 项目信息：`workpath()`、`project.je4project` 路径与模块表、已加载原生模块、ToWoo 组件/系统清单及路径、`resource/editor/{types,editor}.wo` 是否存在、`host_path` / 引擎二进制目录（`ModulePrepare::engineBinaryRoot`）、运行时/本地路径映射。
-- [ ] **P0** `editor_resource_list` — 列出目录条目（相对项目根或 `@/`）：文件/目录、大小、扩展名、资产种类（world/animation/tilemap/tileset/shader/module/towoo/image/audio 等）、隐藏规则与 `.je4cache/.je4texture/.je4audio` 附属文件；支持 `include_hidden`。
+- [x] **P0** `editor_project_get` — 已实现：项目路径映射、`project.je4project` 及存在性、`resource/editor/{types,editor}.wo` 是否存在、声明的模块表、已装载模块、ToWoo 组件/系统清单（名称与路径）。`Project::isLoaded()` 提供未创建项目时的只读判断。
+- [x] **P0** `editor_resource_list` — 已实现：`path`（缺省 `@/`，支持 `@/` / `!/` / 绝对/相对）、`include_hidden`；返回目录/文件、`asset_type`（world/animation/tilemap/tileset/entity/workflow/module/workflow_set/shader/image/audio/font/model/woolang/cpp/cache/texture_config/audio_config/project/file 等）、size、extension、hidden、`satellites`（实际存在的 .je4cache/.je4texture/.je4audio）。
 - [ ] **P1** `editor_resource_mkdir` — 新建目录。
 - [ ] **P1** `editor_resource_rename` — 重命名文件/目录，连同附属文件（`.je4cache/.je4texture/.je4audio`）一起移动；`.je4world` 已打开时同步 `dropAndRetargetPath`；警告动画/瓦片编辑器打开着的文档路径变化。
 - [ ] **P1** `editor_resource_move` — 移动到目标目录，连同附属文件；对已打开的 `.je4world` 做路径重定向。
@@ -100,8 +106,8 @@
 
 ### 2.4 世界管理与编辑器状态
 
-- [ ] **P0** `editor_world_list` — 所有已打开世界视口：句柄/路径/IPC 名称、世界名、保存路径、dirty、是否当前聚焦、是否运行期临时视口、实体数、系统数、是否可撤销/重做。
-- [ ] **P0** `editor_world_get` — 单个世界完整状态：名称/路径/dirty/undo 状态；当前系统（立即启用）与调试时系统（`m_runtime_systems`）；视口编辑器状态（相机 pos/rot、透视角/正交 scale、2D 模式、2D 光照、gizmo mode/space/layer、lock mouse）；当前选中 EUID。
+- [x] **P0** `editor_world_list` — 已实现：handle（@/ 路径或未保存世界会话句柄 session:<n>）、name、path、dirty、focused、runtime_editing、entity_count（不含 Editor::Invisible）、system_count、runtime_system_count、can_undo / can_redo、selected_euid。
+- [x] **P0** `editor_world_get` — 已实现：世界基本信息与 undo 状态、systems / runtime_systems、selected_euid、editor.camera（position/rotation/rotation_euler_deg/is_2d/light_2d/orthographic_scale/perspective_fov）、editor.gizmo（mode/space/layer）、lock_mouse。
 - [ ] **P1** `editor_world_create` — 新建世界（默认立即系统：UnlitGraphicPipelineSystem、TranslationUpdatingSystem、ParticleSystem；调试时系统：Animation::AnimatorSystem、Audio::AudioUpdatingSystem；重建调试相机）；等待视口可用并返回句柄。
 - [ ] **P1** `editor_world_open` — 从 `.je4world` 打开世界（拒绝重复打开；解析 `running_systems`；等待恢复完成）。
 - [ ] **P1** `editor_world_save` — 保存指定/当前世界到原路径（未保存世界可传目标路径）；拒绝冻结/调试运行/运行期临时视口；成功清除 dirty 并 `markSaved`。
@@ -126,8 +132,8 @@
 
 ### 2.6 实体与层级
 
-- [ ] **P0** `editor_entity_list` — 列出实体：EUID、名称、父 EUID、子 EUID 列表/是否根、组件名列表、预设体路径、是否隐藏；默认过滤 `Editor::Invisible`，支持过滤/分页/包含内部实体。
-- [ ] **P0** `editor_entity_get` — 实体详情：名称、EUID、父/子、`Editor::Prefab` 关联路径、组件列表（每个组件成员名/类型/当前序列化值）、局部/世界变换、材质资产摘要（shape 路径、shaders 路径/uniform、textures 通道）；对缺失类型容错。
+- [x] **P0** `editor_entity_list` — 已实现：euid、name、parent_euid、is_root、child_euids、components（默认排除 Editor::*）、prefab、hidden；默认过滤 Editor::Invisible，支持 include_internal / name_filter / component_filter / offset / limit 分页。无 EUID 的内部实体不列出。
+- [x] **P0** `editor_entity_get` — 已实现：EUID/名称/隐藏/父名称与 EUID/子 EUID/预设体路径、组件列表（每成员 name/type/serialized/value，按类型解码）、局部/世界变换（位置/四元数/欧拉角/缩放）、材质摘要（shape 路径或内置顶点、shaders 路径与 uniform（含 JE_ 内部标记、texture 的 sampler_pass）、textures pass 与路径）；无法序列化的成员返回 null。
 - [ ] **P1** `editor_entity_create` — 新建实体：`name?`、`components: array<string>`、`position?`（世界坐标，或省略则生成在聚焦视口相机前方）；走 `CreateEntity`，等待落实并返回新 EUID。
 - [ ] **P1** `editor_entity_create_preset` — 按实体快速创建预设创建（基本渲染实体、UI、粒子、2D 光源、摄像机、物理场景、音源/监听器/遮挡/混响房间/门洞）；可指定位置；自动写入默认着色器。
 - [ ] **P1** `editor_entity_instantiate_prefab` — 从 `.je4entity` 生成预设体实例（展开变体、写 `prefab` 键、建立 `Editor::Prefab` 关联、可指定世界位置）。
@@ -163,7 +169,7 @@
 
 `Renderer::Shape / Shaders / Textures2D` 大部分数据不是反射成员，需要专门工具：
 
-- [ ] **P0/P1** `editor_material_get` — 实体材质摘要：当前模型路径/内置顶点、shader 列表（路径、uniform 名/类型/值、是否 `JE_` 内部）、纹理通道（声明的采样通道与已绑定路径）、Textures2D 的 tiling/offset（也可由 `editor_entity_get` 的材质部分承担）。
+- [ ] **P0/P1** `editor_material_get` — 材质摘要已由 `editor_entity_get` 的 `material` 字段部分承担（模型路径/内置顶点、shader 路径与 uniform 含 JE_ 标记与 texture sampler_pass、纹理通道 pass/路径）；Textures2D 的 tiling/offset 通过组件成员给出。是否需要独立工具或写入工具见 2.9 其余项。
 - [ ] **P1** `editor_material_set_shape` — 设置/清除模型（校验模型扩展名、加载 `vertex`；走 `ModifyEntityShape`；必要时先挂 `Renderer::Shape`）。
 - [ ] **P1** `editor_material_add_shader` — 添加 shader（路径、可选插入位置；走 `ModifyEntityShaders`）。
 - [ ] **P1** `editor_material_remove_shader` — 按索引移除/清空 shader（`ModifyEntityShaders`）。
@@ -289,7 +295,18 @@
 
 ## 三、建议实施顺序
 
+> 进度（2026-12-19）：Phase 1 基础设施（`Type.wo` bool、`Shared.wo` 句柄/路径/动态值/忙碌守卫）与全部 P0 只读工具（status/types/project/resource_list/world_list/world_get/entity_list/entity_get）已实现；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用验证上述工具，详见 `doc/editor/mcp.md`。
+
 1. **Phase 1（基础设施 + P0）**：修 `bool` / 动态值 schema；实现句柄解析、异步等待、忙碌守卫、无弹窗错误返回；落地 `editor_status_get`、`editor_type_list/get`、`editor_project_get`、`editor_resource_list`、`editor_world_list/get`、`editor_entity_list/get`。
 2. **Phase 2（P1 核心闭环）**：世界 create/open/save/close、undo/redo、系统增删；实体 CRUD/copy/paste/attach；组件 add/remove/set_member、transform；材质 set_shape/add/remove shader/set_uniform/set_texture；预设体保存/实例化/解除；资源 mkdir/rename/move/delete/create；shader update、types reload、ToWoo list/recompile、module list/build；纹理/音频属性与音频总线。
 3. **Phase 3（P2 专有编辑器与运行）**：动画全套、瓦片地图/图集全套、调试运行 start/stop、视口相机/gizmo/选择、预设体更新/同步、collider 自动适配、导出。
 4. **Phase 4（P3 与缺口补齐）**：detach Action、Workflow 图编辑、外部程序打开/定位、编辑器退出/项目切换（严格鉴权后）。
+
+---
+
+## 四、Phase 1 实现备注（2026-12-19）
+
+- 新增文件：`builtin/editor/Editor/MCPTools/Shared.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`；`main.wo` 导入注册。
+- `Editor/McpServer/Type.wo`：`is_mcp_type` / `parse` / `schema_of` 增加 `bool`。
+- `Editor/Project/Project.wo`：新增 `isLoaded()` 只读标记与 `getDeclaredModuleEntries()` / `getLoadedModuleEntries()` 访问器。
+- 测试记录：以隔离的 `out/run_root`（复制预构建二进制 + 当前脚本，不打乱项目 `build/`）启动编辑器，经 `/mcp` 验证 `tools/list`（bool schema）、`editor_status_get`、`editor_type_list/get`、`editor_project_get`、`editor_resource_list`（含 hidden、satellites、`@/` 与 `!/` 根路径）、`editor_world_list/get`（已保存世界与未保存世界 `session:1` 句柄）、`editor_entity_list/get`（父子层级、组件成员与材质摘要、过滤/分页/错误参数）；另验证了未知世界句柄/未知类型/未知 EUID/非法参数均返回工具 `isError`。

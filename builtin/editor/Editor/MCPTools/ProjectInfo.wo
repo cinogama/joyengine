@@ -1,0 +1,104 @@
+// 项目信息工具：editor_project_get。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+
+import je;
+import je::impl;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::Project;
+import builtin::editor::Editor::ModulePrepare;
+import builtin::editor::Singleton;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using JEEditor::Singleton;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::ProjectInfo
+{
+    func moduleEntriesJson(entries: array<(string, path_t)>)=> dynamic
+    {
+        let sorted = std::sort(entries, \(lname, _), (rname, _) = lname < rname;);
+        let items = []mut: vec<dynamic>;
+        for (let (name, path) : sorted)
+        {
+            let item = Shared::object();
+            Shared::put(item, "name", name as dynamic);
+            Shared::put(item, "path", Shared::runtimeResourcePath(path) as dynamic);
+            items->add(item as dynamic);
+        }
+        return items as dynamic;
+    }
+
+    mcp_object! ProjectGetRequest
+    {
+    }
+
+    decorator![Tool::register("editor_project_get", "获取当前打开项目的信息：项目根目录 project_root、project.je4project 路径与是否存在、runtime_path / host_path / engine_binary_root / user_path 各路径映射、resource/editor/types.wo 与 editor.wo 是否存在、project.je4project 中声明的原生模块表 declared_modules、本次会话已装载的原生模块 loaded_modules，以及已注册的 ToWoo 组件/系统清单 towoo_components / towoo_systems（名称与源文件路径）。项目尚未打开时返回失败。")]
+    async! func editor_project_get(req: ProjectGetRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        if (!Project::isLoaded())
+            throw! "项目尚未打开：请先在项目窗口中选择或创建项目";
+
+        let root = workpath();
+        let project_file = root / Project::PROJECT_FILE_NAME;
+        let types_path = root / "resource" / "editor" / "types.wo";
+        let editor_path = root / "resource" / "editor" / "editor.wo";
+
+        let declared = Singleton::apply:<Project>(
+            \p = p->getDeclaredModuleEntries(););
+        let loaded = Singleton::apply:<Project>(
+            \p = p->getLoadedModuleEntries(););
+        let towoo_components = Singleton::apply:<Project>(
+            \p = p->getAllToWooComponentNameAndPath(););
+        let towoo_systems = Singleton::apply:<Project>(
+            \p = p->getAllToWooSystemNameAndPath(););
+
+        let r = Shared::object();
+        Shared::put(r, "project_root", root->to_string as dynamic);
+        Shared::put(r, "project_name", filename(root) as dynamic);
+        Shared::put(r, "project_file", project_file->to_string as dynamic);
+        Shared::put(r, "project_file_exists", isfile(project_file) as dynamic);
+
+        Shared::put(r, "runtime_path", impl::get_runtime_path() as dynamic);
+        Shared::put(r, "host_path", normalize(std::host_path())->to_string as dynamic);
+        Shared::put(r, "engine_binary_root",
+            ModulePrepare::engineBinaryRoot()->to_string as dynamic);
+        Shared::put(r, "user_path", impl::get_user_path() as dynamic);
+
+        let scripts = Shared::object();
+        Shared::put(scripts, "types_wo", types_path->to_string as dynamic);
+        Shared::put(scripts, "types_wo_exists", isfile(types_path) as dynamic);
+        Shared::put(scripts, "editor_wo", editor_path->to_string as dynamic);
+        Shared::put(scripts, "editor_wo_exists", isfile(editor_path) as dynamic);
+        Shared::put(r, "editor_scripts", scripts as dynamic);
+
+        Shared::put(r, "declared_modules", moduleEntriesJson(declared));
+        Shared::put(r, "loaded_modules", moduleEntriesJson(loaded));
+        Shared::put(r, "towoo_components", moduleEntriesJson(towoo_components));
+        Shared::put(r, "towoo_systems", moduleEntriesJson(towoo_systems));
+
+        let mut text = F"项目：{root->to_string}（{Project::PROJECT_FILE_NAME} 存在：{isfile(project_file) ? "是" | "否"}）\n";
+        text += F"运行时路径：{impl::get_runtime_path()}\n";
+        text += F"宿主数据目录：{normalize(std::host_path())->to_string}\n";
+        text += F"引擎二进制目录：{ModulePrepare::engineBinaryRoot()->to_string}\n";
+        text += F"用户数据目录：{impl::get_user_path()}\n";
+        text += F"编辑器脚本：types.wo {isfile(types_path) ? "存在" | "缺失"}，editor.wo {isfile(editor_path) ? "存在" | "缺失"}\n";
+        text += F"声明模块 {declared->len} 个，已装载模块 {loaded->len} 个\n";
+        text += F"ToWoo 组件 {towoo_components->len} 个，ToWoo 系统 {towoo_systems->len} 个";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

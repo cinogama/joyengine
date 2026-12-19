@@ -121,6 +121,14 @@ namespace JEEditor::Editor
         
         pub let SINGLETON_LABEL = "project";
         pub let PROJECT_FILE_NAME = "project.je4project";
+
+        // 项目是否已创建（Project 单例尚未经 ProjectOpen 创建时为 false）。
+        // 只读标记：MCP 工具据此判断项目是否就绪，避免误触发单例创建。
+        let mut s_loaded = false;
+        pub func isLoaded()=> bool
+        {
+            return s_loaded;
+        }
         
         func startUpEditorGUI()
         {
@@ -387,6 +395,7 @@ namespace JEEditor::Editor
         pub func createAndLoad(toml: option<Toml>)=> Project
             where require!(Project: ISingleton);
         {
+            s_loaded = true;
             startUpEditorGUI();
             
             setupWoolyVSCodeConfig();
@@ -574,6 +583,20 @@ namespace JEEditor::Editor
         pub func getAllToWooSystemNameAndPath(self: Project)
         {
             return self.m_towoo_collection->getAllSystemNameAndPath;
+        }
+        /* 项目文件（project.je4project）中声明的模块表，未经本次会话装载合并。 */
+        pub func getDeclaredModuleEntries(self: Project)=> array<(string, path_t)>
+        {
+            let mut entries = []mut: vec<(string, path_t)>;
+            for (let (name, path) : self.m_declared_modules)
+                entries->add((name, path));
+
+            return entries->unsafe::asarray;
+        }
+        /* 本次会话已装载的原生模块。 */
+        pub func getLoadedModuleEntries(self: Project)=> array<(string, path_t)>
+        {
+            return self.m_native_modules->getAllLoadedModuleNameAndPath;
         }
         pub func dumpTombs()
         {

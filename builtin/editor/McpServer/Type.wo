@@ -170,6 +170,7 @@ namespace JEEditor::McpServer::Type
         pub let is_mcp_type<T> =
             type_traits::is_same:<T, int>
                 || type_traits::is_same:<T, real>
+                || type_traits::is_same:<T, bool>
                 || type_traits::is_same:<T, string>
                 || (is_array:<T>
                     && !type_traits::is_same:<array::item_t:<T>, T>
@@ -289,6 +290,12 @@ namespace JEEditor::McpServer::Type
         {
             let schema = {}mut: map<dynamic, dynamic>;
             schema->set("type" as dynamic, "number" as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_same:<T, bool>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "boolean" as dynamic);
             return schema;
         }
         else if (type_traits::is_same:<T, string>)
