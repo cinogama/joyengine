@@ -7,22 +7,23 @@ import je;
 import builtin::editor::GUI::Windows;
 
 import Host;
-import EvalQueue;
+import Session;
+import MainQueue;
 
 using std;
 using je;
 
-namespace JEEditor::ReplServer::Service
+namespace JEEditor::McpServer::Service
 {
     let mut s_started = false;
     let mut s_flush_job_registered = false;
     let mut s_host = option::none: option<Host>;
     let mut s_host_thread = option::none: option<thread>;
 
-    // 启动本地 REPL 服务（AI 支持）：
-    //   - Host 在独立线程监听连接并派发会话线程；
-    //   - 会话收到的求值请求进入 EvalQueue；
-    //   - 每帧在主线程、窗口更新前排空 EvalQueue。
+    // 启动本地服务（AI 支持）：
+    //   - Host 在独立线程监听连接，并为每条连接派发线程处理 HTTP 请求；
+    //   - 需要访问编辑器状态的工作进入 MainQueue；
+    //   - 每帧在主线程、窗口更新前推进 MainQueue 中的任务（等待中的工具每帧推进一步）。
     pub func start()
     {
         if (s_started)
@@ -34,7 +35,7 @@ namespace JEEditor::ReplServer::Service
             s_flush_job_registered = true;
             JEEditor::GUI::Windows::impl::registerPreWindowsJob(
                 func(){
-                    EvalQueue::flush();
+                    MainQueue::flush();
                 });
         }
 
@@ -44,18 +45,19 @@ namespace JEEditor::ReplServer::Service
             {
                 s_host = option::value(host);
                 s_host_thread = option::value(thread::create(func(){
-                        do host->loop();
-                    }));
+                    do host->loop();
+                }));
             }
             err(e)?
-                logerr(F"启动本地 REPL 服务失败：{e->to_string}");
+                logerr(F"启动本地 MCP 服务失败：{e->to_string}");
         }
     }
 
-    // 停止 Host 服务线程并等待其退出，再等待所有会话线程结束：
-    // 停止标记随 Host 置位，存量会话最迟在下一次 recv 超时后投递 Close 并退出。
-    // 退出不执行剩余请求：主线程只排空 EvalQueue，Close 被处理时会话销登记，
-    // 直到 Host 的登记表清空即全部结束。
+    // 停止服务并等待所有线程退出，不执行剩余请求：
+    //   1. 置停止标记：Host 线程不再接受连接，存量连接线程最迟在下一次 recv 超时后自行退出；
+    //   2. 等 Host 线程与全部连接线程结束（join）；
+    //   3. 丢弃 MainQueue 中尚未完成的任务（包括还在等待的工具调用），释放全部 REPL 会话。
+    // 放在关闭上下文之前调用，让 REPL 上下文在引擎仍存活时释放。
     pub func shutdown()
     {
         if (!s_started)
@@ -74,15 +76,13 @@ namespace JEEditor::ReplServer::Service
                         do thread::wait(host_thread);
                     none?;
                 }
-
-                while (host->has_sessions())
-                {
-                    EvalQueue::drain();
-                    sleep(0.01);
-                }
+                host->join_connections();
             }
             none?;
         }
+        MainQueue::drain();
+        Sessions::closeAll();
+
         s_host = option::none;
         s_host_thread = option::none;
     }

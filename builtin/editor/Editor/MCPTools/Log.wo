@@ -1,0 +1,134 @@
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+
+import je::impl;
+import je::gui;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+using std;
+using je;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::Log
+{
+    // 供 MCP 查询的引擎日志缓冲。
+    //
+    // je::impl::getlogs(钩子) 是“排空式”接口：每次调用只返回该钩子自上次调用以来新增的日志。
+    // 这里持有一个独立的日志钩子（与日志浏览器、状态栏的钩子互不干扰），
+    // 每帧排空并追加进缓冲，超出上限时只保留最近的 MAX_LOGS 条。
+    // 须由编辑器入口调用 start 开启；此后查询与排空都只在主线程进行。
+    let mut s_hook = 0h;
+    let mut s_running = false;
+    let mut s_logs = []mut: vec<(impl::loglevel, string)>;
+
+    // 缓冲上限：只保留最近的 MAX_LOGS 条
+    let MAX_LOGS = 1000;
+    // 未指定条数时返回的最近条数
+    let DEFAULT_COUNT = 100;
+
+    pub func start()
+    {
+        if (s_running)
+            return;
+        s_running = true;
+
+        s_hook = impl::hooklog();
+        gui::launch_coroutine(func(){
+                for(;;)
+                {
+                    drain();
+                    yield();
+                }
+            });
+    }
+    pub func shutdown()
+    {
+        if (!s_running)
+            return;
+        s_running = false;
+
+        impl::unhooklog(s_hook);
+        s_hook = 0h;
+    }
+
+    // 主线程：排空钩子里的新增日志并追加进缓冲，超限时只保留最近的 MAX_LOGS 条
+    func drain()=> void
+    {
+        for (let entry : impl::getlogs(s_hook))
+            s_logs->add(entry);
+
+        let cur = s_logs->len;
+        if (cur > MAX_LOGS)
+            s_logs->copy_from(s_logs->sub(cur - MAX_LOGS));
+    }
+
+    func levelName(lvl: impl::loglevel)=> string
+    {
+        if (lvl == impl::loglevel::NORMAL)
+            return "NORMAL";
+        if (lvl == impl::loglevel::INFO)
+            return "INFO";
+        if (lvl == impl::loglevel::WARNING)
+            return "WARNING";
+        if (lvl == impl::loglevel::ERROR)
+            return "ERROR";
+        return "FATAL";
+    }
+
+    // 字段描述里的数字须与上面的 MAX_LOGS / DEFAULT_COUNT 一致
+    mcp_object! LogQueryRequest
+    {
+        count: int?: "最多返回的日志条数（取最近的记录）；缺省 100，范围 1 ~ 1000",
+    }
+
+    decorator![Tool::register("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条，count 指定最多返回其中最近的多少条。")]
+    async! func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
+    {
+        // 工具与每帧排空的协程先后不定，先排空一次，取到此刻为止的全部日志
+        drain();
+
+        // 条数缺省为 DEFAULT_COUNT；超出 [1, MAX_LOGS] 的是参数错误
+        let mut count = DEFAULT_COUNT;
+        match (req.count)
+        {
+            none?;
+            value(wanted)?
+            {
+                if (wanted < 1 || wanted > MAX_LOGS)
+                    throw! F"count 须在 1 ~ {MAX_LOGS} 之间，收到 {wanted}";
+                count = wanted;
+            }
+        }
+
+        // 缓冲不足 count 条时有多少给多少
+        let mut first = s_logs->len - count;
+        if (first < 0)
+            first = 0;
+        let logs = s_logs->sub(first)->to_array;
+        let r = {}mut: map<dynamic, dynamic>;
+        let items = []mut: vec<dynamic>;
+
+        let mut text = "当前没有日志记录。";
+        if (!logs->empty)
+        {
+            text = F"最近 {logs->len} 条日志（最早在前）：";
+            for (let (lvl, msg) : logs)
+            {
+                let name = levelName(lvl);
+                let item = {}mut: map<dynamic, dynamic>;
+                item->set("level" as dynamic, name as dynamic);
+                item->set("message" as dynamic, msg as dynamic);
+                items->add(item as dynamic);
+
+                text += "\n" + F"[{name}] {msg}";
+            }
+        }
+        r->set("count" as dynamic, logs->len as dynamic);
+        r->set("logs" as dynamic, items as dynamic);
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

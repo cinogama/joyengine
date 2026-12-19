@@ -1,0 +1,361 @@
+import pkg::std;
+import pkg::http;
+import pkg::async;
+
+import je;
+import je::impl;
+
+import Reply;
+import JsonRpc;
+import Tool;
+import Tools::Repl;
+
+using std;
+using je;
+
+
+namespace JEEditor::McpServer::Mcp
+{
+    // 现代版（2026-07-28）：没有握手，每个请求在 _meta 里声明协议版本与客户端能力。
+    let MODERN_VERSION = "2026-07-28";
+
+    // 旧版（initialize 握手）：本服务支持的协议版本，越靠后越新。
+    let LEGACY_VERSIONS = ["2025-03-26", "2025-06-18", "2025-11-25"];
+    let LATEST_LEGACY = "2025-11-25";
+
+    let INSTRUCTIONS = "该服务运行在 JoyECS 编辑器进程内，对当前项目提供 Woolang REPL。先用 woolang_repl_open 打开会话，再用 woolang_repl_eval 在会话中执行代码（同一会话内 import 与变量持续有效，可通过 import je; 使用引擎 API），用完后用 woolang_repl_close 释放。以分号结尾的代码只执行；要查看某个表达式的值，把它作为结尾不带分号的表达式单独提交一次。代码在编辑器主线程执行，会直接影响编辑中的项目。操作之后可用 editor_log_query 查看最近的引擎日志；脚本发生 panic 时用 editor_panic_query 查看正在展示的 Panic 窗口的原因、位置与调用栈。";
+
+    func object()=> map<dynamic, dynamic>
+    {
+        return {}mut: map<dynamic, dynamic>;
+    }
+
+    // 服务端标识 {"name", "version"}
+    func server_info()=> dynamic
+    {
+        let r = object();
+        r->set("name" as dynamic, "JoyECS Editor" as dynamic);
+        r->set("version" as dynamic, impl::build_version() as dynamic);
+        return r as dynamic;
+    }
+
+    // 能力声明：只有工具，且工具表不会变化
+    func capabilities()=> dynamic
+    {
+        let tools = object();
+        tools->set("listChanged" as dynamic, false as dynamic);
+
+        let r = object();
+        r->set("tools" as dynamic, tools as dynamic);
+        return r as dynamic;
+    }
+
+    // 列表类结果必须带缓存提示：内容对所有客户端相同，允许缓存 ttl_ms 毫秒
+    func cacheable(r: map<dynamic, dynamic>, ttl_ms: int)=> map<dynamic, dynamic>
+    {
+        r->set("ttlMs" as dynamic, ttl_ms as dynamic);
+        r->set("cacheScope" as dynamic, "public" as dynamic);
+        return r;
+    }
+
+    func is_legacy(version: string)=> bool
+    {
+        for (let legacy : LEGACY_VERSIONS)
+        {
+            if (version == legacy)
+                return true;
+        }
+        return false;
+    }
+
+    // 把工具调用任务交给主线程执行的方式，由连接线程提供；服务停止时放弃等待并返回 none。
+    pub alias ToolRunner: (async<Tool::CallOutcome>)=> option<Tool::CallOutcome>;
+
+    // POST /mcp：同一个端点同时服务现代版与旧版客户端，按请求开场的方式选择语义。
+    pub func handle(run: ToolRunner, request: http::Request, body: string)=> Reply
+    {
+        match (JsonRpc::parse(body))
+        {
+            // 正文不是合法的 JSON / JSON-RPC 消息：无从得知请求 id
+            err(failure)?
+                return Reply::json(400, JsonRpc::reply_error(option::none, failure.0, failure.1));
+            ok(message)?
+                return respond(run, request, message);
+        }
+    }
+
+    func respond(run: ToolRunner, request: http::Request, message: JsonRpc::Message)=> Reply
+    {
+        // 通知，以及客户端对服务端请求的应答：收下即可，不应答
+        if (message.m_id->is_none || message.m_method->is_none)
+            return Reply::accepted();
+
+        return handle_request(run, request,
+            message.m_id->unwrap, message.m_method->unwrap, message.m_params);
+    }
+
+    // 旧版客户端以 initialize 开场，此后按握手协商出的版本工作；
+    // 现代版客户端不握手，每个请求的 _meta 里都声明协议版本（或至少版本头是 2026-07-28）。
+    // 旧版的请求也可以带 _meta（如 progressToken），所以只认协议版本这个保留键。
+    func handle_request(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
+    {
+        let meta = JsonRpc::member(params, "_meta");
+        let modern = JsonRpc::member(meta->or(nil as dynamic), JsonRpc::META_PROTOCOL_VERSION)->is_value
+            || is_modern_header(request);
+        if (method != "initialize" && modern)
+            return modern_request(run, request, id, method, params);
+
+        return legacy_request(run, request, id, method, params);
+    }
+
+    func is_modern_header(request: http::Request)=> bool
+    {
+        match (request.headers->get(JsonRpc::HEADER_PROTOCOL_VERSION))
+        {
+            none?
+                return false;
+            value(version)?
+                return version->trim == MODERN_VERSION;
+        }
+    }
+
+    // 现代版请求：先验 _meta，再验协议版本与请求头
+    func modern_request(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
+    {
+        match (JsonRpc::member_object(params, "_meta"))
+        {
+            none?
+                return missing_meta(id);
+            value(meta)?
+                match (declared_version(id, meta))
+                {
+                    err(reply)?
+                        return reply;
+                    ok(version)?
+                        return checked_modern(run, request, id, method, params, version);
+                }
+        }
+    }
+
+    func missing_meta(id: dynamic)=> Reply
+    {
+        return reject(400, id, JsonRpc::CODE_INVALID_PARAMS,
+            F"请求的 _meta 必须包含字符串字段 {JsonRpc::META_PROTOCOL_VERSION} 与对象字段 {JsonRpc::META_CLIENT_CAPABILITIES}");
+    }
+
+    // _meta 必须声明协议版本（字符串）与客户端能力（对象）；合格时给出声明的协议版本
+    func declared_version(id: dynamic, meta: dict<dynamic, dynamic>)=> result<string, Reply>
+    {
+        let version = JsonRpc::text(meta as dynamic, JsonRpc::META_PROTOCOL_VERSION);
+        let capabilities = JsonRpc::member_object(meta as dynamic, JsonRpc::META_CLIENT_CAPABILITIES);
+        if (version->is_none || capabilities->is_none)
+            return result::err(missing_meta(id));
+
+        return result::ok(version->unwrap);
+    }
+
+    // _meta 合格之后：协议版本须受支持，请求头须与正文一致
+    func checked_modern(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic, version: string)=> Reply
+    {
+        if (version != MODERN_VERSION)
+            return reject_data(400, id, JsonRpc::CODE_UNSUPPORTED_VERSION, "不支持的协议版本", supported(version));
+
+        // 请求头把正文字段镜像给中间设备，服务端必须核对二者一致
+        let name_mismatch = method == "tools/call"
+            && header_mismatch(request, JsonRpc::HEADER_NAME, JsonRpc::text(params, "name")->or(""));
+        if (header_mismatch(request, JsonRpc::HEADER_PROTOCOL_VERSION, version)
+            || header_mismatch(request, JsonRpc::HEADER_METHOD, method)
+            || name_mismatch)
+            return reject(400, id, JsonRpc::CODE_HEADER_MISMATCH,
+                "请求头与正文不一致，或缺少必需的 MCP-Protocol-Version / Mcp-Method / Mcp-Name 头");
+
+        return dispatch_modern(run, id, method, params);
+    }
+
+    // 请求头缺失也算不一致
+    func header_mismatch(request: http::Request, name: string, expected: string)=> bool
+    {
+        match (request.headers->get(name))
+        {
+            none?
+                return true;
+            value(actual)?
+                return actual->trim != expected;
+        }
+    }
+
+    // {"supported": ["2026-07-28"], "requested": "<客户端声明的版本>"}
+    func supported(requested: string)=> dynamic
+    {
+        let r = object();
+        r->set("supported" as dynamic, [MODERN_VERSION] as dynamic);
+        r->set("requested" as dynamic, requested as dynamic);
+        return r as dynamic;
+    }
+
+    func dispatch_modern(run: ToolRunner, id: dynamic, method: string, params: dynamic)=> Reply
+    {
+        if (method == "server/discover")
+            return modern_result(id, discover_result());
+        if (method == "tools/list")
+            return modern_result(id, cacheable(tools_result(), 300000));
+        if (method == "tools/call")
+            return call(run, id, params, true);
+
+        // 未知方法用 404：客户端据此区分“方法未知”与“端点不存在”（后者的 404 没有 JSON-RPC 错误体）
+        return reject(404, id, JsonRpc::CODE_METHOD_NOT_FOUND, F"未知方法：{method}");
+    }
+
+    // 现代版结果统一补上 resultType 与服务端标识
+    func modern_result(id: dynamic, r: map<dynamic, dynamic>)=> Reply
+    {
+        r->set("resultType" as dynamic, "complete" as dynamic);
+
+        let meta = object();
+        meta->set(JsonRpc::META_SERVER_INFO as dynamic, server_info());
+        r->set("_meta" as dynamic, meta as dynamic);
+
+        return Reply::json(200, JsonRpc::reply_result(id, r as dynamic));
+    }
+
+    func discover_result()=> map<dynamic, dynamic>
+    {
+        let r = object();
+        r->set("supportedVersions" as dynamic, [MODERN_VERSION] as dynamic);
+        r->set("capabilities" as dynamic, capabilities());
+        r->set("instructions" as dynamic, INSTRUCTIONS as dynamic);
+        return cacheable(r, 3600000);
+    }
+
+    func tools_result()=> map<dynamic, dynamic>
+    {
+        let tools = []mut: vec<dynamic>;
+        for (let entry : Tool::list())
+        {
+            let desc = object();
+            desc->set("name" as dynamic, entry.name as dynamic);
+            desc->set("description" as dynamic, entry.description as dynamic);
+            desc->set("inputSchema" as dynamic, entry.input_schema as dynamic);
+            tools->add(desc as dynamic);
+        }
+        let r = object();
+        r->set("tools" as dynamic, tools as dynamic);
+        return r;
+    }
+
+    // 旧版请求：initialize 握手 + ping + tools/*
+    func legacy_request(run: ToolRunner, request: http::Request, id: dynamic, method: string, params: dynamic)=> Reply
+    {
+        // 握手之后的请求会带 MCP-Protocol-Version；版本不支持则 400
+        match (request.headers->get(JsonRpc::HEADER_PROTOCOL_VERSION))
+        {
+            none?;
+            value(version)?
+                if (!is_legacy(version->trim))
+                    return reject(400, id, JsonRpc::CODE_INVALID_PARAMS, F"不支持的协议版本：{version}");
+        }
+
+        if (method == "initialize")
+            return Reply::json(200, JsonRpc::reply_result(id, initialize_result(params)));
+        if (method == "ping")
+            return Reply::json(200, JsonRpc::reply_result(id, object() as dynamic));
+        if (method == "tools/list")
+            return Reply::json(200, JsonRpc::reply_result(id, tools_result() as dynamic));
+        if (method == "tools/call")
+            return call(run, id, params, false);
+
+        return reject(200, id, JsonRpc::CODE_METHOD_NOT_FOUND, F"未知方法：{method}");
+    }
+
+    // 旧版握手结果：协议版本协商（客户端的版本不支持时回最新的旧版）+ 能力 + 服务端信息
+    func initialize_result(params: dynamic)=> dynamic
+    {
+        let requested = JsonRpc::text(params, "protocolVersion")->or(LATEST_LEGACY);
+        let r = object();
+        r->set("protocolVersion" as dynamic, (is_legacy(requested) ? requested | LATEST_LEGACY) as dynamic);
+        r->set("capabilities" as dynamic, capabilities());
+        r->set("serverInfo" as dynamic, server_info());
+        r->set("instructions" as dynamic, INSTRUCTIONS as dynamic);
+        return r as dynamic;
+    }
+
+    // tools/call。参数不合法、工具不存在是协议错误（-32602）；
+    // 工具执行中的失败是工具结果里的 isError，模型可据此自行修正后重试。
+    func call(run: ToolRunner, id: dynamic, params: dynamic, modern: bool)=> Reply
+    {
+        match (JsonRpc::text(params, "name"))
+        {
+            none?
+                return reject(200, id, JsonRpc::CODE_INVALID_PARAMS, "缺少参数 name，或它不是字符串");
+            value(name)?
+                return invoke(run, id, name, params, modern);
+        }
+    }
+
+    func invoke(run: ToolRunner, id: dynamic, name: string, params: dynamic, modern: bool)=> Reply
+    {
+        // arguments 缺省视为空对象
+        let arguments = JsonRpc::member(params, "arguments")->or(object() as dynamic);
+        match (run_tool(run, name, arguments))
+        {
+            // 协议错误
+            err(error)?
+                return reject(200, id, error.0, error.1);
+            ok(result)?
+            {
+                if (modern)
+                    return modern_result(id, result);
+                return Reply::json(200, JsonRpc::reply_result(id, result as dynamic));
+            }
+        }
+    }
+
+    // 执行工具。err 为协议错误（错误码 + 说明）；ok 为工具结果（成功与执行失败都在其中）。
+    func run_tool(run: ToolRunner, name: string, arguments: dynamic)=> result<map<dynamic, dynamic>, (int, string)>
+    {
+        // 工具任务交给主线程推进，直到工具函数返回（可能跨若干帧）
+        let outcome = run(Tool::call(name, arguments));
+        if (outcome->is_none)
+            // 服务正在停止
+            return result::err((JsonRpc::CODE_INTERNAL_ERROR, "服务正在停止"));
+
+        match (outcome->unwrap)
+        {
+            Ok(response)?
+                return result::ok(tool_result(response.structured, response.text, response.failed));
+            Failed(message)?
+                return result::ok(tool_result(option::none, message, true));
+            Invalid(message)?
+                return result::err((JsonRpc::CODE_INVALID_PARAMS, message));
+        }
+    }
+
+    // 工具结果：给模型看的文本 + 结构化数据（执行失败时没有）
+    func tool_result(value: option<dynamic>, text: string, failed: bool)=> map<dynamic, dynamic>
+    {
+        let content = object();
+        content->set("type" as dynamic, "text" as dynamic);
+        content->set("text" as dynamic, text as dynamic);
+
+        let r = object();
+        r->set("content" as dynamic, [content as dynamic] as dynamic);
+        r->set("isError" as dynamic, failed as dynamic);
+        match (value)
+        {
+            none?;
+            value(value)?
+                r->set("structuredContent" as dynamic, value);
+        }
+        return r;
+    }
+
+    // JSON-RPC 错误应答。按协议约定：_meta / 版本 / 请求头不合格与未知方法用 4xx，其余 200。
+    func reject(status: int, id: dynamic, code: int, message: string)=> Reply
+    {
+        return Reply::json(status, JsonRpc::reply_error(option::value(id), code, message));
+    }
+    func reject_data(status: int, id: dynamic, code: int, message: string, data: dynamic)=> Reply
+    {
+        return Reply::json(status, JsonRpc::reply_error_data(option::value(id), code, message, option::value(data)));
+    }
+}

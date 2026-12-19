@@ -1,0 +1,51 @@
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+import builtin::editor::Editor::PanicBox;
+
+using std;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::Panic
+{
+    mcp_object! PanicQueryRequest
+    {
+    }
+
+    decorator![Tool::register("editor_panic_query", "查询 JoyECS 编辑器当前正在展示的 Woolang Panic 窗口。panics 按发生先后排列（最早在前），每条包含 panic 原因 reason、发生位置（函数 function、文件 file、行号 line）、错误码 code 与调用栈 trace；count 为窗口数量，为 0 表示当前没有 panic。Panic 窗口被用户关闭后即不再返回。")]
+    async! func editor_panic_query(req: PanicQueryRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let panics = PanicBox::showing();
+
+        let r = {}mut: map<dynamic, dynamic>;
+        let items = []mut: vec<dynamic>;
+
+        let mut text = "当前没有正在展示的 Panic 窗口。";
+        if (!panics->empty)
+        {
+            text = F"共 {panics->len} 个正在展示的 Panic 窗口：";
+            for (let panic_info : panics)
+            {
+                let item = {}mut: map<dynamic, dynamic>;
+                item->set("reason" as dynamic, panic_info.m_reason as dynamic);
+                item->set("function" as dynamic, panic_info.m_func as dynamic);
+                item->set("file" as dynamic, panic_info.m_file as dynamic);
+                item->set("line" as dynamic, panic_info.m_line as dynamic);
+                item->set("code" as dynamic, panic_info.m_code as dynamic);
+                item->set("trace" as dynamic, panic_info.m_trace as dynamic);
+                items->add(item as dynamic);
+
+                text += "\n\n" + panic_info->summary;
+            }
+        }
+        r->set("count" as dynamic, panics->len as dynamic);
+        r->set("panics" as dynamic, items as dynamic);
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}
