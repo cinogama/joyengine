@@ -41,8 +41,8 @@
 | `editor_world_get(world)` | 单世界完整状态：名称/路径/dirty/撤销状态、`systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`selected_euid`、`editor`：`camera`（`position`、`rotation`、`rotation_euler_deg`、`is_2d`、`light_2d`、`orthographic_scale`、`perspective_fov`）、`gizmo`（`mode`: translate/rotate/scale、`space`: local/global、`layer`: all/transform/collider/light2d/particle/audio）、`lock_mouse` |
 | `editor_world_create()` | 新建空白世界视口：默认立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统含 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`；重建编辑器调试摄像机。返回 `handle` 与基本信息。冻结/调试运行期间拒绝 |
 | `editor_world_open(path)` | 打开 `.je4world` 文件并创建编辑视口（`@/` 可省略后缀，或绝对路径）。已打开/读取失败/冻结/调试运行期间返回错误，不弹窗。返回 `handle` |
-| `editor_world_save(world, path?)` | 保存到原路径（清 dirty）；未保存世界必须给 `path`（终会重建视口并返回新句柄，目标已存在则拒绝）。已保存世界传不同 `path` 报错。调试运行/冻结/运行期临时视口拒绝 |
-| `editor_world_save_as(world, path, overwrite?=false)` | 另存为新的 `.je4world`，成功后以新路径重建视口（保留世界实例与编辑历史）并返回新句柄；目标存在需 `overwrite=true`；与原路径相同报错 |
+| `editor_world_save(world, path?)` | 保存到原路径（清 dirty）；未保存世界必须给 `path`（终会重建视口并返回新句柄，目标已存在则拒绝；目标父目录不存在时自动创建）。写盘失败返回错误。已保存世界传不同 `path` 报错。调试运行/冻结/运行期临时视口拒绝 |
+| `editor_world_save_as(world, path, overwrite?=false)` | 另存为新的 `.je4world`，成功后以新路径重建视口（保留世界实例与编辑历史）并返回新句柄；目标存在需 `overwrite=true`；与原路径相同报错；父目录不存在自动创建，写盘失败返回错误 |
 | `editor_world_save_all()` | 保存全部已绑定路径的世界（跳过运行期临时视口），返回 `saved`、`failed`（含原因）、`unsaved`（未指定路径的世界列表） |
 | `editor_world_close(world, discard?=false)` | 关闭视口并销毁世界；有未保存修改时必须 `discard=true` 否则报错 |
 | `editor_world_rename(world, name)` | 仅改世界显示名（重建视口，保留实例/dirty/历史；**句柄不变**） |
@@ -58,9 +58,9 @@
 | --- | --- |
 | `editor_viewport_select(world, euid?)` | 设置/清空当前世界视口的选中实体（与 UI 点击同一状态），返回 `selected_euid` |
 | `editor_viewport_gizmo_set(world, mode?, space?, layer?, lock_mouse?)` | 修改 gizmo 状态：`mode`: translate/rotate/scale；`space`: local/global（缩放模式只支持 local）；`layer`: all/transform/collider/light2d/particle/audio；`lock_mouse` |
-| `editor_viewport_camera_set(world, position?, rotation?, is_2d?, light_2d?, orthographic_scale?, perspective_fov?, lock_mouse?)` | 设置调试游走摄像机（只改给出字段）：`rotation` 接受四元数 `[x,y,z,w]` 或欧拉 `[yaw,pitch,roll]` 度；`is_2d` 切换 `OrthoProjection`/`PerspectiveProjection`（切 2D 归零旋转）；`light_2d` 切换 2D 光照后处理（`Light2D::CameraPostPass` + 默认合成着色器）；`orthographic_scale > 0`；`perspective_fov` (0,180)。返回更新后的相机状态 |
+| `editor_viewport_camera_set(world, position?, rotation?, is_2d?, light_2d?, orthographic_scale?, perspective_fov?, lock_mouse?)` | 设置调试游走摄像机（只改给出字段）：`rotation` 接受四元数 `[x,y,z,w]` 或欧拉 `[yaw,pitch,roll]` 度；`is_2d` 切换 `OrthoProjection`/`PerspectiveProjection`（切 2D 归零旋转）；`light_2d` 切换 2D 光照后处理（`Light2D::CameraPostPass` + 默认合成着色器）；`orthographic_scale > 0`（视野半高 = 5 / scale 个世界单位，视野高 = 10 / scale）；`perspective_fov` (0,180)。返回更新后的相机状态 |
 | `editor_viewport_ui_view_set(world, zoom?, offset?, edit_locked?)` | UI 编辑视图：`zoom` 1..16（1 重置并清零 offset）、`offset=[x,y] >=0`（zoom=1 时强制 0）、`edit_locked` 锁定元素手柄 |
-| `editor_viewport_screenshot(world, output?, include_image?=true)` | 异步回读视口调试图相机 framebuffer，保存 PNG（缺省 `<项目>/.temp/screenshots/viewport.png`；`output` 项目内路径）、返回宽高/字节等元数据；`include_image=true` 时附标准 MCP 图片块。含场景、世界网格与视口 gizmo，不含 ImGui 面板/调试运行画面；截图前等待两帧 |
+| `editor_viewport_screenshot(world, output?, include_image?=true)` | 异步回读视口调试图相机 framebuffer，保存 PNG（缺省 `<项目>/.temp/screenshots/viewport.png`；`output` 项目内路径）、返回宽高/字节等元数据；`include_image=true` 时附标准 MCP 图片块。含场景、世界网格与视口 gizmo，不含 ImGui 面板/调试运行画面；截图前等待两帧。注意视口 framebuffer 在面板尺寸稳定 30 帧后才重建：刚建/刚打开世界后立即截图可能得到旧的初始小分辨率画面（如 440×134），稍等再截 |
 | `editor_window_list()` | 列出已注册编辑器 ImGui 窗口：`title`（注册标题，可能含 `$ID`/`##ID`）、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`（unlimited/auto_size/limited）、`min_size`、`max_size` |
 | `editor_window_set_geometry(title, position?, size?)` | 调整浮动窗口位置/尺寸（至少给一项）；`title` 优先精确匹配注册标题，也接受唯一 `display_title`（多个匹配报歧义）；仅支持已渲染、未停靠、非模态、可移动/可缩放的窗口；返回应用后的实际几何。只影响用户数据目录 `imgui.ini`，不动项目资源与 OS 主窗口 |
 
@@ -77,7 +77,7 @@
 | `editor_entity_rename(world, euid, name)` | 重命名实体（可撤销，等待落实） |
 | `editor_entity_copy(world, euid)` | 把实体完整序列化快照复制到编辑器共享剪贴板（不产生撤销记录、不改世界；保留预设体差异与关联） |
 | `editor_entity_paste(world, position?)` | 粘贴共享剪贴板快照（可撤销 CreateEntity；保持预设体派生关系）；空剪贴板报错；返回新 EUID |
-| `editor_entity_attach(world, child_euid, parent_euid)` | 建立父子挂接（可撤销 AttachEntity，保持子实体世界位置，自动补 `LocalToParent`/`Anchor`、移除 `LocalToWorld`）；拒绝自挂/直接子实体/成环 |
+| `editor_entity_attach(world, child_euid, parent_euid)` | 建立父子挂接（可撤销 AttachEntity，保持子实体世界位置，自动补 `LocalToParent`/`Anchor`、移除 `LocalToWorld`）；拒绝自挂/直接子实体/成环。子实体不继承父缩放（仍用自身 `LocalScale`，父缩放不缩放子局部位置） |
 | `editor_entity_detach(world, euid)` | 解除与父实体挂接回到根（可撤销 DetachEntity，保持世界位置，移除 `LocalToParent` 补回 `LocalToWorld`）；无父级报错 |
 | `editor_entity_set_transform(world, euid, position?, rotation?, scale?, space?="local")` | 设置变换（逐成员 ModifyComponentMember 撤销）：`position` 局部（`space="world"` 时世界坐标换算到父局部）；`rotation` 四元数 `[x,y,z,w]` 或欧拉 `[yaw,pitch,roll]` 度（挂接实体不支持 world 旋转）；`scale` 局部；至少一项；缺少对应 Transform 组件报错 |
 | `editor_entity_duplicate(world, euid, position?, offset?)` | 同世界复制实体（可撤销 CreateEntity，新 EUID、保留预设派生并选中）：`position` 或 `offset` 互斥（相对源实体世界位置，需源有 Translation）；都省略保持原位置；返回新 EUID |
@@ -151,6 +151,8 @@
 | `editor_debug_run_stop()` | 停止调试运行：关闭运行期全部世界与临时编辑视口，用运行前快照重建世界/视口并恢复编辑 UI。**运行期改动全部丢弃**；等待停止过渡后返回状态。未运行或世界冻结已生效报错 |
 | `editor_debug_run_status()` | 调试运行状态：`running`、`transitioning`、`active`、`ui_visible`、`worlds_frozen`、`worlds_frozen_engaged`、`world_count`、`viewport_count`、`runtime_editing_world_count` |
 | `editor_debug_run_set_ui_visible(visible)` | 调试运行期间切换编辑器常规 UI 显隐（`visible=false` 只留调试运行停止条；等价 `Shift+F6`）；仅运行中（非停止过渡）有效；返回更新状态 |
+
+调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；只读工具（`editor_entity_list` / `editor_entity_get` / `editor_world_get`）可用于读取脚本写入的运行时状态（组件成员、`UserInterface::Text.content` 等），写工具仍被忙碌守卫拒绝。
 
 ## 动画编辑器
 

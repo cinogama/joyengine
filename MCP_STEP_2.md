@@ -7,32 +7,35 @@
 - 现象：`editor_world_save(world="session:1", path="@/world/Game.je4world")` 返回成功（“世界 New world 已保存到 @/world/Game.je4world”），但 `@/world` 目录不存在、文件未写盘、世界仍为 dirty（返回的 `dirty: true` 是唯一线索）。
 - 原因：`builtin/editor/Editor/WorldEditorViewport/WorldSaving.wo` 的 `saveWorldAsToResult` 里 `do self->saveWorldToResult(new_path);` 用 `do` 丢弃了 `result`（`toml::save` 因父目录不存在而失败），随后 `reopenWith` 成功就返回 ok；`editor_world_save` 工具（`Editor/MCPTools/WorldEdit.wo`）于是报告成功。
 - 规避：先 `editor_resource_mkdir {"path":"@/world"}` 再 `editor_world_save`（已有路径时 `editor_world_save` 走 `saveWorldToResult(current)`，错误会被正确传播）。
-- 建议：`saveWorldAsToResult` 检查 `saveWorldToResult` 的 `result` 并返回 `err`；或在 `saveWorldToResult` 写入前自动创建父目录。
+- **已修**：`saveWorldToResult` 写入前自动创建父目录（`fsys::mkdir` 递归创建）；`saveWorldAsToResult` 检查 `saveWorldToResult` 的 `result` 并传播错误；`editor_world_save` 工具描述已注明“父目录不存在时自动创建；写盘失败返回错误”。
 
 ## 2. 新建世界的视口默认很小，且 UI 文本按窗口分辨率布局
 
-- 新建世界视口大约 440×134；`editor_viewport_screenshot` 得到的就是这个视口 framebuffer 的分辨率。
+- 新建世界视口大约 440×134；`editor_viewport_screenshot` 得到的就是这个视口 framebuffer 的分辨率。原因是视口 framebuffer 只在面板尺寸连续稳定 30 帧后才重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`），刚创建/刚布局的视口仍是初始小 framebuffer。
 - UI 布局/文本字号按 OS 窗口分辨率排版（`PrepareTextLayouts` 使用 `m_window_width/height`），再按目标（视口 framebuffer）缩放；用小视口截图验 UI 文本时文字被缩得几乎不可读，基于像素的 `offset`/`size`（如 `[0, 200]`）会直接出画。
 - 验证 UI 渲染应使用调试运行（窗口最大化）或直接抓窗口/屏幕截图；`editor_viewport_screenshot` 不含调试运行画面。
+- **已写入 skill**（`engine-render.md` UI 节、`workflow.md` 验证与截图节、`tools.md` `editor_viewport_screenshot`）。
 
 ## 3. 2D 光照（DeferLight2D）调参缺经验值
 
 - 预设 + 默认 `gain=1` 几乎全黑：合成公式 `albedo × (selfLuminescence + light + 0.03)` 再做 `x/(x+1)` HDR 压缩；点光源强度还乘 `fade = (1-|uv-0.5|*2)^decay`、`normal · normalize(light_pos - surface_pos)` 与 `1/(fgdistance+1)`。
-- 让画面可见的一组参数：光源 `Light2D::Gain.gain = 12`，放在物体前方 `z = -2`（z 越小越靠相机；z 只影响衰减/法线项，不影响遮挡与深度），quad 覆盖约 12×12 世界单位（预设 `LocalScale` 要配合父 scale 放大）；远离光源的物体用 `Forward2DMonoSelfGlowing.shader`。
+- 让画面可见的一组参数：光源 `Light2D::Gain.gain = 12`，放在物体前方 `z = -2`（z 越小越靠相机；z 只影响衰减/法线项，不影响遮挡与深度），quad 覆盖约 12×12 世界单位（预设 `LocalScale` 放大）；远离光源的物体用 `Forward2DMonoSelfGlowing.shader`。
 - `Light2D::BlockShadow/ShapeShadow/SelfShadow` 的 `auto_disable` 依据实体与光源的世界 Z 比较（光在物体前方即 `light.z < entity.z` 时 ShapeShadow 生效、BlockShadow 关闭、SelfShadow 写 0 清阴影），且 BlockShadow 需要 `Light2D::BlockShadow::shape` 的 block_mesh 非空；用“带2D阴影的基本渲染实体”预设 + 普通 quad 时实际起作用的是 ShapeShadow/WallShadow。
-- skill 的 `engine-render.md` 2D 光照最小配置未包含上述经验值。
+- **已写入 skill**（`engine-render.md` 2D 光照节 + `workflow.md` 配方 D 的调参提示）。
 
-## 4. `editor_entity_attach` 后子实体继承父 scale
+## 4. ~~`editor_entity_attach` 后子实体继承父 scale~~（误判，作废）
 
-- 把光源挂到 `Player`（`LocalScale 0.7`）下后，光源 quad 被再缩 0.7 倍；需补偿 `LocalScale = 期望世界尺寸 / 0.7`（例：`17.1 = 12 / 0.7`）。skill 未提示。
+- 复核 `TranslationUpdatingSystem`：`world_position = parent.world_rotation × l2p.pos + parent.world_position`，`local_scale = l2p.scale` —— **缩放不沿层级继承**（子实体用自己的 `LocalScale`，父 scale 也不缩放子局部位置），`engine-core.md` 已正确说明。之前以为“需按父 scale 补偿光源 LocalScale”的结论不成立（`editor_entity_attach` 只换算/继承位置与旋转）。
 
 ## 5. `editor_viewport_camera_set` 的 `orthographic_scale` 语义未文档化
 
 - 实际视野半高 = `ORTHO_PROJECTION_RATIO (5.0) / scale`（`include/jeecs/graphic.hpp` `ortho_projection`）；`scale = 1.35` ≈ 视野高 7.4 世界单位。
+- **已写入**：`ViewportEdit.wo` 的工具/参数描述与 skill `tools.md`、`workflow.md`。
 
 ## 6. 运行期世界状态可直接读（skill 可补充的小技巧）
 
 - 调试运行期间 `editor_world_list` 返回 `session:N`“运行编辑”世界，`editor_entity_get` 可直接读运行时实体状态（本次用 `editor_entity_get(world="session:2", euid=13)` 确认 HUD 文本已被 `GameSystem` 写成 `SCORE  10`）。
+- **已写入 skill**（`workflow.md` 调试运行节）。
 
 ## 7. 连接 / 命令行侧
 

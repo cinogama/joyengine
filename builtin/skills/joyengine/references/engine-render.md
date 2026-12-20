@@ -155,8 +155,10 @@ pub func frag(vf: v2f)
 | 输出 | `Light2D::CameraPostPass` | 摄像机 | 开启该摄像机的延迟光照；`light_rend_ratio`（默认 0.5 光照缓冲比例） |
 
 - 光的颜色来自光源 `Renderer::Color`，最终强度 = Color.rgb × Color.a × `Gain::gain`；点光与范围光贡献除以 (d+1)（d 为表面与光源网格的视空间距离）；三种光源都按表面法线与光线方向夹角调制。
+- 合成公式：`CameraDefer2DPass` 输出 `albedo × (selfLuminescence + light + 0.03)` 再做 `x/(x+1)` 压缩；点光源实际乘 `fade = (1-|uv-0.5|×2)^decay`（`decay` = `Point.decay`）× `normal·normalize(light_pos - surface_pos)` × `1/(fgdistance+1)`（正交下 `fgdistance = |光源 z − 表面 z|`）。颜色都按线性值填。
+- 调参经验（默认值几乎全黑）：预设 + `gain = 1` + 暗色 `Renderer::Color` 只能看到 0.03 环境光。可行起点：光源 `Light2D::Gain.gain` ≈ 10~12、颜色偏亮偏暖（如 `[1.0, 0.62, 0.3, 1.0]`）；光源 `LocalScale` 决定覆盖 quad 尺寸（预设默认 1×1，光斑只覆盖 1×1 世界单位，需放大到如 `[17, 17, 1]` 覆盖全屏）；光源放在物体前方（z 比物体更小、约差 1~3）——z 只影响 `1/(fgdistance+1)` 与法线项（正交下），不参与遮挡/深度（`Light2DPoint` ZTEST ALWAYS）；贴太近（Δz→0）法线项随屏幕距离迅速变暗，太远则 `1/(Δz+1)` 整体变暗。远离光源的物体用 `Forward2DMonoSelfGlowing.shader`（`self_luminescence = JE_COLOR.rgb × self_glowing`，仍乘 albedo）。
 - 阴影组件都有 `factor`（强度）：BlockShadow/ShapeShadow/SpriteShadow/WallShadow 在 `factor ≤ 0` 时不绘制；SelfShadow 总作为接收面参与（受光时写 0 清除其后方的阴影）。
-- 高度判定：BlockShadow/ShapeShadow/SelfShadow 的 `auto_disable`（默认开）按实体与光源高度关系自动开关——普通光源比较世界 Z，TopDown 光源比较实体包围盒底边 Y 与光源 Y；BlockShadow/SelfShadow 在实体低于光源时生效，ShapeShadow 在实体不低于光源时生效；关闭 `auto_disable` 无条件生效。`ShadowBuffer::resolution_ratio` 默认 0.5；`block_shadow_length` 默认 2000。
+- 高度判定：BlockShadow/ShapeShadow/SelfShadow 的 `auto_disable`（默认开）按实体与光源高度关系自动开关——普通光源比较实体与光源的世界 Z：`实体 z ≥ 光源 z`（光在物体前方、更靠相机）时 ShapeShadow 生效、BlockShadow 关闭、SelfShadow 作为受光面写 0 清除其后阴影；`实体 z < 光源 z` 时 BlockShadow/SelfShadow 生效、ShapeShadow 关闭；TopDown 光源改为比较实体包围盒底边 Y 与光源 Y。关闭 `auto_disable` 无条件生效。`BlockShadow` 还需 `Light2D::BlockShadow::shape` 的 `block_mesh` 有值（预设不设置），普通 quad 遮挡物用“带2D阴影的基本渲染实体”预设 + 每帧 `Forward2DMono.shader` 时实际投影的是 ShapeShadow/WallShadow。`ShadowBuffer::resolution_ratio` 默认 0.5；`block_shadow_length` 默认 2000。
 - 最小配置：
   1. 世界注册 `Translation::TranslationUpdatingSystem` 与 `Graphic::DeferLight2DGraphicPipelineSystem`（替代 Unlit）；
   2. 摄像机挂 `Light2D::CameraPostPass` 与 `Renderer::Shaders`（合成着色器 `CameraDefer2DPass.shader`，另有 Bloom/Fog 变体）；**只挂 CameraPostPass 没有 Shaders 时场景会写进 G-buffer 但屏幕上看不到内容**；
@@ -185,6 +187,7 @@ UI 元素用**屏幕空间**定位（相对于摄像机渲染目标：窗口或�
 - 布局：最终偏移/尺寸 = 绝对通道 + 相对通道；相对通道单位一由 `unit_kind` 决定；参照矩形：根元素是整个显示区（摄像机渲染目标），子元素是父 UI 元素矩形。`anchor`/`pivot` 是 `UserInterface::Element::alignment` 位掩码（`CENTER` 或 `LEFT`/`RIGHT`/`TOP`/`BOTTOM` 组合）。子元素复用 `Transform::Anchor` + `Transform::LocalToParent` 表达父子（父偏移按像素量继承），`Rotation` 角度沿祖先累加。
 - 鼠标命中：只对渲染到**窗口**的摄像机测试（帧缓冲离屏不参与），鼠标须落在摄像机 `Viewport` 内；不参与渲染的元素只要有 `Element + WorldLayout + MouseOn` 仍可当不可见热区；多个摄像机命中保持 true。`MouseOn` 在每帧最后图形阶段写入，所以脚本 `UPDATE!` 读到的是上一帧结果。`Element::get_layout` / `mouse_on` / `get_display_layout` 可用于自定义计算。
 - 显示 UI：世界注册 `Graphic::UserInterfaceGraphicPipelineSystem` 与 `Translation::TranslationUpdatingSystem`；至少一个带 `Camera::Projection` 的摄像机（位置/朝向/投影方式不影响 UI）；UI 管线为所在世界的每个摄像机绘制全部 UI 元素，**建议把 UI 放在单独世界**，UI 摄像机 `Rendqueue` 取较大值叠在游戏画面之上。编辑器“基本UI / 基本UI文本”预设为常用组合。
+- 分辨率与缩放：文本布局/字号按 **OS 窗口分辨率**量化（`PrepareTextLayouts` 用 `window_size`），绘制到相机目标（窗口或帧缓冲）时按目标基准轴等比缩放；像素单位的 `offset`/`size` 在高分辨率窗口里很小（如 56px 文本），在编辑器的小视口 framebuffer 里会被再缩放。编辑器中验证 UI 外观（尤其文本）用调试运行窗口最大化或 OS 窗口截图，`editor_viewport_screenshot` 只截视口 framebuffer 且不含调试运行画面。
 
 ### GUI（ImGui）
 

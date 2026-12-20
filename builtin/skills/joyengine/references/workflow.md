@@ -139,6 +139,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - `editor_entity_set_transform`：`position` 默认按**局部**空间填写；`space="world"` 时按世界坐标换算到父局部空间（`rotation` 对挂接了父实体的实体不支持 world 空间，`scale` 始终局部）。
 - `rotation` 接受两种形式：四元数 `[x, y, z, w]`（4 个元素）或欧拉角 `[yaw, pitch, roll]`（3 个元素，单位度）。`editor_entity_get` / `editor_world_get` 同时返回四元数 `rotation` 与 `rotation_euler_deg`。
 - 实体的世界变换需要组件完整：`Transform::Translation` + `Transform::LocalToWorld`（根）或 `Transform::LocalToParent`（子）。挂接/解除挂接用 `editor_entity_attach` / `editor_entity_detach`（保持世界位置，自动补 `LocalToParent` / `Anchor`、移除/补回 `LocalToWorld`）。
+- 挂接后子实体**不继承父实体的缩放**（`local_scale = 子自己的 LocalScale`，父缩放也不放大子局部位置；世界位置/旋转按父世界旋转与位置继承）。需要子实体与父同比例缩放时手动设置 `Transform::LocalScale`。
 - 父子层级通过 `Transform::Anchor`（父的 uuid）与 `Transform::LocalToParent::parent_uid`（子的引用）表达，而不是实体句柄。
 
 ### 路径与命名
@@ -162,8 +163,11 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 4. **视觉**：
    - `editor_viewport_camera_set(world, position=..., rotation=..., is_2d=..., light_2d=..., orthographic_scale=..., perspective_fov=...)` 调整世界视口的调试摄像机；`is_2d=true` 时切正交并归零旋转/解除鼠标锁定。
    - `editor_viewport_screenshot(world, output="@/...", include_image=true)`：等待两帧后异步回读视口调试相机的离屏 framebuffer，保存 PNG（默认 `<项目>/.temp/screenshots/viewport.png`）并在 MCP 结果附带图片块。截图包含场景、世界网格与视口 gizmo，**不包含** ImGui 工具栏/面板，也不支持整窗或调试运行画面。
+   - 视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`）。新建/打开世界或刚调整布局后立刻截图，拿到的是旧的初始小分辨率 framebuffer（如 440×134），画面被压扁/文字极小；等一小会儿（约 30+ 帧，0.5~1s）再截，或截图前先做一两次读回等待。
    - 2D 光照场景记得把 `light_2d=true` 再截图，否则看不到合成后的光照结果。
+   - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观用调试运行窗口（最大化的 OS 窗口）或外部窗口截图（MCP 的 `editor_viewport_screenshot` 不含调试运行画面）。
 5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `runtime_systems` 加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行期间写工具被忙碌守卫拒绝**，要保留的修改必须在开始前完成并保存。
+   - 运行时状态可读：调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；只读工具 `editor_entity_list` / `editor_entity_get` / `editor_world_get` 可在这些世界上读取脚本写入的运行时数据（如 `UserInterface::Text.content`、组件成员值），用来验证脚本逻辑而不只是看日志。
 6. **窗口布局**：`editor_window_list()` 列出已注册的编辑器窗口（`title`、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`、`min_size`、`max_size`）。`editor_window_set_geometry(title, position?, size?)` 只支持已渲染、浮动、非模态且允许移动/缩放的窗口；docked、模态、`AutoSize`/`NO_RESIZE`/`NO_MOVE`、沉浸模式未渲染窗口返回错误；只改用户数据目录里 `imgui.ini` 的运行时布局，不写项目资源。
 
 ## 7. 错误处理速查
@@ -199,7 +203,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 4. 创建渲染实体：`editor_entity_create_preset(handle, "基本渲染实体", position=[0,0,0])` → EUID（该预设含变换、`Renderer::Shape/Shaders/Textures2D`，不带着色器）。用 `editor_material_add_shader(handle, euid, "@/resource/shader/Unlit.shader")` 挂着色器；用 `editor_material_set_texture(handle, euid, pass=0, path="@/...")` 绑定纹理；用 `editor_material_set_uniform(handle, euid, shader_index=0, name=..., value=...)` 设置用户 uniform；用 `editor_component_add` + `editor_component_set_member` 加 `Renderer::Color` 等组件并设值。
 5. 给小物体集加层级：`editor_entity_attach(handle, child_euid, parent_euid)`。
 6. 视觉验证：`editor_viewport_camera_set(handle, position=[...], rotation=[...])`，`editor_viewport_screenshot(handle)`；截图不包含 ImGui，调相机后应看到场景。
-7. 保存：已保存世界 `editor_world_save(handle)`；未保存世界 `editor_world_save(handle, path="@/scenes/main.je4world")`（句柄会变为 `@/scenes/main.je4world`，重新 `editor_world_list`）。
+7. 保存：已保存世界 `editor_world_save(handle)`；未保存世界 `editor_world_save(handle, path="@/scenes/main.je4world")`（句柄会变为 `@/scenes/main.je4world`，重新 `editor_world_list`）。目标父目录不存在会自动创建；写盘失败返回 `isError`（不会报成功）。
 
 ### B. 编写并启用一个 ToWoo 组件 + 系统脚本
 
@@ -227,8 +231,8 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 1. 世界系统：移除 Unlit 管线并加入 2D 光照管线：`editor_world_system_remove(handle, "Graphic::UnlitGraphicPipelineSystem", group="world")`、`editor_world_system_add(handle, "Graphic::DeferLight2DGraphicPipelineSystem", group="world")`；保留 `Translation::TranslationUpdatingSystem`。
 2. 摄像机：创建 `"摄像机（平行）"` 预设；用 `editor_component_add_preset(handle, cam_euid, "光照后处理")` 加 `Light2D::CameraPostPass` 与 `Renderer::Shaders`（或分别 `editor_component_add` 后加合成着色器）；`editor_material_add_shader(handle, cam_euid, "@/resource/shader/CameraDefer2DPass.shader")`（另有 Bloom/Fog 合成变体）。只挂 `CameraPostPass` 没有合成着色器时画面会黑。
 3. 场景物体挂 2D 前向着色器：`editor_material_add_shader(handle, euid, "@/resource/shader/Forward2D.shader")`（需要法线/自发光等效果换 `Forward2DNormal` / `Forward2DSelfGlowing` 等）；需要阴影的物体用 `"带2D阴影的基本渲染实体"` 预设或 `editor_component_add_preset(handle, euid, "常用阴影")`。
-4. 光源：`editor_entity_create_preset(handle, "2D光源（点）")`（预设自动带着色器 `Light2DPoint.shader`、`Light2D::Point/Gain/ShadowBuffer` 与 `Renderer::Color`）；调整位置/颜色/`decay` 等成员。
-5. 视觉验证：`editor_viewport_camera_set(handle, is_2d=true, light_2d=true, ...)` 后 `editor_viewport_screenshot(handle)`。
+4. 光源：`editor_entity_create_preset(handle, "2D光源（点）")`（预设自动带着色器 `Light2DPoint.shader`、`Light2D::Point/Gain/ShadowBuffer` 与 `Renderer::Color`）；调整位置/颜色/`decay` 等成员。**默认 `gain=1`、1×1 光源 quad、暗色 albedo 时画面几乎全黑**：把 `Light2D::Gain.gain` 提到 10~12、放大光源 `LocalScale` 到覆盖范围（如 `[17, 17, 1]`，quad 即光照覆盖区）、把光源放在物体前方（z 比物体小 1~3；z 只影响衰减/法线项，不影响遮挡与深度）；远离光源的物体用 `Forward2DMonoSelfGlowing.shader` 保持可见。详见 [engine-render.md](engine-render.md#6-2d-光照light2d)。
+5. 视觉验证：`editor_viewport_camera_set(handle, is_2d=true, light_2d=true, orthographic_scale=...)`（视野半高 = 5 / scale 个世界单位）后等视口 framebuffer 稳定再 `editor_viewport_screenshot(handle)`。
 
 ### E. 动画资源与播放
 
