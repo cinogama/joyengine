@@ -855,6 +855,8 @@ typedef je_graphic_impl_context_t(*je_gl_graphic_api_startup_func_t)(je_gl_conte
 typedef void (*je_gl_graphic_api_shutdown_func_t)(je_gl_context_t*, je_graphic_impl_context_t, bool);
 
 typedef je_gl_update_action_t(*je_gl_graphic_api_update_func_t)(je_graphic_impl_context_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_render_begin_func_t)(
+    je_graphic_impl_context_t, je_gl_update_action_t);
 typedef je_gl_update_action_t(*je_gl_graphic_api_commit_func_t)(je_graphic_impl_context_t, je_gl_update_action_t);
 
 // 资源创建相关接口
@@ -994,22 +996,40 @@ struct je_gl_graphic_api_t
 
     /*
     je_gl_graphic_api_t::update_frame_ready [成员]
-    图形接口在更新一帧画面的起始位置会调用的接口，图形实现应当在此接口的开头完成前一帧画面的交换以呈现在屏幕上（这样可
-    以获得最佳的画面流畅度），然后做好其他准备：正式的主要渲染任务会在此接口返回后开始。
-        * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染
-            创建图形线程时指示的绘制任务将被跳过，在帧同步工作完成后进入图形线程的退出流程。
+    图形接口在一帧的逻辑阶段调用的接口（先于渲染阶段）：
+        * 轮询窗口事件、应用窗口状态变化（关闭/最小化/尺寸变化等）；
+        * 完成本帧 GUI 逻辑阶段的准备：调用本后端 ImGui 的 NewFrame，并调用
+            je_gui_backend_logic_update() 构建本帧 GUI 绘制数据；
+        * 不得在此执行 Present / 交换后备缓冲 / 获取交换链图像等可能阻塞的 GPU 操作。
+    返回值为本帧动作：
+        * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染。
+            此后的帧渲染任务与 update_draw_commit 仍会执行，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，则表示图形实现请求跳过本帧的渲染，
             通常这种情况是由于窗口被切换至后台、最小化等情况导致的，
-            创建图形线程时指示的绘制任务将被跳过，但 **不会** 进入图形线程的退出流程。
-        无论如何，update_draw_commit 都会被执行（目的是能正确执行 gui 的逻辑），update_draw_commit将通过参数
-        获知渲染任务是否被执行
+            本帧的渲染任务不会绘制，但 **不会** 进入图形线程的退出流程；
+            GUI 逻辑阶段仍会执行。
+        * JE_GL_UPDATE_CONTINUE 表示正常渲染。
+    此接口返回后，引擎会释放本帧的 GUI 逻辑门，允许宇宙线程继续下一帧世界逻辑；
+    此后的渲染阶段（update_render_begin / 帧渲染任务 / update_draw_commit）不得再访问世界数据。
     */
     je_gl_graphic_api_update_func_t update_frame_ready;
 
     /*
+    je_gl_graphic_api_t::update_render_begin [成员]
+    图形接口在渲染阶段开始前调用的接口（GUI 逻辑门释放之后、帧渲染任务之前），图形实现应当在此
+    完成渲染准备：呈递/交换上一帧或获取本帧后备缓冲、开始命令录制、处理渲染目标尺寸变化等
+    可能阻塞等待 GPU/显示队列的操作。这些操作与下一帧世界逻辑并行执行。
+        * 参数 action 为 update_frame_ready 返回的帧动作；
+        * 返回值为本帧实际渲染动作，允许图形实现因无法获取后备缓冲等原因将其降级为
+            je_gl_update_action_t::SKIP；降级后的动作会传给帧渲染任务与 update_draw_commit。
+    */
+    je_gl_graphic_api_render_begin_func_t update_render_begin;
+
+    /*
     je_gl_graphic_api_t::update_draw_commit [成员]
-    图形接口在完成指示的渲染操作之后会调用的接口，图形实现应当在此接口中，将既存的提交任务提交到图形设备中（以最大化利用
-    设备空闲），如果可以，渲染GUI的任务也应当在此处实现，然后一并提交。
+    图形接口在帧渲染任务完成后调用的接口，图形实现应当在此将 GUI 绘制数据提交绘制
+    （调用 je_gui_backend_render_update），并提交/呈现本帧画面（Present/swap/submit）。
+        * 参数 action 为本帧实际渲染动作（来自 update_render_begin 的返回值）。
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，由于并没有后续的渲染任务可被跳过，因此事实上如同返回 je_gl_update_action_t::CONTINUE。
     */
@@ -1449,6 +1469,7 @@ typedef je_gl_frame_buffer_clear_depth_attachment_t je_GlFrameBufferClearDepthAt
 typedef je_gl_graphic_api_startup_func_t je_GlGraphicApiStartupFunc;
 typedef je_gl_graphic_api_shutdown_func_t je_GlGraphicApiShutdownFunc;
 typedef je_gl_graphic_api_update_func_t je_GlGraphicApiUpdateFunc;
+typedef je_gl_graphic_api_render_begin_func_t je_GlGraphicApiRenderBeginFunc;
 typedef je_gl_graphic_api_commit_func_t je_GlGraphicApiCommitFunc;
 typedef je_gl_graphic_api_shader_create_blob_func_t je_GlGraphicApiShaderCreateBlobFunc;
 typedef je_gl_graphic_api_shader_close_blob_func_t je_GlGraphicApiShaderCloseBlobFunc;
@@ -1630,28 +1651,39 @@ JE_API void je_graphic_thread_terminate(je_gl_context_t* thread_handle);
 je_gl_update_sync_mode_t [类型]
 je_graphic_update 的同步模式
     * JE_GL_WAIT_THIS_FRAME_END 表示阻塞直到当前帧渲染完毕
-    * JE_GL_WAIT_LAST_FRAME_END 表示阻塞直到上一帧渲染完毕
+    * JE_GL_WAIT_LAST_FRAME_END 表示阻塞直到上一帧渲染完毕（请求发出后立即返回）
+    * JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END 表示在上一帧渲染完毕后发出本帧请求，
+        随后阻塞直到当前帧的 GUI 逻辑阶段完成（GUI 协程已执行完毕、ImGui 绘制数据已构建），
+        当前帧的渲染/呈现阶段与下一帧世界逻辑并行执行
+    * 所有模式都会先等待上一帧渲染完毕（若上一帧仍在进行），然后调用回调，再发出本帧请求
 */
 enum je_gl_update_sync_mode_t
 {
     JE_GL_WAIT_THIS_FRAME_END,
     JE_GL_WAIT_LAST_FRAME_END,
+    JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END,
 };
 
 /*
 je_gl_update_sync_callback_t [类型]
-je_graphic_update 完成等待后调用的回调函数类型，参数为注册时传入的 callback_param
+je_graphic_update 在等待上一帧渲染完毕后、发出本帧更新请求前调用的回调函数类型，
+参数为注册时传入的 callback_param
 */
 typedef void (*je_gl_update_sync_callback_t)(void*);
 
 /*
 je_graphic_update [基本接口]
-调度图形线程更新一帧，此函数将阻塞直到一帧的绘制操作完成
-    * mode 用于指示更新的同步模式，其中：
+调度图形线程更新一帧，此函数将在发出本帧更新请求前等待上一帧渲染完毕并调用回调
+    * mode 用于指示发出请求后的同步行为，其中：
         WAIT_THIS_FRAME_END：阻塞直到当前帧渲染完毕
         * 同步更简单，但是绘制时间无法和其他逻辑同步执行
-        WAIT_LAST_FRAME_END：阻塞直到上一帧渲染完毕（绘制信号发出后立即返回）
-        * 更适合CPU密集操作，但需要更复杂的机制以保证数据完整性
+        WAIT_LAST_FRAME_END：发出请求后立即返回，不等待当前帧
+        * 当前帧的渲染与下一帧逻辑完全并行；适用于没有 GUI/主线程脚本访问世界数据的场景，
+            调用方需要自行保证共享数据完整性
+        WAIT_LAST_FRAME_AND_GUI_LOGIC_END：阻塞直到当前帧的 GUI 逻辑阶段完成
+        * 当前帧的 GUI 逻辑（包括 GUI 协程与主线程脚本）与世界逻辑严格串行，保证世界数据
+            访问安全；GUI 逻辑完成后的渲染/呈现阶段仍与下一帧世界逻辑并行
+    * 返回 false 表示图形已终止
 */
 JE_API bool je_graphic_update(
     je_gl_context_t* thread_handle,

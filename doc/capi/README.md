@@ -73,7 +73,7 @@ C-API 是 JoyEngine 的外部实现与引擎核心的交互接口。出于规避
 ### [gui/](gui/) - GUI 接口
 图形用户界面支持。
 
-- `je_gui_backend_init` / `je_gui_backend_update` / `je_gui_backend_shutdown` - GUI 生命周期
+- `je_gui_backend_init` / `je_gui_backend_logic_update` / `je_gui_backend_render_update` / `je_gui_backend_shutdown` - GUI 生命周期（逻辑阶段与渲染阶段分离）
 
 ### [io/](io/) - 输入输出
 键盘、鼠标、手柄等输入设备管理。

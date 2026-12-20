@@ -43,6 +43,10 @@ namespace jeecs::graphic::api::metal
         CA::MetalLayer* m_metal_layer;
         MTL::CommandQueue* m_command_queue;
         MTL::Texture* m_main_depth_texture_target;
+        // GUI 逻辑阶段使用的占位纹理：仅用于构造只读格式信息的 RenderPassDescriptor，
+        // 使 ImGui 的 Metal NewFrame 不必等待本帧 drawable（nextDrawable 在渲染阶段才执行）
+        MTL::Texture* m_gui_logic_color_texture;
+        MTL::Texture* m_gui_logic_depth_texture;
         NS::AutoreleasePool* m_frame_auto_release;
 
         /* Render context */
@@ -198,6 +202,28 @@ namespace jeecs::graphic::api::metal
             create_main_depth_texture(w, h);
         }
 
+        MTL::Texture* create_format_dummy_texture(MTL::PixelFormat pixel_format)
+        {
+            MTL::TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
+            desc->setWidth(1);
+            desc->setHeight(1);
+            desc->setDepth(1);
+            desc->setPixelFormat(pixel_format);
+            desc->setTextureType(MTL::TextureType2D);
+            desc->setStorageMode(MTL::StorageModePrivate);
+            desc->setUsage(MTL::TextureUsageRenderTarget);
+            MTL::Texture* texture = m_metal_device->newTexture(desc);
+            desc->release();
+            return texture;
+        }
+        MTL::RenderPassDescriptor* create_gui_logic_render_pass_descriptor()
+        {
+            MTL::RenderPassDescriptor* desc = MTL::RenderPassDescriptor::renderPassDescriptor();
+            desc->colorAttachments()->object(0)->setTexture(m_gui_logic_color_texture);
+            desc->depthAttachment()->setTexture(m_gui_logic_depth_texture);
+            return desc;
+        }
+
         jegl_metal_context(bool reboot)
         {
             m_metal_device =
@@ -218,6 +244,10 @@ namespace jeecs::graphic::api::metal
             m_render_states.m_screen_width = 0;
             m_render_states.m_screen_height = 0;
             m_main_depth_texture_target = nullptr;
+            m_gui_logic_color_texture =
+                create_format_dummy_texture(MTL::PixelFormatBGRA8Unorm_sRGB);
+            m_gui_logic_depth_texture =
+                create_format_dummy_texture(MTL::PixelFormatDepth16Unorm);
 
             m_frame_auto_release = nullptr;
             m_render_states.m_frame_counter = 1;
@@ -243,9 +273,11 @@ namespace jeecs::graphic::api::metal
             }
 
             m_command_queue->release();
-            m_metal_device->release();
             if (m_main_depth_texture_target != nullptr)
                 m_main_depth_texture_target->release();
+            m_gui_logic_color_texture->release();
+            m_gui_logic_depth_texture->release();
+            m_metal_device->release();
             m_metal_layer->release();
         }
     };
@@ -689,40 +721,16 @@ namespace jeecs::graphic::api::metal
         // Update frame counter.
         ++metal_context->m_render_states.m_frame_counter;
 
-        // 准备本帧的瞬态存储槽位（等待上一次使用者完成）
-        metal_context->begin_stream_ring_frame();
-
-        // Reset render target states.
-        metal_context->m_render_states.m_current_target_framebuffer_may_null = nullptr;
-        metal_context->m_render_states.m_current_target_shader = nullptr;
-
-        metal_context->m_render_states.m_main_this_frame_drawable =
-            metal_context->m_metal_layer->nextDrawable();
-
-        metal_context->m_render_states.m_main_render_pass_descriptor =
-            MTL::RenderPassDescriptor::renderPassDescriptor();
-
-        metal_context->m_render_states.m_main_render_pass_descriptor
-            ->colorAttachments()
-            ->object(0)
-            ->setTexture(
-                metal_context->m_render_states.m_main_this_frame_drawable->texture());
-        metal_context->m_render_states.m_main_render_pass_descriptor
-            ->depthAttachment()
-            ->setTexture(metal_context->m_main_depth_texture_target);
-
-        metal_context->m_render_states.m_current_command_buffer = nullptr;
-        metal_context->m_render_states.m_current_command_encoder = nullptr;
-
-        // If glfw enabled.
+        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
         switch (metal_context->m_interface->update())
         {
         case basic_interface::update_result::CLOSE:
             if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            goto _label_jegl_metal_normal_job;
+                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
+            break;
         case basic_interface::update_result::PAUSE:
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            break;
         case basic_interface::update_result::RESIZE:
             je_io_window_size_load(
                 &metal_context->m_render_states.m_screen_width,
@@ -734,11 +742,16 @@ namespace jeecs::graphic::api::metal
             metal_context->recreate_main_depth_texture(
                 metal_context->m_render_states.m_screen_width,
                 metal_context->m_render_states.m_screen_height);
-            [[fallthrough]];
+            break;
         case basic_interface::update_result::NORMAL:
-        _label_jegl_metal_normal_job:
-            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+            break;
+        default:
+            abort();
         }
+
+        jegui_logic_metal(
+            metal_context->create_gui_logic_render_pass_descriptor());
+        return action;
     }
 
     void bind_framebuffer(
@@ -747,29 +760,72 @@ namespace jeecs::graphic::api::metal
         const int32_t(*viewport_xywh)[4],
         const je_gl_frame_buffer_clear_operation_t* clear_operations);
 
-    je_gl_update_action_t commit_update(
-        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+    je_gl_update_action_t render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_metal_context* metal_context =
             static_cast<jegl_metal_context*>(ctx);
 
-        // 渲染工作结束，检查，结束当前编码器，提交命令缓冲区，然后切换到默认帧缓冲
-        bind_framebuffer(ctx, nullptr, nullptr, nullptr);
+        // 准备本帧的瞬态存储槽位（等待上一次使用者完成）
+        metal_context->begin_stream_ring_frame();
 
-        jegui_update_metal(
-            metal_context->m_render_states.m_main_render_pass_descriptor,
-            metal_context->m_render_states.m_current_command_buffer,
-            metal_context->m_render_states.m_current_command_encoder);
+        // Reset render target states.
+        metal_context->m_render_states.m_current_target_framebuffer_may_null = nullptr;
+        metal_context->m_render_states.m_current_target_shader = nullptr;
+        metal_context->m_render_states.m_current_command_buffer = nullptr;
+        metal_context->m_render_states.m_current_command_encoder = nullptr;
 
-        metal_context->m_render_states.m_current_command_encoder->endEncoding();
-        metal_context->m_render_states.m_current_command_buffer->presentDrawable(
-            metal_context->m_render_states.m_main_this_frame_drawable);
-        metal_context->note_stream_ring_commit(
-            metal_context->m_render_states.m_current_command_buffer);
-        metal_context->m_render_states.m_current_command_buffer->commit();
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            metal_context->m_render_states.m_main_this_frame_drawable =
+                metal_context->m_metal_layer->nextDrawable();
+
+            metal_context->m_render_states.m_main_render_pass_descriptor =
+                MTL::RenderPassDescriptor::renderPassDescriptor();
+
+            metal_context->m_render_states.m_main_render_pass_descriptor
+                ->colorAttachments()
+                ->object(0)
+                ->setTexture(
+                    metal_context->m_render_states.m_main_this_frame_drawable->texture());
+            metal_context->m_render_states.m_main_render_pass_descriptor
+                ->depthAttachment()
+                ->setTexture(metal_context->m_main_depth_texture_target);
+        }
+        else
+        {
+            metal_context->m_render_states.m_main_this_frame_drawable = nullptr;
+            metal_context->m_render_states.m_main_render_pass_descriptor = nullptr;
+        }
+        return action;
+    }
+
+    je_gl_update_action_t commit_update(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_metal_context* metal_context =
+            static_cast<jegl_metal_context*>(ctx);
+
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            // 渲染工作结束，检查，结束当前编码器，提交命令缓冲区，然后切换到默认帧缓冲
+            bind_framebuffer(ctx, nullptr, nullptr, nullptr);
+
+            jegui_render_metal(
+                metal_context->m_render_states.m_current_command_buffer,
+                metal_context->m_render_states.m_current_command_encoder);
+
+            metal_context->m_render_states.m_current_command_encoder->endEncoding();
+            metal_context->m_render_states.m_current_command_buffer->presentDrawable(
+                metal_context->m_render_states.m_main_this_frame_drawable);
+            metal_context->note_stream_ring_commit(
+                metal_context->m_render_states.m_current_command_buffer);
+            metal_context->m_render_states.m_current_command_buffer->commit();
+        }
 
         // 帧结束后释放自动释放池
         metal_context->m_frame_auto_release->release();
+        metal_context->m_frame_auto_release = nullptr;
 
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
@@ -2683,6 +2739,7 @@ void je_graphic_using_metal_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown = shutdown;
 
     write_to_apis->update_frame_ready = pre_update;
+    write_to_apis->update_render_begin = render_begin;
     write_to_apis->update_draw_commit = commit_update;
 
     write_to_apis->shader_create_blob = create_shader_blob;

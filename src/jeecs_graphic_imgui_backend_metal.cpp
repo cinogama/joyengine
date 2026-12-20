@@ -21,21 +21,25 @@ void jegui_init_metal(
     ImGui_ImplMetal_Init(device);
 }
 
-void jegui_update_metal(
-    MTL::RenderPassDescriptor* rend_pass_desc,
-    MTL::CommandBuffer* command_buffer,
-    MTL::RenderCommandEncoder* command_encoder)
+void jegui_logic_metal(MTL::RenderPassDescriptor* rend_pass_desc)
 {
     ImGui_ImplMetal_NewFrame(rend_pass_desc);
     ImGui_ImplGlfw_NewFrame();
 
+    je_gui_backend_logic_update();
+}
+
+void jegui_render_metal(
+    MTL::CommandBuffer* command_buffer,
+    MTL::RenderCommandEncoder* command_encoder)
+{
     struct MetalRendCommandStates
     {
         MTL::CommandBuffer* m_command_buffer;
         MTL::RenderCommandEncoder* m_command_encoder;
     } metal_states = { command_buffer, command_encoder };
 
-    je_gui_backend_update(
+    je_gui_backend_render_update(
         [](void* state)
         { 
             MetalRendCommandStates* metal_states =

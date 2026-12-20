@@ -211,16 +211,21 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 ### 录制与提交：图形宿主、渲染分支、命令缓冲
 
 * **图形宿主**（`je_graphic_uhost_t`）：每个宇宙至多一个，在首次经 `je_graphic_uhost_get_or_create_for_universe` 请求时惰性创建（管线系统在 `BasePipelineInterface` 构造时请求）。它启动图形线程（后端的 `interface_startup` 负责创建窗口；未提供配置时为 640×480 窗口、可缩放、垂直同步、MSAA×4），并在宇宙上注册一个提交任务（after call-once job）；宇宙退出时经退出回调释放。
-* **渲染分支**（`je_render_branch_t`）：一组命令缓冲 + 一个优先级。`new_frame(priority)` 清空本帧计数并设置优先级；申请绘制命令缓冲时复用池中实例，`reset` 后立即以目标（空指针 = 屏幕）和视口 `begin_pass`；申请更新命令缓冲（`je_graphic_branch_new_update_command`）时只 `reset`、不开启 pass。`BRANCH_CHAIN_POOL_SIZE = 1`，即单缓冲——源码注释说明分支内的 uniform 缓冲只有一份，双缓冲没有意义。
+* **渲染分支**（`je_render_branch_t`）：一组命令缓冲 + 一个优先级。`new_frame(priority)` 清空本帧计数并设置优先级；申请绘制命令缓冲时复用池中实例，`reset` 后立即以目标（空指针 = 屏幕）和视口 `begin_pass`；申请更新命令缓冲（`je_graphic_branch_new_update_command`）时只 `reset`、不开启 pass。`BRANCH_CHAIN_POOL_SIZE = 2`：双缓冲——下一帧逻辑录制写入链时，图形线程仍在提交上一帧的读取链；链缓冲的翻转由 `je_graphic_update` 在上一帧渲染完毕、发出本帧请求前调用回调完成。
 * **命令缓冲**（`je_gl_command_buffer_t`）：录制可在任意线程进行，只写 CPU 内存（命令流 + uniform 区 + 资源更新数据区），并**持有所有被引用资源的引用**直到 `reset` / `close`；提交只在图形线程进行，按需初始化资源、落实资源更新，再把命令流分发给后端虚表。
 
 ```
 常规任务（第 2 步）  各管线的 GraphicUpdate：收集、排序、录制命令缓冲
-提交任务（第 3 步）  uhost 的提交任务调用 je_graphic_update(JE_GL_WAIT_THIS_FRAME_END)，
-                     唤醒图形线程并阻塞到本帧绘制完毕
-图形线程             update_frame_ready（后端交换呈现上一帧并准备本帧，可返回 SKIP / STOP）
-                     → 帧任务 _frame_rend_impl → update_draw_commit（提交设备，GUI 按约定也在此绘制）
+提交任务（第 3 步）  uhost 的提交任务调用 je_graphic_update(JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END)，
+                     等待上一帧结束、翻转链缓冲、请求本帧，阻塞到本帧 GUI 逻辑阶段完成
+图形线程（逻辑阶段）  update_frame_ready：轮询事件 + 后端 ImGui NewFrame + je_gui_backend_logic_update
+                     （构建 GUI 绘制数据，可返回 SKIP / STOP）→ 释放 GUI 逻辑门
+图形线程（渲染阶段）  update_render_begin（获取后备缓冲/交换链、开始命令录制）
+                     → 帧任务 _frame_rend_impl（提交命令缓冲）
+                     → update_draw_commit（绘制 GUI + 提交/呈现本帧，可返回 STOP）
 ```
+
+逻辑帧此后立即进入下一帧世界逻辑，与图形线程的渲染阶段（含 Present/swap 等待）并行；GUI 逻辑阶段与世界逻辑严格串行。
 
 `_frame_rend_impl` 在正常帧先把窗口清为 (0,0,0,0)、深度清为 1.0，再把宇宙内**所有**分支（跨世界、跨管线）按优先级升序稳定排序，依次提交各分支的命令缓冲。资源更新链以最低优先级（`INT32_MIN`）申请，因此先于所有绘制链提交。后端请求跳过本帧（如窗口最小化）时默认跳过全部绘制，但**更新命令缓冲仍会被提交**（资源更新不丢失）；`je_graphic_uhost_set_skip_behavior(host, false)` 可改为只跳过以屏幕为目标的命令缓冲。
 
@@ -235,7 +240,7 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 | 分组 | 成员 |
 | --- | --- |
 | 生命周期 | `interface_startup` / `interface_shutdown_before_resource_release` / `interface_shutdown` |
-| 帧 | `update_frame_ready` / `update_draw_commit` |
+| 帧 | `update_frame_ready` / `update_render_begin` / `update_draw_commit` |
 | 资源 | 着色器 / 纹理 / 顶点的 `*_create_blob` / `*_close_blob`；各类资源（含帧缓冲、uniform 缓冲）的 `*_init` / `*_close`；纹理区段上传 `texture_*_upload`；顶点/UBO 的本帧内容 `vertex_update` / `ubuffer_update` |
 | 渲染 | `pipeline_*`、`sampler_*`、`begin_pass` / `clear_color` / `clear_depth` / `end_pass`、`bind_*`、`draw` / `draw_indexed`、`commit_begin` / `commit_end` |
 

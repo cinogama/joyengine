@@ -631,14 +631,16 @@ namespace jeecs::graphic::api::gl3
     {
         jegl_gl3_context* context = static_cast<jegl_gl3_context*>(ctx);
 
+        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
         switch (context->m_interface->update())
         {
         case basic_interface::update_result::CLOSE:
             if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            goto _label_jegl_gl3_normal_job;
+                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
+            break;
         case basic_interface::update_result::PAUSE:
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            break;
         case basic_interface::update_result::RESIZE:
         {
             int width, height;
@@ -647,24 +649,40 @@ namespace jeecs::graphic::api::gl3
             context->RESOLUTION_WIDTH = (size_t)width;
             context->RESOLUTION_HEIGHT = (size_t)height;
         }
-        /*fallthrough*/
-        [[fallthrough]];
+        break;
         case basic_interface::update_result::NORMAL:
-        _label_jegl_gl3_normal_job:
-            context->m_interface->swap_for_opengl();
-
-            // Reset current_active_shader_may_null to make sure bind correctly.
-            context->current_active_shader_may_null = nullptr;
-            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+            break;
         default:
             abort();
         }
+
+        jegui_logic_gl330();
+        return action;
+    }
+
+    je_gl_update_action_t gl_render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_gl3_context* context = static_cast<jegl_gl3_context*>(ctx);
+
+        // Reset current_active_shader_may_null to make sure bind correctly.
+        context->current_active_shader_may_null = nullptr;
+
+        return action;
     }
 
     je_gl_update_action_t gl_commit_update(
-        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         auto* context = static_cast<jegl_gl3_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            // 本帧跳过绘制：仍冲刷已提交的资源更新命令
+            glFlush();
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+        }
+
         const bool encode_pass = context->is_srgb_encode_pass();
 
         // 没有硬件 sRGB 写入控制时，整帧（包括 ImGui）先渲染到线性离屏
@@ -678,7 +696,7 @@ namespace jeecs::graphic::api::gl3
         else
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-        jegui_update_gl330();
+        jegui_render_gl330();
 
         if (encode_pass)
         {
@@ -689,6 +707,8 @@ namespace jeecs::graphic::api::gl3
 
         // 将绘制命令异步地提交给GPU
         glFlush();
+
+        context->m_interface->swap_for_opengl();
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
     void gl_pre_shutdown(
@@ -2636,6 +2656,7 @@ void je_graphic_using_opengl3_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown = gl_shutdown;
 
     write_to_apis->update_frame_ready = gl_pre_update;
+    write_to_apis->update_render_begin = gl_render_begin;
     write_to_apis->update_draw_commit = gl_commit_update;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;

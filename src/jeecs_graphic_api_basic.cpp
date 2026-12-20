@@ -629,6 +629,8 @@ struct je_gl_context_notifier_t
     mutex m_update_mx;
     condition_variable m_update_waiter;
     bool m_update_request_flag;
+    uint64_t m_update_request_serial;
+    uint64_t m_logic_done_serial;
 
     promise<void> m_promise;
 
@@ -1746,6 +1748,7 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
 
     if (!notifier->m_graphic_terminated)
     {
+        uint64_t frame_serial = 0;
         do
         {
             unique_lock uq1(notifier->m_update_mx);
@@ -1755,40 +1758,51 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
                 {
                     return notifier->m_update_request_flag;
                 });
+            frame_serial = notifier->m_update_request_serial;
         } while (0);
 
         // Ready for rend..
         if (notifier->m_graphic_terminated || notifier->m_graphic_reboot)
             goto is_reboot_or_shutdown;
 
+        // 逻辑阶段：轮询窗口事件并完成本帧 GUI 逻辑（含 GUI 协程）
         const auto frame_update_state =
             thread->m_apis->update_frame_ready(thread->m_graphic_impl_context);
 
-        switch (frame_update_state)
-        {
-        case je_gl_update_action_t::JE_GL_UPDATE_STOP:
-            // graphic thread want to exit. mark stop update.
+        if (frame_update_state == je_gl_update_action_t::JE_GL_UPDATE_STOP)
             notifier->m_graphic_terminated = true;
-            break;
-        case je_gl_update_action_t::JE_GL_UPDATE_SKIP:
+
+        // 释放 GUI 逻辑门：此后宇宙线程可以进入下一帧世界逻辑，
+        // 而渲染/呈现阶段（update_render_begin / 帧渲染任务 / update_draw_commit）
+        // 与其并行执行，不得再访问世界数据
+        do
+        {
+            lock_guard g1(notifier->m_update_mx);
+            notifier->m_logic_done_serial = frame_serial;
+            notifier->m_update_waiter.notify_all();
+        } while (0);
+
+        if (frame_update_state == je_gl_update_action_t::JE_GL_UPDATE_SKIP)
+        {
             if (thread->m_config.m_fps == 0)
                 je_clock_sleep_for(1.0 / (double)60.f);
             else
                 je_clock_sleep_for(1.0 / (double)thread->m_config.m_fps);
-            break;
-        case je_gl_update_action_t::JE_GL_UPDATE_CONTINUE:
-            // do nothing.
-            break;
         }
+
+        // 渲染阶段：准备后备缓冲并开始帧录制（可能阻塞等待 GPU/显示队列）
+        const auto render_action =
+            thread->m_apis->update_render_begin(
+                thread->m_graphic_impl_context, frame_update_state);
 
         thread->_m_frame_rend_work(
             thread,
             thread->_m_frame_rend_work_arg,
-            frame_update_state);
+            render_action);
 
         if (je_gl_update_action_t::JE_GL_UPDATE_STOP ==
             thread->m_apis->update_draw_commit(
-                thread->m_graphic_impl_context, frame_update_state))
+                thread->m_graphic_impl_context, render_action))
         {
             notifier->m_graphic_terminated = true;
         }
@@ -1870,6 +1884,16 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             notifier->m_graphic_reboot = false;
             return je_gl_sync_state_t::JE_GL_SYNC_REBOOT;
         }
+
+        // 释放可能正在等待逻辑门/上一帧结束的调用方
+        do
+        {
+            lock_guard g1(notifier->m_update_mx);
+            notifier->m_logic_done_serial = notifier->m_update_request_serial;
+            notifier->m_update_request_flag = false;
+            notifier->m_update_waiter.notify_all();
+        } while (0);
+
         return je_gl_sync_state_t::JE_GL_SYNC_SHUTDOWN;
     }
 
@@ -1991,6 +2015,8 @@ void je_graphic_sync_thread_callback_register(
         thread_handle->m_config = config;
         thread_handle->_m_thread_notifier->m_graphic_terminated = false;
         thread_handle->_m_thread_notifier->m_update_request_flag = false;
+        thread_handle->_m_thread_notifier->m_update_request_serial = 0;
+        thread_handle->_m_thread_notifier->m_logic_done_serial = 0;
         thread_handle->_m_thread_notifier->m_graphic_reboot = false;
         thread_handle->_m_thread_notifier->_m_increased_gpu_memory_size = 0;
         thread_handle->_m_thread_notifier->_m_readbacks_accepting = false;
@@ -2075,20 +2101,24 @@ bool je_graphic_update(
         return false;
 
     unique_lock uq1(thread->_m_thread_notifier->m_update_mx);
-    if (mode == je_gl_update_sync_mode_t::JE_GL_WAIT_LAST_FRAME_END)
-    {
-        // Wait until `last` frame draw end.
-        thread->_m_thread_notifier->m_update_waiter.wait(
-            uq1,
-            [thread]() -> bool
-            {
-                return !thread->_m_thread_notifier->m_update_request_flag;
-            });
 
-        if (nullptr != callback_after_wait_may_null)
-            callback_after_wait_may_null(callback_param);
-    }
+    // 所有模式都先等待上一帧渲染完毕，再调用回调（用于翻转链缓冲），
+    // 最后发出本帧更新请求
+    thread->_m_thread_notifier->m_update_waiter.wait(
+        uq1,
+        [thread]() -> bool
+        {
+            return !thread->_m_thread_notifier->m_update_request_flag
+                || thread->_m_thread_notifier->m_graphic_terminated;
+        });
 
+    if (thread->_m_thread_notifier->m_graphic_terminated)
+        return false;
+
+    if (nullptr != callback_after_wait_may_null)
+        callback_after_wait_may_null(callback_param);
+
+    const uint64_t request_serial = ++thread->_m_thread_notifier->m_update_request_serial;
     thread->_m_thread_notifier->m_update_request_flag = true;
     thread->_m_thread_notifier->m_update_waiter.notify_all();
 
@@ -2099,14 +2129,23 @@ bool je_graphic_update(
             uq1,
             [thread]() -> bool
             {
-                return !thread->_m_thread_notifier->m_update_request_flag;
+                return !thread->_m_thread_notifier->m_update_request_flag
+                    || thread->_m_thread_notifier->m_graphic_terminated;
             });
-
-        if (nullptr != callback_after_wait_may_null)
-            callback_after_wait_may_null(callback_param);
+    }
+    else if (mode == je_gl_update_sync_mode_t::JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END)
+    {
+        // Wait until `this` frame GUI logic phase end.
+        thread->_m_thread_notifier->m_update_waiter.wait(
+            uq1,
+            [thread, request_serial]() -> bool
+            {
+                return thread->_m_thread_notifier->m_logic_done_serial >= request_serial
+                    || thread->_m_thread_notifier->m_graphic_terminated;
+            });
     }
 
-    return true;
+    return !thread->_m_thread_notifier->m_graphic_terminated;
 }
 
 void je_graphic_thread_reboot(je_gl_context_t* thread_handle, /* OPTIONAL: nullptr to keep current config */ const je_gl_interface_config_t* config_may_null)

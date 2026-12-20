@@ -412,9 +412,7 @@ namespace
 }
 #endif
 
-void je_gui_backend_update(
-    je_gui_platform_draw_callback_t platform_draw_callback,
-    /* OPTIONAL */ void* data)
+void je_gui_backend_logic_update(void)
 {
     je_gl_shader_t* imgui_shader =
         _je_gui_tls_ctx._jegl_rend_texture_shader.value()->resource();
@@ -495,6 +493,13 @@ void je_gui_backend_update(
     }
 
     ImGui::Render();
+}
+
+void je_gui_backend_render_update(
+    je_gui_platform_draw_callback_t platform_draw_callback,
+    /* OPTIONAL */ void* data)
+{
+    assert(platform_draw_callback != nullptr);
 
 #ifdef JEGUI_LINEARIZE_VERTEX_COLORS
     _jegui_install_linearize_hooks();

@@ -83,6 +83,7 @@ namespace jeecs::graphic::api::dx11
 
         bool m_dx_context_finished;
         bool m_lock_resolution_for_fullscreen;
+        bool m_pending_resize;
 
         jedx11_shader* m_current_target_shader;
         jedx11_framebuffer* m_current_target_framebuffer;
@@ -381,6 +382,7 @@ namespace jeecs::graphic::api::dx11
         context->m_current_target_framebuffer = nullptr;
         context->m_dx_context_finished = false;
         context->m_lock_resolution_for_fullscreen = false;
+        context->m_pending_resize = false;
         context->MSAA_LEVEL = config->m_msaa;
         context->FPS = config->m_fps;
 
@@ -620,34 +622,52 @@ namespace jeecs::graphic::api::dx11
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
 
-        context->m_current_target_framebuffer = nullptr;
-        context->m_current_target_shader = nullptr;
-
+        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
         switch (context->m_interface->update())
         {
         case basic_interface::update_result::CLOSE:
             if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            goto _label_jegl_dx11_normal_job;
+                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
+            break;
         case basic_interface::update_result::PAUSE:
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            break;
         case basic_interface::update_result::RESIZE:
-            dx11_callback_windows_size_changed(context);
-            /*fallthrough*/
-            [[fallthrough]];
+            context->m_pending_resize = true;
+            break;
         case basic_interface::update_result::NORMAL:
-        _label_jegl_dx11_normal_job:
-            JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
-            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+            break;
         default:
             abort();
         }
+
+        jegui_logic_dx11();
+        return action;
+    }
+
+    je_gl_update_action_t dx11_render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
+
+        context->m_current_target_framebuffer = nullptr;
+        context->m_current_target_shader = nullptr;
+
+        if (context->m_pending_resize)
+        {
+            context->m_pending_resize = false;
+            dx11_callback_windows_size_changed(context);
+        }
+        return action;
     }
 
     je_gl_update_action_t dx11_commit_update(
-        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
         // 回到默认帧缓冲区
         context->m_dx_context->OMSetRenderTargets(1,
@@ -655,7 +675,9 @@ namespace jeecs::graphic::api::dx11
             context->m_dx_main_renderer_target_depth_view.Get());
         context->m_current_target_framebuffer = nullptr;
 
-        jegui_update_dx11();
+        jegui_render_dx11();
+
+        JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
 
@@ -2615,6 +2637,7 @@ void je_graphic_using_dx11_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown = dx11_shutdown;
 
     write_to_apis->update_frame_ready = dx11_pre_update;
+    write_to_apis->update_render_begin = dx11_render_begin;
     write_to_apis->update_draw_commit = dx11_commit_update;
 
     write_to_apis->shader_create_blob = dx11_shader_create_blob;

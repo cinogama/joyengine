@@ -4880,27 +4880,24 @@ namespace jeecs::graphic::api::vk120
         {
             auto& frame = current_frame();
 
-            for (;;)
+            VkResult acquire_result = vkAcquireNextImageKHR(
+                _vk_logic_device,
+                _vk_swapchain,
+                UINT64_MAX,
+                frame.m_image_available,
+                VK_NULL_HANDLE,
+                &_vk_presenting_swapchain_image_index);
+
+            if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR)
             {
-                VkResult acquire_result = vkAcquireNextImageKHR(
-                    _vk_logic_device,
-                    _vk_swapchain,
-                    UINT64_MAX,
-                    frame.m_image_available,
-                    VK_NULL_HANDLE,
-                    &_vk_presenting_swapchain_image_index);
-
-                if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR)
-                {
-                    recreate_swapchain_and_reinit_imgui();
-                    continue;
-                }
-                if (acquire_result == VK_SUCCESS
-                    || acquire_result == VK_SUBOPTIMAL_KHR)
-                {
-                    break;
-                }
-
+                // 此时本帧的 GUI 逻辑已经构建完毕，不能在此重建 ImGui 上下文：
+                // 标记交换链过期并让本次 acquire 失败，下一帧逻辑阶段再重建。
+                _vk_swapchain_out_of_date = true;
+                return false;
+            }
+            if (acquire_result != VK_SUCCESS
+                && acquire_result != VK_SUBOPTIMAL_KHR)
+            {
                 jeecs::debug::logfatal(
                     "Failed to acquire swap chain image (vkResult=%d).",
                     (int)acquire_result);
@@ -4919,7 +4916,7 @@ namespace jeecs::graphic::api::vk120
             if (_vk_frame_has_swapchain_image)
             {
                 cmd_begin_frame_buffer(nullptr, 0, 0, 0, 0);
-                jegui_update_vk120(_vk_current_command_buffer);
+                jegui_render_vk120(_vk_current_command_buffer);
                 end_render_pass();
 
                 // Surface has no sRGB format: the whole frame was rendered
@@ -5794,47 +5791,66 @@ namespace jeecs::graphic::api::vk120
         context->_vk_current_vertex = nullptr;
         context->_vk_current_shader_resource = nullptr;
 
-        // 复用当前帧槽之前，必须先等待它上一次提交完成。
-        context->wait_current_frame_slot();
-
+        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
         switch (context->_vk_jegl_interface->update())
         {
         case basic_interface::update_result::PAUSE:
-            // 暂停帧不 acquire、不提交、不复用信号量；上一帧的 pending present
-            // 留到恢复后的第一次 NORMAL 帧再处理。
+            // 暂停帧不 acquire、不提交、不复用信号量
             context->_vk_frame_recording = false;
             context->_vk_frame_has_swapchain_image = false;
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+            break;
         case basic_interface::update_result::RESIZE:
-            context->present();
+            context->_vk_swapchain_out_of_date = false;
             context->recreate_swapchain_and_reinit_imgui();
             break;
         case basic_interface::update_result::CLOSE:
             if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            [[fallthrough]];
+                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
+            break;
         case basic_interface::update_result::NORMAL:
-            context->present();
-            if (context->_vk_swapchain_out_of_date)
-            {
-                context->_vk_swapchain_out_of_date = false;
-                context->recreate_swapchain_and_reinit_imgui();
-            }
             break;
         default:
             abort();
         }
 
-        context->acquire_swapchain_image();
-        context->begin_frame_recording(true);
-        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE
+            && context->_vk_swapchain_out_of_date)
+        {
+            context->_vk_swapchain_out_of_date = false;
+            context->recreate_swapchain_and_reinit_imgui();
+        }
+
+        jegui_logic_vk120();
+        return action;
     }
+
+    je_gl_update_action_t render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return action;
+
+        // 复用当前帧槽之前，必须先等待它上一次提交完成
+        context->wait_current_frame_slot();
+        if (!context->acquire_swapchain_image())
+        {
+            // 交换链已过期：本帧跳过渲染，下一帧逻辑阶段重建交换链与 ImGui
+            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+        }
+        context->begin_frame_recording(true);
+        return action;
+    }
+
     je_gl_update_action_t commit_update(
         je_graphic_impl_context_t ctx, je_gl_update_action_t)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
 
         context->late_update();
+        context->present();
 
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
@@ -6611,6 +6627,7 @@ void je_graphic_using_vk120_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown = shutdown;
 
     write_to_apis->update_frame_ready = pre_update;
+    write_to_apis->update_render_begin = render_begin;
     write_to_apis->update_draw_commit = commit_update;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;

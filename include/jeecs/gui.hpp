@@ -28,11 +28,29 @@ JE_API void je_gui_backend_init(
 typedef void (*je_gui_platform_draw_callback_t)(void*);
 
 /*
-je_gui_backend_update [基本接口]
-一帧渲染开始之后，需要调用此接口以完成ImGUI的绘制和更新操作
+je_gui_backend_logic_update [基本接口]
+GUI 逻辑阶段：在本后端 ImGui 的 NewFrame 之后调用，构建本帧的 ImGui 绘制数据
+    * 依次执行 ImGui::NewFrame() 的帧准备（停靠宿主窗口、按键状态）、恢复全部 GUI 协程、
+        并调用 ImGui::Render() 生成绘制数据；不执行任何绘制或呈现
+    * 此接口返回后图形同步线程才会释放 GUI 逻辑门，允许下一帧世界逻辑开始；
+        因此在此接口内访问世界数据是安全的
     * 此接口仅适合用于对接自定义渲染API时使用
+请参见：
+    je_gui_backend_render_update
 */
-JE_API void je_gui_backend_update(
+JE_API void je_gui_backend_logic_update(void);
+
+/*
+je_gui_backend_render_update [基本接口]
+GUI 渲染阶段：将 je_gui_backend_logic_update 构建的本帧绘制数据交给图形后端绘制
+    * 调用 platform_draw_callback(data) 执行实际绘制，随后更新并绘制多视口平台窗口
+    * 必须在同一线程上跟随本帧的 je_gui_backend_logic_update 之后、下一次逻辑更新之前调用；
+        不得在此恢复 GUI 协程或访问世界数据
+    * 此接口仅适合用于对接自定义渲染API时使用
+请参见：
+    je_gui_backend_logic_update
+*/
+JE_API void je_gui_backend_render_update(
     je_gui_platform_draw_callback_t platform_draw_callback,
     /* OPTIONAL */ void* data);
 
