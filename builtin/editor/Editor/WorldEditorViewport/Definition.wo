@@ -376,6 +376,11 @@ namespace JEEditor::Editor
         
         // ---- 摄像机游走参数（跨文件共享的部分） ----
         internal let CAMERA_DEFAULT_ORBIT_DISTANCE = 10.;
+        // 新建调试摄像机的默认位姿：位于 (0, 1, -1)，朝原点（绕过 +X 轴
+        // 旋转 45°，+Z 视线指向 (0, -1, 1)）
+        internal let DEBUG_CAMERA_DEFAULT_POSITION = (0., 1., -1.) as vec3;
+        internal let DEBUG_CAMERA_DEFAULT_ROTATION =
+            quat::axis((1., 0., 0.) as vec3, 45.);
         
         // ---- 变换游标参数 ----
         internal let GIZMO_SIZE_PX = 96.;              // 游标轴在屏幕上的长度（像素）

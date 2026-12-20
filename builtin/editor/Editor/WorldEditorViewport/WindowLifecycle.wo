@@ -259,7 +259,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_is_orbit_active = mut false,
             m_orbit_pivot = mut (0., 0., 0.) as vec3,
             m_orbit_distance = mut CAMERA_DEFAULT_ORBIT_DISTANCE,
-            m_rotation_x = mut quat::ident,
+            m_rotation_x = mut DEBUG_CAMERA_DEFAULT_ROTATION,
             m_rotation_y = mut quat::ident,
             
             m_gizmo_draw_branch = graphic_uhost->alloc_branch(),

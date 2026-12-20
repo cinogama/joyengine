@@ -220,8 +220,8 @@ namespace JEEditor::Editor::WorldEditorViewport
         let is_2d = read_bool(data, "is_2d", false);
         let light_2d = read_bool(data, "light_2d", false);
 
-        let pos = read_vec3(data, "camera_pos", (0., 0., 0.) as vec3);
-        let rot = read_quat(data, "camera_rot", quat::ident);
+        let pos = read_vec3(data, "camera_pos", DEBUG_CAMERA_DEFAULT_POSITION);
+        let rot = read_quat(data, "camera_rot", DEBUG_CAMERA_DEFAULT_ROTATION);
 
         if (is_2d)
         {

@@ -74,7 +74,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             return;
             
         // Create editor camera.
-        do w->add_entity([
+        match (w->add_entity([
                 Transform::Translation::meta::typeinfo,
                 Transform::LocalPosition::meta::typeinfo,
                 Transform::LocalRotation::meta::typeinfo,
@@ -84,7 +84,24 @@ namespace JEEditor::Editor::WorldEditorViewport
                 Camera::RendToFramebuffer::meta::typeinfo,
                 Camera::Clear::meta::typeinfo,
                 Editor::Invisible::meta::typeinfo,
-            ]);
+            ]))
+        {
+            none?;
+            value(camera)?
+            {
+                // 初始位姿：位于 (0, 1, -1)，面朝原点
+                match (camera->towoo::get_component:<Transform::LocalPosition>)
+                {
+                    none?;
+                    value(lp)? lp.pos->set(DEBUG_CAMERA_DEFAULT_POSITION);
+                }
+                match (camera->towoo::get_component:<Transform::LocalRotation>)
+                {
+                    none?;
+                    value(lr)? lr.rot->set(DEBUG_CAMERA_DEFAULT_ROTATION);
+                }
+            }
+        }
     }
     
     pub func tryCreateNewWorldToEdit()=> result<WorldEditorViewport, string>
