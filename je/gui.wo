@@ -90,6 +90,8 @@ namespace je::gui
         pub func GetThisViewportPos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_window_pos")
         pub func GetWindowPos()=> ImVec2;
+    extern("libjoyecs", "je_gui_is_window_docked")
+        pub func IsWindowDocked()=> bool;
     extern("libjoyecs", "je_gui_get_mouse_pos")
         pub func GetMousePos()=> ImVec2;
     extern("libjoyecs", "je_gui_get_mouse_wheel")

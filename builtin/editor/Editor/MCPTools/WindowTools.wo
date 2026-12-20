@@ -1,0 +1,161 @@
+// 编辑器 ImGui 窗口几何工具：列出窗口位置/尺寸/能力，调整浮动窗口的位置或尺寸。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::GUI::Windows;
+
+import Shared;
+
+using std;
+using JEEditor::McpServer;
+using JEEditor::GUI;
+using JEEditor::GUI::Windows;
+
+namespace JEEditor::Editor::MCPTools::WindowTools
+{
+    func pairJson(pair: (real, real))=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(pair[0] as dynamic);
+        arr->add(pair[1] as dynamic);
+        return arr as dynamic;
+    }
+
+    func snapshotJson(snap: Windows::WindowGeometrySnapshot)=> dynamic
+    {
+        let r = Shared::object();
+        Shared::put(r, "title", snap.title as dynamic);
+        Shared::put(r, "display_title", snap.display_title as dynamic);
+        Shared::put(r, "unique", snap.unique as dynamic);
+        Shared::put(r, "modal", snap.modal as dynamic);
+        Shared::put(r, "docked", snap.docked as dynamic);
+        Shared::put(r, "rendered", snap.rendered as dynamic);
+        Shared::put(r, "position", pairJson(snap.position));
+        Shared::put(r, "size", pairJson(snap.size));
+        Shared::put(r, "movable", snap.movable as dynamic);
+        Shared::put(r, "resizable", snap.resizable as dynamic);
+        Shared::put(
+            r, "size_constraints", snap.size_kind->to_string as dynamic);
+        Shared::put(r, "min_size", pairJson(snap.min_size));
+        Shared::put(r, "max_size", pairJson(snap.max_size));
+        return r as dynamic;
+    }
+
+    mcp_object! WindowListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_window_list", "列出当前已注册的编辑器 ImGui 窗口及其几何状态：title（注册标题，可能含 $ID 模板或 ##ID 后缀）、display_title（去掉 ID 后缀的可见标题）、unique、modal、docked、rendered（最近一帧是否实际渲染）、position [x, y]、size [w, h]、movable、resizable、size_constraints（unlimited / auto_size / limited）、min_size、max_size。用于发现可调整的目标窗口，返回值中的 title 可传给 editor_window_set_geometry。")]
+    async! func editor_window_list(
+        req: WindowListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let snapshots = Windows::listWindowSnapshots();
+        let windows = []mut: vec<dynamic>;
+        let mut text = F"编辑器当前共有 {snapshots->len} 个 ImGui 窗口。";
+        for (let snap : snapshots)
+        {
+            windows->add(snapshotJson(snap));
+            let rendered_text = snap.rendered ? "已渲染" | "未渲染";
+            let dock_text = snap.docked ? "已停靠" | "浮动";
+            text += F"\n- `{snap.title}`：{rendered_text}，{dock_text}";
+            if (snap.modal)
+                text += "，模态";
+            if (snap.movable)
+                text += "，可移动";
+            if (snap.resizable)
+                text += "，可缩放";
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "count", snapshots->len as dynamic);
+        Shared::put(r, "windows", windows as dynamic);
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! WindowSetGeometryRequest
+    {
+        title: string: "目标窗口标题：editor_window_list 返回的 title（也接受唯一的 display_title）",
+        position: array<real>?: "新的窗口左上角位置 [x, y]（ImGui 屏幕/主视口坐标，单位像素）",
+        size: array<real>?: "新的窗口尺寸 [width, height]（像素，均须大于 0；仅支持浮动、可缩放且非 AutoSize 的窗口）",
+    }
+
+    decorator![Tool::register("editor_window_set_geometry", "调整一个浮动编辑器 ImGui 窗口的位置和/或尺寸：title 指定目标窗口（title 至少指定 position 或 size 之一）。请求在目标窗口下一次渲染时应用一次并等待落地，返回应用后的实际窗口几何（受 ImGui 最小/最大尺寸约束裁决，可能与请求值略有不同）。仅支持已渲染、未停靠（docked）、非模态且能力允许的窗口；模态、停靠、AutoSize、NO_RESIZE、NO_MOVE 窗口以及沉浸模式下未渲染的窗口返回错误。只改变当前会话的运行时 ImGui 布局（ImGui 自行持久化到用户数据目录的 imgui.ini），不修改项目资源，也不移动操作系统主窗口。")]
+    async! func editor_window_set_geometry(
+        req: WindowSetGeometryRequest)=> result<Tool::Response, string>
+    {
+        let mut position = option::none: option<(real, real)>;
+        match (req.position)
+        {
+            value(arr)?
+            {
+                if (arr->len != 2)
+                    throw! F"position 需要 2 个数值 [x, y]，收到 {arr->len} 个";
+                position = option::value((arr[0], arr[1]));
+            }
+            none?;
+        }
+        let mut size = option::none: option<(real, real)>;
+        match (req.size)
+        {
+            value(arr)?
+            {
+                if (arr->len != 2)
+                    throw! F"size 需要 2 个数值 [w, h]，收到 {arr->len} 个";
+                size = option::value((arr[0], arr[1]));
+            }
+            none?;
+        }
+        if (position->is_none && size->is_none)
+            throw! "position 和 size 至少需要指定一个";
+
+        let request_res = Windows::requestWindowGeometry(
+            req.title, position, size);
+        if (request_res->is_err)
+            throw! request_res->unwrap_err;
+        let (window, request_seq) = request_res->unwrap;
+
+        let mut applied = false;
+        for (let mut i = 0; i < 120; i += 1)
+        {
+            match (Windows::isWindowGeometryRequestApplied(window, request_seq))
+            {
+                none? throw! "窗口在几何请求应用前已关闭";
+                value(done)?
+                {
+                    if (done)
+                    {
+                        applied = true;
+                        break;
+                    }
+                }
+            }
+            yield!;
+        }
+        if (!applied)
+            throw! "等待窗口应用几何请求超时（窗口可能被隐藏或处于沉浸模式）";
+
+        let snapshot_opt = Windows::getWindowGeometrySnapshot(window);
+        if (snapshot_opt->is_none)
+            throw! "窗口在几何请求应用后已关闭";
+        let snapshot = snapshot_opt->unwrap;
+
+        let r = Shared::object();
+        Shared::put(r, "window", snapshotJson(snapshot));
+        let mut text = F"已更新窗口 `{snapshot.title}` 的几何信息";
+        if (position->is_value && size->is_value)
+            text += "（位置与尺寸）";
+        else if (position->is_value)
+            text += "（位置）";
+        else
+            text += "（尺寸）";
+        text += "。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

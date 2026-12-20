@@ -301,11 +301,19 @@
 - Panic 窗口手动关闭、日志浏览器面板（数据由 `editor_log_query` 覆盖）
 - 退出编辑器（`requestExit` / Shutdown 流程）、进程内切换项目（受启动期单例约束）：若必须提供，作为 P3 单独设计并在鉴权后开放
 
+### 2.18 ImGui 窗口位置与尺寸控制（已实现，2026-12-20）
+
+2026-12-20 已实现编辑器 ImGui 窗口位置/尺寸查询与调整（`GUI/Windows.wo` 几何快照/请求队列、`je::gui` 的 `IsWindowDocked` 绑定、`WindowTools.wo` 两个工具；见第八节实现记录与验证状态）：
+
+- [x] **P3** `editor_window_list` — 列出已注册的编辑器 ImGui 窗口：标题/显示标题、modal、unique、docked、当前是否渲染、position [x,y]、size [w,h]、movable、resizable、size_constraints。
+- [x] **P3** `editor_window_set_geometry` — 设置浮动、可移动/可缩放的 ImGui 窗口位置和/或尺寸；等待窗口下一帧应用后返回实际几何；拒绝未知/歧义标题、模态、docked、AutoSize/NO_RESIZE/NO_MOVE 及沉浸模式隐藏窗口。
+- 详细分阶段计划见第八节。
+
 ---
 
 ## 三、建议实施顺序
 
-> 进度（2026-12-19）：Phase 1（P0）、Phase 2（P1）与 Phase 3（P2 专有编辑器与运行 + 部分 P3）已实现：在前两阶段基础上新增视口相机/gizmo/选择/UI 视图、调试运行控制、世界历史、实体复制与碰撞体自动适配、资源打开与 Workflow 集创建、模块构建/创建/类型生成与 VFS 生成、动画编辑器全套、瓦片地图与图集编辑器全套、Workflow 原始图读取/创建/保存与节点/连线编辑、世界视口 PNG 截图（MCP image 内容块）；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用逐项验证（含实机 CMake 模块编译与热重载、Workflow 图编辑、DX11/OpenGL 视口截图），详见 `doc/editor/mcp.md` 与本文件第六、七节。
+> 进度（2026-12-19）：Phase 1（P0）、Phase 2（P1）与 Phase 3（P2 专有编辑器与运行 + 部分 P3）已实现：在前两阶段基础上新增视口相机/gizmo/选择/UI 视图、调试运行控制、世界历史、实体复制与碰撞体自动适配、资源打开与 Workflow 集创建、模块构建/创建/类型生成与 VFS 生成、动画编辑器全套、瓦片地图与图集编辑器全套、Workflow 原始图读取/创建/保存与节点/连线编辑、世界视口 PNG 截图（MCP image 内容块）、ImGui 窗口几何查询与调整（已构建并在隔离副本实机验证）；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用逐项验证（含实机 CMake 模块编译与热重载、Workflow 图编辑、DX11/OpenGL 视口截图），详见 `doc/editor/mcp.md` 与本文件第六、七节。
 
 1. **Phase 1（基础设施 + P0）**：修 `bool` / 动态值 schema；实现句柄解析、异步等待、忙碌守卫、无弹窗错误返回；落地 `editor_status_get`、`editor_type_list/get`、`editor_project_get`、`editor_resource_list`、`editor_world_list/get`、`editor_entity_list/get`。
 2. **Phase 2（P1 核心闭环）**：世界 create/open/save/close、undo/redo、系统增删；实体 CRUD/copy/paste/attach；组件 add/remove/set_member、transform；材质 set_shape/add/remove shader/set_uniform/set_texture；预设体保存/实例化/解除；资源 mkdir/rename/move/delete/create；shader update、types reload、ToWoo list/recompile、module list/build；纹理/音频属性与音频总线。
@@ -364,3 +372,106 @@
 - 工具：`MCPTools/ViewportEdit.wo` 新增 `editor_viewport_screenshot`（`world`、`output?`、`include_image?`），默认保存 `@/.temp/screenshots/viewport.png`。
 - 文档：`doc/editor/mcp/tools.md` 工具表与视口截图约定；`doc/editor/mcp/transport.md` content 块说明；`doc/editor/mcp/limitations.md` 增加视觉捕获限制。
 - 实机验证（隔离 `out/run_root`，重新配置并增量构建后）：DX11 与 OpenGL 3.3 后端均成功截取 440x134 世界视口（移动调试相机后可见网格，PNG 多色约 37KB），base64 解码字节与保存 PNG 逐字节一致，宽高/mimeType/path 元数据正确；`include_image=false` 仅保存文件且不返回 image 块；项目外 `output` 与未知世界句柄返回错误。Vulkan 后端本机无法创建实例（`VkResult=-9`），未做运行验证。新建世界默认调试相机位于原点沿 Z 轴观察时 XOZ 网格会呈现纯蓝画面（数据/视角现象），移动相机后正常。
+
+---
+
+## 八、ImGui 窗口位置与尺寸 MCP 支持实现计划与记录（2026-12-20）
+
+### 现状核对
+
+- 当前 MCP 工具中没有窗口几何相关工具：
+  - `editor_status_get` 只返回 `window_count` / `immersive` / `debug_run_ui_visible`；
+  - `editor_resource_open` 与动画/瓦片/Workflow 工具只能打开对应窗口；`editor_debug_run_set_ui_visible` 只切换沉浸模式。
+- `builtin/editor/GUI/Windows.wo`：
+  - `WindowsState` 只有 `m_is_unique` / `m_is_modal` / `m_title` / `m_closing_request`；
+  - `IWindows` 只有创建期 `getSpawnPos`（`_show` 中首次 `SetNextWindowPos` 一次）与 `getSizeConstraints`，没有运行时位置/尺寸查询或请求接口；
+  - `impl::getAllWindows()` 当前只被 `Status.wo` 取长度。
+- `je/gui.wo` 有 `SetNextWindowPos/Size/SizeConstraints` 与 `GetWindowPos/Size`，但：
+  - `GetWindowPos/Size` 只能在对应窗口的 `Begin/End` 上下文内读取；
+  - `SetNextWindowPos/Size` 只作用于下一个 Begin 的窗口，不能按标题定向；
+  - 编辑器启用了 ImGui Docking（主窗口 `Main DockSpace`），docked 窗口位置/尺寸由 dock 节点管理；
+  - 多个窗口为 `AutoSize` / `NO_RESIZE` / `NO_MOVE` / 模态 / `NO_DOCKING`（如 PanicBox、OpenWorld、ProjectOpen 等）。
+- 因此当前即使用 `woolang_repl_eval` 直接调 `SetNextWindowPos/Size` 也无法可靠地调整指定已有窗口。
+
+### 目标
+
+让 MCP 能查询已打开编辑器 ImGui 窗口的几何状态，并对**浮动且允许移动/缩放**的窗口设置位置和/或尺寸；不改变窗口内容、不绕过 ImGui 窗口属性/尺寸约束、不影响 docked/模态/固定尺寸窗口的既有规则。
+
+### 阶段 1：基础几何状态与浮动窗口（建议先实现）
+
+- [x] **`GUI/Windows.wo`：几何快照与请求队列**
+  - 在 `WindowsState` 增加：
+    - 当前快照：`position: ImVec2`、`size: ImVec2`、`docked: bool`、`rendered: bool`（最近一帧是否经过 `_engine_imgui_show_job`）；
+    - 待处理请求：`pending_position: option<ImVec2>`、`pending_size: option<ImVec2>`，以及单调递增的请求序号/已应用序号（供 async 工具确认落地）。
+  - 在 `_engine_imgui_show_job` 中：
+    - 调用 `BeginAttrOpen` **之前**消费本窗口的 pending 请求，调用 `SetNextWindowPos` / `SetNextWindowSize`（每次请求只应用一次，之后由用户/ImGui 正常管理）；
+    - `Begin` 之后记录 `GetWindowPos()` / `GetWindowSize()` / `IsWindowDocked()` 到 state；需要时在 `je/gui.wo` 增加最小 ImGui docking 查询绑定（`IsWindowDocked` / `GetWindowDockID`）。
+  - 暴露辅助函数（由 `GUI/Windows` 单例管理，主线程访问）：
+    - `listWindowSnapshots()`：返回 title/display_title、unique、modal、docked、rendered/visible、position、size、movable、resizable、size_constraints 描述；
+    - `requestWindowGeometry(...)`：校验并排队 geometry 请求，返回请求标识/序号；拒绝条件在此统一校验。
+  - 能力计算：
+    - `movable = !(attrib & NO_MOVE)`；
+    - `resizable = !(attrib & NO_RESIZE)` 且尺寸约束不是 `AutoSize`；
+    - 模态窗口（ImGui 自动居中）不允许 set（请求报错）；`Unlimited` / `Limited` 约束窗口可调整，但最终仍由 ImGui 约束/最小尺寸裁决；
+    - 请求尺寸必须 > 0、位置/尺寸为有限数；非法参数在工具层报错。
+- [x] **MCP 工具：新增 `Editor/MCPTools/WindowTools.wo` 并在 `main.wo` 导入注册**
+  - `editor_window_list`：
+    - 无参数；返回全部已注册窗口快照与总数；
+    - 字段：`title`、`display_title`（`$ID` 替换后实际 ImGui 标题或可读名称）、`unique`、`modal`、`docked`、`visible`/`rendered`、`position`（[x,y]）、`size`（[w,h]）、`movable`、`resizable`、`size_constraints`（unlimited/auto_size/limited）。
+  - `editor_window_set_geometry`：
+    - 参数：`title`（窗口标题；至少指定 `position` / `size` 之一）、`position?: [x, y]`、`size?: [w, h]`；
+    - 流程：解析并校验窗口 → 校验非模态/未 docked/能力允许/数值合法 → 排队请求 → `yield!` 等待窗口在下一次 `_engine_imgui_show_job` 消费并完成 Begin（最多约 120 帧超时）→ 返回实际应用后的 position/size/docked 与是否应用；
+    - 错误：未知标题、歧义标题、模态窗口、docked 窗口、`AutoSize`/`NO_RESIZE`（设置 size 时）、`NO_MOVE`（设置 position 时）、沉浸模式/窗口未渲染导致超时；
+    - 说明：坐标为 ImGui 主视口客户区坐标（像素）；只影响当前会话的运行时窗口布局（ImGui 自己保存到用户数据目录的 `imgui.ini`），不写项目资源。
+  - 工具为 `async!`，通过 `yield!` 等窗口协程应用请求，不阻塞 GUI 帧；不调用 Practice/世界操作，无需世界句柄。
+  - 工具描述与 `Mcp.wo` INSTRUCTIONS 中补充窗口布局查询/调整说明。
+- [x] **处理边界情况**
+  - 非唯一窗口（标题含 `$ID`，如 `图片属性: ... $ID`、`音频属性: ... $ID`、`ModulePrepare` 等）在 `_show` 中会替换为 `##<JobID>`：`editor_window_list` 需返回可区分标识（如实际显示标题或模板标题 + 实例序号），`set_geometry` 对歧义匹配返回错误；阶段 2 再考虑稳定实例 ID。
+  - 沉浸模式/调试运行期间常规窗口不 `Begin`：pending 请求不会被消费；工具应检测 `rendered`/沉浸状态并快速返回错误（而非等满超时）。
+  - 窗口在请求排队后关闭：请求随窗口状态销毁安全丢弃；工具返回超时/已关闭错误。
+  - Docking：阶段 1 拒绝 docked 窗口（错误提示“窗口已停靠，需先取消停靠”）；不对 dock 节点做隐式拆分/移动。
+  - 主窗口 `Main DockSpace` 为宿主窗口，不可通过本工具移动/缩放；整个操作系统主窗口的位置/尺寸属于阶段 2 范畴。
+- [x] **文档与清单**
+  - `doc/editor/mcp/tools.md`：工具表增加两行 + “窗口几何”约定（坐标系、浮动/停靠限制、`$ID` 歧义、沉浸模式行为）；
+  - `doc/editor/mcp/limitations.md`：记录不支持 docked/模态/固定尺寸窗口、主 OS 窗口、非唯一窗口稳定定位等限制；
+  - 本清单勾选实现项并补充第八节实现/验证备注。
+- [x] **实机验证（隔离 `out/run_root`）**
+  - `editor_window_list` 返回实际打开窗口（检视/项目资源管理器/动画/瓦片/世界视口等）的正确 title、position、size 与能力标志；
+  - 对浮动可调整窗口依次设置 position、size、两者同时设置，验证返回值与下一次 list 查询一致（可等待若干帧）；测试窗口内容仍可正常使用；
+  - 错误路径：未知标题、非唯一/歧义标题、模态窗口、AutoSize/NO_RESIZE/NO_MOVE 窗口、docked 窗口、position/size 长度/类型/非正数/非有限数值、沉浸模式/调试运行隐藏窗口、请求后立即关闭窗口；
+  - 确认所有测试临时修改/进程清理完毕。
+
+### 实现记录（2026-12-20）
+
+- `builtin/editor/GUI/Windows.wo`：
+  - 新增 `WindowSizeKind`（`UNLIMITED` / `AUTO_SIZE` / `LIMITED`）与 `WindowGeometrySnapshot`；
+  - `WindowsState` 新增运行时快照字段 `m_rendered` / `m_docked` / `m_position` / `m_size`，以及请求字段 `m_geometry_request_seq` / `m_geometry_applied_seq` / `m_pending_position` / `m_pending_size`；
+  - `_engine_imgui_show_job` 在 `BeginAttrOpen` 前消费 pending 请求（`SetNextWindowPos` / `SetNextWindowSize`），`Begin` 后记录 `GetWindowPos()` / `GetWindowSize()` / `IsWindowDocked()` 并标记应用序号；模态窗口渲染与沉浸模式/模态挂起时同步更新 `rendered` 状态；
+  - 新增辅助函数 `_displayTitle` / `_isFiniteReal` / `_windowCapabilities` / `_makeSnapshot`，以及公开接口 `listWindowSnapshots()` / `requestWindowGeometry(title, position?, size?)` / `isWindowGeometryRequestApplied(iw, seq)` / `getWindowGeometrySnapshot(iw)`；
+  - 请求校验：空白/未知/歧义标题、模态窗口、未渲染（含沉浸模式与未完成首帧）、docked 窗口、`NO_MOVE` / `NO_RESIZE` / `AutoSize` 能力、位置/尺寸非有限值、尺寸 <= 0 均返回中文错误。
+- `je/gui.wo` 与 `src/jeecs_gui_woolang_api.cpp`：新增 Woolang 绑定 `IsWindowDocked()`（`je_gui_is_window_docked` -> `ImGui::IsWindowDocked()`）。
+- `builtin/editor/Editor/MCPTools/WindowTools.wo`（`main.wo` 导入注册）：`editor_window_list` 返回窗口快照数组与总数；`editor_window_set_geometry` 校验 `title`/`position`/`size`，排队请求并最多逐帧等待 120 帧，返回应用后的实际窗口几何（含结构化结果与文字摘要）。
+- `builtin/editor/McpServer/Mcp.wo` INSTRUCTIONS、`doc/editor/mcp/tools.md`（工具表与“窗口几何”约定）、`doc/editor/mcp/limitations.md` 已同步更新。
+- 边界现状：同一模板标题的多个非唯一窗口（如同时打开多个同名属性窗口）仍按歧义错误处理，稳定实例标识留到阶段 2；主窗口 `Main DockSpace` 与操作系统主窗口不在本工具范围。
+- 验证状态（2026-12-20）：`baozi check builtin/editor/main.wo` 通过；已重新配置 `cmake_build`（prebuild 生成 `je_gui_is_window_docked` 绑定胶水）并成功构建 `jedriver`（RelWithDebInfo），随后在隔离 `out/run_root`（DX11 后端、独立 `APPDATA`、完整 `NewProject` 副本）完成实机验证：
+  - `editor_window_list` 正确列出启动后的 7 个窗口（含标题/可见标题、`unique`/`modal`/`docked`/`rendered`、位置/尺寸、能力与 `size_constraints`）；
+  - 浮动窗口位置、尺寸、两者同时设置均成功，返回值与后续 `editor_window_list` 一致（`检视` 位置 [120,130] / 尺寸 [450,250] / 越界尺寸 [99999,10] 被 ImGui 约束裁剪为 [600,200]；`世界视口：Main` 用 `display_title` 匹配成功）；
+  - 非唯一窗口：`图片属性: Entity.png $ID` 单实例可用模板标题与 `display_title` 调整；打开第二个同模板窗口后两者返回歧义错误；
+  - 错误路径：未知标题、空标题、缺少 position/size、数组长度错误、尺寸 <= 0 均返回工具错误；
+  - 实机验证 docked 拒绝：在测试副本 `imgui.ini` 给 `检视` 注入 `DockId=0x28A50BDD`，列表显示 `docked=true`，设置返回“已停靠（docked）”错误；
+  - 调试运行时（沉浸模式）：常规窗口 `rendered=false` 且设置位置被拒绝（未渲染错误）；`调试运行##debug_run_toolbar`（AutoSize）列表 `resizable=false`/`auto_size`，设置尺寸返回 AutoSize 错误，设置位置成功；
+  - 测试副本探针窗口：模态窗口（列表 `modal=true, movable=false, resizable=false`，设置被拒绝）、`NO_MOVE`（拒绝位置、允许尺寸）、`NO_RESIZE`（拒绝尺寸、允许位置）、`AutoSize`（拒绝尺寸、允许位置）、`Unlimited`（位置+尺寸成功）全部符合预期。
+  - 测试后已终止测试进程并清理 `out/run_root` 与临时脚本/日志。
+
+### 阶段 2（可选扩展，按需求再评估）
+
+- [ ] **非唯一窗口稳定寻址**：为每次 `Windows::show` 分配窗口实例标识（例如 `title` + 实例编号或内部 id），允许对多个同模板窗口（图片/音频属性）精确设置；`editor_window_list` 返回该标识。
+- [ ] **Docked 窗口布局**：评估通过 ImGui docking API（`SetWindowDock`/`DockBuilder`）取消停靠或调整 dock 分栏；若内部 API 风险高则保持只支持浮动窗口。
+- [ ] **主操作系统窗口**：新增平台层窗口位置/尺寸设置与查询（现有 `je::impl::set_window_size` 只有尺寸，无位置 API），必要时提供 `editor_main_window_set_geometry`，与 ImGui 窗口工具分开。
+- [ ] **布局辅助**：`editor_window_focus`（聚焦/激活窗口）、恢复 `imgui.ini` 默认布局、按区域平铺等；按实际需求评估，不预先扩展。
+
+### 约束与实现注意
+
+- `GUI/Windows` 的窗口状态/几何只由编辑器主线程的窗口协程访问，MCP 工具函数同样运行在主线程协程中，统一通过现有 `Singleton::apply:<GlobalWindowsContextSingleton>` 协作，不引入跨线程共享。
+- 不能从 REPL/工具外部直接 `SetNextWindowPos/Size`（只作用于“下一个 Begin 的窗口”，无法定向）；必须在目标窗口 `_show` 协程内消费请求。
+- 不绕过 `IWindows` 的现有窗口属性与尺寸约束：`AutoSize`、`NO_MOVE`、`NO_RESIZE`、`NO_DOCKING`、模态窗口的既有行为保持不变。

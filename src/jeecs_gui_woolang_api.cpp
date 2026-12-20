@@ -809,6 +809,11 @@ WOORT_API woort_api je_gui_is_window_focused_flags(void)
     return woort_ret_bool(ImGui::IsWindowFocused((ImGuiFocusedFlags)woort_int(0)));
 }
 
+WOORT_API woort_api je_gui_is_window_docked(void)
+{
+    return woort_ret_bool(ImGui::IsWindowDocked());
+}
+
 WOORT_API woort_api je_gui_end(void)
 {
     ImGui::End();

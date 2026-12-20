@@ -31,6 +31,41 @@ namespace JEEditor::GUI::Windows
         Limited((ImVec2, ImVec2)),
     }
     
+    pub enum pub WindowSizeKind
+    {
+        UNLIMITED,
+        AUTO_SIZE,
+        LIMITED,
+    }
+    namespace WindowSizeKind
+    {
+        pub func to_string(self: WindowSizeKind)=> string
+        {
+            if (self == WindowSizeKind::UNLIMITED)
+                return "unlimited";
+            if (self == WindowSizeKind::AUTO_SIZE)
+                return "auto_size";
+            return "limited";
+        }
+    }
+
+    // 窗口运行时几何快照：供编辑器 MCP 工具查询与验证窗口能力。
+    pub type WindowGeometrySnapshot: pub struct{
+        pub title: string,          // 注册标题（可能包含 $ID 模板或 ##ID 后缀）
+        pub display_title: string,  // 去掉 ##ID / $ID 后的可见标题
+        pub unique: bool,
+        pub modal: bool,
+        pub docked: bool,
+        pub rendered: bool,
+        pub position: ImVec2,
+        pub size: ImVec2,
+        pub movable: bool,
+        pub resizable: bool,
+        pub size_kind: WindowSizeKind,
+        pub min_size: ImVec2,
+        pub max_size: ImVec2,
+    };
+
     pub interface! IWindows
     {
         pub func getTitle(self)=> string;
@@ -143,6 +178,18 @@ namespace JEEditor::GUI::Windows
         m_title: string,
         
         m_closing_request: mut bool,
+
+        // 运行时几何快照：由窗口渲染协程在每帧 Begin 之后更新
+        m_rendered: mut bool,
+        m_docked: mut bool,
+        m_position: mut ImVec2,
+        m_size: mut ImVec2,
+
+        // 几何修改请求：由窗口渲染协程在 Begin 之前消费一次
+        m_geometry_request_seq: mut int,
+        m_geometry_applied_seq: mut int,
+        m_pending_position: mut option<ImVec2>,
+        m_pending_size: mut option<ImVec2>,
     }
     {
         func try_register_window(
@@ -164,6 +211,15 @@ namespace JEEditor::GUI::Windows
                         m_title = title,
                         
                         m_closing_request = mut false,
+
+                        m_rendered = mut false,
+                        m_docked = mut false,
+                        m_position = mut (0., 0.),
+                        m_size = mut (0., 0.),
+                        m_geometry_request_seq = mut 0,
+                        m_geometry_applied_seq = mut 0,
+                        m_pending_position = mut option::none: option<ImVec2>,
+                        m_pending_size = mut option::none: option<ImVec2>,
                     };
                     wctx.s_windows_states->set(iw, window_state);
                     
@@ -271,6 +327,79 @@ namespace JEEditor::GUI::Windows
                 });
         }
         
+        func _displayTitle(title: string, is_unique: bool)=> string
+        {
+            let mut visible = title;
+            if (!is_unique)
+                visible = visible->replace("$ID", "");
+            match (visible->find("##"))
+            {
+                value(pos)?
+                    visible = visible->sub_len(0, pos);
+                none?;
+            }
+            return visible->trim;
+        }
+
+        func _isFiniteReal(value: real)=> bool
+        {
+            return value == value && (value - value) == 0.;
+        }
+
+        func _windowCapabilities(
+            i: IWindows, is_modal: bool)=> (bool, bool, WindowSizeKind, ImVec2, ImVec2)
+        {
+            let mut kind = WindowSizeKind::UNLIMITED;
+            let mut min_size = (0., 0.);
+            let mut max_size = (0., 0.);
+            match (i->getSizeConstraints)
+            {
+                Unlimited?;
+                AutoSize? kind = WindowSizeKind::AUTO_SIZE;
+                Limited((min, max))?
+                {
+                    kind = WindowSizeKind::LIMITED;
+                    min_size = min;
+                    max_size = max;
+                }
+            }
+
+            let mut flags = i->getAttrib as int;
+            if (kind == WindowSizeKind::AUTO_SIZE)
+                flags = flags->bor((WindowsAttribute::NO_RESIZE
+                    + WindowsAttribute::ALWAYS_AUTO_RESIZE) as int);
+            let mut movable = flags->band(WindowsAttribute::NO_MOVE as int) == 0;
+            let mut resizable = flags->band(WindowsAttribute::NO_RESIZE as int) == 0;
+            if (is_modal)
+            {
+                // 模态弹窗由 ImGui 居中显示，不支持工具调整
+                movable = false;
+                resizable = false;
+            }
+            return (movable, resizable, kind, min_size, max_size);
+        }
+
+        func _makeSnapshot(i: IWindows, state: WindowsState)=> WindowGeometrySnapshot
+        {
+            let (movable, resizable, kind, min_size, max_size) =
+                _windowCapabilities(i, state.m_is_modal);
+            return WindowGeometrySnapshot{
+                title = state.m_title,
+                display_title = _displayTitle(state.m_title, state.m_is_unique),
+                unique = state.m_is_unique,
+                modal = state.m_is_modal,
+                docked = state.m_docked,
+                rendered = state.m_rendered,
+                position = state.m_position,
+                size = state.m_size,
+                movable = movable,
+                resizable = resizable,
+                size_kind = kind,
+                min_size = min_size,
+                max_size = max_size,
+            };
+        }
+
         func _make_window_attrib(
             i: IWindows, state: WindowsState, menu: option<Menu>)=> WindowsAttribute
         {
@@ -344,6 +473,30 @@ namespace JEEditor::GUI::Windows
         {
             let attrib = _make_window_attrib(i, state, menu);
             
+            // 消费本窗口排队的一次性几何请求；必须在 Begin 之前设置 NextWindowData
+            let mut has_geometry_request = false;
+            match (state.m_pending_position)
+            {
+                value(pos)?
+                {
+                    SetNextWindowPos(pos);
+                    state.m_pending_position = option::none: option<ImVec2>;
+                    has_geometry_request = true;
+                }
+                none?;
+            }
+            match (state.m_pending_size)
+            {
+                value(sz)?
+                {
+                    SetNextWindowSize(sz);
+                    state.m_pending_size = option::none: option<ImVec2>;
+                    has_geometry_request = true;
+                }
+                none?;
+            }
+            let geometry_request_seq = state.m_geometry_request_seq;
+
             // 统一窗口内边距/间距/圆角；与 End 之后弹栈，作用域覆盖窗口内
             // 所有子窗口与弹窗
             Theme::pushWindowStyle();
@@ -352,6 +505,14 @@ namespace JEEditor::GUI::Windows
             let (show, open) = BeginAttrOpen(title, attrib);
             defer End();
             
+            // Begin 之后 CurrentWindow 有效，记录实际几何与停靠状态
+            state.m_position = GetWindowPos();
+            state.m_size = GetWindowSize();
+            state.m_docked = IsWindowDocked();
+            state.m_rendered = true;
+            if (has_geometry_request)
+                state.m_geometry_applied_seq = geometry_request_seq;
+
             return _update_window_lifetime(i, state, menu, shortcut, show, open);
         }
         
@@ -379,7 +540,15 @@ namespace JEEditor::GUI::Windows
             
             let (show, _) = BeginPopupModalAttrOpen(title, attrib);
             if (!show)
+            {
+                state.m_rendered = false;
                 return false;
+            }
+
+            state.m_position = GetWindowPos();
+            state.m_size = GetWindowSize();
+            state.m_docked = IsWindowDocked();
+            state.m_rendered = true;
                 
             let keep_open = _update_window_lifetime(i, state, menu, shortcut, true, true);
             
@@ -431,6 +600,7 @@ namespace JEEditor::GUI::Windows
                         // 回到栈顶后需重新 OpenPopup。
                         suspended = true;
                         first_frame->set(true);
+                        state.m_rendered = false;
                         yield!;
                         continue;
                     }
@@ -439,6 +609,7 @@ namespace JEEditor::GUI::Windows
                         // 重新成为栈顶：多让一帧，避免与刚关闭的原栈顶
                         // 在同一帧内重复 Begin 载体窗口。
                         suspended = false;
+                        state.m_rendered = false;
                         yield!;
                         continue;
                     }
@@ -459,8 +630,11 @@ namespace JEEditor::GUI::Windows
                     // 不 run、不处理菜单与快捷键），但仍泵 onUpdate 与生命
                     // 周期——外部关闭请求照常生效，编辑动作队列照常排空
                     if (s_immersive_mode && i->isHiddenInImmersiveMode)
+                    {
+                        state.m_rendered = false;
                         keep_open = _update_window_lifetime(
                             i, state, menu_instance, shortcut_instance, false, true);
+                    }
                     else
                         keep_open = i->_engine_imgui_show_job(
                             title, state, menu_instance, shortcut_instance);
@@ -490,6 +664,153 @@ namespace JEEditor::GUI::Windows
         return s_immersive_mode;
     }
     
+    // ---- 窗口几何查询与调整（供编辑器 MCP 工具使用） ----
+
+    pub func listWindowSnapshots()=> array<WindowGeometrySnapshot>
+    {
+        return Singleton::apply:<GlobalWindowsContextSingleton>(
+            func(wctx)
+            {
+                let snapshots = []mut: vec<WindowGeometrySnapshot>;
+                for (let (iw, state) : wctx.s_windows_states)
+                    snapshots->add(IWindows::_makeSnapshot(iw, state));
+                return std::sort(snapshots->to_array,
+                    \a, b = a.title == b.title
+                        ? a.display_title < b.display_title
+                        | a.title < b.title;);
+            });
+    }
+
+    // 校验并排队一次窗口几何修改请求，返回 (窗口句柄, 请求序号)。
+    // 仅接受已渲染、未停靠、非模态且能力允许的浮动窗口。
+    pub func requestWindowGeometry(
+        title: string,
+        position: option<ImVec2>,
+        size: option<ImVec2>)=> result<(IWindows, int), string>
+    {
+        let lookup = title->trim;
+        if (lookup->len == 0)
+            return result::err("title 不能为空");
+        if (position->is_none && size->is_none)
+            return result::err("position 和 size 至少需要指定一个");
+        match (position)
+        {
+            value(pos)?
+            {
+                if (!IWindows::_isFiniteReal(pos[0])
+                    || !IWindows::_isFiniteReal(pos[1]))
+                    return result::err("position 的分量必须是有限数值");
+            }
+            none?;
+        }
+        match (size)
+        {
+            value(sz)?
+            {
+                if (!IWindows::_isFiniteReal(sz[0])
+                    || !IWindows::_isFiniteReal(sz[1]))
+                    return result::err("size 的分量必须是有限数值");
+                if (sz[0] <= 0. || sz[1] <= 0.)
+                    return result::err("size 的宽高必须大于 0");
+            }
+            none?;
+        }
+
+        return Singleton::apply:<GlobalWindowsContextSingleton>(
+            func(wctx)
+            {
+                let exact = []mut: vec<(IWindows, WindowsState)>;
+                let by_display = []mut: vec<(IWindows, WindowsState)>;
+                for (let (iw, state) : wctx.s_windows_states)
+                {
+                    if (state.m_title == lookup)
+                        exact->add((iw, state));
+                    else if (IWindows::_displayTitle(
+                        state.m_title, state.m_is_unique) == lookup)
+                        by_display->add((iw, state));
+                }
+                let candidates = exact->len > 0 ? exact | by_display;
+                if (candidates->len == 0)
+                    return result::err(F"未找到窗口：{lookup}");
+                if (candidates->len > 1)
+                {
+                    let mut titles = "";
+                    for (let (_, candidate_state) : candidates)
+                    {
+                        if (titles->len > 0)
+                            titles += "；";
+                        titles += candidate_state.m_title;
+                    }
+                    return result::err(
+                        F"窗口标题 `{lookup}` 匹配到多个窗口：{titles}。请使用 editor_window_list 返回的完整 title");
+                }
+
+                let (iw, state) = candidates[0];
+                if (state.m_is_modal)
+                    return result::err(
+                        F"窗口 `{state.m_title}` 是模态弹窗，不支持调整位置或尺寸");
+                if (!state.m_rendered)
+                    return result::err(
+                        F"窗口 `{state.m_title}` 当前未渲染（可能处于沉浸模式或尚未完成首帧），无法调整几何信息");
+                if (state.m_docked)
+                    return result::err(
+                        F"窗口 `{state.m_title}` 已停靠（docked），需先取消停靠后再调整位置或尺寸");
+
+                let (movable, resizable, kind, _, _) =
+                    IWindows::_windowCapabilities(iw, state.m_is_modal);
+                if (position->is_value && !movable)
+                    return result::err(
+                        F"窗口 `{state.m_title}` 不可移动（NO_MOVE）");
+                if (size->is_value && !resizable)
+                {
+                    if (kind == WindowSizeKind::AUTO_SIZE)
+                        return result::err(
+                            F"窗口 `{state.m_title}` 的尺寸由内容自动决定（AutoSize），不能设置尺寸");
+                    return result::err(
+                        F"窗口 `{state.m_title}` 不可缩放（NO_RESIZE）");
+                }
+
+                let seq = state.m_geometry_request_seq + 1;
+                state.m_geometry_request_seq = seq;
+                state.m_pending_position = position;
+                state.m_pending_size = size;
+                return result::ok((iw, seq));
+            });
+    }
+
+    // 查询请求是否已被窗口渲染协程消费并应用；窗口已关闭时返回 none。
+    pub func isWindowGeometryRequestApplied(
+        iw: IWindows, request_seq: int)=> option<bool>
+    {
+        return Singleton::apply:<GlobalWindowsContextSingleton>(
+            func(wctx)
+            {
+                match (wctx.s_windows_states->get(iw))
+                {
+                    none? return option::none;
+                    value(state)?
+                        return option::value(
+                            state.m_geometry_applied_seq >= request_seq);
+                }
+            });
+    }
+
+    pub func getWindowGeometrySnapshot(
+        iw: IWindows)=> option<WindowGeometrySnapshot>
+    {
+        return Singleton::apply:<GlobalWindowsContextSingleton>(
+            func(wctx)
+            {
+                match (wctx.s_windows_states->get(iw))
+                {
+                    none? return option::none;
+                    value(state)?
+                        return option::value(
+                            IWindows::_makeSnapshot(iw, state));
+                }
+            });
+    }
+
     pub func show<T>(window_instance: T)=> option<IWindows>
         where require!(T: IWindows);
     {

@@ -31,6 +31,7 @@ import McpServer::Service;
 import Editor::MCPTools::Panic;
 import Editor::MCPTools::Log;
 import Editor::MCPTools::Status;
+import Editor::MCPTools::WindowTools;
 import Editor::MCPTools::Types;
 import Editor::MCPTools::ProjectInfo;
 import Editor::MCPTools::Resource;
