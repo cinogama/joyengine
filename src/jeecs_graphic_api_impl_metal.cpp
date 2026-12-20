@@ -689,17 +689,8 @@ namespace jeecs::graphic::api::metal
         // Update frame counter.
         ++metal_context->m_render_states.m_frame_counter;
 
-        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        switch (metal_context->m_interface->update())
+        const auto action = jegl_poll_frame_action(metal_context->m_interface, [metal_context]
         {
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            break;
-        case basic_interface::update_result::PAUSE:
-            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-            break;
-        case basic_interface::update_result::RESIZE:
             je_io_window_size_load(
                 &metal_context->m_render_states.m_screen_width,
                 &metal_context->m_render_states.m_screen_height);
@@ -710,12 +701,7 @@ namespace jeecs::graphic::api::metal
             metal_context->recreate_main_depth_texture(
                 metal_context->m_render_states.m_screen_width,
                 metal_context->m_render_states.m_screen_height);
-            break;
-        case basic_interface::update_result::NORMAL:
-            break;
-        default:
-            abort();
-        }
+        });
 
         jegui_logic_metal();
         return action;

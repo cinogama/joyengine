@@ -622,24 +622,9 @@ namespace jeecs::graphic::api::dx11
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
 
-        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        switch (context->m_interface->update())
-        {
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            break;
-        case basic_interface::update_result::PAUSE:
-            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-            break;
-        case basic_interface::update_result::RESIZE:
-            context->m_pending_resize = true;
-            break;
-        case basic_interface::update_result::NORMAL:
-            break;
-        default:
-            abort();
-        }
+        // 交换链尺寸调整可能阻塞，延后到 dx11_render_begin 执行
+        const auto action = jegl_poll_frame_action(
+            context->m_interface, [context] { context->m_pending_resize = true; });
 
         jegui_logic_dx11();
         return action;

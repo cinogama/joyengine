@@ -631,30 +631,14 @@ namespace jeecs::graphic::api::gl3
     {
         jegl_gl3_context* context = static_cast<jegl_gl3_context*>(ctx);
 
-        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        switch (context->m_interface->update())
-        {
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            break;
-        case basic_interface::update_result::PAUSE:
-            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-            break;
-        case basic_interface::update_result::RESIZE:
+        const auto action = jegl_poll_frame_action(context->m_interface, [context]
         {
             int width, height;
             je_io_window_size_load(&width, &height);
 
             context->RESOLUTION_WIDTH = (size_t)width;
             context->RESOLUTION_HEIGHT = (size_t)height;
-        }
-        break;
-        case basic_interface::update_result::NORMAL:
-            break;
-        default:
-            abort();
-        }
+        });
 
         jegui_logic_gl330();
         return action;

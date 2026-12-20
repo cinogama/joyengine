@@ -5789,28 +5789,10 @@ namespace jeecs::graphic::api::vk120
         context->_vk_current_vertex = nullptr;
         context->_vk_current_shader_resource = nullptr;
 
-        je_gl_update_action_t action = je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        switch (context->_vk_jegl_interface->update())
+        const auto action = jegl_poll_frame_action(context->_vk_jegl_interface, [context]
         {
-        case basic_interface::update_result::PAUSE:
-            // 暂停帧不 acquire、不提交、不复用信号量
-            context->_vk_frame_recording = false;
-            context->_vk_frame_has_swapchain_image = false;
-            action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-            break;
-        case basic_interface::update_result::RESIZE:
-            // 按新尺寸重建交换链：与获取/呈现返回过期共用下方的重建路径
             context->_vk_swapchain_out_of_date = true;
-            break;
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                action = je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            break;
-        case basic_interface::update_result::NORMAL:
-            break;
-        default:
-            abort();
-        }
+        });
 
         // 交换链过期（窗口尺寸变化，或获取/呈现返回过期）：在 GUI 逻辑之前重建，
         // 因为 ImGui 上下文可能随之重建；跳过帧不处理，留到恢复后的第一个正常帧

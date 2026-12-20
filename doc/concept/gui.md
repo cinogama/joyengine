@@ -163,7 +163,7 @@ Debug 构建下 `je_graphic_sync_update` 用帧阶段标记校验这一约定：
 ### 关闭与退出确认
 
 * `je_gui_backend_shutdown(reboot)`：非重启时关闭全部 GUI 协程的 VM；重启图形接口时协程保留，重新 init 后继续执行；
-* `je_gui_backend_shutdown_callback()`：窗口请求关闭时由后端调用（如 DX11 的 `dx11_logic_update` 收到 CLOSE）。未注册退出回调时返回 true；否则在注册时创建的专用 VM 中调用 Woolang 回调，以其返回值决定是否停止图形更新。
+* `je_gui_backend_shutdown_callback()`：窗口请求关闭时由后端在逻辑阶段调用——带窗口的四个后端都经 `jeecs_graphic_api_interface.hpp` 中的 `jegl_poll_frame_action` 轮询窗口事件，它收到 CLOSE 时调用本函数（入口如 DX11 的 `dx11_logic_update`）。未注册退出回调时返回 true；否则在注册时创建的专用 VM 中调用 Woolang 回调，以其返回值决定是否停止图形更新。
 
 ⚠️ 注意 退出回调只能注册一个，重复注册会 panic；需要更换时先 `unregister_exit_callback()`。
 
