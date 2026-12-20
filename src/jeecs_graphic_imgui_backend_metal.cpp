@@ -19,14 +19,22 @@ void jegui_init_metal(
     je_gui_backend_init(ctx, get_img_res, apply_shader_sampler);
     ImGui_ImplGlfw_InitForOther((GLFWwindow*)window_handle, true);
     ImGui_ImplMetal_Init(device);
+
+    // 立即创建字体纹理与深度模板状态：ImGui 在 NewFrame 时就要读取字体纹理 ID，
+    // 而 ImGui_ImplMetal_NewFrame 已推迟到渲染阶段（update_render_begin），不能再靠它懒创建
+    ImGui_ImplMetal_CreateDeviceObjects(device);
 }
 
-void jegui_logic_metal(MTL::RenderPassDescriptor* rend_pass_desc)
+void jegui_logic_metal()
 {
-    ImGui_ImplMetal_NewFrame(rend_pass_desc);
     ImGui_ImplGlfw_NewFrame();
 
     je_gui_backend_logic_update();
+}
+
+void jegui_render_begin_metal(MTL::RenderPassDescriptor* rend_pass_desc)
+{
+    ImGui_ImplMetal_NewFrame(rend_pass_desc);
 }
 
 void jegui_render_metal(

@@ -1000,6 +1000,8 @@ struct je_gl_graphic_api_t
         * 轮询窗口事件、应用窗口状态变化（关闭/最小化/尺寸变化等）；
         * 完成本帧 GUI 逻辑阶段的准备：调用本后端 ImGui 的 NewFrame，并调用
             je_gui_backend_logic_update() 构建本帧 GUI 绘制数据；
+            其中 ImGui 渲染后端的 NewFrame 若只依赖附件格式（如 Metal），可以推迟到
+            update_render_begin 拿到本帧渲染通道之后调用；
         * 不得在此执行 Present / 交换后备缓冲 / 获取交换链图像等可能阻塞的 GPU 操作。
     返回值为本帧动作：
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染。

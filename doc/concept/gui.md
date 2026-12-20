@@ -118,7 +118,7 @@ C++ 没有绘制界面的封装。`jeecs/gui.hpp` 只提供把 ImGui 接入图�
 
 适配文件先调用通用的 `je_gui_backend_init`，再初始化 ImGui 官方的平台/渲染后端；关闭时先调用 `je_gui_backend_shutdown`，再关闭官方后端并 `DestroyContext`（none 后端只调用前者）。图形线程把一帧拆成两个阶段：
 
-* **逻辑阶段**（`update_frame_ready`）：轮询窗口事件后调用 `jegui_logic_*`，由它调用后端 ImGui 的 `NewFrame` 与 `je_gui_backend_logic_update` 构建本帧绘制数据；该阶段结束后引擎释放 GUI 逻辑门，宇宙线程才能进入下一帧世界逻辑；
+* **逻辑阶段**（`update_frame_ready`）：轮询窗口事件后调用 `jegui_logic_*`，由它调用后端 ImGui 的 `NewFrame` 与 `je_gui_backend_logic_update` 构建本帧绘制数据（Metal 例外：`ImGui_ImplMetal_NewFrame` 只读取附件格式，推迟到 `update_render_begin` 拿到本帧渲染通道后由 `jegui_render_begin_metal` 调用）；该阶段结束后引擎释放 GUI 逻辑门，宇宙线程才能进入下一帧世界逻辑；
 * **渲染阶段**（`update_render_begin` → 帧渲染任务 → `update_draw_commit`）：先准备后备缓冲/交换链并开始命令录制，帧渲染任务提交场景命令，最后 `update_draw_commit` 切回默认帧缓冲，调用 `jegui_render_*`（`je_gui_backend_render_update`）绘制 GUI 并呈现本帧。
 
 以 DX11 为例，`dx11_commit_update` 先切回默认帧缓冲，再调用 `jegui_render_dx11()` 绘制 GUI，最后 Present——GUI 总是在场景绘制完成之后画，因而位于最上层；Present 位于逻辑门之后，与下一帧世界逻辑并行。

@@ -43,10 +43,6 @@ namespace jeecs::graphic::api::metal
         CA::MetalLayer* m_metal_layer;
         MTL::CommandQueue* m_command_queue;
         MTL::Texture* m_main_depth_texture_target;
-        // GUI 逻辑阶段使用的占位纹理：仅用于构造只读格式信息的 RenderPassDescriptor，
-        // 使 ImGui 的 Metal NewFrame 不必等待本帧 drawable（nextDrawable 在渲染阶段才执行）
-        MTL::Texture* m_gui_logic_color_texture;
-        MTL::Texture* m_gui_logic_depth_texture;
         NS::AutoreleasePool* m_frame_auto_release;
 
         /* Render context */
@@ -202,28 +198,6 @@ namespace jeecs::graphic::api::metal
             create_main_depth_texture(w, h);
         }
 
-        MTL::Texture* create_format_dummy_texture(MTL::PixelFormat pixel_format)
-        {
-            MTL::TextureDescriptor* desc = MTL::TextureDescriptor::alloc()->init();
-            desc->setWidth(1);
-            desc->setHeight(1);
-            desc->setDepth(1);
-            desc->setPixelFormat(pixel_format);
-            desc->setTextureType(MTL::TextureType2D);
-            desc->setStorageMode(MTL::StorageModePrivate);
-            desc->setUsage(MTL::TextureUsageRenderTarget);
-            MTL::Texture* texture = m_metal_device->newTexture(desc);
-            desc->release();
-            return texture;
-        }
-        MTL::RenderPassDescriptor* create_gui_logic_render_pass_descriptor()
-        {
-            MTL::RenderPassDescriptor* desc = MTL::RenderPassDescriptor::renderPassDescriptor();
-            desc->colorAttachments()->object(0)->setTexture(m_gui_logic_color_texture);
-            desc->depthAttachment()->setTexture(m_gui_logic_depth_texture);
-            return desc;
-        }
-
         jegl_metal_context(bool reboot)
         {
             m_metal_device =
@@ -244,10 +218,6 @@ namespace jeecs::graphic::api::metal
             m_render_states.m_screen_width = 0;
             m_render_states.m_screen_height = 0;
             m_main_depth_texture_target = nullptr;
-            m_gui_logic_color_texture =
-                create_format_dummy_texture(MTL::PixelFormatBGRA8Unorm_sRGB);
-            m_gui_logic_depth_texture =
-                create_format_dummy_texture(MTL::PixelFormatDepth16Unorm);
 
             m_frame_auto_release = nullptr;
             m_render_states.m_frame_counter = 1;
@@ -275,8 +245,6 @@ namespace jeecs::graphic::api::metal
             m_command_queue->release();
             if (m_main_depth_texture_target != nullptr)
                 m_main_depth_texture_target->release();
-            m_gui_logic_color_texture->release();
-            m_gui_logic_depth_texture->release();
             m_metal_device->release();
             m_metal_layer->release();
         }
@@ -749,8 +717,7 @@ namespace jeecs::graphic::api::metal
             abort();
         }
 
-        jegui_logic_metal(
-            metal_context->create_gui_logic_render_pass_descriptor());
+        jegui_logic_metal();
         return action;
     }
 
@@ -791,6 +758,12 @@ namespace jeecs::graphic::api::metal
             metal_context->m_render_states.m_main_render_pass_descriptor
                 ->depthAttachment()
                 ->setTexture(metal_context->m_main_depth_texture_target);
+
+            // ImGui 的 Metal NewFrame 只读取附件格式与 sampleCount 来备好管线状态，
+            // 不依赖 ImGui 帧状态，因此在这里拿到真实渲染通道后调用即可；
+            // 被跳过的帧不会执行 ImGui_ImplMetal_RenderDrawData，无需调用
+            jegui_render_begin_metal(
+                metal_context->m_render_states.m_main_render_pass_descriptor);
         }
         else
         {

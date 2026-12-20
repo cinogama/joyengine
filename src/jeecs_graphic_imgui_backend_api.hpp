@@ -80,7 +80,8 @@ void jegui_init_metal(
     je_gui_user_sampler_loader_t apply_shader_sampler,
     void* window_handle,
     MTL::Device* device);
-void jegui_logic_metal(
+void jegui_logic_metal();
+void jegui_render_begin_metal(
     MTL::RenderPassDescriptor* rend_pass_desc);
 void jegui_render_metal(
     MTL::CommandBuffer* command_buffer,
