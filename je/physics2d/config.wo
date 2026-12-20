@@ -5,7 +5,10 @@
 //   2. the collision groups via PHYSICS2D_GROUP!,
 //   3. the collision rules via PHYSICS2D_COLLISIONS!.
 // The collision-group table is shared across ALL layers.
-// The script returns a SceneConfig { layers, collide_groups }.
+// Module init runs the macro-generated statements; PHYSICS2D_COLLISIONS!
+// additionally exports the builder function the engine invokes to obtain
+// the SceneConfig { layers, collide_groups } (the module entry itself always
+// returns int 0 in Woort IRv2, so a top-level return cannot hand out data).
 import pkg::std;
 
 import je::typeinfo;
@@ -361,5 +364,9 @@ namespace je::physics2d::config
             i += 1;
         }
     }
-    return result + "return je::physics2d::config::SceneConfig::build();";
+    // The engine boots the module (the statements above populate the
+    // layer/group registries), then calls this exported builder to get the
+    // SceneConfig. Woort IRv2 module entry returns int 0, so the config
+    // cannot be returned from top-level code.
+    return result + "extern func __je_physics2d_build_scene_config()=> je::physics2d::config::SceneConfig\n{\n    return je::physics2d::config::SceneConfig::build();\n}";
 }
