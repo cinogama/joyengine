@@ -39,7 +39,7 @@ JoyEngine 是一个基于 ECS 框架的游戏引擎。使用 C++/Woolang 进行�
 
 * 系统
 
-系统（System）是纯粹的逻辑集合。系统中的 *Update* 更新函数负责观察世界中的特定组件切片，并获取这些组件实例，读取或修改它们的成员数据。详细说明见 [system.md](system.md)。
+系统（System）是纯粹的逻辑集合。系统中的 *Update* 更新函数负责观察世界中的特定组件切片，并获取这些组件实例，读取或修改它们的成员数据。详细说明见 [system.md](system.md)；各内置系统的工作组件集合与执行顺序见 [system-components.md](system-components.md)。
 
 * 切片
 
