@@ -1766,8 +1766,11 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             goto is_reboot_or_shutdown;
 
         // 逻辑阶段：轮询窗口事件并完成本帧 GUI 逻辑（含 GUI 协程）
+        // Debug 下 set_frame_phase 会校验图形实现遵守 GUI 两阶段协议
+        set_frame_phase(FramePhase::LOGIC);
         const auto frame_update_state =
             thread->m_apis->update_frame_ready(thread->m_graphic_impl_context);
+        set_frame_phase(FramePhase::RENDER);
 
         if (frame_update_state == je_gl_update_action_t::JE_GL_UPDATE_STOP)
             notifier->m_graphic_terminated = true;

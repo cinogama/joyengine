@@ -51,6 +51,7 @@ je_gui_backend_render_update(
 - 必须在 `je_gui_backend_init` 之后、且本后端 ImGui 平台的 `NewFrame` 之后调用
 - 必须在图形同步线程上与 `je_gui_backend_render_update` 成对调用：先逻辑更新，后渲染更新
 - 在此接口内不得执行绘制或呈现
+- Debug 构建下，仅允许在图形实现的 `update_frame_ready` 内调用；放到其他阶段（例如 `update_draw_commit`）会触发断言，且已初始化 GUI 的图形实现每帧都必须调用一次
 
 ## 相关接口
 

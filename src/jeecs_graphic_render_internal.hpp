@@ -136,6 +136,25 @@ namespace jeecs::graphic
     // (Internalized from the je_graphic_shared_resources_mark_outdated C API.)
     bool mark_shared_resources_outdated(je_gl_context_t* context, const char* path);
 
+    // Phase of the graphic frame as driven by je_graphic_sync_update.
+    enum class FramePhase : uint8_t
+    {
+        NONE,    // before the first frame of this sync thread
+        LOGIC,   // inside update_frame_ready
+        RENDER,  // after update_frame_ready returned, until the next frame starts
+    };
+
+    // Defined in jeecs_graphic_imgui_basic_impl.cpp. je_graphic_sync_update
+    // brackets update_frame_ready with LOGIC / RENDER so that (Debug only)
+    // je_gui_backend_logic_update can assert it runs in the logic phase and
+    // je_gui_backend_render_update can assert it runs in the render phase.
+    // Entering RENDER also asserts that a backend which called
+    // je_gui_backend_init ran je_gui_backend_logic_update in this frame: the
+    // GUI logic gate is released as soon as update_frame_ready returns, so a
+    // backend deferring the GUI logic to the render phase would race the next
+    // world update silently. No-op in release builds.
+    void set_frame_phase(FramePhase phase);
+
     // Patch the built-in JE_NDC_SCALE uniform inside an already-copied CPU
     // uniform block. DX11/Metal flip y for offscreen targets; Vulkan flips it
     // only for the sRGB encode pass.

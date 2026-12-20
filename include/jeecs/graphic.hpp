@@ -1013,6 +1013,9 @@ struct je_gl_graphic_api_t
         * JE_GL_UPDATE_CONTINUE 表示正常渲染。
     此接口返回后，引擎会释放本帧的 GUI 逻辑门，允许宇宙线程继续下一帧世界逻辑；
     此后的渲染阶段（update_render_begin / 帧渲染任务 / update_draw_commit）不得再访问世界数据。
+    Debug 构建下，引擎会校验已调用 je_gui_backend_init 的图形实现在本接口返回前调用了
+    je_gui_backend_logic_update()，且 je_gui_backend_logic_update() 与
+    je_gui_backend_render_update() 分别只在逻辑阶段、渲染阶段被调用，违反时触发断言。
     */
     je_gl_graphic_api_update_func_t update_frame_ready;
 

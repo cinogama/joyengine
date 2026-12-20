@@ -68,7 +68,7 @@ while (running) {
 
 - 所有模式在发出本帧请求前都会先等待上一帧渲染完毕并调用回调
 - `JE_GL_WAIT_LAST_FRAME_END` 不等待 GUI 逻辑阶段，存在 GUI/主线程脚本访问世界数据时不得使用（会与世界逻辑并发）
-- `JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END` 依赖图形实现按两阶段协议拆分 `update_frame_ready` / `update_render_begin` / `update_draw_commit`
+- `JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END` 依赖图形实现按两阶段协议拆分 `update_frame_ready` / `update_render_begin` / `update_draw_commit`；Debug 构建下引擎会断言校验——已初始化 GUI 的图形实现必须在 `update_frame_ready` 内完成 `je_gui_backend_logic_update`
 - 回调在持有内部互斥锁时调用，不应在回调内递归调用图形更新接口
 
 ## 相关接口

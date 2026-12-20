@@ -34,6 +34,8 @@ GUI 逻辑阶段：在本后端 ImGui 的 NewFrame 之后调用，构建本帧�
         并调用 ImGui::Render() 生成绘制数据；不执行任何绘制或呈现
     * 此接口返回后图形同步线程才会释放 GUI 逻辑门，允许下一帧世界逻辑开始；
         因此在此接口内访问世界数据是安全的
+    * Debug 构建下，仅允许在图形实现的 update_frame_ready 内调用；
+        在其他阶段（例如 update_draw_commit）调用会触发断言
     * 此接口仅适合用于对接自定义渲染API时使用
 请参见：
     je_gui_backend_render_update
@@ -46,6 +48,7 @@ GUI 渲染阶段：将 je_gui_backend_logic_update 构建的本帧绘制数据�
     * 调用 platform_draw_callback(data) 执行实际绘制，随后更新并绘制多视口平台窗口
     * 必须在同一线程上跟随本帧的 je_gui_backend_logic_update 之后、下一次逻辑更新之前调用；
         不得在此恢复 GUI 协程或访问世界数据
+    * Debug 构建下，仅允许在 update_frame_ready 返回之后的渲染阶段调用，否则触发断言
     * 此接口仅适合用于对接自定义渲染API时使用
 请参见：
     je_gui_backend_logic_update
