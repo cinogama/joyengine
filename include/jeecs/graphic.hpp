@@ -1003,6 +1003,12 @@ struct je_gl_graphic_api_t
             其中 ImGui 渲染后端的 NewFrame 若只依赖附件格式（如 Metal），可以推迟到
             update_render_begin 拿到本帧渲染通道之后调用；
         * 不得在此执行 Present / 交换后备缓冲 / 获取交换链图像等可能阻塞的 GPU 操作。
+    尺寸变化在哪一侧处理，取决于它是否需要重建 ImGui：
+        * 不阻塞的处理在此完成（GL 更新分辨率，Metal 更新 drawable 尺寸并重建深度纹理）；
+        * 可能阻塞的渲染目标/后备缓冲调整延后到 update_render_begin（DX11 调整交换链缓冲）；
+        * 必须连带重建 ImGui 的是上面禁止项的唯一例外，只能在此完成且必须先于本帧 GUI 逻辑
+          （Vulkan 重建交换链：渲染通道或交换链图像数变化时会销毁并重建整个 ImGui 上下文，
+          其中等待 GPU 空闲的阻塞会直接推迟 GUI 逻辑门的释放）。
     返回值为本帧动作：
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染。
             此后的帧渲染任务与 update_draw_commit 仍会执行，在帧同步工作完成后进入图形线程的退出流程。
@@ -1026,7 +1032,10 @@ struct je_gl_graphic_api_t
     可能阻塞等待 GPU/显示队列的操作。这些操作与下一帧世界逻辑并行执行。
         * 参数 action 为 update_frame_ready 返回的帧动作；
         * 返回值为本帧实际渲染动作，允许图形实现因无法获取后备缓冲等原因将其降级为
-            je_gl_update_action_t::SKIP；降级后的动作会传给帧渲染任务与 update_draw_commit。
+            je_gl_update_action_t::SKIP；降级后的动作会传给帧渲染任务与 update_draw_commit；
+        * 在此处理的尺寸变化不得涉及 ImGui 重建（归属规则见 update_frame_ready）；若此时才发现
+            渲染目标失效且其处理需要重建 ImGui，应将本帧降级为 je_gl_update_action_t::SKIP，
+            把重建留到下一帧的 update_frame_ready（Vulkan 获取交换链图像返回过期即如此）。
     */
     je_gl_graphic_api_render_begin_func_t update_render_begin;
 

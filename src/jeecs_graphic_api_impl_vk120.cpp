@@ -439,7 +439,7 @@ namespace jeecs::graphic::api::vk120
         }
     };
     // 最大在飞帧数：帧槽位的命令缓冲提交后，直到该槽位下一次复用
-    //（pre_update 中的 fence 等待）前都可能仍在 GPU 上执行。
+    //（render_begin 中的 fence 等待）前都可能仍在 GPU 上执行。
     static constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 
     // 顶点/UBO 的内容模型：
@@ -2356,9 +2356,7 @@ namespace jeecs::graphic::api::vk120
 
             swapchain_create_info.oldSwapchain = VK_NULL_HANDLE;
 
-            // 调用方必须保证没有在途的帧；这里再等待一次，避免在录制/提交期间销毁交换链。
-            JE_VK_CHECK(vkDeviceWaitIdle(_vk_logic_device));
-
+            // 调用方必须保证没有在途的帧，避免在录制/提交期间销毁交换链。
             if (_vk_swapchain != VK_NULL_HANDLE)
                 destroy_swap_chain();
 

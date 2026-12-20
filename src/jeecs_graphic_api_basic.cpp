@@ -1888,15 +1888,6 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             return je_gl_sync_state_t::JE_GL_SYNC_REBOOT;
         }
 
-        // 释放可能正在等待逻辑门/上一帧结束的调用方
-        do
-        {
-            lock_guard g1(notifier->m_update_mx);
-            notifier->m_logic_done_serial = notifier->m_update_request_serial;
-            notifier->m_update_request_flag = false;
-            notifier->m_update_waiter.notify_all();
-        } while (0);
-
         return je_gl_sync_state_t::JE_GL_SYNC_SHUTDOWN;
     }
 
