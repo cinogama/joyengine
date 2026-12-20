@@ -1,0 +1,105 @@
+---
+name: joyengine
+description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用：通过编辑器内置 MCP 服务（editor_* 与 woolang_repl_* 工具）读取项目/世界/实体/组件/资源，编辑场景、材质、预制体、动画、瓦片地图与图集、Workflow 与原生模块，编写 ToWoo 组件/系统脚本与 je 引擎脚本，并用状态查询、日志、Panic 查询与视口截图验证结果。只要用户提到 JoyEngine、JoyECS、编辑器 MCP、editor_* 工具、je4world、je4component、je4system、ToWoo、JoyECS Editor，或要求操作/检查 JoyEngine 编辑器中的项目，就应加载本 Skill。
+---
+
+# JoyEngine（JoyECS）与编辑器
+
+本 Skill 面向**用 JoyEngine 编辑器开发游戏项目**的 AI 助手：编辑器进程内嵌一个本机 MCP 服务和一个 Woolang REPL，所有 `editor_*` 工具都在编辑器主线程上直接操作当前打开的项目。
+
+核心原则：
+
+- **先读后写**：不要猜组件名、成员名、实体 EUID、世界句柄或资源路径，先查工具再编辑。
+- **优先结构化工具**：`editor_*` 工具走编辑器的可撤销动作并等待落实；只有结构化工具没覆盖、需要批量操作或读取引擎内部状态时才用 `woolang_repl_*`。
+- **世界/动画/瓦片/图集等资产用工具维护**：不要手工编辑 `.je4world`、`.je4animation`、`.je4tilemap`、`.je4tileset` 的源文件或 `.je4cache`；`.wo` 脚本源文件可以用文件工具编辑，之后触发重编译/重载。
+- **写后验证**：读回状态，查日志与 Panic，必要时调整调试相机并截取视口截图。
+
+## 开始任何操作前
+
+1. **确认连接与状态**：调用 `editor_status_get`。
+   - 如果客户端没有 `editor_*` 工具，说明它没连上编辑器 MCP 服务（地址 `http://127.0.0.1:23365/mcp`，仅本机、HTTP、无鉴权）或编辑器未启动；如实告知用户，不要编造工具调用结果。
+   - `project_ready=false`：编辑器还没有打开项目。MCP 不提供新建/切换项目的工具，需要用户在编辑器界面操作。
+   - `busy=true` 或 `editable=false`（世界冻结/恢复过渡、调试运行/停止过渡中）：先不要发起写操作；稍后重新查询，或在调试运行中先 `editor_debug_run_stop`。
+2. **先查询再编辑**：
+   - 世界：`editor_world_list`（取 `handle`）、`editor_world_get`、`editor_world_history_get`
+   - 类型与成员：`editor_type_list`、`editor_type_get`（写成员前确认成员真名与类型）
+   - 实体：`editor_entity_list`、`editor_entity_get`
+   - 项目与资源：`editor_project_get`、`editor_resource_list`
+   - 预设与组件组合：`editor_entity_presets_list`
+   - 具体参数以客户端拿到的 `tools/list` inputSchema 为准；[references/tools.md](references/tools.md) 是签名速查。
+3. **使用正确的标识符**：
+   - **世界句柄**：已保存世界为 `@/相对路径`（也接受 `!/` 路径或项目内相对/绝对路径），未保存世界为会话句柄 `session:<n>`。保存/另存、世界文件被移动/重命名、冻结类工具、停止调试运行都可能让句柄变化；操作后重新 `editor_world_list`（规则见 [references/workflow.md](references/workflow.md)）。
+   - **实体**：用 `editor_entity_list` 返回的调试 EUID（整数）定位；实体销毁或组件构成变化后 EUID 可能失效，重新查询。
+   - **资源路径**：`@/` 指向项目根，`!/` 指向宿主数据目录（引擎内置资源），工具也接受绝对/相对路径；`.je4cache` 等隐藏条目默认不在 `editor_resource_list` 中出现。
+4. **选对工具层**：
+   - 结构化 `editor_*`：世界/系统、实体/组件/变换/父子、材质、预制体、资源文件、属性、动画、瓦片/图集、Workflow、模块、调试运行、窗口几何、截图。
+   - `woolang_repl_*`：任意 `je` API 调用、批量或未工具化的操作、测试脚本片段（见 [references/repl.md](references/repl.md)）。REPL 代码在编辑器主线程同步执行、权限等同编辑器，能读写文件；用完调用 `woolang_repl_close`。编辑器世界/实体/资源状态仍用 `editor_*` 工具读写——不要试图在 REPL 里 `import builtin::editor::...`（会得到独立的模块实例）。
+5. **写后验证**：
+   - 读回：`editor_world_get` / `editor_entity_get` / `editor_world_history_get` / 对应文档的 `editor_*_get`。
+   - 日志与异常：`editor_log_query`（可选 `level`、`contains`、`count`）、`editor_panic_query`。
+   - 视觉：`editor_viewport_camera_set` 调机位，再 `editor_viewport_screenshot`（默认返回 PNG 图片块与保存路径；`include_image=false` 只保存文件）。2D 场景可设 `is_2d=true`，2D 光照场景设 `light_2d=true`。
+   - 运行：`editor_debug_run_start` → 用日志/状态/窗口观察 → `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
+6. **收尾**：需要保留的世界用 `editor_world_save` / `editor_world_save_all`；关闭有未保存修改的世界必须显式 `discard=true`；REPL 会话用完关闭。
+
+## 典型任务 → 入口工具
+
+| 任务 | 工具与参考 |
+| --- | --- |
+| 查看世界/相机/选中/gizmo | `editor_world_list`、`editor_world_get`、`editor_viewport_select`、`editor_viewport_camera_set`、`editor_viewport_gizmo_set` |
+| 新建/打开/保存/关闭世界 | `editor_world_create`、`editor_world_open`、`editor_world_save` / `_save_as` / `_save_all`、`editor_world_close`、`editor_world_rename` |
+| 世界系统管理 | `editor_world_system_add` / `_remove` / `_move`（`group`: `world` 立即启用，`runtime` 仅调试运行/导出时启用） |
+| 实体与层级 | `editor_entity_create`、`_create_preset`、`_instantiate_prefab`、`_destroy`、`_rename`、`_copy`、`_paste`、`_attach`、`_detach`、`_set_transform`、`_duplicate` |
+| 组件与成员值 | `editor_component_add`、`_add_preset`、`_remove`、`_set_member`、`_set_members`；先用 `editor_type_get` 确认成员名与类型 |
+| 材质（模型/着色器/uniform/纹理） | `editor_material_set_shape`、`_add_shader`、`_remove_shader`、`_move_shader`、`_set_uniform`、`_set_texture` |
+| 预制体 `.je4entity` | `editor_prefab_save`、`_update`、`_update_data`、`_unlink`、`_get`、`editor_entity_instantiate_prefab` |
+| 资源文件操作 | `editor_resource_list`、`editor_resource_create`、`editor_resource_mkdir` / `_rename` / `_move` / `_delete`、`editor_resource_open` |
+| 编写 ToWoo 组件/系统 | `editor_resource_create(kind=towoo_component|towoo_system)` 生成模板 → 编辑 `.je4component.wo` / `.je4system.wo` → `editor_towoo_recompile`；见 [references/scripting.md](references/scripting.md) |
+| 编译/热更 | `editor_shader_update`、`editor_towoo_list`、`editor_towoo_recompile`、`editor_types_reload`、`editor_module_list`、`editor_module_build` |
+| C++ 模块与类型 | `editor_module_create`、`editor_module_type_create`、`editor_module_build`（debug 构建成功会冻结世界并热重载，未保存世界句柄可能变化） |
+| 动画编辑器 | `editor_animation_get`、`_status_get`、`_action_*`、`_track_*`、`_key_*`、`_event_*`、`_spritesheet_generate`、`_save`、`_undo`、`_redo` |
+| 瓦片地图 / 图集 | `editor_tilemap_*`、`editor_tileset_*`（图层、绘制笔划、逐格属性、瓦片元数据/变体/自动图块） |
+| Workflow 集 | `editor_resource_create_workflow`、`editor_workflow_list` / `_get` / `_create` / `_save` / `_graph_edit` |
+| 调试运行 | `editor_debug_run_start` / `_stop` / `_status` / `_set_ui_visible` |
+| 日志 / Panic / 诊断 | `editor_log_query`、`editor_panic_query`、`editor_diagnostics_get` |
+| 视口截图 / 窗口几何 | `editor_viewport_screenshot`、`editor_window_list`、`editor_window_set_geometry` |
+| 任意引擎 API / 批量操作 | `woolang_repl_open` → `woolang_repl_eval` → `woolang_repl_close`；见 [references/repl.md](references/repl.md) |
+
+**按设计不提供 MCP 工具**：新建/切换项目（编辑器界面操作）、导出项目（编辑器导出向导手动执行）、用系统资源管理器或外部程序打开资源、退出编辑器。不要编造这些工具。
+
+## 引擎核心速记
+
+- **ECS**：实体只是组件集合，没有固有身份；组件是纯数据；系统每帧通过*切片*（必须包含 / 可有可无 / 多选一 / 排除）筛选实体。**结构变更**（增删实体/组件/系统、启用停用）在下一帧开始生效；组件成员读写即时生效。普通实体句柄只在当帧有效（预制体句柄持久）。
+- **世界**：属于且仅属于一个宇宙；系统实例按世界绑定；世界创建后默认停用，先装系统、建实体，再 `set_enable(true)`。渲染系统也是世界里的普通系统——内置 `Graphic::UnlitGraphicPipelineSystem`、`Graphic::DeferLight2DGraphicPipelineSystem`、`Graphic::UserInterfaceGraphicPipelineSystem`；世界空间渲染通常只装 Unlit 与 DeferLight2D 之一，否则同一批实体被画两次。
+- **新建世界默认系统**（`editor_world_create`）：立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统为 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`，并重建一个调试摄像机实体（带 `Editor::Invisible`，不显示、不保存）。
+- **变换**：`Transform` 拆成小件——输入 `LocalPosition` / `LocalRotation` / `LocalScale`；根/子标记 `LocalToWorld` / `LocalToParent`；父锚点 `Anchor`；输出 `Translation`（每帧结算）。实体要带 `Transform::Translation` 和 `LocalToWorld` 或 `LocalToParent` 之一，`Translation` 才会更新，也才能参与渲染。
+- **更新阶段**：1 `PRE_UPDATE!` → 2 内置状态（动画、虚拟手柄、瓦片）→ 3 `UPDATE!` → 4 变换结算 + UI 布局 → 5 2D 物理 → 6 `LATE_UPDATE!` → 7 提交（`object2world` 矩阵、粒子、音频）→ 8 图形（渲染管线）。脚本系统只能用 1/3/6；同阶段系统并行执行（Release），不要依赖同阶段顺序。
+- **渲染组合**：世界空间渲染体至少 `Transform::Translation + Renderer::Shape + Renderer::Shaders`，常用 `Renderer::Textures2D`（纹理通道）、`Renderer::Color`、`Renderer::Rendqueue`。摄像机需要 `Transform::Translation + Camera::Projection + (Camera::OrthoProjection | Camera::PerspectiveProjection)`（投影组件恰好一个）；`Camera::Clear`、`Camera::Viewport`、`Camera::FrustumCulling` 可选。引擎没有独立材质资源：材质即着色器列表、纹理通道与颜色的组合。
+- **2D 光照**：世界系统换成 `Graphic::DeferLight2DGraphicPipelineSystem`（位于 Unlit 的位置），摄像机加 `Light2D::CameraPostPass` 并用合成着色器（`CameraDefer2DPass.shader`），场景物体用 `Forward2D*.shader`，光源实体由预设创建。
+- **UI**：`UserInterface::Element` 布局输入，`UserInterface::WorldLayout` 由系统生成（未挂则不参与布局与渲染），元素需 `Renderer::Shaders`；文本再加 `UserInterface::Text`；UI 用独立 UI 管线并按摄像机绘制，建议单独世界。
+- **脚本**：`.je4component.wo`（文件名即组件名）用 `component! { 字段: 类型, }`；成员类型没有裸 `int`，整数用 `int32` 等。`.je4system.wo`（文件名即系统名）必须提供 `extern func create/close`，在 `PRE_UPDATE!` / `UPDATE!` / `LATE_UPDATE!` 阶段块内用 `system!`（切片）与 `work!`（每帧一次）。状态放在 `Context` 里而非脚本全局变量。组件成员通过 `->get` / `->set(v)` 读写。
+- **脚本库**：`import je;` 提供日志（`log/logerr/...`）、时间（`deltatime` 仅系统更新函数内可用）、文件读取（`file::readall`）；`je::ecs` 宇宙/世界/实体；`je::input` 输入；`je::graphic` 资源；`je::animation`、`je::audio`、`je::tilemap`、`je::impl`、`je::typeinfo`；`je::towoo` 成员访问、数学类型与 `component!`/`system!` 宏。第三方 Woolang 包用 `import pkg::std;` 等。
+- **资产与缓存**：图片纹理、`.shader`、`.je4animation`、`.je4tileset`、`.je4tilemap` 运行时读取同目录 `<源文件>.je4cache`；缺失或源变化时自动重建，对使用者透明。导出项目只打包缓存；编辑器导出向导同时预生成全部缓存。`.je4cache` 文件、`.je4texture`/`.je4audio` 是由引擎与工具管理的伴生文件，不要手改。
+
+## 常见陷阱
+
+- **句柄/ EUID 过期**：保存未保存世界后句柄从 `session:<n>` 变为 `@/` 路径；`world_save_as` 也会换句柄；`editor_types_reload`、`editor_towoo_recompile`、debug 模块构建会冻结并重建世界，未保存世界的 `session:<n>` 句柄变化；`editor_debug_run_stop` 重建世界；资源重命名/移动已打开的 `.je4world` 会重定向句柄。完成后一律重新 `editor_world_list`。`editor_world_rename` 不改句柄。
+- **忙碌守卫**：写工具在冻结/恢复过渡与调试运行（含停止过渡）期间返回 `isError: true`；不要把它当参数错误或反复重试，先 `editor_status_get` 并等待/停止调试运行。
+- **工具失败层次**：协议错误（JSON-RPC 错误，如缺少参数/类型不符）与工具执行失败（结果 `isError: true`，带中文原因）不同。失败先读原因，不盲目重放。
+- **撤销边界**：世界/实体/组件/材质/预设体关联/世界系统/撤销重做走 Practice 可撤销动作，可用 `editor_world_undo` / `editor_world_redo`。资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预制体文件本体写入、ToWoo 脚本编译、音频总线设置、动画/瓦片的结构性修改（图层、尺寸、逐格属性、图集编辑；动画仅动作级操作不可撤销）**不可撤销**；工具描述为准。
+- **`editor_resource_create` 只生成模板**：`towoo_component` / `towoo_system` / `shader` / `physics_config` 等只复制模板；编辑其内容需用文件工具或 REPL 写盘，ToWoo 脚本改完后 `editor_towoo_recompile`（或等编辑器自动检测，但结构调整后必须强制全重编译），脚本编译错误会在 `editor_log_query` 里。
+- **REPL 求值**：分号结尾的语句只执行不回显；要取值，单独提交一个结尾不带分号的表达式；语句后直接跟表达式会判为 `incomplete` 且整段不执行；表达式后接语句是编译错误。`println` 输出不回到模型。死循环/重计算会冻结编辑器。
+- **颜色空间**：组件中的颜色按线性空间保存（`Renderer::Color`、着色器 color uniform 等）；编辑器取色器显示 sRGB。用 JSON 写颜色成员或 color uniform 时按线性值填写。
+- **不要手改缓存**：`.je4cache`、`resource/editor/types.wo`/`editor.wo` 的加载由编辑器管理；改完这两份类型扩展脚本后调 `editor_types_reload`（会冻结世界、重建视口，未保存世界句柄变化）。
+- **Two projections / two pipelines**：摄像机同时挂正交与透视投射会按正交处理；一个世界同时装 Unlit 与 DeferLight2D 会重复绘制。2D 光照摄像机只挂 `CameraPostPass` 而没有合成着色器时屏幕上看不到内容。
+- **场景脚本可能只在调试运行/导出时执行**：系统分 `world`（编辑时立即运行）与 `runtime`（仅调试运行与导出启用）两组；编辑态看到的效果与调试运行可能不同。新增世界的默认动画/音频系统在 `runtime` 组。
+
+## 参考文档
+
+- [references/workflow.md](references/workflow.md)：完整的 MCP 工作流、协议与连接、状态/句柄规则、错误处理与常见任务配方。**先读这一份。**
+- [references/tools.md](references/tools.md)：161 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
+- [references/repl.md](references/repl.md)：REPL 会话语义、常用 `je` API 与代码片段、通过 REPL 读写状态/文件的方法。
+- [references/scripting.md](references/scripting.md)：ToWoo 组件/系统脚本、`component!`/`system!`/`work!`、类型扩展脚本、编译/热更流程。
+- [references/assets-project.md](references/assets-project.md)：项目目录、资源格式/缓存、模块、导出与编辑器行为/限制。
+- [references/engine-core.md](references/engine-core.md)：ECS、世界、实体、组件、系统、切片、预制体、变换、帧、宇宙、入口、数学。
+- [references/engine-render.md](references/engine-render.md)：渲染、相机、着色器、纹理、网格、光照、UI、GUI、粒子、帧缓冲、射线。
+- [references/engine-features.md](references/engine-features.md)：2D 物理、音频、动画、瓦片地图、输入，以及内置系统/组件速查表。
