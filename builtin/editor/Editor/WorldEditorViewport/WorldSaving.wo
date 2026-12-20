@@ -133,6 +133,19 @@ namespace JEEditor::Editor::WorldEditorViewport
         if (isWorldsFrozen() || DebugRun::isDebugRunActive())
             throw! "当前世界处于冻结或调试运行中，无法保存";
 
+        // 目标父目录不存在时自动创建（例如新项目里尚未建 world/ 目录，
+        // 首次保存 @/world/xxx.je4world 不应因目录缺失而失败）
+        let dst_dir = parent(path);
+        if (dst_dir->to_string != "" && !isdir(dst_dir))
+        {
+            match (mkdir(dst_dir))
+            {
+                ok(_)?;
+                err(e)?
+                    throw! F"保存世界到 \"{path->to_string()}\" 失败：无法创建目录 \"{dst_dir->to_string()}\"（错误码 {e}）";
+            }
+        }
+
         match (toml::save(
                 JEEditor::Saving::World::save(
                     self.m_world_instance, self.m_name,
@@ -304,7 +317,9 @@ namespace JEEditor::Editor::WorldEditorViewport
             none?;
         }
 
-        do self->saveWorldToResult(new_path);
+        let saved = self->saveWorldToResult(new_path);
+        if (saved->is_err)
+            throw! saved->unwrap_err;
 
         match (self->reopenWith(self.m_name, option::value(new_path)))
         {

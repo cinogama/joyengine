@@ -172,7 +172,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         path: string?: "未保存世界必填：保存目标路径（@/ 开头或绝对路径，可省略 .je4world 后缀）。已保存世界忽略此参数（另存为请用 editor_world_save_as）",
     }
 
-    decorator![Tool::register("editor_world_save", "保存指定世界到其原保存路径：清除 dirty 标记并 markSaved。世界尚未保存时须通过 path 指定目标路径（终会重建视口绑定该路径并返回新句柄；目标已存在则拒绝，覆盖请用 editor_world_save_as）。已保存世界如传入不同 path 会报错。调试运行（含停止过渡）、冻结/恢复过渡、运行期临时视口均拒绝保存。")]
+    decorator![Tool::register("editor_world_save", "保存指定世界到其原保存路径：清除 dirty 标记并 markSaved。世界尚未保存时须通过 path 指定目标路径（终会重建视口绑定该路径并返回新句柄；目标已存在则拒绝，覆盖请用 editor_world_save_as；目标父目录不存在时自动创建）。写盘失败（如路径不可写）返回错误，不会报成功。已保存世界如传入不同 path 会报错。调试运行（含停止过渡）、冻结/恢复过渡、运行期临时视口均拒绝保存。")]
     async! func editor_world_save(req: WorldSaveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())

@@ -289,12 +289,12 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         rotation: array<real>?: "调试摄像机局部旋转：四元数 [x, y, z, w] 或欧拉角 [yaw, pitch, roll]（度）；2D 模式下恒被归零为单位四元数",
         is_2d: bool?: "是否切换为 2D（正交）模式：true 切到 Camera::OrthoProjection（并归零旋转），false 切回 Camera::PerspectiveProjection",
         light_2d: bool?: "是否开启调试摄像机 2D 光照后处理（Light2D::CameraPostPass + Renderer::Shaders 默认合成着色器）",
-        orthographic_scale: real?: "2D 正交缩放（须 > 0）；仅 2D 模式有意义",
+        orthographic_scale: real?: "2D 正交缩放（须 > 0，缺省 1）；仅 2D 模式有意义：视野半高 = 5 / scale 个世界单位（视野高 = 10 / scale，宽按视口宽高比换算）",
         perspective_fov: real?: "3D 透视视场角（0 < fov < 180）；仅 3D 模式有意义",
         lock_mouse: bool?: "右键环视时是否锁定鼠标",
     }
 
-    decorator![Tool::register("editor_viewport_camera_set", "设置指定世界视口的调试游走摄像机状态：position、rotation（四元数 [x,y,z,w] 或欧拉角 [yaw,pitch,roll] 度）、is_2d（切换 Camera::OrthoProjection / PerspectiveProjection，切到 2D 会归零旋转并解除环视锁定）、light_2d（开启 2D 光照后处理并用默认合成着色器）、orthographic_scale、perspective_fov 与 lock_mouse。省略字段保持不变；非法数值范围/参数返回错误。返回更新后的相机状态。")]
+    decorator![Tool::register("editor_viewport_camera_set", "设置指定世界视口的调试游走摄像机状态：position、rotation（四元数 [x,y,z,w] 或欧拉角 [yaw,pitch,roll] 度）、is_2d（切换 Camera::OrthoProjection / PerspectiveProjection，切到 2D 会归零旋转并解除环视锁定）、light_2d（开启 2D 光照后处理并用默认合成着色器）、orthographic_scale（视野半高 = 5 / scale 个世界单位）、perspective_fov 与 lock_mouse。省略字段保持不变；非法数值范围/参数返回错误。返回更新后的相机状态。")]
     async! func editor_viewport_camera_set(
         req: ViewportCameraSetRequest)=> result<Tool::Response, string>
     {
