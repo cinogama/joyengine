@@ -1585,7 +1585,18 @@ namespace jeecs::graphic::api::dx11
             context, resource);
     }
 
-    // 2D 类区段上传：subresource 为目标层/面（2D 为 0），box 限定区段
+    // 单个像素的字节数：格式低 4 位为通道字节数，FLOAT16 时每通道 2 字节
+    static UINT _dx11_texture_pixel_bytes(je_gl_texture_format_t format) noexcept
+    {
+        return (UINT)(format & JE_GL_TEXTURE_FORMAT_COLOR_DEPTH_MASK)
+            * ((format & JE_GL_TEXTURE_FORMAT_FLOAT16) ? 2 : 1);
+    }
+
+    // 2D 类区段上传：subresource 为目标层/面（2D 为 0），box 限定区段。
+    // 源数据按区段行连续排布（行跨度 = 区段宽 × 像素字节数）。
+    // UpdateSubresource 不会从 box 推导源行跨度，SrcRowPitch/SrcDepthPitch 必须
+    // 显式给出；传 0 会让驱动的每一行都从源首行读取（字形等区段上传会变成首行
+    // 纵向涂满）。
     template<typename TexT>
     void dx11_texture_upload_2d_like(
         jegl_dx11_context* context,
@@ -1605,10 +1616,11 @@ namespace jeecs::graphic::api::dx11
         box.bottom = y + height;
         box.back = 1;
 
-        // RowPitch/DepthPitch 传 0 时 D3D11 按 box 尺寸推导源行跨度
         context->m_dx_context->UpdateSubresource(
             texture_instance->texture_resource(), subresource, &box,
-            pixels, 0, 0);
+            pixels,
+            width * _dx11_texture_pixel_bytes(resource->m_format),
+            0);
     }
 
     void dx11_texture_2d_upload(
@@ -1640,9 +1652,11 @@ namespace jeecs::graphic::api::dx11
         box.bottom = (UINT)(y + height);
         box.back = (UINT)(z + depth);
 
+        const UINT row_pitch =
+            (UINT)width * _dx11_texture_pixel_bytes(resource->m_format);
         static_cast<jegl_dx11_context*>(ctx)->m_dx_context->UpdateSubresource(
             texture_instance->texture_resource(), 0, &box,
-            pixels, 0, 0);
+            pixels, row_pitch, row_pitch * (UINT)height);
     }
 
     void dx11_texture_array_upload(
@@ -1655,8 +1669,7 @@ namespace jeecs::graphic::api::dx11
         auto* context = static_cast<jegl_dx11_context*>(ctx);
 
         const size_t plane_size =
-            width * height
-            * (size_t)(resource->m_format & JE_GL_TEXTURE_FORMAT_COLOR_DEPTH_MASK);
+            width * height * _dx11_texture_pixel_bytes(resource->m_format);
 
         for (size_t i = 0; i < layers; ++i)
         {
