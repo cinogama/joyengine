@@ -13,11 +13,27 @@ using JEEditor::Singleton;
 
 namespace JEEditor::McpServer::Tool
 {
-    // 工具响应：给模型看的文本 + 结构化数据（可选）；failed 对应 MCP 的 isError
+    // 工具结果中的图片内容块：data 为图片字节的 base64 编码，mime_type 为 MIME 类型
+    pub type ImageContent: pub struct{
+        pub data: string,
+        pub mime_type: string,
+    }
+    {
+        pub func png(base64_data: string)=> ImageContent
+        {
+            return ImageContent{
+                data = base64_data,
+                mime_type = "image/png",
+            };
+        }
+    }
+
+    // 工具响应：给模型看的文本 + 结构化数据（可选）+ 图片内容块（可选）；failed 对应 MCP 的 isError
     pub type Response: pub struct{
         pub text: string,
         pub structured: option<dynamic>,
         pub failed: bool,
+        pub images: vec<ImageContent>,
     }
     {
         pub func success(text: string, structured: option<dynamic>)=> Response
@@ -26,6 +42,7 @@ namespace JEEditor::McpServer::Tool
                 text = text,
                 structured = structured,
                 failed = false,
+                images = []mut as vec<ImageContent>,
             };
         }
 
@@ -35,6 +52,21 @@ namespace JEEditor::McpServer::Tool
                 text = text,
                 structured = structured,
                 failed = true,
+                images = []mut as vec<ImageContent>,
+            };
+        }
+
+        pub func success_with_image(
+            text: string, structured: option<dynamic>,
+            image: ImageContent)=> Response
+        {
+            let images = []mut: vec<ImageContent>;
+            images->add(image);
+            return Response{
+                text = text,
+                structured = structured,
+                failed = false,
+                images = images,
             };
         }
     }

@@ -154,10 +154,10 @@ MCP 在 `2026-07-28` 做了不向下兼容的改动，只支持一边都会让�
 
 ## 工具调用结果
 
-每个工具结果都包含两部分：
+每个工具结果都包含：
 
-- `content`：给模型看的文本，`[{"type": "text", "text": "……"}]`；
-- `structuredContent`：结构化数据（求值结果 JSON 或 `{"session": ...}`），执行失败时没有。
+- `content`：内容块数组。通常至少有一个文本块 `{"type": "text", "text": "……"}`；支持视觉捕获的工具（如 `editor_viewport_screenshot`）还会附带标准 MCP 图片块 `{"type": "image", "data": "<base64 PNG>", "mimeType": "image/png"}`，由客户端解码为多模态图片输入；
+- `structuredContent`：结构化数据（求值结果 JSON、`{"session": ...}` 或截图元数据），执行失败时没有。
 
 失败分成两层，模型可据此决定下一步：
 

@@ -3,6 +3,9 @@ import pkg::std;
 import pkg::decorator;
 import pkg::async;
 import pkg::try;
+import pkg::fsys;
+import pkg::image;
+import pkg::base64;
 
 import je;
 import je::ecs;
@@ -22,6 +25,7 @@ import builtin::editor::Editor::Gizmo::Shaders;
 import Shared;
 
 using std;
+using fsys;
 using je;
 using je::graphic;
 using je::towoo;
@@ -30,6 +34,27 @@ using JEEditor::Editor::Gizmo::Shaders;
 
 namespace JEEditor::Editor::MCPTools::ViewportEdit
 {
+    func ensureDirectory(path: path_t)=> result<void, string>
+    {
+        if (isdir(path))
+            return_ok!;
+        if (exist(path))
+            throw! F"路径已存在但不是目录：{path->to_string}";
+        let parent_dir = parent(path);
+        if (parent_dir->to_string != path->to_string && !isdir(parent_dir))
+        {
+            let parent_res = ensureDirectory(parent_dir);
+            if (parent_res->is_err)
+                throw! parent_res->unwrap_err;
+        }
+        match (mkdir(path))
+        {
+            ok(_)?;
+            err(e)? throw! F"无法创建目录 {path->to_string}（{e}）";
+        }
+        return_ok!;
+    }
+
     func debugCameraOf(vp: WorldEditorViewport)=> option<entity>
     {
         let mut found = option::none: option<entity>;
@@ -565,5 +590,122 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         return_ok! Tool::Response::success(
             F"已更新视口 UI 视图状态（{vp->getName}）。",
             option::value(r as dynamic));
+    }
+
+    // ---- screenshot ----
+
+    mcp_object! ViewportScreenshotRequest
+    {
+        world: string: "世界句柄",
+        output: string?: "PNG 保存路径（项目目录内，支持 @/ 与相对路径；省略时保存到 <项目>/.temp/screenshots/viewport.png）",
+        include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
+    }
+
+    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会等待两帧使最近的编辑/相机设置生效。")]
+    async! func editor_viewport_screenshot(
+        req: ViewportScreenshotRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let include_image = req.include_image->or(true);
+        let mut out_path = workpath() / ".temp" / "screenshots" / "viewport.png";
+        match (req.output)
+        {
+            value(output_input)?
+            {
+                let trimmed_out = output_input->trim;
+                if (trimmed_out->len == 0)
+                    throw! "output 不能为空";
+                let resolved_path = Shared::resolveResourcePath(trimmed_out);
+                if (!Shared::isWithinProject(resolved_path))
+                    throw! F"output 必须位于项目目录内：{output_input}";
+                if (isdir(resolved_path))
+                    throw! F"output 不能是目录：{output_input}";
+                out_path = resolved_path;
+            }
+            none?;
+        }
+
+        // 先让最近编辑 / 相机修改落地并被视口渲染。
+        yield!;
+        yield!;
+
+        let fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+        if (fb_maybe->is_none)
+            throw! F"世界 {vp->getName} 的视口尚未创建渲染帧缓冲";
+        let fb = fb_maybe->unwrap;
+        let rb_maybe = fb->readback_request(0);
+        if (rb_maybe->is_none)
+            throw! "发起帧缓冲回读失败（帧缓冲尚未初始化或图形后端不支持）";
+        let rb = rb_maybe->unwrap;
+        defer do rb->close();
+
+        let mut waited = 0;
+        while (rb->get_state() == readback::state::PENDING && waited < 600)
+        {
+            yield!;
+            waited += 1;
+        }
+        if (!rb->is_ready())
+        {
+            let failed = rb->get_state() == readback::state::FAILED;
+            let mut error_text = F"等待帧缓冲回读超时（{waited} 帧）";
+            if (failed)
+                error_text = "帧缓冲回读失败（图形上下文关闭或图形后端不支持）";
+            throw! error_text;
+        }
+
+        let width = rb->width();
+        let height = rb->height();
+        let pixels_maybe = rb->pixels();
+        if (pixels_maybe->is_none)
+            throw! "读取回读像素失败";
+        let pixels = pixels_maybe->unwrap;
+
+        let img_maybe = image::from_pixels(width, height, pixels);
+        if (img_maybe->is_none)
+            throw! F"无法使用回读像素创建图片（{width}x{height}）";
+        let img = img_maybe->unwrap;
+
+        let parent_res = ensureDirectory(parent(out_path));
+        if (parent_res->is_err)
+            throw! parent_res->unwrap_err;
+        if (!img->save(out_path))
+            throw! F"保存截图失败：{out_path->to_string}";
+
+        let mut bytes = 0;
+        match (fsys::size(out_path))
+        {
+            ok(n)? bytes = n;
+            err(_)?;
+        }
+        let mut base64_text = "";
+        if (include_image)
+        {
+            let png_maybe = img->encode_png();
+            if (png_maybe->is_none)
+                throw! "PNG 编码失败";
+            base64_text = base64::encode(png_maybe->unwrap);
+        }
+
+        let runtime_path = Shared::runtimeResourcePath(out_path);
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "width", width as dynamic);
+        Shared::put(r, "height", height as dynamic);
+        Shared::put(r, "bytes", bytes as dynamic);
+        Shared::put(r, "mime_type", "image/png" as dynamic);
+        Shared::put(r, "image_included", include_image as dynamic);
+
+        let text = F"已捕获世界 {vp->getName} 视口画面：{width}x{height}，PNG {bytes} 字节，保存到 {runtime_path}。";
+        if (include_image)
+            return_ok! Tool::Response::success_with_image(
+                text, option::value(r as dynamic),
+                Tool::ImageContent::png(base64_text));
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 }

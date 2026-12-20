@@ -281,7 +281,11 @@
 - [x] **P3** `editor_workflow_save` / `create` — 已实现：`create` 创建空 `.je4workflow`（`graph.nodes=[]` / `graph.links=[]` / `extra={}`，后缀自动补全，overwrite 保护，父目录须存在，不修改 `nodes.wo`）；`save` 可整体替换 graph（须含 nodes/links 数组）和/或 extra（JSON 对象递归转 TOML，省略项保留原值），直接写盘不刷新已打开的 Workflow 编辑器窗口。
 - [x] **P3** `editor_workflow_graph_edit` — 已实现（原始 TOML 图数据语义，不经 GraphEditor）：`remove_node`（同时清理相关连线）、`clone_node`（复制 typename/输入输出定义/saved_data/node_data，全部生成全新 GUID/引脚 UID，位置取原 extra 位置偏移 (40,40) 或 position 指定）、`connect` / `disconnect`（校验输出/输入引脚归属与重复连线；类型兼容性由引擎重新打开时校验，不兼容连线会被丢弃）、`set_input_data`（saved_data 原文优先，否则 value 经 `json_to_serialized` 写入，均省略则清除）、`set_node_data`、`set_position`（写 extra [x,y]）。全部直接写盘、无撤销；不提供按节点类型新增节点（节点类型注册表在集内 `editor.wo` 的独立 dumpling 程序实例中，主进程不可见），可用 `editor_workflow_save` 手写完整节点或 `clone_node` 复制现有节点。
 
-### 2.16 现有工具与不建议工具化的部分
+### 2.16 视觉捕获（2026-12-20）
+
+- [x] **P2** `editor_viewport_screenshot` — 已实现：通过世界视口 `m_editor_walk_camera_frame_buffer` 的异步回读（RGBA8）抓取当前画面（含场景、世界网格与视口 gizmo，不含 ImGui 工具栏/面板），经 `pkg::image` 的 `from_pixels` / `encode_png` 编码 PNG，默认保存到项目 `@/.temp/screenshots/viewport.png`（`output` 可指定项目内路径，项目外路径拒绝）；等待两帧让最近编辑/相机设置落地后请求回读并轮询至就绪；默认在 MCP `content` 中返回标准 `image` 内容块（base64 PNG）与 `structuredContent` 元数据（world/path/width/height/bytes/mime_type/image_included），`include_image=false` 时仅保存文件。依赖客户端/模型支持 MCP image content。
+
+### 2.17 现有工具与不建议工具化的部分
 
 现有：
 
@@ -301,7 +305,7 @@
 
 ## 三、建议实施顺序
 
-> 进度（2026-12-19）：Phase 1（P0）、Phase 2（P1）与 Phase 3（P2 专有编辑器与运行 + 部分 P3）已实现：在前两阶段基础上新增视口相机/gizmo/选择/UI 视图、调试运行控制、世界历史、实体复制与碰撞体自动适配、资源打开与 Workflow 集创建、模块构建/创建/类型生成与 VFS 生成、动画编辑器全套、瓦片地图与图集编辑器全套、Workflow 原始图读取/创建/保存与节点/连线编辑；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用逐项验证（含实机 CMake 模块编译与热重载、Workflow 图编辑），详见 `doc/editor/mcp.md` 与本文件第六节。
+> 进度（2026-12-19）：Phase 1（P0）、Phase 2（P1）与 Phase 3（P2 专有编辑器与运行 + 部分 P3）已实现：在前两阶段基础上新增视口相机/gizmo/选择/UI 视图、调试运行控制、世界历史、实体复制与碰撞体自动适配、资源打开与 Workflow 集创建、模块构建/创建/类型生成与 VFS 生成、动画编辑器全套、瓦片地图与图集编辑器全套、Workflow 原始图读取/创建/保存与节点/连线编辑、世界视口 PNG 截图（MCP image 内容块）；清单中已勾选项为已完成内容。已在隔离副本中实际启动编辑器并通过 MCP HTTP 调用逐项验证（含实机 CMake 模块编译与热重载、Workflow 图编辑、DX11/OpenGL 视口截图），详见 `doc/editor/mcp.md` 与本文件第六、七节。
 
 1. **Phase 1（基础设施 + P0）**：修 `bool` / 动态值 schema；实现句柄解析、异步等待、忙碌守卫、无弹窗错误返回；落地 `editor_status_get`、`editor_type_list/get`、`editor_project_get`、`editor_resource_list`、`editor_world_list/get`、`editor_entity_list/get`。
 2. **Phase 2（P1 核心闭环）**：世界 create/open/save/close、undo/redo、系统增删；实体 CRUD/copy/paste/attach；组件 add/remove/set_member、transform；材质 set_shape/add/remove shader/set_uniform/set_texture；预设体保存/实例化/解除；资源 mkdir/rename/move/delete/create；shader update、types reload、ToWoo list/recompile、module list/build；纹理/音频属性与音频总线。
@@ -350,3 +354,13 @@
 - Workflow：`workflow_create` 建空图与 overwrite/父目录/后缀校验、`list/get` 读取原始 graph/extra、`save` 替换 graph/extra 与非法 graph 拒绝、`set_position` 写入 extra、`set_input_data`（value/saved_data/清除/未知输入拒绝）、`set_node_data`、`connect`（含重复/非输出引脚拒绝）、`clone_node`（新 GUID/引脚 UID、保留 node_data、位置取原位置偏移 (45,46) 验证）、`disconnect`（含不存在拒绝）、`remove_node`（清理相关连线）、未知操作拒绝；改子脚本后需清理测试副本的 `builtin/editor/main.wo.je4cache` 再重启编辑器，否则会继续运行旧脚本。
 - 其它：`editor_resource_open` 打开图集/图片/workflow set/世界；`editor_resource_create_workflow` 生成骨架 + 节点/类型文件并成功打开 Workflow 编辑器；`editor_towoo_vfs_generate` 生成 `.temp/vfs`。
 - 发现并修复的问题：动画/瓦片/图集编辑器窗口经 `Windows::show` 延迟创建，`resolveEditState` 需逐帧等待窗口注册（否则报“未能打开”）；相机组件命令落地后旧实体句柄失效需重查；新加组件同帧 get 不可见需在 add 返回的句柄上写 scale/angle；Workflow 节点清单导入路径须为 `nodes::X` / `nodes::types::X`；Workflow `clone_node` 需在替换 `graph.nodes` 之前读取源节点 UID 与旧 extra 位置（替换后旧 Toml 句柄失效，否则位置偏移会算成 (40,40) 而非源位置 +40）；测试副本需完整项目 `resource/editor/{types,editor}.wo` 否则 `dynamic_parser` 无法序列化成员。
+
+---
+
+## 七、视觉捕获实现备注（2026-12-20）
+
+- 图像包：`C:\Cinogama\image` 新增 `image::from_pixels(width, height, pixels)`（原始 RGBA8 缓冲，行序与 `pixels()`/getpix/setpix 一致，y=0 为底行）与 `image::encode_png()`（内存 PNG 编码），提交 `012e0c7` 推送 master；引擎执行 `baozi install --update` 后 `baozi.lock.toml` 更新到该提交，pkg/image 安装新 `libimage.dll`。
+- MCP 协议层：`McpServer/Tool.wo` 增加 `ImageContent` 与 `Response.images` / `Response::success_with_image`；`Mcp::tool_result` 在 `content` 数组中输出文本块与可选 `{"type":"image","data":"<base64>","mimeType":"image/png"}` 图片块（`structuredContent` 仍只放元数据）；`Mcp.wo` INSTRUCTIONS 增加截图工具指引。
+- 工具：`MCPTools/ViewportEdit.wo` 新增 `editor_viewport_screenshot`（`world`、`output?`、`include_image?`），默认保存 `@/.temp/screenshots/viewport.png`。
+- 文档：`doc/editor/mcp/tools.md` 工具表与视口截图约定；`doc/editor/mcp/transport.md` content 块说明；`doc/editor/mcp/limitations.md` 增加视觉捕获限制。
+- 实机验证（隔离 `out/run_root`，重新配置并增量构建后）：DX11 与 OpenGL 3.3 后端均成功截取 440x134 世界视口（移动调试相机后可见网格，PNG 多色约 37KB），base64 解码字节与保存 PNG 逐字节一致，宽高/mimeType/path 元数据正确；`include_image=false` 仅保存文件且不返回 image 块；项目外 `output` 与未知世界句柄返回错误。Vulkan 后端本机无法创建实例（`VkResult=-9`），未做运行验证。新建世界默认调试相机位于原点沿 Z 轴观察时 XOZ 网格会呈现纯蓝画面（数据/视角现象），移动相机后正常。
