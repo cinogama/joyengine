@@ -36,7 +36,7 @@ namespace jeecs::graphic::api::none
         jegui_shutdown_none(reboot);
     }
 
-    je_gl_update_action_t pre_update(je_graphic_impl_context_t)
+    je_gl_update_action_t logic_update(je_graphic_impl_context_t)
     {
         jegui_logic_none();
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -46,7 +46,7 @@ namespace jeecs::graphic::api::none
     {
         return action;
     }
-    je_gl_update_action_t commit_update(
+    je_gl_update_action_t render_end(
         je_graphic_impl_context_t, je_gl_update_action_t action)
     {
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
@@ -282,9 +282,9 @@ void je_graphic_using_none_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = pre_shutdown;
     write_to_apis->interface_shutdown = shutdown;
 
-    write_to_apis->update_frame_ready = pre_update;
-    write_to_apis->update_render_begin = render_begin;
-    write_to_apis->update_draw_commit = commit_update;
+    write_to_apis->frame_logic = logic_update;
+    write_to_apis->frame_render_begin = render_begin;
+    write_to_apis->frame_render_end = render_end;
 
     write_to_apis->shader_create_blob = create_shader_blob;
     write_to_apis->texture_2d_create_blob = create_texture_blob_2d;

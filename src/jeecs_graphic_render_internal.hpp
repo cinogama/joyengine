@@ -140,17 +140,17 @@ namespace jeecs::graphic
     enum class FramePhase : uint8_t
     {
         NONE,    // before the first frame of this sync thread
-        LOGIC,   // inside update_frame_ready
-        RENDER,  // after update_frame_ready returned, until the next frame starts
+        LOGIC,   // inside frame_logic
+        RENDER,  // after frame_logic returned, until the next frame starts
     };
 
     // Defined in jeecs_graphic_imgui_basic_impl.cpp. je_graphic_sync_update
-    // brackets update_frame_ready with LOGIC / RENDER so that (Debug only)
+    // brackets frame_logic with LOGIC / RENDER so that (Debug only)
     // je_gui_backend_logic_update can assert it runs in the logic phase and
     // je_gui_backend_render_update can assert it runs in the render phase.
     // Entering RENDER also asserts that a backend which called
     // je_gui_backend_init ran je_gui_backend_logic_update in this frame: the
-    // GUI logic gate is released as soon as update_frame_ready returns, so a
+    // GUI logic gate is released as soon as frame_logic returns, so a
     // backend deferring the GUI logic to the render phase would race the next
     // world update silently. No-op in release builds.
     void set_frame_phase(FramePhase phase);

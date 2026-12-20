@@ -618,7 +618,7 @@ namespace jeecs::graphic::api::dx11
 #endif
     }
 
-    je_gl_update_action_t dx11_pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t dx11_logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
 
@@ -661,7 +661,7 @@ namespace jeecs::graphic::api::dx11
         return action;
     }
 
-    je_gl_update_action_t dx11_commit_update(
+    je_gl_update_action_t dx11_render_end(
         je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
@@ -2636,9 +2636,9 @@ void je_graphic_using_dx11_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = dx11_pre_shutdown;
     write_to_apis->interface_shutdown = dx11_shutdown;
 
-    write_to_apis->update_frame_ready = dx11_pre_update;
-    write_to_apis->update_render_begin = dx11_render_begin;
-    write_to_apis->update_draw_commit = dx11_commit_update;
+    write_to_apis->frame_logic = dx11_logic_update;
+    write_to_apis->frame_render_begin = dx11_render_begin;
+    write_to_apis->frame_render_end = dx11_render_end;
 
     write_to_apis->shader_create_blob = dx11_shader_create_blob;
     write_to_apis->texture_2d_create_blob = dx11_texture_create_blob<je_gl_texture_2d_t>;

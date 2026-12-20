@@ -41,7 +41,7 @@ void my_draw_callback(void* data) {
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 }
 
-// 在渲染阶段（图形实现 update_draw_commit 中）调用
+// 在渲染阶段（图形实现 frame_render_end 中）调用
 je_gui_backend_render_update(my_draw_callback, my_data);
 ```
 
@@ -49,7 +49,7 @@ je_gui_backend_render_update(my_draw_callback, my_data);
 
 - 必须在同一帧的 `je_gui_backend_logic_update` 之后、下一次逻辑更新之前调用
 - 不得在此接口中恢复 GUI 协程或访问世界数据
-- Debug 构建下，仅允许在 `update_frame_ready` 返回之后的渲染阶段调用，否则触发断言
+- Debug 构建下，仅允许在 `frame_logic` 返回之后的渲染阶段调用，否则触发断言
 - 此接口仅适合用于对接自定义渲染 API 时使用
 
 ## 相关接口

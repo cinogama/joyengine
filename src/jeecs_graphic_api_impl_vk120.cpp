@@ -5780,7 +5780,7 @@ namespace jeecs::graphic::api::vk120
         delete context;
     }
 
-    je_gl_update_action_t pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
 
@@ -5842,7 +5842,7 @@ namespace jeecs::graphic::api::vk120
         return action;
     }
 
-    je_gl_update_action_t commit_update(
+    je_gl_update_action_t render_end(
         je_graphic_impl_context_t ctx, je_gl_update_action_t)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
@@ -6603,7 +6603,7 @@ namespace jeecs::graphic::api::vk120
     {
         auto* context = static_cast<jegl_vk120_context*>(ctx);
 
-        // 正常帧已经在 pre_update 中开始录制；暂停帧如果仍然提交了离屏命令，
+        // 正常帧已经在 render_begin 中开始录制；暂停帧如果仍然提交了离屏命令，
         // 这里惰性开启一个不参与 present 的帧命令缓冲。
         if (!context->_vk_frame_recording)
             context->begin_frame_recording(false);
@@ -6611,7 +6611,7 @@ namespace jeecs::graphic::api::vk120
 
     void render_commit_end(je_graphic_impl_context_t)
     {
-        // 提交统一延迟到 update_draw_commit -> late_update，以合并同一帧的所有 pass。
+        // 提交统一延迟到 frame_render_end -> late_update，以合并同一帧的所有 pass。
     }
 }
 
@@ -6624,9 +6624,9 @@ void je_graphic_using_vk120_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = pre_shutdown;
     write_to_apis->interface_shutdown = shutdown;
 
-    write_to_apis->update_frame_ready = pre_update;
-    write_to_apis->update_render_begin = render_begin;
-    write_to_apis->update_draw_commit = commit_update;
+    write_to_apis->frame_logic = logic_update;
+    write_to_apis->frame_render_begin = render_begin;
+    write_to_apis->frame_render_end = render_end;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;
     write_to_apis->texture_2d_create_blob = texture_create_resource_blob<je_gl_texture_2d_t>;

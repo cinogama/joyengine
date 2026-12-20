@@ -678,7 +678,7 @@ namespace jeecs::graphic::api::metal
         delete metal_context;
     }
 
-    je_gl_update_action_t pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_metal_context* metal_context =
             static_cast<jegl_metal_context*>(ctx);
@@ -741,11 +741,18 @@ namespace jeecs::graphic::api::metal
         metal_context->m_render_states.m_current_target_shader = nullptr;
         metal_context->m_render_states.m_current_command_buffer = nullptr;
         metal_context->m_render_states.m_current_command_encoder = nullptr;
+        metal_context->m_render_states.m_main_this_frame_drawable = nullptr;
+        metal_context->m_render_states.m_main_render_pass_descriptor = nullptr;
 
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
         {
             metal_context->m_render_states.m_main_this_frame_drawable =
                 metal_context->m_metal_layer->nextDrawable();
+
+            // nextDrawable 超时（如 drawable 尺寸为 0、呈现被系统挂起）时返回 nullptr：
+            // 本帧降级为跳过渲染，避免对空 drawable 解引用
+            if (metal_context->m_render_states.m_main_this_frame_drawable == nullptr)
+                return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
 
             metal_context->m_render_states.m_main_render_pass_descriptor =
                 MTL::RenderPassDescriptor::renderPassDescriptor();
@@ -765,15 +772,10 @@ namespace jeecs::graphic::api::metal
             jegui_render_begin_metal(
                 metal_context->m_render_states.m_main_render_pass_descriptor);
         }
-        else
-        {
-            metal_context->m_render_states.m_main_this_frame_drawable = nullptr;
-            metal_context->m_render_states.m_main_render_pass_descriptor = nullptr;
-        }
         return action;
     }
 
-    je_gl_update_action_t commit_update(
+    je_gl_update_action_t render_end(
         je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_metal_context* metal_context =
@@ -1373,7 +1375,7 @@ namespace jeecs::graphic::api::metal
             // 创建起有定义；同队列命令缓冲按提交序执行，先于后续对该纹理的使用。
             if (is_framebuf || is_msaa)
             {
-                // init_texture 只在图形线程命令回放期执行（pre_update 建立的帧
+                // init_texture 只在图形线程命令回放期执行（logic_update 建立的帧
                 // autorelease 池内），autorelease 对象随帧池释放。
                 MTL::RenderPassDescriptor* clear_desc =
                     MTL::RenderPassDescriptor::renderPassDescriptor();
@@ -2711,9 +2713,9 @@ void je_graphic_using_metal_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = pre_shutdown;
     write_to_apis->interface_shutdown = shutdown;
 
-    write_to_apis->update_frame_ready = pre_update;
-    write_to_apis->update_render_begin = render_begin;
-    write_to_apis->update_draw_commit = commit_update;
+    write_to_apis->frame_logic = logic_update;
+    write_to_apis->frame_render_begin = render_begin;
+    write_to_apis->frame_render_end = render_end;
 
     write_to_apis->shader_create_blob = create_shader_blob;
     write_to_apis->texture_2d_create_blob = create_texture_blob<je_gl_texture_2d_t>;

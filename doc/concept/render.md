@@ -218,18 +218,18 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 常规任务（第 2 步）  各管线的 GraphicUpdate：收集、排序、录制命令缓冲
 提交任务（第 3 步）  uhost 的提交任务调用 je_graphic_update(JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END)，
                      等待上一帧结束、翻转链缓冲、请求本帧，阻塞到本帧 GUI 逻辑阶段完成
-图形线程（逻辑阶段）  update_frame_ready：轮询事件 + 后端 ImGui NewFrame + je_gui_backend_logic_update
+图形线程（逻辑阶段）  frame_logic：轮询事件 + 后端 ImGui NewFrame + je_gui_backend_logic_update
                      （构建 GUI 绘制数据，可返回 SKIP / STOP）→ 释放 GUI 逻辑门
-图形线程（渲染阶段）  update_render_begin（获取后备缓冲/交换链、开始命令录制）
+图形线程（渲染阶段）  frame_render_begin（获取后备缓冲/交换链、开始命令录制）
                      → 帧任务 _frame_rend_impl（提交命令缓冲）
-                     → update_draw_commit（绘制 GUI + 提交/呈现本帧，可返回 STOP）
+                     → frame_render_end（绘制 GUI + 提交/呈现本帧，可返回 STOP）
 ```
 
 逻辑帧此后立即进入下一帧世界逻辑，与图形线程的渲染阶段（含 Present/swap 等待）并行；GUI 逻辑阶段与世界逻辑严格串行。
 
 `_frame_rend_impl` 在正常帧先把窗口清为 (0,0,0,0)、深度清为 1.0，再把宇宙内**所有**分支（跨世界、跨管线）按优先级升序稳定排序，依次提交各分支的命令缓冲。资源更新链以最低优先级（`INT32_MIN`）申请，因此先于所有绘制链提交。后端请求跳过本帧（如窗口最小化）时默认跳过全部绘制，但**更新命令缓冲仍会被提交**（资源更新不丢失）；`je_graphic_uhost_set_skip_behavior(host, false)` 可改为只跳过以屏幕为目标的命令缓冲。
 
-这一时序与[世界](world.md#宇宙主循环中的一帧)中“呈现必须在下一帧世界更新之前完成”的约束一致。在 jedriver 中，图形线程就是主线程（`game_engine_context::loop()` → `graphic_syncer_host::loop()`），宇宙循环运行在自己的线程上。
+渲染阶段与下一帧世界更新并行，资源的有效期不依赖呈现时序，而由引用计数保证（命令缓冲持有被引用资源的引用，引用计数归零后排队、由图形线程关闭），见[世界](world.md#宇宙主循环中的一帧)。在 jedriver 中，图形线程就是主线程（`game_engine_context::loop()` → `graphic_syncer_host::loop()`），宇宙循环运行在自己的线程上。
 
 ⚠️ 注意 同优先级分支的先后不作保证：全局分支表的初始顺序是分配顺序，而同一阶段的多个管线系统并行执行，分配顺序本身就不确定。每条管线都会遍历本世界的**全部**摄像机、各自按 `Clear` 清色，同一摄像机被多条管线使用时，这些分支的优先级相同，彼此先后同样不确定。
 
@@ -240,7 +240,7 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 | 分组 | 成员 |
 | --- | --- |
 | 生命周期 | `interface_startup` / `interface_shutdown_before_resource_release` / `interface_shutdown` |
-| 帧 | `update_frame_ready` / `update_render_begin` / `update_draw_commit` |
+| 帧 | `frame_logic` / `frame_render_begin` / `frame_render_end` |
 | 资源 | 着色器 / 纹理 / 顶点的 `*_create_blob` / `*_close_blob`；各类资源（含帧缓冲、uniform 缓冲）的 `*_init` / `*_close`；纹理区段上传 `texture_*_upload`；顶点/UBO 的本帧内容 `vertex_update` / `ubuffer_update` |
 | 渲染 | `pipeline_*`、`sampler_*`、`begin_pass` / `clear_color` / `clear_depth` / `end_pass`、`bind_*`、`draw` / `draw_indexed`、`commit_begin` / `commit_end` |
 

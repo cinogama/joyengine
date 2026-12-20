@@ -627,7 +627,7 @@ namespace jeecs::graphic::api::gl3
         return context;
     }
 
-    je_gl_update_action_t gl_pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t gl_logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_gl3_context* context = static_cast<jegl_gl3_context*>(ctx);
 
@@ -671,7 +671,7 @@ namespace jeecs::graphic::api::gl3
         return action;
     }
 
-    je_gl_update_action_t gl_commit_update(
+    je_gl_update_action_t gl_render_end(
         je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         auto* context = static_cast<jegl_gl3_context*>(ctx);
@@ -2655,9 +2655,9 @@ void je_graphic_using_opengl3_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = gl_pre_shutdown;
     write_to_apis->interface_shutdown = gl_shutdown;
 
-    write_to_apis->update_frame_ready = gl_pre_update;
-    write_to_apis->update_render_begin = gl_render_begin;
-    write_to_apis->update_draw_commit = gl_commit_update;
+    write_to_apis->frame_logic = gl_logic_update;
+    write_to_apis->frame_render_begin = gl_render_begin;
+    write_to_apis->frame_render_end = gl_render_end;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;
     write_to_apis->texture_2d_create_blob = texture_create_resource_blob<je_gl_texture_2d_t>;

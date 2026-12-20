@@ -1748,7 +1748,6 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
 
     if (!notifier->m_graphic_terminated)
     {
-        uint64_t frame_serial = 0;
         do
         {
             unique_lock uq1(notifier->m_update_mx);
@@ -1758,7 +1757,6 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
                 {
                     return notifier->m_update_request_flag;
                 });
-            frame_serial = notifier->m_update_request_serial;
         } while (0);
 
         // Ready for rend..
@@ -1769,19 +1767,20 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
         // Debug 下 set_frame_phase 会校验图形实现遵守 GUI 两阶段协议
         set_frame_phase(FramePhase::LOGIC);
         const auto frame_update_state =
-            thread->m_apis->update_frame_ready(thread->m_graphic_impl_context);
+            thread->m_apis->frame_logic(thread->m_graphic_impl_context);
         set_frame_phase(FramePhase::RENDER);
 
         if (frame_update_state == je_gl_update_action_t::JE_GL_UPDATE_STOP)
             notifier->m_graphic_terminated = true;
 
         // 释放 GUI 逻辑门：此后宇宙线程可以进入下一帧世界逻辑，
-        // 而渲染/呈现阶段（update_render_begin / 帧渲染任务 / update_draw_commit）
+        // 而渲染/呈现阶段（frame_render_begin / 帧渲染任务 / frame_render_end）
         // 与其并行执行，不得再访问世界数据
+        // （请求标志置位期间 m_update_request_serial 不变，此处读取即本帧序号）
         do
         {
             lock_guard g1(notifier->m_update_mx);
-            notifier->m_logic_done_serial = frame_serial;
+            notifier->m_logic_done_serial = notifier->m_update_request_serial;
             notifier->m_update_waiter.notify_all();
         } while (0);
 
@@ -1795,7 +1794,7 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
 
         // 渲染阶段：准备后备缓冲并开始帧录制（可能阻塞等待 GPU/显示队列）
         const auto render_action =
-            thread->m_apis->update_render_begin(
+            thread->m_apis->frame_render_begin(
                 thread->m_graphic_impl_context, frame_update_state);
 
         thread->_m_frame_rend_work(
@@ -1804,7 +1803,7 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             render_action);
 
         if (je_gl_update_action_t::JE_GL_UPDATE_STOP ==
-            thread->m_apis->update_draw_commit(
+            thread->m_apis->frame_render_end(
                 thread->m_graphic_impl_context, render_action))
         {
             notifier->m_graphic_terminated = true;

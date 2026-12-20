@@ -91,10 +91,10 @@ namespace JEEditor::GUI::Theme
 
     // ---- 全局样式 ----
 
-    // 在 ImGui 上下文创建之后调用。ImGui 上下文由 GUI 后端在第一帧
-    // 的 je_gui_backend_logic_update 内创建/激活，main 里直接调用 apply 时
-    // GetStyle() 还没有上下文会崩溃；因此编辑器入口只调用
-    // ensureApplied，由 GUI 协程（Windows / Statebar）在首帧内触发。
+    // 在 ImGui 上下文创建之后调用。ImGui 上下文由 GUI 后端在图形上下文
+    // 启动时的 je_gui_backend_init 内创建；编辑器入口（main）执行时图形线程
+    // 尚未启动，直接调用 apply 时 GetStyle() 还没有上下文会崩溃；因此编辑器
+    // 入口只调用 ensureApplied，由 GUI 协程（Windows / Statebar）在首帧内触发。
     let mut s_applied = false;
     pub func ensureApplied()
     {

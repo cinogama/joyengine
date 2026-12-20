@@ -85,7 +85,7 @@ namespace jeecs::graphic
         }
         else
         {
-            // 逻辑门随 update_frame_ready 返回而释放：已启用 GUI 的图形实现必须
+            // 逻辑门随 frame_logic 返回而释放：已启用 GUI 的图形实现必须
             // 已在该接口内完成本帧 GUI 逻辑，否则 GUI 协程会与世界逻辑并发
             assert(!_jegui_backend_inited || _jegui_logic_updated);
         }
@@ -457,7 +457,7 @@ namespace
 void je_gui_backend_logic_update(void)
 {
 #ifndef NDEBUG
-    // 必须在 update_frame_ready（逻辑阶段）内调用：该接口返回后逻辑门即被释放，
+    // 必须在 frame_logic（逻辑阶段）内调用：该接口返回后逻辑门即被释放，
     // 此后恢复 GUI 协程会与下一帧世界逻辑并发
     assert(_jegui_frame_phase == FramePhase::LOGIC);
     _jegui_logic_updated = true;
@@ -550,7 +550,7 @@ void je_gui_backend_render_update(
 {
     assert(platform_draw_callback != nullptr);
 #ifndef NDEBUG
-    // 绘制属于渲染阶段：update_frame_ready 返回之后才可提交本帧 GUI 绘制数据
+    // 绘制属于渲染阶段：frame_logic 返回之后才可提交本帧 GUI 绘制数据
     assert(_jegui_frame_phase == FramePhase::RENDER);
 #endif
 

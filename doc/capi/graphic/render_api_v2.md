@@ -184,7 +184,7 @@ persistent mapping、无绑定纹理、顶点阶段纹理采样（v1 与 Metal �
 ## Vulkan 1.2 后端说明
 
 - 帧模型：`FRAMES_IN_FLIGHT = 2`，每帧独立的命令缓冲、fence、信号量和 descriptor pool；
-  同一帧的所有 pass 录制进一个命令缓冲，在 `update_draw_commit` 阶段一次提交。
+  同一帧的所有 pass 录制进一个命令缓冲，在 `frame_render_end` 阶段一次提交。
   `begin_pass` / `end_pass` 不再触发 queue submit。
 - per-draw uniform：每帧一个持久映射的 HOST_VISIBLE|HOST_COHERENT ring，set 0 使用
   `VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC` 和 dynamic offset；不再按 draw 分配 UBO。

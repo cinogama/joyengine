@@ -30,14 +30,14 @@ GUI 逻辑阶段：在本后端 ImGui 的 `NewFrame` 之后调用，构建本帧
 此接口用于对接自定义渲染 API 时的 GUI 逻辑阶段。必须在同一帧的渲染阶段调用 `je_gui_backend_render_update` 完成绘制。
 
 ```cpp
-// 逻辑阶段（图形实现 update_frame_ready 中）
+// 逻辑阶段（图形实现 frame_logic 中）
 ImGui_ImplDX11_NewFrame();
 ImGui_ImplGlfw_NewFrame();
 je_gui_backend_logic_update();
 
 // ... 随后释放逻辑门，进入渲染阶段 ...
 
-// 渲染阶段（图形实现 update_draw_commit 中）
+// 渲染阶段（图形实现 frame_render_end 中）
 je_gui_backend_render_update(
     [](void*)
     {
@@ -51,7 +51,7 @@ je_gui_backend_render_update(
 - 必须在 `je_gui_backend_init` 之后、且本后端 ImGui 平台的 `NewFrame` 之后调用
 - 必须在图形同步线程上与 `je_gui_backend_render_update` 成对调用：先逻辑更新，后渲染更新
 - 在此接口内不得执行绘制或呈现
-- Debug 构建下，仅允许在图形实现的 `update_frame_ready` 内调用；放到其他阶段（例如 `update_draw_commit`）会触发断言，且已初始化 GUI 的图形实现每帧都必须调用一次
+- Debug 构建下，仅允许在图形实现的 `frame_logic` 内调用；放到其他阶段（例如 `frame_render_end`）会触发断言，且已初始化 GUI 的图形实现每帧都必须调用一次
 
 ## 相关接口
 

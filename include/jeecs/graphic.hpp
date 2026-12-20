@@ -854,10 +854,10 @@ typedef struct je_gl_viewport_t
 typedef je_graphic_impl_context_t(*je_gl_graphic_api_startup_func_t)(je_gl_context_t*, const je_gl_interface_config_t*, bool);
 typedef void (*je_gl_graphic_api_shutdown_func_t)(je_gl_context_t*, je_graphic_impl_context_t, bool);
 
-typedef je_gl_update_action_t(*je_gl_graphic_api_update_func_t)(je_graphic_impl_context_t);
-typedef je_gl_update_action_t(*je_gl_graphic_api_render_begin_func_t)(
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_logic_func_t)(je_graphic_impl_context_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_render_begin_func_t)(
     je_graphic_impl_context_t, je_gl_update_action_t);
-typedef je_gl_update_action_t(*je_gl_graphic_api_commit_func_t)(je_graphic_impl_context_t, je_gl_update_action_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_render_end_func_t)(je_graphic_impl_context_t, je_gl_update_action_t);
 
 // 资源创建相关接口
 typedef je_gl_resource_blob_t(*je_gl_graphic_api_shader_create_blob_func_t)(je_graphic_impl_context_t, je_gl_shader_t*);
@@ -995,59 +995,59 @@ struct je_gl_graphic_api_t
     je_gl_graphic_api_shutdown_func_t interface_shutdown;
 
     /*
-    je_gl_graphic_api_t::update_frame_ready [成员]
+    je_gl_graphic_api_t::frame_logic [成员]
     图形接口在一帧的逻辑阶段调用的接口（先于渲染阶段）：
         * 轮询窗口事件、应用窗口状态变化（关闭/最小化/尺寸变化等）；
         * 完成本帧 GUI 逻辑阶段的准备：调用本后端 ImGui 的 NewFrame，并调用
             je_gui_backend_logic_update() 构建本帧 GUI 绘制数据；
             其中 ImGui 渲染后端的 NewFrame 若只依赖附件格式（如 Metal），可以推迟到
-            update_render_begin 拿到本帧渲染通道之后调用；
+            frame_render_begin 拿到本帧渲染通道之后调用；
         * 不得在此执行 Present / 交换后备缓冲 / 获取交换链图像等可能阻塞的 GPU 操作。
     尺寸变化在哪一侧处理，取决于它是否需要重建 ImGui：
         * 不阻塞的处理在此完成（GL 更新分辨率，Metal 更新 drawable 尺寸并重建深度纹理）；
-        * 可能阻塞的渲染目标/后备缓冲调整延后到 update_render_begin（DX11 调整交换链缓冲）；
+        * 可能阻塞的渲染目标/后备缓冲调整延后到 frame_render_begin（DX11 调整交换链缓冲）；
         * 必须连带重建 ImGui 的是上面禁止项的唯一例外，只能在此完成且必须先于本帧 GUI 逻辑
           （Vulkan 重建交换链：渲染通道或交换链图像数变化时会销毁并重建整个 ImGui 上下文，
           其中等待 GPU 空闲的阻塞会直接推迟 GUI 逻辑门的释放）。
     返回值为本帧动作：
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染。
-            此后的帧渲染任务与 update_draw_commit 仍会执行，在帧同步工作完成后进入图形线程的退出流程。
+            此后的帧渲染任务与 frame_render_end 仍会执行，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，则表示图形实现请求跳过本帧的渲染，
             通常这种情况是由于窗口被切换至后台、最小化等情况导致的，
             本帧的渲染任务不会绘制，但 **不会** 进入图形线程的退出流程；
             GUI 逻辑阶段仍会执行。
         * JE_GL_UPDATE_CONTINUE 表示正常渲染。
     此接口返回后，引擎会释放本帧的 GUI 逻辑门，允许宇宙线程继续下一帧世界逻辑；
-    此后的渲染阶段（update_render_begin / 帧渲染任务 / update_draw_commit）不得再访问世界数据。
+    此后的渲染阶段（frame_render_begin / 帧渲染任务 / frame_render_end）不得再访问世界数据。
     Debug 构建下，引擎会校验已调用 je_gui_backend_init 的图形实现在本接口返回前调用了
     je_gui_backend_logic_update()，且 je_gui_backend_logic_update() 与
     je_gui_backend_render_update() 分别只在逻辑阶段、渲染阶段被调用，违反时触发断言。
     */
-    je_gl_graphic_api_update_func_t update_frame_ready;
+    je_gl_graphic_api_frame_logic_func_t frame_logic;
 
     /*
-    je_gl_graphic_api_t::update_render_begin [成员]
+    je_gl_graphic_api_t::frame_render_begin [成员]
     图形接口在渲染阶段开始前调用的接口（GUI 逻辑门释放之后、帧渲染任务之前），图形实现应当在此
     完成渲染准备：呈递/交换上一帧或获取本帧后备缓冲、开始命令录制、处理渲染目标尺寸变化等
     可能阻塞等待 GPU/显示队列的操作。这些操作与下一帧世界逻辑并行执行。
-        * 参数 action 为 update_frame_ready 返回的帧动作；
+        * 参数 action 为 frame_logic 返回的帧动作；
         * 返回值为本帧实际渲染动作，允许图形实现因无法获取后备缓冲等原因将其降级为
-            je_gl_update_action_t::SKIP；降级后的动作会传给帧渲染任务与 update_draw_commit；
-        * 在此处理的尺寸变化不得涉及 ImGui 重建（归属规则见 update_frame_ready）；若此时才发现
+            je_gl_update_action_t::SKIP；降级后的动作会传给帧渲染任务与 frame_render_end；
+        * 在此处理的尺寸变化不得涉及 ImGui 重建（归属规则见 frame_logic）；若此时才发现
             渲染目标失效且其处理需要重建 ImGui，应将本帧降级为 je_gl_update_action_t::SKIP，
-            把重建留到下一帧的 update_frame_ready（Vulkan 获取交换链图像返回过期即如此）。
+            把重建留到下一帧的 frame_logic（Vulkan 获取交换链图像返回过期即如此）。
     */
-    je_gl_graphic_api_render_begin_func_t update_render_begin;
+    je_gl_graphic_api_frame_render_begin_func_t frame_render_begin;
 
     /*
-    je_gl_graphic_api_t::update_draw_commit [成员]
+    je_gl_graphic_api_t::frame_render_end [成员]
     图形接口在帧渲染任务完成后调用的接口，图形实现应当在此将 GUI 绘制数据提交绘制
     （调用 je_gui_backend_render_update），并提交/呈现本帧画面（Present/swap/submit）。
-        * 参数 action 为本帧实际渲染动作（来自 update_render_begin 的返回值）。
+        * 参数 action 为本帧实际渲染动作（来自 frame_render_begin 的返回值）。
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，由于并没有后续的渲染任务可被跳过，因此事实上如同返回 je_gl_update_action_t::CONTINUE。
     */
-    je_gl_graphic_api_commit_func_t update_draw_commit;
+    je_gl_graphic_api_frame_render_end_func_t frame_render_end;
 
     /*
     je_gl_graphic_api_t::shader_create_blob [成员]
@@ -1356,7 +1356,7 @@ struct je_gl_graphic_api_t
     /*
     je_gl_graphic_api_t::end_pass [成员]
     结束当前 pass。图形实现应当在此完成该 pass 的收尾工作（例如结束渲染编码、解析附件、结束命令录制段）；
-    屏幕后备缓冲区的呈现仍由 update_draw_commit 负责。
+    屏幕后备缓冲区的呈现仍由 frame_render_end 负责。
         * 每个 begin_pass 都有且仅有一个配对的 end_pass；若提交时 pass 尚未显式结束，引擎会在
             commit_begin 之前自动补发 end_pass。
     */
@@ -1482,9 +1482,9 @@ typedef je_gl_frame_buffer_clear_color_attachment_t je_GlFrameBufferClearColorAt
 typedef je_gl_frame_buffer_clear_depth_attachment_t je_GlFrameBufferClearDepthAttachment;
 typedef je_gl_graphic_api_startup_func_t je_GlGraphicApiStartupFunc;
 typedef je_gl_graphic_api_shutdown_func_t je_GlGraphicApiShutdownFunc;
-typedef je_gl_graphic_api_update_func_t je_GlGraphicApiUpdateFunc;
-typedef je_gl_graphic_api_render_begin_func_t je_GlGraphicApiRenderBeginFunc;
-typedef je_gl_graphic_api_commit_func_t je_GlGraphicApiCommitFunc;
+typedef je_gl_graphic_api_frame_logic_func_t je_GlGraphicApiFrameLogicFunc;
+typedef je_gl_graphic_api_frame_render_begin_func_t je_GlGraphicApiFrameRenderBeginFunc;
+typedef je_gl_graphic_api_frame_render_end_func_t je_GlGraphicApiFrameRenderEndFunc;
 typedef je_gl_graphic_api_shader_create_blob_func_t je_GlGraphicApiShaderCreateBlobFunc;
 typedef je_gl_graphic_api_shader_close_blob_func_t je_GlGraphicApiShaderCloseBlobFunc;
 typedef je_gl_graphic_api_shader_init_func_t je_GlGraphicApiShaderInitFunc;
