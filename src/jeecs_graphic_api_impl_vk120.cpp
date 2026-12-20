@@ -5799,8 +5799,8 @@ namespace jeecs::graphic::api::vk120
             action = je_gl_update_action_t::JE_GL_UPDATE_SKIP;
             break;
         case basic_interface::update_result::RESIZE:
-            context->_vk_swapchain_out_of_date = false;
-            context->recreate_swapchain_and_reinit_imgui();
+            // 按新尺寸重建交换链：与获取/呈现返回过期共用下方的重建路径
+            context->_vk_swapchain_out_of_date = true;
             break;
         case basic_interface::update_result::CLOSE:
             if (je_gui_backend_shutdown_callback())
@@ -5812,10 +5812,11 @@ namespace jeecs::graphic::api::vk120
             abort();
         }
 
+        // 交换链过期（窗口尺寸变化，或获取/呈现返回过期）：在 GUI 逻辑之前重建，
+        // 因为 ImGui 上下文可能随之重建；跳过帧不处理，留到恢复后的第一个正常帧
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE
             && context->_vk_swapchain_out_of_date)
         {
-            context->_vk_swapchain_out_of_date = false;
             context->recreate_swapchain_and_reinit_imgui();
         }
 
