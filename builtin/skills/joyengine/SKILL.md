@@ -91,7 +91,9 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **颜色空间**：组件中的颜色按线性空间保存（`Renderer::Color`、着色器 color uniform 等）；编辑器取色器显示 sRGB。用 JSON 写颜色成员或 color uniform 时按线性值填写。
 - **不要手改缓存**：`.je4cache`、`resource/editor/types.wo`/`editor.wo` 的加载由编辑器管理；改完这两份类型扩展脚本后调 `editor_types_reload`（会冻结世界、重建视口，未保存世界句柄变化）。
 - **Two projections / two pipelines**：摄像机同时挂正交与透视投射会按正交处理；一个世界同时装 Unlit 与 DeferLight2D 会重复绘制。2D 光照摄像机只挂 `CameraPostPass` 而没有合成着色器时屏幕上看不到内容。**2D 光照默认偏暗**：默认 `Light2D::Gain.gain = 1`、1×1 光源 quad 时几乎全黑——把 `gain` 提到 10~12、放大光源 `LocalScale`（覆盖 quad 即光照范围）、光源放在物体前方（z 比物体小 1~3），远离光源的物体用 `Forward2DMonoSelfGlowing.shader`（详见 [references/engine-render.md](references/engine-render.md) 2D 光照节）。
-- **视口截图与分辨率**：视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建；新建/打开世界或布局刚变化后立刻 `editor_viewport_screenshot` 可能得到旧的初始小分辨率画面（如 440×134）。稍等再截。UI 文本按窗口分辨率排版、绘制时按目标缩放，小视口里文字极小属正常；验证 UI 外观用调试运行（最大化窗口）或外部窗口截图（`editor_viewport_screenshot` 不含调试运行画面）。
+- **视口截图与分辨率**：`editor_viewport_screenshot` 会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）。视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建；新建/打开世界或布局刚变化后立刻截图可能得到旧的初始小分辨率画面（如 440×134），稍等再截。UI 文本按窗口分辨率排版、绘制时按目标缩放，小视口里文字极小属正常；验证 UI 外观用调试运行（最大化窗口）或外部窗口截图（`editor_viewport_screenshot` 不含调试运行画面）。
+- **脚本切片严格匹配**：`system!` 所需的组件实体缺一个就不会进入该 system（静默不执行）；写完切片对照 `editor_entity_get` 补齐组件（如运动系统需要 `Physics2D::LinearVelocity`）。
+- **UI 文本折行**：文本按 `UserInterface::Element.size` 排版，宽度不足会自动折行；按最长文案留足 `size`。
 - **挂接不继承缩放**：`editor_entity_attach` 只换算/继承位置与旋转，子实体仍使用自己的 `LocalScale`（父缩放不放大子实体，也不缩放子局部位置）。
 - **调试运行期间可读运行期世界**：`editor_world_list` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`），`editor_entity_get` 等只读工具可直接校验脚本写入的运行时状态（HUD 文本、组件值），写工具仍被忙碌守卫拒绝。
 - **场景脚本可能只在调试运行/导出时执行**：系统分 `world`（编辑时立即运行）与 `runtime`（仅调试运行与导出启用）两组；编辑态看到的效果与调试运行可能不同。新增世界的默认动画/音频系统在 `runtime` 组。

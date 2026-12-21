@@ -62,18 +62,18 @@
 - 原因：woolang v1.16（IRv2）模块 `@entry` 固定返回 `int`，顶层 `return <value>` 在 `wo_lang_passir.cpp` 的 `AstReturn` 被编译成 `c.ret(c.const_int(0))`，丢弃返回值（旧 LIR 编译器 `5cfe89c9^` 是 `c.ret(value)`）。`load_scene_physics_config_from_path` 用 `woort_bootup(result_struct, cenv, false)` 取配置脚本顶层 `return SceneConfig::build()`，拿到整数 `0` 后当 struct 解引用。
 - 修复：`je/physics2d/config.wo` 的 `PHYSICS2D_COLLISIONS!` 改为导出 `extern func __je_physics2d_build_scene_config()=> SceneConfig`；`src/jeecs_core_physics_system.cpp` 先 `woort_bootup(WOORT_IGNORE, ...)` 完成模块初始化（顶层宏语句填充层/组表），再 `woort_load_extern_const` + `woort_invoke` 取 `SceneConfig`，缺导出函数/运行失败 `logerr` 返回 `nullopt`。用户配置脚本写法不变。
 
-## 10. `editor_component_set_member` 写含字符串的结构体成员静默失败（MCP bug，未修）
+## 10. `editor_component_set_member` 写含字符串的结构体成员静默失败（已修）
 
 - `Animation::Animator.animation`（`animation_binding`）的序列化格式是字符串二元组 `["path", "action"]`（`resource/editor/types.wo` 用 `[val.m_path, action]->serialize`）。
 - 用 `["@/animation/gem_spin.je4animation", "spin"]` 设置时，工具返回成功且 `new_value` 显示正确，但 `new_serialized` 是 `[@/animation/gem_spin.je4animation,spin]`（`Shared::json_to_serialized` 对数组内字符串不加引号/不转义），`ModifyComponentMember::redo` 里 `array::deserialize` 失败得到空绑定；读回实体仍是旧值 `["",""]`。
 - 规避：数组元素字符串手工带引号可成功写入：`value: ["\"@/animation/gem_spin.je4animation\"", "\"spin\""]`。
-- 建议：`json_to_serialized` 区分顶层字符串（原样）与数组/结构内字符串（JSON 引用并转义）；同时让动作执行失败能从 `waitActionOnViewport` 传播出来（现在失败被吞掉）。
+- **已修**：`Shared::json_to_serialized` 增加数组/嵌套元素序列化（`json_element_to_serialized`）：数组内字符串用 `enstring` 引用转义（与 `array::serialize` / woort 反序列化格式一致），顶层字符串保持原文。补充：此前并非动作失败被吞——`ModifyComponentMember::redo` 调用 `restore()` 成功返回 true，但 `animation_binding` 的 parser `restoring` 对无法 `array::deserialize` 的文本静默回退为空绑定（`or([])`），所以工具如实报告成功。
 
-## 11. `editor_viewport_screenshot` 无法截非聚焦世界视口，且没有聚焦世界的工具
+## 11. `editor_viewport_screenshot` 无法截非聚焦世界视口，且没有聚焦世界的工具（已修）
 
 - 两个世界停靠在同一个 dock 时只有当前聚焦 tab 有 framebuffer；对非聚焦世界调用 `editor_viewport_screenshot` 报 `世界 X 的视口尚未创建渲染帧缓冲`；`editor_viewport_select` 不会切换聚焦。
 - 规避：先 `editor_world_close` 另一个已保存世界，截图后再 `editor_world_open` 打开。
-- 建议：截图工具支持激活目标视口 tab，或增加 `editor_world_focus(world)`。
+- **已修**：新增 `je::gui::SetWindowFocus(name)`（C++ `je_gui_set_window_focus`：对停靠窗口先把其 tab 排队为选中项再 `FocusWindow`）；编辑器窗口系统新增 `Windows::requestWindowFocus(title)`（请求在目标窗口下一帧 Begin 前消费一次，避免在窗口帧外直接操作 ImGui）；`editor_viewport_screenshot` 截图前请求聚焦目标世界视口并等待 framebuffer 就绪（最多 120 帧），不再需要关闭另一个世界。
 
 ## 12. 粒子 `rend_queue` 与瓦片地图默认队列冲突（文档/注释已修）
 
@@ -90,11 +90,11 @@
 
 ## 14. 预设与脚本的小坑
 
-- “基本UI文本”和“粒子发射器”预设不带 `Renderer::Color`（要着色/加 `JE_COLOR` 需手动 `editor_component_add`）；`editor_entity_presets_list` 里“粒子发射器”的 components 有重复项（Shape/Shaders/Textures2D 各两次），实际创建无影响。
-- `system!` 切片是严格组件匹配：脚本切片里要求的组件（本次 `Physics2D::LinearVelocity`）漏加时整个 system 静默不执行。写脚本切片后对照 `editor_entity_get` 的组件列表补齐。
-- `UserInterface::Element.size` 过窄时文本会折行（`SCORE  10    GEMS  1/5` 在宽 420 时折成两行）；按最长文本留够宽度（本次改 700）。
+- “基本UI文本”和“粒子发射器”预设不带 `Renderer::Color`（要着色/加 `JE_COLOR` 需手动 `editor_component_add`）；`editor_entity_presets_list` 里“粒子发射器”的 components 有重复项（Shape/Shaders/Textures2D 各两次）。**已修**：`EntityClipboard` 预设为“基本UI文本”补 `Renderer::Color`；“粒子发射器”去掉重复的 `BASE_RENDERER_COMPONENTS` 并补 `Renderer::Color`。
+- `system!` 切片是严格组件匹配：脚本切片里要求的组件（本次 `Physics2D::LinearVelocity`）漏加时整个 system 静默不执行。写脚本切片后对照 `editor_entity_get` 的组件列表补齐。**已写入 skill**（`scripting.md`、`SKILL.md`）。
+- `UserInterface::Element.size` 过窄时文本会折行（`SCORE  10    GEMS  1/5` 在宽 420 时折成两行）；按最长文本留够宽度（本次改 700）。**已写入 skill**（`engine-render.md` UI 节、`SKILL.md`）。
 - `input::keydown` 是按住状态（文档已说明）；R 键单次重开需边沿检测（本次用 Context 里 `m_r_down` 处理）。
-- `editor_towoo_recompile` 编译失败只返回“详情请查看引擎日志”，工具结果不带错误摘要；错误详情在 `editor_log_query(level=ERROR)`（含文件/行/代码片段）。可考虑把编译错误摘要放进工具结果。
+- `editor_towoo_recompile` 编译失败只返回“详情请查看引擎日志”，工具结果不带错误摘要；错误详情在 `editor_log_query(level=ERROR)`（含文件/行/代码片段）。**已修**：工具在编译前挂临时日志钩子（`impl::hooklog`），失败时把本次编译期间最近 6 条 ERROR/FATAL 日志摘要附在错误信息中（超出提示用 editor_log_query）；skill 的 `tools.md` / `workflow.md` 已更新。
 
 ## 15. 本轮工作良好的工具链
 

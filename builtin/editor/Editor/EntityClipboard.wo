@@ -99,7 +99,7 @@ namespace JEEditor::Editor::EntityClipboard
                 EntityPreset{
                     menu_label = "基本UI文本",
                     entity_name = "UI文本",
-                    components = ["Transform::LocalToWorld", "UserInterface::Text", "Renderer::Shaders"]
+                    components = ["Transform::LocalToWorld", "UserInterface::Text", "Renderer::Shaders", "Renderer::Color"]
                         ->connect(UI_TRANSFORM_COMPONENTS),
                     default_shader = option::value("@/resource/shader/UIText.shader"),
                 },
@@ -112,9 +112,8 @@ namespace JEEditor::Editor::EntityClipboard
                     menu_label = "粒子发射器",
                     entity_name = "粒子发射器",
                     components = BASE_TRANSFORM_COMPONENTS
-                        ->connect(BASE_RENDERER_COMPONENTS)
-                        ->connect(["Renderer::Rendqueue"])
-                        ->connect(PARTICLE_EMITTER_COMPONENTS),
+                        ->connect(PARTICLE_EMITTER_COMPONENTS)
+                        ->connect(["Renderer::Color", "Renderer::Rendqueue"]),
                     default_shader = option::value(
                         "@/resource/shader/ParticleBlend.shader"),
                 },

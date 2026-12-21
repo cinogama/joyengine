@@ -162,7 +162,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 3. **Panic**：`editor_panic_query` 返回正在展示的 Panic 窗口（`panics` 中每条有 `reason`、`function`、`file`、`line`、`code`、`trace`）。脚本 panic 后记得检查；用户关闭窗口后不再返回。
 4. **视觉**：
    - `editor_viewport_camera_set(world, position=..., rotation=..., is_2d=..., light_2d=..., orthographic_scale=..., perspective_fov=...)` 调整世界视口的调试摄像机；`is_2d=true` 时切正交并归零旋转/解除鼠标锁定。
-   - `editor_viewport_screenshot(world, output="@/...", include_image=true)`：等待两帧后异步回读视口调试相机的离屏 framebuffer，保存 PNG（默认 `<项目>/.temp/screenshots/viewport.png`）并在 MCP 结果附带图片块。截图包含场景、世界网格与视口 gizmo，**不包含** ImGui 工具栏/面板，也不支持整窗或调试运行画面。
+   - `editor_viewport_screenshot(world, output="@/...", include_image=true)`：先激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲，必要时等帧缓冲重建）并等待两帧后异步回读视口调试相机的离屏 framebuffer，保存 PNG（默认 `<项目>/.temp/screenshots/viewport.png`）并在 MCP 结果附带图片块。截图包含场景、世界网格与视口 gizmo，**不包含** ImGui 工具栏/面板，也不支持整窗或调试运行画面。
    - 视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`）。新建/打开世界或刚调整布局后立刻截图，拿到的是旧的初始小分辨率 framebuffer（如 440×134），画面被压扁/文字极小；等一小会儿（约 30+ 帧，0.5~1s）再截，或截图前先做一两次读回等待。
    - 2D 光照场景记得把 `light_2d=true` 再截图，否则看不到合成后的光照结果。
    - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观用调试运行窗口（最大化的 OS 窗口）或外部窗口截图（MCP 的 `editor_viewport_screenshot` 不含调试运行画面）。
@@ -186,7 +186,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `woolang_repl_eval`: `status=compile_error` | 读 `message`（编译器报错），修正后重提交；注意导入与语句拼写 |
 | `status=incomplete` | 代码既不是以分号结尾的语句，也不是完整表达式；把要取值的表达式**单独**提交一次，不要接在语句后面 |
 | `status=runtime_error` | 代码 panic；查 `editor_panic_query` 与 `editor_log_query`，换新会话/修正代码；注意 REPL 死循环会冻结编辑器 |
-| 编译错误、ToWoo 重编译失败、资源加载失败 | `editor_log_query(level="ERROR")` 看详情；修脚本后重试 `editor_towoo_recompile` / `editor_shader_update`；代码文件本身需用文件工具或 REPL 写盘 |
+| 编译错误、ToWoo 重编译失败、资源加载失败 | `editor_towoo_recompile` 失败时错误信息会附带最近几条编译错误摘要；完整详情用 `editor_log_query(level="ERROR")`；修脚本后重试 `editor_towoo_recompile` / `editor_shader_update`；代码文件本身需用文件工具或 REPL 写盘 |
 | `Editor::*` 内部组件被拒绝（添加/移除/设置） | 内部组件不允许通过结构化工具写；这是预期行为 |
 | 工具执行失败但原因不明 | 先 `editor_status_get` + `editor_log_query` 读回状态，再对照 `tools/list` 参数说明，不要盲目重放写操作 |
 | 客户端看不到 `editor_*` 工具 | MCP 未连接：确认客户端 MCP 配置指向 `http://127.0.0.1:23365/mcp` 且编辑器已启动打开项目 |
@@ -211,7 +211,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - `editor_resource_create(kind="towoo_component", path="@/scripts/Player.je4component.wo")`
    - `editor_resource_create(kind="towoo_system", path="@/scripts/PlayerSystem.je4system.wo")`
 2. 用文件工具或 REPL 写脚本内容（例见 [scripting.md](scripting.md)）：组件文件名为组件名、系统文件名为系统名；组件成员用 `component! { speed: float, }`（无裸 `int`）。
-3. `editor_towoo_recompile()` 强制全部重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）。也可等编辑器数秒自动检测，但组件结构改变后请强制重编译。失败时 `editor_log_query(level="ERROR")` 看编译错误，或 `editor_panic_query`。
+3. `editor_towoo_recompile()` 强制全部重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）。也可等编辑器数秒自动检测，但组件结构改变后请强制重编译。失败时错误信息附带最近几条编译错误摘要；完整日志用 `editor_log_query(level="ERROR")`，运行期 panic 用 `editor_panic_query`。
 4. `editor_towoo_list()` 确认 `components` / `systems` 出现新名称；`editor_type_list(kind="component", name_filter="Player")` 确认类型注册。
 5. 给实体加组件：`editor_component_add(handle, euid, "Player")`；或按组件组合加：`editor_component_add_preset(...)`。
 6. 加系统到世界：`editor_world_system_add(handle, "PlayerSystem", group="world")`（编辑时立即执行）或 `group="runtime"`（仅调试运行与导出执行）。

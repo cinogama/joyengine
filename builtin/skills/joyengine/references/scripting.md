@@ -138,7 +138,7 @@ LATE_UPDATE!
 要点：
 
 - **系统脚本三部分**：`extern func create/close`（必需）与可选的 `on_enable`/`on_disable`；阶段宏 `PRE_UPDATE!` / `UPDATE!` / `LATE_UPDATE!`（必须按此顺序出现，同一阶段可多次出现；写在第一个阶段前的声明归入 `PRE_UPDATE`）；阶段块内用 `system!` / `work!` 声明工作。
-- **`system! name(参数) 过滤子句 { 函数体 }`**：参数 `name: T` = 必须包含并取出；`name: T?` = 可有可无（`option<T>`）；子句 `contains A, B;`（只筛选不取出）、`except A, B;`、`anyof A, B;`（至少一个，可多组）。函数体对每个匹配实体执行一次，体内可用 `context` 与当前实体 `e`。
+- **`system! name(参数) 过滤子句 { 函数体 }`**：参数 `name: T` = 必须包含并取出；`name: T?` = 可有可无（`option<T>`）；子句 `contains A, B;`（只筛选不取出）、`except A, B;`、`anyof A, B;`（至少一个，可多组）。函数体对每个匹配实体执行一次，体内可用 `context` 与当前实体 `e`。**切片是严格匹配**：实体缺少任一必需组件（或带 `except` 排除的组件）就不会进入该 `system!`，表现为整个 system 静默不执行——写完切片后用 `editor_entity_get` 核对目标实体组件是否齐全（例如运动系统要求 `Physics2D::LinearVelocity`，或直接给实体补组件）。
 - **`work! name() { 函数体 }`**：不遍历实体，每阶段执行一次。
 - 同一系统内同一阶段的多个 `system!`/`work!` 按声明顺序串行执行；**每个系统实例拥有独立 VM 与 Context**。脚本全局变量被同一系统类型的所有实例共享（不同世界并行执行），**实例状态必须放 `Context`**。
 - 修改 `Context` 字段需要该字段声明为 `mut`（如 `m_frame_count: mut int`），并使用 `context.field = ...`。

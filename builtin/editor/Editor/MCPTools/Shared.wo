@@ -190,8 +190,19 @@ namespace JEEditor::Editor::MCPTools::Shared
         return serialized_to_json(serialized);
     }
 
+    // 数组/嵌套结构内的元素序列化：字符串必须带引号并转义（enstring 产出
+    // 双引号字面量，与 array::serialize / woort 反序列化格式一致；如
+    // Animation::Animator::animation 的 ["path", "action"]）。
+    func json_element_to_serialized(v: dynamic)=> result<string, string>
+    {
+        if (v is string)
+            return result::ok((v as string)->enstring);
+        return json_to_serialized(v);
+    }
+
     // JSON 动态值 → dynamic_parser 序列化文本（写组件成员等场合使用）。
-    // 支持 bool / int / real / string / array<dynamic>；字符串原样返回。
+    // 支持 bool / int / real / string / array<dynamic>；顶层字符串原样返回
+    //（普通 string 成员直接存原文）。
     pub func json_to_serialized(v: dynamic)=> result<string, string>
     {
         if (v is bool)
@@ -212,7 +223,7 @@ namespace JEEditor::Editor::MCPTools::Shared
                 {
                     if (i > 0)
                         out += ",";
-                    match (json_to_serialized(arr[i]))
+                    match (json_element_to_serialized(arr[i]))
                     {
                         err(e)? return result::err(e);
                         ok(s)? out += s;

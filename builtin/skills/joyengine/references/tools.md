@@ -60,7 +60,7 @@
 | `editor_viewport_gizmo_set(world, mode?, space?, layer?, lock_mouse?)` | 修改 gizmo 状态：`mode`: translate/rotate/scale；`space`: local/global（缩放模式只支持 local）；`layer`: all/transform/collider/light2d/particle/audio；`lock_mouse` |
 | `editor_viewport_camera_set(world, position?, rotation?, is_2d?, light_2d?, orthographic_scale?, perspective_fov?, lock_mouse?)` | 设置调试游走摄像机（只改给出字段）：`rotation` 接受四元数 `[x,y,z,w]` 或欧拉 `[yaw,pitch,roll]` 度；`is_2d` 切换 `OrthoProjection`/`PerspectiveProjection`（切 2D 归零旋转）；`light_2d` 切换 2D 光照后处理（`Light2D::CameraPostPass` + 默认合成着色器）；`orthographic_scale > 0`（视野半高 = 5 / scale 个世界单位，视野高 = 10 / scale）；`perspective_fov` (0,180)。返回更新后的相机状态 |
 | `editor_viewport_ui_view_set(world, zoom?, offset?, edit_locked?)` | UI 编辑视图：`zoom` 1..16（1 重置并清零 offset）、`offset=[x,y] >=0`（zoom=1 时强制 0）、`edit_locked` 锁定元素手柄 |
-| `editor_viewport_screenshot(world, output?, include_image?=true)` | 异步回读视口调试图相机 framebuffer，保存 PNG（缺省 `<项目>/.temp/screenshots/viewport.png`；`output` 项目内路径）、返回宽高/字节等元数据；`include_image=true` 时附标准 MCP 图片块。含场景、世界网格与视口 gizmo，不含 ImGui 面板/调试运行画面；截图前等待两帧。注意视口 framebuffer 在面板尺寸稳定 30 帧后才重建：刚建/刚打开世界后立即截图可能得到旧的初始小分辨率画面（如 440×134），稍等再截 |
+| `editor_viewport_screenshot(world, output?, include_image?=true)` | 异步回读视口调试图相机 framebuffer，保存 PNG（缺省 `<项目>/.temp/screenshots/viewport.png`；`output` 项目内路径）、返回宽高/字节等元数据；`include_image=true` 时附标准 MCP 图片块。含场景、世界网格与视口 gizmo，不含 ImGui 面板/调试运行画面；截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲，切换后等待帧缓冲就绪）并等待两帧让编辑/相机生效。注意视口 framebuffer 在面板尺寸稳定 30 帧后才重建：刚建/刚打开世界后立即截图可能得到旧的初始小分辨率画面（如 440×134），稍等再截 |
 | `editor_window_list()` | 列出已注册编辑器 ImGui 窗口：`title`（注册标题，可能含 `$ID`/`##ID`）、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`（unlimited/auto_size/limited）、`min_size`、`max_size` |
 | `editor_window_set_geometry(title, position?, size?)` | 调整浮动窗口位置/尺寸（至少给一项）；`title` 优先精确匹配注册标题，也接受唯一 `display_title`（多个匹配报歧义）；仅支持已渲染、未停靠、非模态、可移动/可缩放的窗口；返回应用后的实际几何。只影响用户数据目录 `imgui.ini`，不动项目资源与 OS 主窗口 |
 
@@ -124,7 +124,7 @@
 | `editor_shader_update(path?)` | 使共享着色器缓存失效并重新加载；刷新所有世界实体与瓦片地图图层的同路径实例（保留用户 uniform）。`path` 单个 `.shader`（`@/`/绝对），省略递归更新项目全部 `.shader`。失败收集在 `failed`，成功在 `updated`；不弹窗 |
 | `editor_types_reload()` | 冻结世界 → 重新编译装载 `resource/editor/types.wo` 与 `editor.wo` → 解冻重建世界/视口。未保存世界会话句柄会变化。失败报错（详情看日志） |
 | `editor_towoo_list()` | 列出项目已注册 ToWoo 组件/系统：`components[]`/`systems[]`（`name`、`path`） |
-| `editor_towoo_recompile()` | 冻结世界 → 后台线程强制重编译全部 ToWoo 组件与系统 → 解冻重建世界/视口；编译失败报错，详情看 `editor_log_query`；未保存世界句柄会变化 |
+| `editor_towoo_recompile()` | 冻结世界 → 后台线程强制重编译全部 ToWoo 组件与系统 → 解冻重建世界/视口；编译失败报错，错误信息附带本次编译期间最近几条 ERROR/FATAL 日志摘要（完整详情看 `editor_log_query`）；未保存世界句柄会变化 |
 | `editor_towoo_vfs_generate()` | 重新生成 `.temp/vfs` 临时文件树（把已注册虚拟文件落盘的内部低层调试工具） |
 | `editor_module_list()` | 项目原生模块：合并声明与已装载列表，每项 `name`、`path`、`exists`、`declared`、`loaded`、`dylib`（`.runtime` 下最新构建产物，未构建为 null） |
 | `editor_module_build(module, config?="debug")` | 后台线程 CMake 构建（不阻塞 UI、不弹窗）：`config=debug` 成功后冻结→安装到 `.runtime`→热重载模块→解冻重建世界（未保存世界句柄可能变化）；`release` 仅编译不装载。返回 `module`/`path`/`config`/`reloaded`/`dylib` 与日志末尾（`log`、`log_count`）；失败返回含最近日志的错误。冻结/调试运行期间拒绝 |

@@ -19,6 +19,8 @@ import je::towoo::components;
 import builtin::editor::McpServer::Tool;
 import builtin::editor::McpServer::Type;
 
+import builtin::editor::GUI::Windows;
+
 import builtin::editor::Editor::WorldEditorViewport;
 import builtin::editor::Editor::Gizmo::Shaders;
 
@@ -30,6 +32,8 @@ using je;
 using je::graphic;
 using je::towoo;
 using JEEditor::McpServer;
+using JEEditor::GUI;
+using JEEditor::GUI::Windows;
 using JEEditor::Editor::Gizmo::Shaders;
 
 namespace JEEditor::Editor::MCPTools::ViewportEdit
@@ -601,7 +605,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
     }
 
-    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会等待两帧使最近的编辑/相机设置生效。")]
+    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）并等待最近的编辑/相机设置生效。")]
     async! func editor_viewport_screenshot(
         req: ViewportScreenshotRequest)=> result<Tool::Response, string>
     {
@@ -629,11 +633,25 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
             none?;
         }
 
-        // 先让最近编辑 / 相机修改落地并被视口渲染。
+        // 停靠在同一个 dock 的非聚焦世界 tab 没有渲染帧缓冲：请求窗口系统
+        // 激活目标视口标签页（窗口下一帧 Begin 前切换），再等待帧缓冲重建
+        //（视口 framebuffer 需尺寸稳定 30 帧）。
+        match (Windows::requestWindowFocus(vp->getTitle))
+        {
+            err(reason)? throw! reason;
+            ok(_)?;
+        }
         yield!;
         yield!;
 
-        let fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+        let mut fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+        let mut waited_fb = 0;
+        while (fb_maybe->is_none && waited_fb < 120)
+        {
+            yield!;
+            fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+            waited_fb += 1;
+        }
         if (fb_maybe->is_none)
             throw! F"世界 {vp->getName} 的视口尚未创建渲染帧缓冲";
         let fb = fb_maybe->unwrap;

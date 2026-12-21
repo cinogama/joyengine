@@ -330,7 +330,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误（编译错误详情由更新器记入引擎日志，可用 editor_log_query 查看）。冻结期间未保存世界的会话句柄会变化。")]
+    decorator![Tool::register("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的 ERROR/FATAL 日志摘要（完整日志可用 editor_log_query 查看）。冻结期间未保存世界的会话句柄会变化。")]
     async! func editor_towoo_recompile(
         req: TowooRecompileRequest)=> result<Tool::Response, string>
     {
@@ -341,6 +341,10 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         let frozen = await! freezeWorldsForJob();
         if (frozen->is_err)
             throw! frozen->unwrap_err;
+
+        // 临时日志钩子：收集后台编译期间记入的错误日志，失败时作为错误摘要返回
+        let log_hook = impl::hooklog();
+        defer impl::unhooklog(log_hook);
 
         let finished = mutable::create(false);
         let all_ok = mutable::create(true);
@@ -358,7 +362,27 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         await! restoreWorldsAfterJob();
 
         if (!ok)
+        {
+            let mut detail = "";
+            let mut shown = 0;
+            for (let (lvl, msg) : impl::getlogs(log_hook))
+            {
+                if (lvl != impl::loglevel::ERROR && lvl != impl::loglevel::FATAL)
+                    continue;
+                if (shown >= 6)
+                {
+                    detail += "\n……（更多错误请用 editor_log_query 查看）";
+                    break;
+                }
+                if (detail->len > 0)
+                    detail += "\n";
+                detail += msg;
+                shown += 1;
+            }
+            if (detail->len > 0)
+                throw! F"部分 ToWoo 组件/系统编译失败：\n{detail}";
             throw! "部分 ToWoo 组件/系统编译失败，详情请查看引擎日志（可用 editor_log_query）";
+        }
 
         let r = Shared::object();
         Shared::put(r, "recompiled", true as dynamic);

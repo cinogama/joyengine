@@ -145,6 +145,8 @@ namespace je::gui
         pub func IsWindowFocused()=> bool;
     extern("libjoyecs", "je_gui_is_window_focused_flags")
         pub func IsWindowFocusedFlags(flags: FocusedFlags)=> bool;
+    extern("libjoyecs", "je_gui_set_window_focus")
+        pub func SetWindowFocus(name: string)=> void;
         
     extern("libjoyecs", "je_gui_end_child")
         pub func EndChild()=> void;

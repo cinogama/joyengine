@@ -190,6 +190,10 @@ namespace JEEditor::GUI::Windows
         m_geometry_applied_seq: mut int,
         m_pending_position: mut option<ImVec2>,
         m_pending_size: mut option<ImVec2>,
+
+        // 聚焦请求（含激活停靠标签页）：由窗口渲染协程在 Begin 之前消费一次
+        m_focus_request_seq: mut int,
+        m_focus_applied_seq: mut int,
     }
     {
         func try_register_window(
@@ -220,6 +224,8 @@ namespace JEEditor::GUI::Windows
                         m_geometry_applied_seq = mut 0,
                         m_pending_position = mut option::none: option<ImVec2>,
                         m_pending_size = mut option::none: option<ImVec2>,
+                        m_focus_request_seq = mut 0,
+                        m_focus_applied_seq = mut 0,
                     };
                     wctx.s_windows_states->set(iw, window_state);
                     
@@ -502,6 +508,14 @@ namespace JEEditor::GUI::Windows
             Theme::pushWindowStyle();
             defer Theme::popWindowStyle();
 
+            // 聚焦/激活停靠标签页：必须在 ImGui 帧内、窗口 Begin 之前发起
+            // （目标窗口处于后台 tab 时同样会每帧进入本函数）
+            if (state.m_focus_applied_seq != state.m_focus_request_seq)
+            {
+                SetWindowFocus(title);
+                state.m_focus_applied_seq = state.m_focus_request_seq;
+            }
+
             let (show, open) = BeginAttrOpen(title, attrib);
             defer End();
             
@@ -774,6 +788,41 @@ namespace JEEditor::GUI::Windows
                 state.m_geometry_request_seq = seq;
                 state.m_pending_position = position;
                 state.m_pending_size = size;
+                return result::ok((iw, seq));
+            });
+    }
+
+    // 请求聚焦窗口（对停靠窗口即激活其标签页），在目标窗口下一次渲染
+    // Begin 之前消费一次；返回被请求的窗口实例与请求序号。
+    pub func requestWindowFocus(title: string)=> result<(IWindows, int), string>
+    {
+        let lookup = title->trim;
+        if (lookup->len == 0)
+            return result::err("title 不能为空");
+
+        return Singleton::apply:<GlobalWindowsContextSingleton>(
+            func(wctx)
+            {
+                let exact = []mut: vec<(IWindows, WindowsState)>;
+                let by_display = []mut: vec<(IWindows, WindowsState)>;
+                for (let (iw, state) : wctx.s_windows_states)
+                {
+                    if (state.m_title == lookup)
+                        exact->add((iw, state));
+                    else if (IWindows::_displayTitle(
+                        state.m_title, state.m_is_unique) == lookup)
+                        by_display->add((iw, state));
+                }
+                let candidates = exact->len > 0 ? exact | by_display;
+                if (candidates->len == 0)
+                    return result::err(F"未找到窗口：{lookup}");
+                if (candidates->len > 1)
+                    return result::err(
+                        F"窗口标题 `{lookup}` 匹配到多个窗口，请使用完整 title");
+
+                let (iw, state) = candidates[0];
+                let seq = state.m_focus_request_seq + 1;
+                state.m_focus_request_seq = seq;
                 return result::ok((iw, seq));
             });
     }

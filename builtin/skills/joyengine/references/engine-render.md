@@ -188,6 +188,7 @@ UI 元素用**屏幕空间**定位（相对于摄像机渲染目标：窗口或�
 - 鼠标命中：只对渲染到**窗口**的摄像机测试（帧缓冲离屏不参与），鼠标须落在摄像机 `Viewport` 内；不参与渲染的元素只要有 `Element + WorldLayout + MouseOn` 仍可当不可见热区；多个摄像机命中保持 true。`MouseOn` 在每帧最后图形阶段写入，所以脚本 `UPDATE!` 读到的是上一帧结果。`Element::get_layout` / `mouse_on` / `get_display_layout` 可用于自定义计算。
 - 显示 UI：世界注册 `Graphic::UserInterfaceGraphicPipelineSystem` 与 `Translation::TranslationUpdatingSystem`；至少一个带 `Camera::Projection` 的摄像机（位置/朝向/投影方式不影响 UI）；UI 管线为所在世界的每个摄像机绘制全部 UI 元素，**建议把 UI 放在单独世界**，UI 摄像机 `Rendqueue` 取较大值叠在游戏画面之上。编辑器“基本UI / 基本UI文本”预设为常用组合。
 - 分辨率与缩放：文本布局/字号按 **OS 窗口分辨率**量化（`PrepareTextLayouts` 用 `window_size`），绘制到相机目标（窗口或帧缓冲）时按目标基准轴等比缩放；像素单位的 `offset`/`size` 在高分辨率窗口里很小（如 56px 文本），在编辑器的小视口 framebuffer 里会被再缩放。编辑器中验证 UI 外观（尤其文本）用调试运行窗口最大化或 OS 窗口截图，`editor_viewport_screenshot` 只截视口 framebuffer 且不含调试运行画面。
+- 文本宽度与折行：文本按元素解析后的 `Element.size` 矩形排版，默认 `wrap = WORD`（CJK 可断行）；`size` 不足以放下整段文字时会自动折行（如 `SCORE  10    GEMS  1/5` 在宽 420 时折成两行），按最长文案留足 `size`。
 
 ### GUI（ImGui）
 
