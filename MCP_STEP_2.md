@@ -49,3 +49,59 @@
 - `editor_debug_run_start` / `editor_debug_run_stop` 状态机与日志（`GameSystem: game world ready` / `hud world ready` / `Gem collected` / 周期状态）验证流程顺畅；停止后 `@/world/*.je4world` 句柄恢复正确。
 - `editor_towoo_list` / `editor_project_get` 可确认项目已注册的 ToWoo 组件与系统（本次脚本已预注册，未需重编译）。
 - `editor_status_get` 在 `editor_world_save` 后返回 `dirty: true` 这类细节对排查很有价值，建议更多工具在结构化结果里保留真实状态快照。
+
+---
+
+# 第二轮（游戏丰富化）测试记录（2026-12-21）
+
+用编辑器 MCP 把 demo 游戏做丰富：瓦片地图/图集（Tiled 地形 + 2D 光照着色器）、精灵纹理、2D 物理与自动墙体、动画（`.je4animation` + `Animator`）、预制体、粒子、音频（属性/总线/缓存）、UI 文本、ToWoo 脚本升级与调试运行验证。
+
+## 9. 物理配置脚本崩溃（已修，提交 `800528ad`）
+
+- 现象：给世界添加 `Physics2D::Scene` 实体（`physics_config = "@/physics/main.je4physics.wo"`）后首次 `editor_debug_run_start`，编辑器在 `libwoort!woort_struct_get` 读 `0x10` 崩溃（`jedriver.dmp` 确认 `result_struct` 槽值为 `0`，`m_struct == nullptr`）。
+- 原因：woolang v1.16（IRv2）模块 `@entry` 固定返回 `int`，顶层 `return <value>` 在 `wo_lang_passir.cpp` 的 `AstReturn` 被编译成 `c.ret(c.const_int(0))`，丢弃返回值（旧 LIR 编译器 `5cfe89c9^` 是 `c.ret(value)`）。`load_scene_physics_config_from_path` 用 `woort_bootup(result_struct, cenv, false)` 取配置脚本顶层 `return SceneConfig::build()`，拿到整数 `0` 后当 struct 解引用。
+- 修复：`je/physics2d/config.wo` 的 `PHYSICS2D_COLLISIONS!` 改为导出 `extern func __je_physics2d_build_scene_config()=> SceneConfig`；`src/jeecs_core_physics_system.cpp` 先 `woort_bootup(WOORT_IGNORE, ...)` 完成模块初始化（顶层宏语句填充层/组表），再 `woort_load_extern_const` + `woort_invoke` 取 `SceneConfig`，缺导出函数/运行失败 `logerr` 返回 `nullopt`。用户配置脚本写法不变。
+
+## 10. `editor_component_set_member` 写含字符串的结构体成员静默失败（MCP bug，未修）
+
+- `Animation::Animator.animation`（`animation_binding`）的序列化格式是字符串二元组 `["path", "action"]`（`resource/editor/types.wo` 用 `[val.m_path, action]->serialize`）。
+- 用 `["@/animation/gem_spin.je4animation", "spin"]` 设置时，工具返回成功且 `new_value` 显示正确，但 `new_serialized` 是 `[@/animation/gem_spin.je4animation,spin]`（`Shared::json_to_serialized` 对数组内字符串不加引号/不转义），`ModifyComponentMember::redo` 里 `array::deserialize` 失败得到空绑定；读回实体仍是旧值 `["",""]`。
+- 规避：数组元素字符串手工带引号可成功写入：`value: ["\"@/animation/gem_spin.je4animation\"", "\"spin\""]`。
+- 建议：`json_to_serialized` 区分顶层字符串（原样）与数组/结构内字符串（JSON 引用并转义）；同时让动作执行失败能从 `waitActionOnViewport` 传播出来（现在失败被吞掉）。
+
+## 11. `editor_viewport_screenshot` 无法截非聚焦世界视口，且没有聚焦世界的工具
+
+- 两个世界停靠在同一个 dock 时只有当前聚焦 tab 有 framebuffer；对非聚焦世界调用 `editor_viewport_screenshot` 报 `世界 X 的视口尚未创建渲染帧缓冲`；`editor_viewport_select` 不会切换聚焦。
+- 规避：先 `editor_world_close` 另一个已保存世界，截图后再 `editor_world_open` 打开。
+- 建议：截图工具支持激活目标视口 tab，或增加 `editor_world_focus(world)`。
+
+## 12. 粒子 `rend_queue` 与瓦片地图默认队列冲突（文档/注释已修）
+
+- 现象：DeferLight2D 世界的粒子发射器用 `rend_queue = 1000` + z=-1.5 时，粒子只在角色身上出现/看起来错位；实际是瓦片地图图层默认 `rend_queue = 10000 + 层下标`，粒子先写入 G-buffer 后被后画的瓦片/墙体覆盖。
+- 正确做法：粒子 `rend_queue` 必须大于场景所有不透明物体（带瓦片地图时用 10100 之类）；用世界 z 控制与不透明物体的深度遮挡（地板 z=0.5、角色 z=0 时粒子放 z=0.3：在地板前、角色后，被角色正确遮挡）。`Forward2DParticleSelfGlowing.shader` 旧注释写“rend_queue 1000”是误导。
+- **已更新**：`builtin/shader/Forward2DParticle.shader`、`Forward2DParticleSelfGlowing.shader` 注释与 skill `engine-render.md` §8（粒子渲染队列与深度规则）。
+
+## 13. 瓦片地图根实体缺少 Anchor 时子实体失去父链（引擎 bug，已修源码未编译验证）
+
+- 现象：用 `editor_entity_create` 新建挂 `Tilemap::Map` 的实体（`components` 列表里没有 `Transform::Anchor`）后，TilemapSystem 生成的 `RenderPart` 留在世界原点不跟随根实体；`entity_list(include_internal=true)` 显示分片 `parent_euid=null`、`LocalToParent.parent_uid` 与根实体 `Anchor.uid` 不一致；重开世界（根已有 Anchor）后恢复正常。
+- 原因：`TilemapSystem::create_part_entity` / `create_wall_entity` 各自在 `get_component<Anchor>() == nullptr` 时调用 `add_component<Transform::Anchor>()`。`add_component` 走命令缓冲，**当帧 `get_component` 仍为空**，同一帧创建多个分片/墙体时每次都会再 add 一个 Anchor（每次生成不同 uid）；命令落实时同类型只保留最后一个实例，于是只有最后一个子实体的 `parent_uid` 能匹配落地的 Anchor，其余全部悬空。
+- 修复：`src/jeecs_core_tilemap_system.{hpp,cpp}` 增加 `TilemapSystem::ensure_root_anchor(root)`，`StateUpdate` 每帧每根解析一次 Anchor uid 并传给本帧所有 `create_part_entity` / `sync_root_walls → rebuild_walls → create_wall_entity` 调用。**需要重新编译后验证**。
+- 规避（当前二进制）：创建 `Tilemap::Map` 实体时在 `components` 里显式带上 `Transform::Anchor`，或保存后重开世界。
+
+## 14. 预设与脚本的小坑
+
+- “基本UI文本”和“粒子发射器”预设不带 `Renderer::Color`（要着色/加 `JE_COLOR` 需手动 `editor_component_add`）；`editor_entity_presets_list` 里“粒子发射器”的 components 有重复项（Shape/Shaders/Textures2D 各两次），实际创建无影响。
+- `system!` 切片是严格组件匹配：脚本切片里要求的组件（本次 `Physics2D::LinearVelocity`）漏加时整个 system 静默不执行。写脚本切片后对照 `editor_entity_get` 的组件列表补齐。
+- `UserInterface::Element.size` 过窄时文本会折行（`SCORE  10    GEMS  1/5` 在宽 420 时折成两行）；按最长文本留够宽度（本次改 700）。
+- `input::keydown` 是按住状态（文档已说明）；R 键单次重开需边沿检测（本次用 Context 里 `m_r_down` 处理）。
+- `editor_towoo_recompile` 编译失败只返回“详情请查看引擎日志”，工具结果不带错误摘要；错误详情在 `editor_log_query(level=ERROR)`（含文件/行/代码片段）。可考虑把编译错误摘要放进工具结果。
+
+## 15. 本轮工作良好的工具链
+
+- **图集/地图**：`editor_tileset_create` / `source_add` / `tiles_set`（名称、walkable、audio_occlusion/muffle）/ `save` / `get`，`editor_tilemap_create` / `tileset_ref_add` / `layer_add` / `draw_rect` / `set_cell` / `stamp` / `layer_set` / `save` / `get`，以及 `editor_resource_create(kind=physics_config)` 都一次成功；`Tilemap::Map` + `Tilemap::Wall` + `TilemapSystem` 渲染与物理墙体（玩家被木箱/边界墙精确挡在半径 0.4 处）正常。
+- **动画**：`editor_resource_create(kind=animation)` → `editor_animation_action_create`（loop）→ `track_add_component`（`Transform::LocalScale`、`Renderer::Color`）→ `key_add` → `event_add` → `save/get`；运行时 `Animation::Animator` 生效（运行时世界读到 Gem 的 scale/颜色周期变化，speed 1.25）。
+- **预制体**：`editor_prefab_save`、`editor_entity_instantiate_prefab`、`editor_prefab_get`、`editor_prefab_update_data`（源实体改 `Animator.speed` 后实例同步、可读回）正常。
+- **音频**：`editor_audio_properties_get/set`（bgm: streaming + vorbis q0.6；pickup: adpcm）、`editor_audio_buses_get/set`（bgm 0.8、se 0.9，save=true 写 `.temp/audio_bus_settings.toml`）、`Audio::Source`/`Audio::Listener`、`je::audio::buffer::load` + `play_once_at` 正常；`editor_resource_list` 的 `satellites` 正确列出 `.je4cache`/`.je4audio`，`audio_properties_get` 返回缓存解码信息（vorbis/ADPCM MONO16）。
+- **材质/纹理**：`editor_material_add_shader` + `remove_shader(index=0)` 替换唯一着色器、`set_texture`、`set_uniform` 正常；`editor_texture_properties_get` 与图片/瓦片/动画的 `.je4cache` satellites 正常。
+- **调试运行与运行时世界**：`session:N`“运行编辑”世界只读验证非常有效——读玩家 Transform/LinearVelocity、HUD 文本、Gem 动画值、Audio::Source 状态，配合日志验证收集、时间耗尽、R 重置、`TIME UP!` 提示切换；停止调试运行后世界恢复为已保存状态。
+- **外部窗口截图注意**：VM 是 2560×1372 物理屏 + 150% DPI 缩放；PowerShell 截图脚本需 `SetProcessDPIAware()`，否则只截到左上 1721×889 裁剪区域（TIME/Hint 会“消失”）。属于验证脚本问题，不是引擎问题。

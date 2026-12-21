@@ -6,8 +6,10 @@
 // 发光的粒子；SelfGlowing 为可写 uniform（缺省 1.0），可在脚本中按
 // 材质调节强度。粒子纹理绑定在 pass 0（Renderer::Textures）。
 // 注意：G-buffer 各通道共用一份混合状态，半透明粒子会按 alpha 权重
-// 渗入视空间坐标/法线通道（近似插值），因此发射器应保持默认的不透明
-// 物体之后绘制（rend_queue 1000）；普通受光粒子请改用
+// 渗入视空间坐标/法线通道（近似插值），因此发射器应排在场景中所有不透明
+// 物体之后绘制：Renderer::Rendqueue 的 rend_queue 要大于不透明物体的值
+// （瓦片地图图层默认 10000+，例如用 10100；写成 1000 会先于瓦片写入
+// G-buffer 而被后画的瓦片覆盖）。普通受光粒子请改用
 // Forward2DParticle.shader。
 import pkg::std;
 

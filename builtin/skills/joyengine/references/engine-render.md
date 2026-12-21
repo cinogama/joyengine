@@ -200,7 +200,8 @@ UI 元素用**屏幕空间**定位（相对于摄像机渲染目标：窗口或�
 
 发射器实体挂 `Particle::Emitter` 描述如何发射/运动/变化；系统 `Particle::ParticleSystem` 在 CPU 上逐帧模拟，把存活粒子构建成始终面向摄像机的公告板网格写进发射器自己的 `Renderer::Shape`，再由常规渲染管线绘制。**没有单独的粒子渲染管线**。
 
-- 发射器需要：变换组件（含 `Translation`）、`Particle::Emitter`、`Renderer::Shape`（**缺少它不会被模拟**；系统也不自动补）、`Renderer::Shaders`（`ParticleBlend.shader` alpha 混合 / `ParticleAdd.shader` 加色 / `Forward2DParticle.shader` / `Forward2DParticleSelfGlowing.shader`）、`Renderer::Textures2D`（粒子纹理绑 pass 0）、可选 `Renderer::Rendqueue`。
+- 发射器需要：变换组件（含 `Translation`）、`Particle::Emitter`、`Renderer::Shape`（**缺少它不会被模拟**；系统也不自动补）、`Renderer::Shaders`（`ParticleBlend.shader` alpha 混合 / `ParticleAdd.shader` 加色 / `Forward2DParticle.shader` / `Forward2DParticleSelfGlowing.shader`）、`Renderer::Textures2D`（粒子纹理绑 pass 0）、`Renderer::Rendqueue`（**必须显式设置**，见下）。
+- **渲染队列与深度**：粒子是半透明混合体，必须排在本场景所有不透明物体之后——`Renderer::Rendqueue.rend_queue` 要大于不透明物体的值。瓦片地图图层默认 `rend_queue = 10000 + 层下标`，所以带瓦片地图的世界里粒子用 10100 之类的值；写成 1000 会让粒子先于瓦片写入 G-buffer，被后画的瓦片/墙体覆盖（只在角色等低队列物体上看到粒子）。粒子的世界 z 与不透明物体一起参与深度测试（`ZTEST LESS`、`ZWRITE DISABLE`）：放在地板前、角色/道具后即可正确被角色遮挡（例如地板 z=0.5、角色 z=0 时粒子 z=0.3；不要放在比角色更小的 z，否则会盖在角色身上）。
 - 参数（区间在 [min,max] 均匀随机，角度单位度）：发射形状 `shape`（`POINT`/`SPHERE`/`CIRCLE`/`BOX`）与 `shape_radius`/`shape_size`；`spawn_rate`、`burst_count`/`burst_interval`；`lifetime_min/max`、`speed_min/max`、`direction`、`spread_angle`、`gravity`、`drag`；初始 `size_min/max`、`color_min/max`、`rotation_min/max`、`angular_min/max`；生命周期调制 `color_over_lifetime`（关键帧时间/颜色）、`size_over_lifetime`（时间/标量）；`max_particles`（默认 512，最多 65536）、`simulation_space`（`WORLD`/`LOCAL`）、`playing`、`clear_particles`。
 - 生命周期调制以归一化年龄 t=存活/寿命（0~1）采样并**乘**到初始值；关键帧线性插值，超出取首末。`WORLD` 粒子留在世界坐标（拖尾/烟迹），`LOCAL` 随发射器移动/旋转/缩放（光环）；`playing=false` 冻结整个模拟；`clear_particles=true` 下次模拟清空并复位；改 `max_particles` 重建粒子池清空已有粒子。编辑器新建世界默认注册粒子系统，可在编辑态实时预览。
 - 粒子烘焙器（`je/editor/particalbaker.wo`）是无关的另一套逐像素烘焙机制，当前无仓库入口。
