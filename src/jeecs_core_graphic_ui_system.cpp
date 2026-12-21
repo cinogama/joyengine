@@ -23,20 +23,19 @@ namespace jeecs::graphic
         // + float4 颜色（逐字颜色 × 节点色调）。
         constexpr size_t TEXT_VERTEX_FLOATS = 9;
         // 单个动态顶点缓冲的字形容量（8192 四边形 ≈ 1.15MB 顶点 + 192KB 索引）。
+        // 一帧的文本运行段依次填充同一块缓冲，写满才取下一块。
         constexpr size_t MAX_TEXT_QUADS_PER_VB = 8192;
-        // 顶点缓冲池上限：每个“连续同键（图集页, 着色器）文本运行段”占用一块，
-        // 池跨帧复用；超限丢弃溢出文本并告警（正常 UI 场景为个位数）。
-        constexpr size_t MAX_TEXT_VB_COUNT = 32;
     }
 
     UserInterfaceGraphicPipelineSystem::UserInterfaceGraphicPipelineSystem(game_world w)
         : GraphicPipelineBase(w)
         , m_text_vb_used(0)
-        , m_warned_text_vb_exhausted(false)
+        , m_text_vb(nullptr)
+        , m_text_vb_quads(0)
+        , m_text_batch_first(0)
+        , m_text_batch_quads(0)
         , m_text_batch_page(nullptr)
         , m_text_batch_shader(nullptr)
-        , m_text_batch_vb(nullptr)
-        , m_text_batch_quads(0)
     {
     }
 
@@ -304,13 +303,13 @@ namespace jeecs::graphic
                 }
             }
 
-            // 冲刷本相机最后一个文本运行段（批状态跨相机持有视图矩阵，
-            // 必须在视图离开作用域前落盘），并放弃对当前缓冲的占用——
-            // 已记录的绘制动作仍引用它，下一相机必须取新缓冲，否则
-            // 同帧内重复更新同一缓冲会与图形线程的滞后消费竞争。
+            // 冲刷本相机最后一个文本运行段：绘制携带本相机的视图矩阵，必须在
+            // 视图离开作用域前落盘。缓冲不含视图信息，下一相机可继续填充。
             FlushTextBatch(rend_chain, MAT4_UI_VIEW);
-            m_text_batch_vb = nullptr;
         }
+
+        // 帧尾落盘最后一块缓冲（此前各块已在写满换块时落盘）。
+        SealTextVertexBuffer();
     }
 
     void UserInterfaceGraphicPipelineSystem::EmitTextGlyphs(
@@ -373,8 +372,6 @@ namespace jeecs::graphic
             PrepareTextBatch(
                 chain, view,
                 slot->page->m_texture->resource(), shader_res);
-            if (m_text_batch_vb == nullptr)
-                return; // 顶点缓冲池耗尽，丢弃剩余文本（已告警）
 
             // 字形盒（文本空间，y 向上）→ 矩形局部像素 → 单位矩形坐标
             //（MODEL 期望 ±0.5 张成元素矩形）→ 相机像素（行向量约定：
@@ -402,7 +399,8 @@ namespace jeecs::graphic
                 { 0, 0 }, { 0, 1 }, { 1, 0 }, { 1, 1 } };
 
             float* v = &m_text_quad_data[
-                m_text_batch_quads * 4 * TEXT_VERTEX_FLOATS];
+                m_text_vb_quads * 4 * TEXT_VERTEX_FLOATS];
+            ++m_text_vb_quads;
             ++m_text_batch_quads;
 
             for (size_t corner = 0; corner < 4; ++corner, v += TEXT_VERTEX_FLOATS)
@@ -431,56 +429,34 @@ namespace jeecs::graphic
         je_gl_texture_2d_t* page,
         graphic::shader* shader_res)
     {
-        if (m_text_batch_page == page && m_text_batch_shader == shader_res
-            && m_text_batch_vb != nullptr
-            && m_text_batch_quads < MAX_TEXT_QUADS_PER_VB)
+        // 并入当前批的条件：同键，且当前缓冲还容纳得下一个四边形。
+        if (m_text_batch_quads != 0
+            && m_text_batch_page == page && m_text_batch_shader == shader_res
+            && m_text_vb_quads < MAX_TEXT_QUADS_PER_VB)
             return;
 
         FlushTextBatch(chain, view);
 
+        // 当前缓冲写满（或本帧尚未取用）：落盘并换下一块。
+        if (m_text_vb == nullptr || m_text_vb_quads >= MAX_TEXT_QUADS_PER_VB)
+            TakeTextVertexBuffer();
+
         m_text_batch_page = page;
         m_text_batch_shader = shader_res;
-        m_text_batch_vb = nullptr;
-
-        if (m_text_vb_used >= MAX_TEXT_VB_COUNT)
-        {
-            if (!m_warned_text_vb_exhausted)
-            {
-                m_warned_text_vb_exhausted = true;
-                jeecs::debug::logwarn(
-                    "UserInterfaceGraphicPipelineSystem: text vertex buffer "
-                    "pool (%zu buffers x %zu quads) exhausted, dropping "
-                    "overflowing text runs this frame.",
-                    MAX_TEXT_VB_COUNT, MAX_TEXT_QUADS_PER_VB);
-            }
-            return;
-        }
-
-        if (m_text_vb_pool.size() <= m_text_vb_used)
-            m_text_vb_pool.push_back(CreateTextVertexBuffer());
-        m_text_batch_vb = &m_text_vb_pool[m_text_vb_used++];
+        m_text_batch_first = m_text_vb_quads;
+        m_text_batch_quads = 0;
     }
 
     void UserInterfaceGraphicPipelineSystem::FlushTextBatch(je_gl_command_buffer_t* chain, const float(&view)[4][4])
     {
-        if (m_text_batch_quads == 0 || m_text_batch_vb == nullptr)
-        {
-            m_text_batch_quads = 0;
+        if (m_text_batch_quads == 0)
             return;
-        }
 
-        auto& vb = *m_text_batch_vb;
-        // 本帧的顶点内容随更新命令录制（更新链先于所有绘制链提交）
-        vb->update_buffer(
-            update_command(),
-            m_text_quad_data.data(),
-            m_text_batch_quads * 4 * TEXT_VERTEX_FLOATS * sizeof(float),
-            m_text_batch_quads * 6);
+        auto& vb = *m_text_vb;
 
         je_graphic_cmd_bind_texture_2d(chain, 0, m_text_batch_page);
 
-        auto* pipeline = pipeline_for(
-            m_text_batch_shader, vb->resource());
+        auto* pipeline = pipeline_for(m_text_batch_shader, vb->resource());
         je_graphic_cmd_bind_pipeline(chain, pipeline);
         je_graphic_cmd_bind_vertex(chain, vb->resource());
         render_builtin_uniforms uniforms(chain, pipeline);
@@ -501,10 +477,38 @@ namespace jeecs::graphic
         JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_offset, float2, 0.f, 0.f);
         JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_color, float4, 1.f, 1.f, 1.f, 1.f);
 
+        // 批只占当前缓冲的四边形区间 [first, first + quads)，经 first_index
+        // 引用；顶点内容随整块缓冲的落盘更新（更新链）先于绘制提交。
         je_graphic_cmd_draw_indexed(
-            chain, (uint32_t)(m_text_batch_quads * 6), 0, 1);
+            chain, (uint32_t)(m_text_batch_quads * 6),
+            (uint32_t)(m_text_batch_first * 6), 1);
 
         m_text_batch_quads = 0;
+    }
+
+    void UserInterfaceGraphicPipelineSystem::SealTextVertexBuffer()
+    {
+        if (m_text_vb == nullptr)
+            return;
+
+        // 本帧的顶点内容随更新命令录制（更新链先于所有绘制链提交）；
+        // 每块缓冲每帧只录这一次，故同帧后续运行段必须换块。
+        (*m_text_vb)->update_buffer(
+            update_command(),
+            m_text_quad_data.data(),
+            m_text_vb_quads * 4 * TEXT_VERTEX_FLOATS * sizeof(float),
+            m_text_vb_quads * 6);
+        m_text_vb = nullptr;
+    }
+
+    void UserInterfaceGraphicPipelineSystem::TakeTextVertexBuffer()
+    {
+        SealTextVertexBuffer();
+
+        if (m_text_vb_pool.size() <= m_text_vb_used)
+            m_text_vb_pool.push_back(CreateTextVertexBuffer());
+        m_text_vb = &m_text_vb_pool[m_text_vb_used++];
+        m_text_vb_quads = 0;
     }
 
     basic::resource<graphic::vertex> UserInterfaceGraphicPipelineSystem::CreateTextVertexBuffer()
