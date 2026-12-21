@@ -20,7 +20,7 @@
 //   WorldSaving.wo       世界保存/重命名/重开与调试系统管理
 //   WorldOpen.wo         世界创建与打开（静态入口）
 //   EditorState.wo       编辑器状态持久化（摄像机位姿/视口编辑模式编解码）
-//   FreezeWorlds.wo      所有世界的冻结/恢复（freezeAllWorldsToDo）与
+//   FreezeWorlds.wo      所有世界的冻结任务队列（submitFreezeJob）与
 //                        调试运行侧的世界快照/重建（SavedEditorWorldContext）
 //   SavedEditorWorldContext.wo  冻结/调试运行快照的存储单例（内存态）
 

@@ -5,7 +5,6 @@ import pkg::decorator;
 import pkg::async;
 import pkg::try;
 import pkg::fsys;
-import pkg::thread;
 
 import je;
 import je::ecs;
@@ -20,7 +19,6 @@ import builtin::editor::Editor::ModuleTypeCreator;
 import builtin::editor::Editor::Browser;
 import builtin::editor::Editor::DebugRun;
 import builtin::editor::Editor::WorldEditorViewport;
-import builtin::editor::Editor::MCPTools::ProjectTools;
 import builtin::editor::Singleton;
 
 import Shared;
@@ -237,23 +235,21 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         return_ok!;
     }
 
-    // 在后台线程执行模块热重载（冻结世界期间），调用协程逐帧等待
+    // 在冻结队列的后台任务中执行模块热重载；调用协程等待任务和世界恢复完成
     async! func reloadModuleAsync(
         module_name: string, module_path: path_t,
         built_path: path_t, progress: ModulePrepare)=> result<void, string>
     {
         let outcome = mutable::create(
             option::none: option<result<void, string>>);
-        do thread::create(func(){
-                let res = Singleton::apply:<Project>(
-                    func(proj){
-                        return reloadModuleWhileFreezed(
-                            proj, module_name, module_path, built_path, progress);
-                    });
-                outcome->set(option::value(res));
-            });
-        while (outcome->get->is_none)
-            yield!;
+        await! WorldEditorViewport::submitFreezeJob(func(){
+            let res = Singleton::apply:<Project>(
+                func(proj){
+                    return reloadModuleWhileFreezed(
+                        proj, module_name, module_path, built_path, progress);
+                });
+            outcome->set(option::value(res));
+        });
         return outcome->get->unwrap;
     }
 
@@ -301,21 +297,10 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
                 m_reloaded = false,
             };
 
-        let frozen = await! ProjectTools::freezeWorldsForJob();
-        if (frozen->is_err)
-            return ModuleOutcome{
-                m_ok = false,
-                m_error = F"编译成功，但无法冻结世界以热重载：{frozen->unwrap_err}",
-                m_dylib = option::value(compiled.m_dylib),
-                m_log = log_lines->to_array,
-                m_reloaded = false,
-            };
-
         let reload_res = await! reloadModuleAsync(
             module_name, module_path, compiled.m_dylib, compiled.m_progress);
         for (let line : compiled.m_progress->takeMessages())
             log_lines->add(line);
-        await! ProjectTools::restoreWorldsAfterJob();
 
         if (reload_res->is_err)
             return ModuleOutcome{
@@ -345,15 +330,12 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         config: string?: "构建配置：debug（缺省，编译后热重载进编辑器）| release（仅编译，供导出使用，不热重载）",
     }
 
-    decorator![Tool::register("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后冻结世界、把产物安装到 .runtime 并热重载模块进编辑器，随后解冻恢复世界；release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。冻结/恢复过渡或调试运行期间拒绝。")]
+    decorator![Tool::register("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后通过冻结队列把产物安装到 .runtime 并热重载模块进编辑器，随后恢复世界；已有冻结任务时排队等待。release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。调试运行期间拒绝。")]
     async! func editor_module_build(
         req: ModuleBuildRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
-        {
-            value(reason)? throw! reason;
-            none?;
-        }
+        if (DebugRun::isDebugRunActive())
+            throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
 
@@ -419,11 +401,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
     async! func editor_module_create(
         req: ModuleCreateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
-        {
-            value(reason)? throw! reason;
-            none?;
-        }
+        if (DebugRun::isDebugRunActive())
+            throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
 
@@ -524,11 +503,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
     async! func editor_module_type_create(
         req: ModuleTypeCreateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
-        {
-            value(reason)? throw! reason;
-            none?;
-        }
+        if (DebugRun::isDebugRunActive())
+            throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
 

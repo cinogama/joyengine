@@ -131,6 +131,14 @@ namespace JEEditor::GUI::Windows
         {
             do self;
         }
+        pub func onPreFreezeStore(self)=> void
+        {
+            do self;
+        }
+        pub func onPostFreezeRestore(self)=> void
+        {
+            do self;
+        }
         pub func run(self)=> bool;
     };
     

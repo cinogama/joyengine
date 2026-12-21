@@ -159,7 +159,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     viewport.m_close = CloseRequest::CLOSE_AND_DESTROY_WORLD;
                     
                     // 其他面板每帧经 getLastFocused 访问聚焦视口的世界，
-                    // 先摘掉死视口引用（与 freezeAllWorlds 同一理由）
+                    // 先摘掉死视口引用（与冻结 worker 同一理由）
                     match (s_last_focusd_world_view)
                     {
                         none?;

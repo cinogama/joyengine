@@ -1,5 +1,5 @@
 // 世界编辑器视口 —— 冻结/调试运行快照的存储单例。
-// m_frozen_saved：冻结（FreezeWorlds::freezeAllWorlds）前从 universe 枚举
+// m_frozen_saved：冻结（FreezeWorlds 冻结 worker）前从 universe 枚举
 //   所有世界采集的快照条目（有视口的附带编辑器上下文），解冻时据此重建
 //   世界与视口后清空；
 // m_play_saved：调试运行（Editor::DebugRun::startDebugRun）开始前的快照

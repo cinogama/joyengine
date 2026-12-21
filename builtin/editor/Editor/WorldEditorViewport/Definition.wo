@@ -657,13 +657,13 @@ namespace JEEditor::Editor
         internal let s_world_viewports = {}mut: map<world, WorldEditorViewport>;
         internal let mut s_last_focusd_world_view = option::none: option<WorldEditorViewport>;
 
-        // 冻结（锁定）状态：请求计数，> 0 期间所有世界视口的创建操作失败
-        //（FreezeWorlds::freezeAllWorlds/restoreAllWorlds）。freezeAllWorlds
-        // 计数 +1，仅首次（0→1）启动冻结协程；restoreAllWorlds 计数 -1，
-        // 仅最后一次（1→0）启动恢复协程，支持嵌套冻结。恢复协程进行期间
-        // 计数虽已归零，isWorldsFrozen 经恢复过渡标志依然为真，各编辑入口
-        // 持续被拒绝直至世界重建完成。冻结时聚焦视口以其在快照中的条目
-        // 下标暂存（s_frozen_last_focused_index / s_play_last_focused_index）
+        // 冻结（锁定）状态：尚未完成的冻结任务数，> 0 期间所有世界视口的
+        // 创建操作失败。submitFreezeJob 投递任务时计数 +1，worker 逐个
+        // 执行任务，完成后计数 -1；仅首个任务启动 worker，最后一个任务
+        // 完成后恢复世界。恢复协程进行期间计数虽已归零，isWorldsFrozen 经
+        // 恢复过渡标志依然为真，各编辑入口持续被拒绝直至世界重建完成。
+        // 恢复期间新投递的任务会开启下一轮冻结。冻结时聚焦视口以其在快照中
+        // 的条目下标暂存（s_frozen_last_focused_index / s_play_last_focused_index）
         // 并置空 s_last_focusd_world_view，避免各编辑面板在无存活视口期间
         // 经 getLastFocused 访问失效的视口；恢复后据此还原聚焦。
         internal let mut s_worlds_frozen = 0;
@@ -673,8 +673,8 @@ namespace JEEditor::Editor
             option::none: option<int>;
 
         // 冻结已切实生效（快照采集完成、世界全部暂停、视口窗口全关，
-        // 随后旧世界在 launchFreezeEngagement 中销毁、job 结束后经
-        // restoreAllWorlds 重建）直至恢复协程结束。与 isWorldsFrozen 的
+        // 随后旧世界在冻结 worker 中销毁、队列任务结束后由同一 worker
+        // 重建）直至恢复协程结束。与 isWorldsFrozen 的
         // “请求已受理”相区别：请求已受理但尚未生效期间，正在进行的停止
         // 运行过渡可先行完成，冻结协程随后再采集其结果（DebugRun 的停止
         // 流程据此等待，避免与冻结协程互相等待的死锁）。
@@ -701,8 +701,8 @@ namespace JEEditor::Editor
             return s_worlds_frozen_engaged;
         }
 
-        // 冻结过渡（受理→采集完成）是否进行中：供 FreezeWorldsTodo
-        // 推迟 job 线程的启动
+        // 冻结过渡（受理→采集完成）是否进行中：供状态查询及需要等待
+        // 世界切实冻结的调用方使用
         pub func isWorldsFreezeTransitionInProgress()=> bool
         {
             return s_worlds_freeze_in_progress;

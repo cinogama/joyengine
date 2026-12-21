@@ -8,7 +8,6 @@ import pkg::worst;
 import pkg::fsys;
 import pkg::iterator;
 import pkg::platform;
-import pkg::thread;
 
 import je;
 import je::impl;
@@ -222,39 +221,6 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
             option::value(r as dynamic));
     }
 
-    // ---- freeze helper for editor-type / ToWoo reload ----
-
-    pub async! func freezeWorldsForJob()=> result<void, string>
-    {
-        if (WorldEditorViewport::isWorldsFrozen())
-            return result::err("当前世界已处于冻结/恢复流程中");
-        if (DebugRun::isDebugRunActive())
-            return result::err("当前正处于调试运行中，请先停止调试运行");
-
-        WorldEditorViewport::freezeAllWorlds();
-        for (let mut i = 0; i < 180; i += 1)
-        {
-            if (WorldEditorViewport::isWorldsFrozenEngaged()
-                && !WorldEditorViewport::isWorldsFreezeTransitionInProgress())
-                return_ok!;
-            yield!;
-        }
-        WorldEditorViewport::restoreAllWorlds();
-        return result::err("等待世界冻结超时");
-    }
-
-    pub async! func restoreWorldsAfterJob()
-    {
-        WorldEditorViewport::restoreAllWorlds();
-        for (let mut i = 0; i < 300; i += 1)
-        {
-            if (!WorldEditorViewport::isWorldsFrozen()
-                && !WorldEditorViewport::isWorldsFrozenEngaged())
-                return;
-            yield!;
-        }
-    }
-
     // ---- types reload ----
 
     mcp_object! TypesReloadRequest
@@ -266,15 +232,15 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         req: TypesReloadRequest)=> result<Tool::Response, string>
     {
         do req;
-        let frozen = await! freezeWorldsForJob();
-        if (frozen->is_err)
-            throw! frozen->unwrap_err;
+        if (DebugRun::isDebugRunActive())
+            throw! "当前正处于调试运行中，请先停止调试运行";
+        let ok = mutable::create(false);
+        await! WorldEditorViewport::submitFreezeJob(func(){
+            ok->set(Singleton::apply:<Project>(
+                \p = p->updateEditorTypesDuringFreeze();));
+        });
 
-        let ok = Singleton::apply:<Project>(
-            \p = p->updateEditorTypesDuringFreeze(););
-        await! restoreWorldsAfterJob();
-
-        if (!ok)
+        if (!ok->get)
             throw! "更新编辑器类型脚本失败，详情请查看引擎日志（可用 editor_log_query）";
 
         let r = Shared::object();
@@ -337,29 +303,21 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         do req;
         if (!Project::isLoaded())
             throw! "项目尚未打开";
-
-        let frozen = await! freezeWorldsForJob();
-        if (frozen->is_err)
-            throw! frozen->unwrap_err;
+        if (DebugRun::isDebugRunActive())
+            throw! "当前正处于调试运行中，请先停止调试运行";
 
         // 临时日志钩子：收集后台编译期间记入的错误日志，失败时作为错误摘要返回
         let log_hook = impl::hooklog();
         defer impl::unhooklog(log_hook);
 
-        let finished = mutable::create(false);
         let all_ok = mutable::create(true);
-        do thread::create(func(){
-                let ok = Singleton::apply:<Project>(
-                    \p = p->recompileToWooDuringFreeze(););
-                all_ok->set(ok);
-                finished->set(true);
-            });
-
-        while (!finished->get)
-            yield!;
+        await! WorldEditorViewport::submitFreezeJob(func(){
+            let ok = Singleton::apply:<Project>(
+                \p = p->recompileToWooDuringFreeze(););
+            all_ok->set(ok);
+        });
 
         let ok = all_ok->get;
-        await! restoreWorldsAfterJob();
 
         if (!ok)
         {
