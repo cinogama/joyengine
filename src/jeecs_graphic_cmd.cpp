@@ -326,15 +326,18 @@ struct je_gl_command_buffer_t
         release_all_resources();
     }
 
+    // 保证表能容纳 needed 个资源，且装填率不超过 70%。
+    // 开放寻址表必须留有空槽：find_slot 找不到不存在的资源时靠空槽结束探测，
+    // 表一旦被填满，探测就再也不会终止。
     void ensure_resource_capacity(size_t needed)
     {
         size_t capacity = m_resources.size();
-        if (capacity >= needed)
+        if (needed * 10 < capacity * 7)
             return;
 
         if (capacity == 0)
             capacity = 64;
-        while (capacity < needed)
+        while (needed * 10 >= capacity * 7)
             capacity *= 2;
 
         std::vector<jegl_resource_entry> old =
@@ -351,7 +354,8 @@ struct je_gl_command_buffer_t
 
     size_t find_slot(void* ptr) const
     {
-        assert(!m_resources.empty());
+        // 满表的探测不会终止（见 ensure_resource_capacity）
+        assert(!m_resources.empty() && m_resource_count < m_resources.size());
         const size_t mask = m_resources.size() - 1;
         size_t index = _jegl_resource_hash(ptr) & mask;
 
@@ -383,27 +387,20 @@ struct je_gl_command_buffer_t
         ++m_resource_count;
     }
 
-    void retain_raw(void* ptr, void (*release)(void*))
-    {
-        if (m_resources.empty() || (m_resource_count + 1) * 10 >= m_resources.size() * 7)
-            ensure_resource_capacity(m_resource_count + 1);
-
-        if (contains(ptr))
-            return;
-
-        insert_raw(jegl_resource_entry{ ptr, release });
-    }
-
+    // 登记一个须存活到 reset/close 的资源；已登记则不重复登记。
     template<typename T>
     void retain(T* resource)
     {
         if (resource == nullptr)
             return;
+
+        // 先保证表中有空槽，再查找：满表的 contains 不会终止
+        ensure_resource_capacity(m_resource_count + 1);
         if (contains(resource))
             return;
 
         jegl_share_resource(resource);
-        retain_raw(resource, &_jegl_release_shared_resource<T>);
+        insert_raw(jegl_resource_entry{ resource, &_jegl_release_shared_resource<T> });
     }
 
     void release_all_resources()
