@@ -22,6 +22,12 @@ namespace jeecs
             // 先于组件注册，保证生成的 types.wo 中类型声明位于使用之前。
             jeecs::typing::register_type<math::color>(guard, nullptr);
 
+            // file_resource<> 是脚本侧泛型的 file_resource（不加载任何资源的占位实现）。
+            // 所有 file_resource<T> 的脚本类型名都是 "file_resource"，按脚本类型名查找
+            // （je::typeinfo::load）取最先注册者，因此它必须先于组件注册——否则脚本组件里
+            // 声明的 file_resource 成员会落到某个具体的 file_resource<T>（如字体）上。
+            jeecs::typing::register_type<basic::file_resource<>>(guard, nullptr);
+
             jeecs::typing::register_type<Transform::LocalPosition>(guard, "Transform::LocalPosition");
             jeecs::typing::register_type<Transform::LocalRotation>(guard, "Transform::LocalRotation");
             jeecs::typing::register_type<Transform::LocalScale>(guard, "Transform::LocalScale");
@@ -116,7 +122,6 @@ namespace jeecs
             jeecs::typing::register_type<Tilemap::RenderPart>(guard, "Tilemap::RenderPart");
 
             // 1. register basic types
-            jeecs::typing::register_type<basic::file_resource<>>(guard, nullptr);
             jeecs::typing::register_type<math::ivec2>(guard, nullptr);
             typing::register_script_parser<bool>(
                 guard,

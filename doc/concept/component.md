@@ -160,7 +160,7 @@ jeecs::typing::register_type<MyGame::Health>(guard, "MyGame::Health");
 
 * **名字是唯一标识**。类型 ID 是登记表中的 1 基下标，注销后空出的槽位会被复用；
 * 同名类型被再次注册（例如每个模块都会为内置组件注册一份自己的本地类型信息）时，**沿用同一个 ID**，新的 `je_type_info_t` 以 `m_next` 链挂在已有类型之后。成员与脚本解析器的查找（`find_member_by_name` / `get_script_parser`）在链头缺失时沿 `m_next` 继续；
-* 另维护“哈希 → ID”表，哈希冲突只记录错误日志。按名字查找失败时，还会退而按脚本类型名（`m_woolang_typename`）匹配。
+* 另维护“哈希 → ID”表，哈希冲突只记录错误日志。按名字查找失败时，还会退而按脚本类型名（`m_woolang_typename`）匹配；多个 C++ 类型共用同一脚本类型名时（如各个 `file_resource<T>`）取**最先注册**的那个。
 
 C++ 侧的类型哈希是 `typeid(T).hash_code()`（`basic::type_hash<T>()`），`typing::of<T>()` 即以它查表。`register_type<T>` 传入空名字时以 `typeid(T).name()` 命名并登记为 `JE_BASIC_TYPE`；否则派生自 `game_system` 的登记为 `JE_SYSTEM`，其余登记为 `JE_COMPONENT`。
 
@@ -191,6 +191,8 @@ C++ 侧的类型哈希是 `typeid(T).hash_code()`（`basic::type_hash<T>()`）�
 
 * `je/towoo/types.wo`——每个带脚本解析器的类型（按脚本类型名去重）输出其类型声明，以及 `namespace X { pub type meta: void { pub let typeinfo = ...; } }`；
 * `je/towoo/components.wo`——每个 `JE_COMPONENT` 类型按名字最后一个 `::` 拆出命名空间，输出 `pub type 组件名: struct{ pub __addr: handle, pub 成员: je::towoo::member<值类型, 解析类型::meta>, ... }` 及其 `meta::typeinfo`。
+
+脚本类型名只对应一个 C++ 类型时，成员绑定的 `X::meta::typeinfo`（即 `je::typeinfo::load("X")`）就是它自己的解析器。但一个脚本类型名也可以对应多个 C++ 类型——各 `file_resource<T>` 的 `JEScriptTypeName()` 都是 `file_resource`，脚本值的形式相同（`struct{pub path: option<string>}`），按名字查找却只能得到最先注册的那一个。此时生成器在 `types.wo` 里为每个 C++ 类型额外输出一个解析器 meta：`namespace X { pub type parser_<编码后的 C++ 类型名>: void { pub let typeinfo = je::typeinfo::load("C++ 类型名")->unwrap; } }`（标识符由 C++ 类型名把字母数字以外的字符转写成 `_` 加两位十六进制得到），`components.wo` 中这类成员改为 `je::towoo::member<值类型, X::parser_<...>>`，保证 `get` / `set` 用的是成员自己那个 C++ 类型的解析器——否则 `Audio::Source::buffer`（`file_resource<audio::buffer>`）会被当成最先注册的 `file_resource<font>` 去加载。脚本层的 `file_resource::meta::typeinfo` 仍是按名字查找的结果，因此 `entry::module_entry` 把不加载任何资源的占位实现 `file_resource<>` 注册在所有组件之前：脚本组件里声明的 `file_resource` 成员是一个纯路径持有者，不会落到某个具体的 `file_resource<T>` 上。
 
 桌面平台的 Debug 构建还会把两个文件落盘到源码树的 `je/towoo/` 下，供 IDE 补全；它们已被 `je/towoo/.gitignore` 忽略，不纳入版本管理，也不应手工修改。
 
