@@ -263,6 +263,7 @@ namespace JEEditor::Editor::Project
         }
         pub func updateAllUpdated(self: ToWooCollection)
         {
+            do self->removeMissingToWooEntries();
             self.m_component_collection->updateAllUpdated();
             do updateAndGenerateVFS();
             self.m_system_collection->updateAllUpdated();
@@ -271,6 +272,27 @@ namespace JEEditor::Editor::Project
         {
             return self.m_component_collection->checkAll()
                 || self.m_system_collection->checkAll();
+        }
+
+        // 是否有已注册 ToWoo 脚本的源文件已被删除
+        pub func hasMissingToWooEntries(self: ToWooCollection)=> bool
+        {
+            return self.m_component_collection->hasMissing()
+                || self.m_system_collection->hasMissing();
+        }
+
+        // 清理源文件已不存在的 ToWoo 条目并注销对应类型、重新生成类型声明。
+        // 调用方负责先冻结世界；返回清理数量。
+        pub func removeMissingToWooEntries(self: ToWooCollection)=> int
+        {
+            let removed_components = self.m_component_collection->removeMissing(
+                \t = je::towoo::unregister_component(t););
+            let removed_systems = self.m_system_collection->removeMissing(
+                \t = je::towoo::unregister_system(t););
+            let removed = removed_components + removed_systems;
+            if (removed > 0)
+                do updateAndGenerateVFS();
+            return removed;
         }
         
         // 导出流程用：全部已注册组件的 (名称, 路径)。

@@ -27,6 +27,8 @@ import builtin::editor::Editor::Project;
 import builtin::editor::Editor::ModulePrepare;
 import builtin::editor::Singleton;
 
+import builtin::editor::Editor::MCPTools::ProjectTools;
+
 import Shared;
 
 using std;
@@ -46,6 +48,7 @@ using JEEditor::Editor::Workflow;
 using JEEditor::Editor::Project;
 using JEEditor::Editor::ModulePrepare;
 using JEEditor::Singleton;
+using JEEditor::Editor::MCPTools::ProjectTools;
 
 namespace JEEditor::Editor::MCPTools::ResourceEdit
 {
@@ -326,11 +329,25 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
             throw! removed->unwrap_err;
 
         notifyBrowser();
+
+        // 删除的若是 ToWoo 脚本（或包含 ToWoo 脚本的目录），须在冻结世界后
+        // 注销对应类型并移出收集器，否则残留类型/条目会继续指向已失效的
+        // 源码，并在之后重编译时持续失败。
+        let reconciled = await! ProjectTools::reconcileToWooAfterResourceDelete();
+        if (reconciled->is_err)
+            throw! reconciled->unwrap_err;
+        let removed_towoo = reconciled->unwrap;
+
         let r = Shared::object();
         Shared::put(r, "path", Shared::runtimeResourcePath(target) as dynamic);
         Shared::put(r, "deleted", true as dynamic);
+        if (removed_towoo > 0)
+            Shared::put(r, "removed_towoo_types", removed_towoo as dynamic);
+        let mut text = F"已删除 {Shared::runtimeResourcePath(target)}。";
+        if (removed_towoo > 0)
+            text += F"（同时注销了 {removed_towoo} 个 ToWoo 类型）";
         return_ok! Tool::Response::success(
-            F"已删除 {Shared::runtimeResourcePath(target)}。",
+            text,
             option::value(r as dynamic));
     }
 
@@ -503,9 +520,17 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
 
             if (kind == "towoo_component" || kind == "towoo_system")
             {
+                // ToWoo 注册/重编译会改写类型注册表并替换系统实现，必须在
+                // 世界冻结期间进行，注册完成后按类型名重建世界与视口。
+                let frozen = await! ProjectTools::freezeWorldsForJob();
+                if (frozen->is_err)
+                    throw! F"文件已写入，但冻结世界失败：{frozen->unwrap_err}";
+
                 let registered = kind == "towoo_component"
                     ? Project::tryAppendTowooComponent(dst)
                     | Project::tryAppendTowooSystem(dst);
+                await! ProjectTools::restoreWorldsAfterJob();
+
                 if (registered->is_err)
                     throw! F"文件已写入，但注册 ToWoo 失败：{registered->unwrap_err}";
                 created_note = "模板文件，已注册并编译";

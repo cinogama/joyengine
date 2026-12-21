@@ -34,22 +34,34 @@ struct je_stb_font_data_t
 
     if (auto* file = je_file_open(font_path))
     {
-        font->m_font_file_buf = (uint8_t*)malloc(je_file_size(file));
-        je_file_read(
-            font->m_font_file_buf,
-            sizeof(uint8_t),
-            je_file_size(file),
-            file);
+        const size_t font_file_size = je_file_size(file);
+        font->m_font_file_buf = (uint8_t*)malloc(font_file_size);
+
+        if (font->m_font_file_buf != nullptr
+            && font_file_size > 0
+            && je_file_read(
+                font->m_font_file_buf,
+                sizeof(uint8_t),
+                font_file_size,
+                file) == font_file_size)
+        {
+            // 非字体文件（或损坏数据）没有有效的字体偏移，此时 stbtt 以
+            // 负偏移初始化会越界读取；先确认偏移有效再初始化。
+            const int font_offset =
+                stbtt_GetFontOffsetForIndex(font->m_font_file_buf, 0);
+            if (font_offset >= 0)
+            {
+                font_initialized =
+                    stbtt_InitFont(&font->m_stb_font_data->m_font,
+                        font->m_font_file_buf, font_offset) != 0;
+            }
+        }
 
         je_file_close(file);
 
         font->m_board_size_x = board_blank_size_x;
         font->m_board_size_y = board_blank_size_y;
         font->m_updater = char_texture_updater;
-
-        font_initialized =
-            stbtt_InitFont(&font->m_stb_font_data->m_font, font->m_font_file_buf,
-                stbtt_GetFontOffsetForIndex(font->m_font_file_buf, 0)) != 0;
 
         if (font_initialized)
         {

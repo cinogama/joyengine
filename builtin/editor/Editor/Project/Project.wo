@@ -249,7 +249,16 @@ namespace JEEditor::Editor
                     yield();
                     continue;
                 }
-                
+
+                // 其他冻结类任务（ToWoo 强制重编译、模块/类型重载等）正在进行时
+                // 不再嵌套发起热重载，避免多个线程同时改写 ToWoo 注册表。
+                if (WorldEditorViewport::isWorldsFrozen())
+                {
+                    last_check_time = this_time;
+                    yield();
+                    continue;
+                }
+
                 if (apply:<Project>(\p = p->toWooCheckAll();))
                 {
                     let finished = mutable::create(false);
@@ -564,6 +573,17 @@ namespace JEEditor::Editor
         {
             return self.m_towoo_collection->checkAll();
         }
+        pub func hasMissingToWooEntries()=> bool
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->hasMissingToWooEntries(););
+        }
+        // 在冻结期间清理源文件已删除的 ToWoo 条目（注销类型并重建类型声明），
+        // 返回清理数量。调用方负责冻结 / 恢复世界。
+        pub func removeMissingToWooEntriesDuringFreeze(self: Project)=> int
+        {
+            return self.m_towoo_collection->removeMissingToWooEntries();
+        }
         /* --------------------------------------------- */
         /* 导出流程用：项目声明的全部原生模块（含本次编译失败的条目和本
         次会话新建的模块，导出时必须全部构建成功才能继续）。 */
@@ -684,6 +704,7 @@ namespace JEEditor::Editor
         // 无 UI 版 ToWoo 强制重编译（必须在世界冻结期间调用；调用方负责冻结/解冻）
         pub func recompileToWooDuringFreeze(self: Project)=> bool
         {
+            do self.m_towoo_collection->removeMissingToWooEntries();
             return self.m_towoo_collection->updateAll();
         }
         pub func recompileAllToWoo()
@@ -695,6 +716,7 @@ namespace JEEditor::Editor
                     let proj = apply:<Project>(\p = p;);
                     
                     /* 此处直接绕开锁是完全OK 的，因为编辑器正处于冻结状态 */
+                    do proj.m_towoo_collection->removeMissingToWooEntries();
                     all_ok->set <| proj.m_towoo_collection->updateAll();
                     
                     finished->set <| true;

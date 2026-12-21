@@ -2566,10 +2566,12 @@ namespace JEEditor::Editor::Animation
                     TextDisabled(F"不支持该类型：{mtype->name}");
                 else
                 {
-                    // 类型变化时重置初始关键帧值
-                    if (state.m_addc_last_type->is_none || !(state.m_addc_last_type->unwrap == mtype))
+                    // 类型变化时重置初始关键帧值（按类型名比较，避免保存
+                    // 可能在 ToWoo/模块重载后失效的 typeinfo 句柄）
+                    if (state.m_addc_last_type->is_none
+                        || state.m_addc_last_type->unwrap != mtype->name)
                     {
-                        state.m_addc_last_type = option::value(mtype);
+                        state.m_addc_last_type = option::value(mtype->name);
                         state.m_addc_editing_value = default_data_value_for_type(mtype);
                     }
                     Text("初始关键帧（时刻 0）");

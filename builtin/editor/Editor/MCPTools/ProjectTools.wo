@@ -255,6 +255,23 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         }
     }
 
+    // 资源删除后清理 ToWoo 收集器中源文件已消失的条目：冻结世界、注销
+    // 对应类型并重建世界视口。返回清理数量；无需清理时直接返回 0。
+    pub async! func reconcileToWooAfterResourceDelete()=> result<int, string>
+    {
+        if (!Project::isLoaded() || !Project::hasMissingToWooEntries())
+            return result::ok(0);
+
+        let frozen = await! freezeWorldsForJob();
+        if (frozen->is_err)
+            return result::err(frozen->unwrap_err);
+
+        let removed = Singleton::apply:<Project>(
+            \p = p->removeMissingToWooEntriesDuringFreeze(););
+        await! restoreWorldsAfterJob();
+        return result::ok(removed);
+    }
+
     // ---- types reload ----
 
     mcp_object! TypesReloadRequest

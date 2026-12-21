@@ -130,7 +130,7 @@ namespace JEEditor::Editor::Animation
         internal m_addc_sel_type: mut option<int>,
         internal m_addc_sel_member: mut option<int>,
         internal m_addc_editing_value: mut DataValue,
-        internal m_addc_last_type: mut option<typeinfo>,
+        internal m_addc_last_type: mut option<string>,
 
         // “添加 uniform 轨道”弹窗的编辑期输入状态
         internal m_addu_name: mut string,

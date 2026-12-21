@@ -20,6 +20,7 @@ namespace JEEditor::Editor::Project
     }
     {
         alias ToWooUpdaterFuncT: (string, string)=> option<typeinfo>;
+        alias ToWooUnregisterFuncT: (typeinfo)=> void;
         
         pub type ToWooItemInfo: struct{
             pub m_path: path_t,
@@ -173,6 +174,44 @@ namespace JEEditor::Editor::Project
             return false;
         }
         
+        // 是否有已注册脚本的源文件已不存在（被删除/移走）
+        pub func hasMissing<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+            self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>)=> bool
+        {
+            for (let (_, info) : self.m_registered)
+            {
+                if (!isfile(info.m_path))
+                    return true;
+            }
+            return false;
+        }
+
+        // 移除源文件已不存在的条目并注销其已注册类型，返回移除数量。
+        // 调用方负责先冻结世界，再由恢复流程按类型名重建世界。
+        pub func removeMissing<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
+            self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>,
+            unregister: ToWooUnregisterFuncT)=> int
+        {
+            let missing_names = []mut: vec<string>;
+            for (let (name, info) : self.m_registered)
+            {
+                if (!isfile(info.m_path))
+                    missing_names->add(name);
+            }
+
+            for (let name : missing_names)
+            {
+                match (typeinfo::load(name))
+                {
+                    value(t)? unregister(t);
+                    none?;
+                }
+                do self.m_registered->remove(name);
+            }
+
+            return missing_names->len;
+        }
+
         // 返回全部已注册条目的 (名称, 路径)，供导出流程生成运行期装载代码。
         pub func getAllNameAndPath<SUFFIX: string, UPDATER: ToWooUpdaterFuncT>(
             self: ToWooCollectionTemplate<{SUFFIX}, {UPDATER}>)=> array<(string, path_t)>

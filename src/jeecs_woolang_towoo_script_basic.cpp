@@ -23,9 +23,11 @@
 #include <unordered_map>
 #include <optional>
 #include <memory>
+#include <mutex>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 namespace jeecs::woolang_runtime::towoo {}
@@ -33,6 +35,13 @@ namespace jeecs::woolang_runtime::towoo {}
 using namespace std;
 using namespace jeecs;
 using namespace jeecs::woolang_runtime::towoo;
+
+namespace
+{
+    // 串行化 ToWoo 类型注册 / 注销 / 组件声明更新：热重载、重编译与
+    // 资源创建可能从不同线程发起，类型注册表与系统映射表不能并发改写。
+    recursive_mutex _towoo_type_registry_mx;
+}
 
 namespace jeecs::woolang_runtime::towoo
 {
@@ -592,8 +601,24 @@ import je::typeinfo;
                     continue;
 
                 auto* script_parser_info = typing::get_script_parser(typeinfo);
-                if (script_parser_info == nullptr
-                    || !generated_types.emplace(script_parser_info->m_woolang_typename).second)
+                if (script_parser_info == nullptr)
+                    continue;
+
+                // 每个注册类型都生成一个按类型 id 定位的唯一 meta：不同 C++
+                // 特化可能共用同一个 Woolang 脚本类型名（例如
+                // basic::file_resource<font> 与 file_resource<audio::buffer>
+                // 都叫 file_resource），按脚本名 load 会命中错误的特化。
+                // 生成的组件成员声明用这个唯一 meta 取回成员真实的 typeinfo。
+                const string unique_meta_ns =
+                    "__je_type_meta_" + to_string((unsigned)typeinfo->m_id);
+                type_decl +=
+                    "namespace " + unique_meta_ns + "\n{\n"
+                    "    pub type meta: void\n    {\n"
+                    "        pub let typeinfo = je::typeinfo::loadid("
+                    + to_string((unsigned)typeinfo->m_id) + ")->unwrap;\n"
+                    "    }\n}\n\n";
+
+                if (!generated_types.emplace(script_parser_info->m_woolang_typename).second)
                     continue;
 
                 type_decl +=
@@ -669,11 +694,14 @@ import je::towoo::types;
                                 registed_member->m_woovalue_type_may_null == nullptr
                                 ? parser->m_woolang_typename
                                 : registed_member->m_woovalue_type_may_null;
+                            const string member_meta_ns =
+                                "__je_type_meta_"
+                                + to_string((unsigned)registed_member->m_member_type->m_id);
 
                             component_decl +=
                                 string("    pub ") + registed_member->m_member_name
                                 + ": je::towoo::member<" + real_type_name + ", "
-                                + parser->m_woolang_typename + "::meta" + ">,\n";
+                                + member_meta_ns + "::meta>,\n";
                         }
                         registed_member = registed_member->m_next_member;
                     }
@@ -798,18 +826,49 @@ import je::towoo::types;
 
         const je_type_info_t* _register_system_type(const char* system_name)
         {
-            je_towoo_system_unregister(je_typing_info_get_by_name(system_name));
+            const je_type_info_t* const existing_type_info =
+                je_typing_info_get_by_name(system_name);
 
-            const je_type_info_t* created_system_type_info = je_typing_register(
-                system_name,
-                basic::hash_compile_time(system_name),
-                sizeof(ToWooBaseSystem),
-                alignof(ToWooBaseSystem),
-                je_typing_class_t::JE_SYSTEM,
-                typing::default_functions<ToWooBaseSystem>::constructor,
-                typing::default_functions<ToWooBaseSystem>::destructor,
-                typing::default_functions<ToWooBaseSystem>::copier,
-                typing::default_functions<ToWooBaseSystem>::mover);
+            bool reuse_existing_type_info = false;
+            if (existing_type_info != nullptr)
+            {
+                shared_lock sg1(ToWooBaseSystem::_registered_towoo_base_systems_mx);
+                reuse_existing_type_info =
+                    ToWooBaseSystem::_registered_towoo_base_systems.find(existing_type_info)
+                    != ToWooBaseSystem::_registered_towoo_base_systems.end();
+            }
+
+            const je_type_info_t* created_system_type_info;
+            if (reuse_existing_type_info)
+            {
+                // 重新编译同名 ToWoo 系统时沿用原 typeinfo 块：Woolang 侧
+                // （types.wo 的 meta::typeinfo、编辑器持有的系统句柄等）会长期
+                // 保存类型指针，注销再注册会释放旧块，使这些引用悬垂。
+                typing::reset_type(
+                    existing_type_info,
+                    sizeof(ToWooBaseSystem),
+                    alignof(ToWooBaseSystem),
+                    typing::default_functions<ToWooBaseSystem>::constructor,
+                    typing::default_functions<ToWooBaseSystem>::destructor,
+                    typing::default_functions<ToWooBaseSystem>::copier,
+                    typing::default_functions<ToWooBaseSystem>::mover);
+                created_system_type_info = existing_type_info;
+            }
+            else
+            {
+                je_towoo_system_unregister(existing_type_info);
+
+                created_system_type_info = je_typing_register(
+                    system_name,
+                    basic::hash_compile_time(system_name),
+                    sizeof(ToWooBaseSystem),
+                    alignof(ToWooBaseSystem),
+                    je_typing_class_t::JE_SYSTEM,
+                    typing::default_functions<ToWooBaseSystem>::constructor,
+                    typing::default_functions<ToWooBaseSystem>::destructor,
+                    typing::default_functions<ToWooBaseSystem>::copier,
+                    typing::default_functions<ToWooBaseSystem>::mover);
+            }
 
             je_typing_system_updater_register(
                 created_system_type_info,
@@ -971,6 +1030,7 @@ void je_towoo_system_unregister(/* OPTIONAL */ const je_type_info_t* tinfo)
     if (tinfo == nullptr)
         return;
 
+    lock_guard g0(_towoo_type_registry_mx);
     lock_guard g1(ToWooBaseSystem::_registered_towoo_base_systems_mx);
     auto registered_system_fnd =
         ToWooBaseSystem::_registered_towoo_base_systems.find(tinfo);
@@ -1058,6 +1118,8 @@ WOORT_API woort_api wojeapi_towoo_member_set(void)
 
 void je_towoo_api_update()
 {
+    lock_guard g0(_towoo_type_registry_mx);
+
     // ATTENTION: woolang_parsing_type_decl cannot import je/towoo/components in any way,
     // because towoo components depend on this file being loaded, and during packaging,
     // components are already loaded; this would cause circular dependency, where the
@@ -1100,6 +1162,8 @@ void je_towoo_api_update()
     const char* system_name,
     const char* script_path)
 {
+    lock_guard g0(_towoo_type_registry_mx);
+
     const je_type_info_t* created_system_type_info = nullptr;
 
     je_file_t* texfile = je_file_open(script_path);
@@ -1162,11 +1226,9 @@ void je_towoo_api_update()
             {
                 created_system_type_info = _register_system_type(system_name);
 
-                assert(ToWooBaseSystem::_registered_towoo_base_systems.find(
-                    created_system_type_info)
-                    == ToWooBaseSystem::_registered_towoo_base_systems.end());
-
                 {
+                    // 复用已有 ToWoo 系统 typeinfo 时映射表已有同键旧条目，
+                    // 这里用新编译的结果替换掉它。
                     lock_guard ug1(
                         ToWooBaseSystem::_registered_towoo_base_systems_mx);
                     ToWooBaseSystem::_registered_towoo_base_systems
@@ -1276,6 +1338,8 @@ WOORT_API woort_api wojeapi_towoo_register_system_job(void)
 
 WOORT_API woort_api wojeapi_towoo_update_component_data(void)
 {
+    lock_guard g0(_towoo_type_registry_mx);
+
     const string component_name = woort_string(0);
 
     auto* towoo_component_tinfo = je_typing_info_get_by_name(component_name.c_str());
@@ -2498,6 +2562,8 @@ WOORT_API woort_api wojeapi_towoo_update_component(void)
 
 WOORT_API woort_api wojeapi_towoo_unregister_component(void)
 {
+    lock_guard g0(_towoo_type_registry_mx);
+
     const je_type_info_t* t =
         (const je_type_info_t*)woort_pointer(0);
 
