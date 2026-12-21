@@ -71,6 +71,32 @@ namespace JEEditor::Editor::Animation
             });
     }
 
+    // “添加轨道（组件成员）”弹窗跨冻结保存的上下文。typeinfo 与排序列表
+    // 下标在类型重载后都会失效，因此只保存名称，恢复时重新解析。
+    internal type AnimationFreezeContext: struct{
+        m_component: option<string>,
+        m_member: option<string>,
+        m_member_type: option<string>,
+    };
+
+    func freezeComponentIndex(
+        components: array<typeinfo>, name: string)=> option<int>
+    {
+        for (let mut i = 0; i < components->len; i += 1)
+            if (components[i]->name == name)
+                return option::value(i);
+        return option::none;
+    }
+
+    func freezeMemberIndex(
+        members: array<(string, typeinfo)>, name: string)=> option<int>
+    {
+        for (let mut i = 0; i < members->len; i += 1)
+            if (members[i][0] == name)
+                return option::value(i);
+        return option::none;
+    }
+
     // ======================================================================
     // 编辑器状态
     // ======================================================================
@@ -131,6 +157,7 @@ namespace JEEditor::Editor::Animation
         internal m_addc_sel_member: mut option<int>,
         internal m_addc_editing_value: mut DataValue,
         internal m_addc_last_type: mut option<typeinfo>,
+        internal m_freeze_context: mut option<AnimationFreezeContext>,
 
         // “添加 uniform 轨道”弹窗的编辑期输入状态
         internal m_addu_name: mut string,
@@ -198,6 +225,7 @@ namespace JEEditor::Editor::Animation
                 m_addc_sel_member = mut option::none,
                 m_addc_editing_value = mut DataValue::INT(0),
                 m_addc_last_type = mut option::none,
+                m_freeze_context = mut option::none,
 
                 m_addu_name = mut "",
                 m_addu_sel_type = mut option::none,
@@ -233,6 +261,116 @@ namespace JEEditor::Editor::Animation
                 state.m_context.m_selected_action = names[0];
 
             return state;
+        }
+
+        // 冻结保存：记录弹窗当前组件/成员及其类型名称，随后清空旧句柄和
+        // 列表下标。冻结期间窗口即使继续渲染，也不会再解引用旧 typeinfo。
+        pub func storeFreezeContext(self: EditorState)=> void
+        {
+            let components = typeinfo::get_all_components_types()
+                ->forall(\t = ! t->name->begin_with("Editor::");)
+                |> std::sort(\at, bt = at->name < bt->name;);
+            let mut component_name = option::none: option<string>;
+            let mut member_name = option::none: option<string>;
+            let mut member_type_name = option::none: option<string>;
+
+            match (self.m_addc_sel_type)
+            {
+                value(ci)?
+                    match (components->get(ci))
+                    {
+                        value(component)?
+                        {
+                            component_name = option::value(component->name);
+                            match (self.m_addc_sel_member)
+                            {
+                                value(mi)?
+                                    match (component->get_members_info->get(mi))
+                                    {
+                                        value((name, mtype))?
+                                        {
+                                            member_name = option::value(name);
+                                            member_type_name = option::value(mtype->name);
+                                        }
+                                        none?;
+                                    }
+                                none?;
+                            }
+                        }
+                        none?;
+                    }
+                none?;
+            }
+
+            // last_type 独立保存，即使成员选择已经为空也能恢复类型缓存。
+            match (self.m_addc_last_type)
+            {
+                value(mtype)? member_type_name = option::value(mtype->name);
+                none?;
+            }
+
+            self.m_freeze_context = option::value(AnimationFreezeContext{
+                m_component = component_name,
+                m_member = member_name,
+                m_member_type = member_type_name,
+            });
+            self.m_addc_last_type = option::none;
+            self.m_addc_sel_type = option::none;
+            self.m_addc_sel_member = option::none;
+        }
+
+        // 冻结恢复：按名称重新解析排序列表下标与 typeinfo。成员类型改变时
+        // 不恢复 last_type，让下一帧 UI 按新类型重置初始关键帧值。
+        pub func restoreFreezeContext(self: EditorState)=> void
+        {
+            let components = typeinfo::get_all_components_types()
+                ->forall(\t = ! t->name->begin_with("Editor::");)
+                |> std::sort(\at, bt = at->name < bt->name;);
+            self.m_addc_last_type = option::none;
+            self.m_addc_sel_type = option::none;
+            self.m_addc_sel_member = option::none;
+
+            match (self.m_freeze_context)
+            {
+                none?;
+                value(ctx)?
+                    match (ctx.m_component)
+                    {
+                        none?;
+                        value(component_name)?
+                            match (freezeComponentIndex(components, component_name))
+                            {
+                                none?;
+                                value(ci)?
+                                {
+                                    self.m_addc_sel_type = option::value(ci);
+                                    let members = components[ci]->get_members_info;
+                                    match (ctx.m_member)
+                                    {
+                                        none?;
+                                        value(name)?
+                                            match (freezeMemberIndex(members, name))
+                                            {
+                                                none?;
+                                                value(mi)?
+                                                {
+                                                    self.m_addc_sel_member = option::value(mi);
+                                                    let mtype = members[mi][1];
+                                                    match (ctx.m_member_type)
+                                                    {
+                                                        none?;
+                                                        value(old_type_name)?
+                                                            if (mtype->name == old_type_name)
+                                                                self.m_addc_last_type = option::value(mtype);
+                                                    }
+                                                }
+                                            }
+                                    }
+                                }
+                            }
+                    }
+            }
+            self.m_freeze_context = option::none;
         }
 
         // 当前编辑的动作数据

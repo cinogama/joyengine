@@ -165,6 +165,14 @@ namespace JEEditor::Editor::Animation
         {
             s_editor_singleton = option::none;
         }
+        pub func onPreFreezeStore(self: AnimationEditor)=> void
+        {
+            do self.m_state->storeFreezeContext();
+        }
+        pub func onPostFreezeRestore(self: AnimationEditor)=> void
+        {
+            do self.m_state->restoreFreezeContext();
+        }
         pub func getTitle(_: AnimationEditor)=> string
         {
             return "动画编辑器";
