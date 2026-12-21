@@ -135,7 +135,7 @@ namespace JEEditor::Editor::MCPTools::DebugRunTools
     {
     }
 
-    decorator![Tool::register("editor_debug_run_status", "查询调试运行状态：running（运行中）、transitioning（停止过渡中）、active（运行中或过渡中）、ui_visible（运行期间编辑器常规 UI 是否可见）、worlds_frozen / worlds_frozen_engaged、当前世界数 world_count、世界视口数 viewport_count 与运行期临时视口数 runtime_editing_world_count。")]
+    decorator![Tool::register_with_access("editor_debug_run_status", "查询调试运行状态：running（运行中）、transitioning（停止过渡中）、active（运行中或过渡中）、ui_visible（运行期间编辑器常规 UI 是否可见）、worlds_frozen / worlds_frozen_engaged、当前世界数 world_count、世界视口数 viewport_count 与运行期临时视口数 runtime_editing_world_count。", Tool::WorldAccess::NONE)]
     async! func editor_debug_run_status(
         req: DebugRunStatusRequest)=> result<Tool::Response, string>
     {

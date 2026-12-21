@@ -667,6 +667,11 @@ namespace JEEditor::Editor
         // 并置空 s_last_focusd_world_view，避免各编辑面板在无存活视口期间
         // 经 getLastFocused 访问失效的视口；恢复后据此还原聚焦。
         internal let mut s_worlds_frozen = 0;
+
+        // 共享的反·冻结租约数量：MCP 世界/类型访问工具执行期间持有。
+        // freeze worker 开始保存前须等待其归零；freeze 请求受理后，新的
+        // 租约获取须等待整个冻结队列排空并恢复世界。
+        internal let mut s_anti_freeze_users = 0;
         internal let mut s_frozen_last_focused_index =
             option::none: option<int>;
         internal let mut s_play_last_focused_index =

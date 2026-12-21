@@ -196,6 +196,21 @@ namespace JEEditor::Editor::WorldEditorViewport
         closeAllViewportWindows();
     }
 
+    // 取得共享的反·冻结租约。等待结束与计数增加之间不让出帧，因此
+    // 不会与同一帧开始保存世界的 worker 交错。
+    pub async! func acquireAntiFreeze()=> void
+    {
+        while (isWorldsFrozen())
+            yield!;
+        s_anti_freeze_users += 1;
+    }
+
+    pub func releaseAntiFreeze()=> void
+    {
+        assert(s_anti_freeze_users > 0);
+        s_anti_freeze_users -= 1;
+    }
+
     // 投递一个在全部世界冻结期间执行的任务。多个协程可并发投递，任务按
     // FIFO 顺序在后台线程逐个执行；首个任务启动 worker，最后一个任务完成
     // 后恢复世界。本异步调用在当前队列排空且恢复完成后才返回，调用方无需
@@ -232,6 +247,11 @@ namespace JEEditor::Editor::WorldEditorViewport
                 // 停止运行过渡期间世界正处于关闭/重建中，不能采集；停止
                 // 流程等待的是“冻结已生效”，此处的等待不会与其互锁。
                 while (DebugRun::isDebugRunActive() && !DebugRun::isDebugRunning())
+                    yield();
+
+                // 已有反·冻结工具可以继续执行到结束，但其完成前不得开始
+                // 保存世界或触发窗口的冻结保存钩子。
+                while (s_anti_freeze_users > 0)
                     yield();
 
                 engageAllWorldsFreeze();

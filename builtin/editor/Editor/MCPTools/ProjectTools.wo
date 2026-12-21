@@ -227,7 +227,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（详情在引擎日志）。")]
+    decorator![Tool::register_with_access("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（详情在引擎日志）。", Tool::WorldAccess::FREEZE)]
     async! func editor_types_reload(
         req: TypesReloadRequest)=> result<Tool::Response, string>
     {
@@ -296,7 +296,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的 ERROR/FATAL 日志摘要（完整日志可用 editor_log_query 查看）。冻结期间未保存世界的会话句柄会变化。")]
+    decorator![Tool::register_with_access("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的 ERROR/FATAL 日志摘要（完整日志可用 editor_log_query 查看）。冻结期间未保存世界的会话句柄会变化。", Tool::WorldAccess::FREEZE)]
     async! func editor_towoo_recompile(
         req: TowooRecompileRequest)=> result<Tool::Response, string>
     {

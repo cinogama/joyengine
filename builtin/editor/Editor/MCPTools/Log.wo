@@ -86,7 +86,7 @@ namespace JEEditor::Editor::MCPTools::Log
         contains: string?: "只保留消息中包含该文本（不区分大小写）的日志；省略不做文本过滤",
     }
 
-    decorator![Tool::register("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条；可用 level 按等级过滤、contains 按文本子串过滤，count 指定最多返回其中最近的多少条（过滤后计数）。")]
+    decorator![Tool::register_with_access("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条；可用 level 按等级过滤、contains 按文本子串过滤，count 指定最多返回其中最近的多少条（过滤后计数）。", Tool::WorldAccess::NONE)]
     async! func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
     {
         // 工具与每帧排空的协程先后不定，先排空一次，取到此刻为止的全部日志

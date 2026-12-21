@@ -330,7 +330,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         config: string?: "构建配置：debug（缺省，编译后热重载进编辑器）| release（仅编译，供导出使用，不热重载）",
     }
 
-    decorator![Tool::register("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后通过冻结队列把产物安装到 .runtime 并热重载模块进编辑器，随后恢复世界；已有冻结任务时排队等待。release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。调试运行期间拒绝。")]
+    decorator![Tool::register_with_access("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后通过冻结队列把产物安装到 .runtime 并热重载模块进编辑器，随后恢复世界；已有冻结任务时排队等待。release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。调试运行期间拒绝。", Tool::WorldAccess::FREEZE)]
     async! func editor_module_build(
         req: ModuleBuildRequest)=> result<Tool::Response, string>
     {
@@ -362,6 +362,14 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             ? ModulePrepare::BuildConfig::DEBUG
             | ModulePrepare::BuildConfig::RELEASE;
         let allow_reload = config_text == "debug";
+        if (!allow_reload)
+        {
+            match (Shared::busyReason())
+            {
+                value(reason)? throw! reason;
+                none?;
+            }
+        }
 
         do Browser::notifyFileSystemChanged();
         let outcome = await! buildAndReloadModule(
@@ -397,7 +405,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         build: bool?: "创建后是否立即执行 DEBUG 构建并装载（缺省 true）",
     }
 
-    decorator![Tool::register("editor_module_create", "新建原生 C++ 模块（等价资源管理器“新建 C++ 模块”）：在目标目录创建 <name>.je4module 目录并生成模板文件（main.cpp、.gitignore、systems/components/sources 目录），默认紧接着 DEBUG 构建并热重载进编辑器（build=false 可只创建文件）。模块名须为合法 C++ 标识符；目标目录已存在时报错。失败时返回原因（若目录/模板已创建会注明）。")]
+    decorator![Tool::register_with_access("editor_module_create", "新建原生 C++ 模块（等价资源管理器“新建 C++ 模块”）：在目标目录创建 <name>.je4module 目录并生成模板文件（main.cpp、.gitignore、systems/components/sources 目录），默认紧接着 DEBUG 构建并热重载进编辑器（build=false 可只创建文件）。模块名须为合法 C++ 标识符；目标目录已存在时报错。失败时返回原因（若目录/模板已创建会注明）。", Tool::WorldAccess::FREEZE)]
     async! func editor_module_create(
         req: ModuleCreateRequest)=> result<Tool::Response, string>
     {
@@ -405,6 +413,21 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
+
+        let mut build_module = true;
+        match (req.build)
+        {
+            value(v)? build_module = v;
+            none?;
+        }
+        if (!build_module)
+        {
+            match (Shared::busyReason())
+            {
+                value(reason)? throw! reason;
+                none?;
+            }
+        }
 
         let module_name = req.name->trim;
         if (!isValidCppIdentifier(module_name))
@@ -441,12 +464,6 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
                 throw! F"模块目录已创建，但初始化模板文件失败：{e}";
         }
 
-        let mut build_module = true;
-        match (req.build)
-        {
-            value(v)? build_module = v;
-            none?;
-        }
         do Browser::notifyFileSystemChanged();
 
         let r = Shared::object();
@@ -499,7 +516,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         build: bool?: "创建后是否立即 DEBUG 构建并热重载进编辑器（缺省 true；false 只写文件）",
     }
 
-    decorator![Tool::register("editor_module_type_create", "向原生 C++ 模块添加类型源文件（等价检视对话框“向模块添加类型”，无窗口不弹窗）：kind=component 生成 components/<name>.hpp（可按 members 声明成员与初始值）；kind=system 生成 systems/<name>.hpp 和 .cpp 骨架。类型名/成员名校验与既有头文件重名检查与对话框同规则。默认创建后立即 DEBUG 构建并热重载（build=false 仅写文件，之后可调用 editor_module_build）。返回 module / kind / name / files（写入的 @/ 路径）/ built / reloaded 与构建日志。")]
+    decorator![Tool::register_with_access("editor_module_type_create", "向原生 C++ 模块添加类型源文件（等价检视对话框“向模块添加类型”，无窗口不弹窗）：kind=component 生成 components/<name>.hpp（可按 members 声明成员与初始值）；kind=system 生成 systems/<name>.hpp 和 .cpp 骨架。类型名/成员名校验与既有头文件重名检查与对话框同规则。默认创建后立即 DEBUG 构建并热重载（build=false 仅写文件，之后可调用 editor_module_build）。返回 module / kind / name / files（写入的 @/ 路径）/ built / reloaded 与构建日志。", Tool::WorldAccess::FREEZE)]
     async! func editor_module_type_create(
         req: ModuleTypeCreateRequest)=> result<Tool::Response, string>
     {
@@ -507,6 +524,21 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
+
+        let mut build_module = true;
+        match (req.build)
+        {
+            value(v)? build_module = v;
+            none?;
+        }
+        if (!build_module)
+        {
+            match (Shared::busyReason())
+            {
+                value(reason)? throw! reason;
+                none?;
+            }
+        }
 
         let resolved = resolveModule(req.module);
         if (resolved->is_err)
@@ -570,12 +602,6 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         Shared::put(r, "name", type_name as dynamic);
         Shared::put(r, "files", file_items as dynamic);
 
-        let mut build_module = true;
-        match (req.build)
-        {
-            value(v)? build_module = v;
-            none?;
-        }
         if (!build_module)
         {
             Shared::put(r, "built", false as dynamic);
