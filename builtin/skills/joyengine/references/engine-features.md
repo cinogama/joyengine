@@ -2,7 +2,7 @@
 
 ## 1. 2D 物理（Physics2D）
 
-引擎通过 Box2D 3.x 模拟 **2D** 物理；系统 `Physics::Physics2DUpdatingSystem` 每帧读取物理组件、推进模拟、把结果写回实体的变换。物理系统须加入世界才会工作（`editor_world_system_add`；调试运行/编辑时立即模拟按 `runtime`/`world` 选择）。
+引擎通过 Box2D 3.x 模拟 **2D** 物理；系统 `Physics::Physics2DUpdatingSystem` 每帧读取物理组件、推进模拟、把结果写回实体的变换。物理系统须加入世界才会工作（`editor_world_system_add`；`group="play"` 启动系统只在调试运行/导出时模拟，`group="always"` 常驻系统在编辑器内也立即模拟）。
 
 ### 场景与配置脚本
 
@@ -33,7 +33,7 @@
 
 ## 2. 音频（Audio）
 
-后端 OpenAL（openal-soft），系统 `Audio::AudioUpdatingSystem` 驱动实体音频组件（新世界默认把它放在 runtime 组；编辑态不常驻播放）。
+后端 OpenAL（openal-soft），系统 `Audio::AudioUpdatingSystem` 驱动实体音频组件（新世界默认把它放在启动系统 `play` 组，仅点击开始调试运行/导出游戏启动时装载；编辑态不常驻播放）。
 
 - 三个概念：**音频缓冲**（buffer，解码数据，可多声源共享）；**声源**（source，播放实例：位置/速度/音量/音调/循环/距离衰减等）；**听者**（listener，全局唯一——多个 Listener 会依次写入同一全局听者相互覆盖，只保留一个，通常挂摄像机实体）。
 - 加载：仅 WAV 文件（8/16 位整数 PCM / 32 位浮点，单/双声道），`je::audio::buffer::load("@/x.wav")->unwrap`；走缓存 `<音频>.je4cache`（缺失/失效时经 pkg::audio 解码生成；可选 `.je4audio` 配置 `streaming`、`format`、`quality`，用 `editor_audio_properties_get/set`）。相同路径重复加载共享同一缓冲区（引用计数）；流式缓冲区共享缓存文件句柄，用毕 `je_audio_buffer_close`（Woolang `buffer::close`）释放。
@@ -61,7 +61,7 @@
 - 动作/轨道共享时间轴；时长省略时取全部关键帧与事件时刻最大值。轨道值类型 `int`/`float`/`vec2`/`vec3`/`vec4`/`quat4`（组件成员轨道值类型必须与成员类型严格一致，`vec4` 也可作用于颜色成员；不匹配轨道加载时丢弃并记错误；`quat4` 在源文件中以欧拉角度数书写；uniform 轨道不支持 quat4）。插值：`constant` 保持；`linear` 默认（quat4 球面插值、int 线性取整）；`hermite` 用切线（`tangent`=`auto` 默认 Catmull-Rom 端点/极值/平台取 0 避免过冲、`linear` 相邻连线斜率、`free` 用 `tangent_in/out`）只对 float/vec* 开放。首帧之前/末帧之后取端点值。
 - 实体组件 `Animation::Animator`：成员 `animation`（动画绑定：动画集路径 + 可选 autoplay 动作；脚本类型名 `Animation::Animator::animation_binding`，字段/序列化形式 `m_path`、`m_action`，在 `types.wo` 中序列化为字符串二元组 `[path, action]`，action 空串表示 none）、`speed`（默认 1）；其余运行时状态不参与序列化（当前动作、时间、过渡、本帧事件）。
   - 绑定路径变化时系统重新加载动画集、停止当前播放并重置 autoplay 记录；加载失败用空动画占位（组件始终可用）。autoplay 动作在每个取值上只触发一次（换源后可再次触发）；清空 autoplay 只重置记录不打断当前播放。
-  - 世界中必须有 `Animation::AnimatorSystem`（编辑器新世界默认登记在 `runtime` 组，只在调试运行与导出时播放；编辑状态下不播放）。
+  - 世界中必须有 `Animation::AnimatorSystem`（编辑器新世界默认登记在启动系统 `play` 组，只在开始调试运行/导出时装载；编辑状态下不播放）。
 - 播放控制（`import je::animation;`，参数以实体开头；实体须有 `Animation::Animator`，否则断言）：`play(e, name)` 立即从头播放并清过渡；`crossfade(e, name, seconds)` 在给定时长从当前动作混合到目标（权重 w 从 0→1；无当前动作/已结束/时长≤0/目标即当前动作时等价 play；重复过渡到同一目标忽略；时长按 `speed` 缩放后计算）；`stop(e)` 清动作与进度（保持最后写入值不复原）；`pause(e)`/`resume(e)`；`is_playing(e)`（已指定动作、未暂停且未结束；非循环播到结尾即结束）；`current_action(e)`（`option<string>`，未播放 none）；`duration(e)`/`progress(e)`（未播放 0）；`events(e)` 返回本帧触发事件名数组（仅 Woolang；C++ 读 `Animator::m_frame_events`）。
 - 事件：播放越过事件点触发；`loop` 回绕时越过的事件也触发；过渡期间两个动作事件都触发；每帧状态更新阶段清空重生成——`UPDATE!`/`LATE_UPDATE!` 读到本帧事件，`PRE_UPDATE!` 读到上一帧；读取不消费（同帧多个系统可读相同结果）；每实体每帧最多 32 个事件，超出丢弃并告警。
 - 文件与缓存：`.je4animation` TOML v2（`version = 2`，**不兼容也不迁移旧版本**）；动画编辑器的 `editor_animation_*` 工具/窗口负责编辑；运行时读 `<路径>.je4cache`（自动生成/失效）。导出预生成缓存。

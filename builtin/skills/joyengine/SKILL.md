@@ -47,7 +47,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | --- | --- |
 | 查看世界/相机/选中/gizmo | `editor_world_list`、`editor_world_get`、`editor_viewport_select`、`editor_viewport_camera_set`、`editor_viewport_gizmo_set` |
 | 新建/打开/保存/关闭世界 | `editor_world_create`、`editor_world_open`、`editor_world_save` / `_save_as` / `_save_all`、`editor_world_close`、`editor_world_rename` |
-| 世界系统管理 | `editor_world_system_add` / `_remove` / `_move`（`group`: `world` 立即启用，`runtime` 仅调试运行/导出时启用） |
+| 世界系统管理 | `editor_world_system_add` / `_remove` / `_move`（`group`: `always` 常驻系统——编辑器中立即启用，调试运行/导出继续工作；`play` 启动系统——仅点击开始调试运行/导出游戏启动时才装载） |
 | 实体与层级 | `editor_entity_create`、`_create_preset`、`_instantiate_prefab`、`_destroy`、`_rename`、`_copy`、`_paste`、`_attach`、`_detach`、`_set_transform`、`_duplicate` |
 | 组件与成员值 | `editor_component_add`、`_add_preset`、`_remove`、`_set_member`、`_set_members`；先用 `editor_type_get` 确认成员名与类型 |
 | 材质（模型/着色器/uniform/纹理） | `editor_material_set_shape`、`_add_shader`、`_remove_shader`、`_move_shader`、`_set_uniform`、`_set_texture` |
@@ -70,7 +70,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 
 - **ECS**：实体只是组件集合，没有固有身份；组件是纯数据；系统每帧通过*切片*（必须包含 / 可有可无 / 多选一 / 排除）筛选实体。**结构变更**（增删实体/组件/系统、启用停用）在下一帧开始生效；组件成员读写即时生效。普通实体句柄只在当帧有效（预制体句柄持久）。
 - **世界**：属于且仅属于一个宇宙；系统实例按世界绑定；世界创建后默认停用，先装系统、建实体，再 `set_enable(true)`。渲染系统也是世界里的普通系统——内置 `Graphic::UnlitGraphicPipelineSystem`、`Graphic::DeferLight2DGraphicPipelineSystem`、`Graphic::UserInterfaceGraphicPipelineSystem`；世界空间渲染通常只装 Unlit 与 DeferLight2D 之一，否则同一批实体被画两次。
-- **新建世界默认系统**（`editor_world_create`）：立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统为 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`，并重建一个调试摄像机实体（带 `Editor::Invisible`，不显示、不保存）。
+- **新建世界默认系统**（`editor_world_create`）：**常驻系统**（`always`）为 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`——编辑器中就立即启用，开始调试运行/导出时继续工作；**启动系统**（`play`）为 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`——仅点击开始调试运行或导出游戏启动时才装载。并重建一个调试摄像机实体（带 `Editor::Invisible`，不显示、不保存）。
 - **变换**：`Transform` 拆成小件——输入 `LocalPosition` / `LocalRotation` / `LocalScale`；根/子标记 `LocalToWorld` / `LocalToParent`；父锚点 `Anchor`；输出 `Translation`（每帧结算）。实体要带 `Transform::Translation` 和 `LocalToWorld` 或 `LocalToParent` 之一，`Translation` 才会更新，也才能参与渲染。
 - **更新阶段**：1 `PRE_UPDATE!` → 2 内置状态（动画、虚拟手柄、瓦片）→ 3 `UPDATE!` → 4 变换结算 + UI 布局 → 5 2D 物理 → 6 `LATE_UPDATE!` → 7 提交（`object2world` 矩阵、粒子、音频）→ 8 图形（渲染管线）。脚本系统只能用 1/3/6；同阶段系统并行执行（Release），不要依赖同阶段顺序。
 - **渲染组合**：世界空间渲染体至少 `Transform::Translation + Renderer::Shape + Renderer::Shaders`，常用 `Renderer::Textures2D`（纹理通道）、`Renderer::Color`、`Renderer::Rendqueue`。摄像机需要 `Transform::Translation + Camera::Projection + (Camera::OrthoProjection | Camera::PerspectiveProjection)`（投影组件恰好一个）；`Camera::Clear`、`Camera::Viewport`、`Camera::FrustumCulling` 可选。引擎没有独立材质资源：材质即着色器列表、纹理通道与颜色的组合。
@@ -97,7 +97,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **UI 文本折行**：文本按 `UserInterface::Element.size` 排版，宽度不足会自动折行；按最长文案留足 `size`。
 - **挂接不继承缩放**：`editor_entity_attach` 只换算/继承位置与旋转，子实体仍使用自己的 `LocalScale`（父缩放不放大子实体，也不缩放子局部位置）。
 - **调试运行期间可编辑运行期世界**：`editor_world_list` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；可用实体/组件/材质/预设体/世界系统等编辑工具直接修改（同一路径的多个运行期世界用各自 `session:N` 句柄区分），也可新建/打开运行期临时世界。停止调试运行后运行期改动全部丢弃，需要保留请在编辑态修改保存；运行期临时视口不支持保存/另存/重命名。`editor_status_get` 在调试运行中 `editable=true`、`busy=false`。运行期世界状态（HUD 文本、组件值）仍可用 `editor_entity_get` 等读取验证。
-- **场景脚本可能只在调试运行/导出时执行**：系统分 `world`（编辑时立即运行）与 `runtime`（仅调试运行与导出启用）两组；编辑态看到的效果与调试运行可能不同。新增世界的默认动画/音频系统在 `runtime` 组。
+- **世界系统的两组分类（按“何时启用”选组）**：`always` = **常驻系统**（编辑器中未开始调试运行也立即启用；调试运行/导出时继续工作）——渲染管线、`Translation`、`Particle`、`Tilemap` 等编辑时就要看到效果的基础系统必须放这里；`play` = **启动系统**（仅点击开始调试运行时装载，导出游戏启动时也会装载；编辑器编辑态不运行）——动画、音频更新与自定义玩法逻辑放这里。`editor_world_get` 返回 `always_systems` / `play_systems`，`editor_world_list` 给 `always_system_count` / `play_system_count`；`editor_world_system_add/remove/move` 的 `group` 取 `always`（缺省）或 `play`。**不要搞反**：把编辑器里也要工作的基础系统放进 `play` 会导致编辑器与调试时没有渲染/变换结果；也不要把会改动场景的玩法系统随意放进 `always`（编辑态就会执行）。
 
 ## 参考文档
 

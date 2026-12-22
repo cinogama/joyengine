@@ -83,10 +83,11 @@ namespace JEEditor::Editor::Action
         }
     }
     
-    // 向世界添加立即启用的系统（马上 add_system 运行）；undo 时移除该系统
-    // 并把世界还原回添加之前的状态。只保存系统类型名，redo/undo 执行时再
-    // 通过 typeinfo::load 加载，避免 typeinfo 句柄在类型热重载等情况下失效。
-    pub type AddWorldSystem: pub struct{
+    // 向世界添加常驻系统（立即 add_system 运行，调试运行/导出时继续工作）；
+    // undo 时移除该系统并把世界还原回添加之前的状态。只保存系统类型名，
+    // redo/undo 执行时再通过 typeinfo::load 加载，避免 typeinfo 句柄在类型
+    // 热重载等情况下失效。
+    pub type AddAlwaysSystem: pub struct{
         m_system_type_name: string,
         // redo 添加系统之前的世界状态快照，undo 移除系统时据此还原
         // internal：同命名空间的组合动作（如 SwitchSystemGroup）需要
@@ -94,10 +95,10 @@ namespace JEEditor::Editor::Action
         internal m_world_content: FullWorldContent,
     }
     {
-        pub func create(systype: typeinfo)=> AddWorldSystem
-            where require!(AddWorldSystem: IAction);
+        pub func create(systype: typeinfo)=> AddAlwaysSystem
+            where require!(AddAlwaysSystem: IAction);
         {
-            return AddWorldSystem{
+            return AddAlwaysSystem{
                 m_system_type_name = systype->name,
                 m_world_content = FullWorldContent{
                     m_entities_content = []mut,
@@ -106,14 +107,14 @@ namespace JEEditor::Editor::Action
         }
         
         // 系统已存在于世界中时视为成功（幂等），避免撤销/重做交错时重复添加
-        pub func redo(self: AddWorldSystem, w: WorldEditorViewport)=> ActionResult
+        pub func redo(self: AddAlwaysSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
                 none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
-                    if (w->hasWorldSystem(systype))
+                    if (w->hasAlwaysSystem(systype))
                         return succeed();
                         
                     let world_instance = w->getWorld;
@@ -130,14 +131,14 @@ namespace JEEditor::Editor::Action
         }
         
         // 系统已不在世界中时视为成功（幂等）
-        pub func undo(self: AddWorldSystem, w: WorldEditorViewport)=> ActionResult
+        pub func undo(self: AddAlwaysSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
                 none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
-                    if (!w->hasWorldSystem(systype))
+                    if (!w->hasAlwaysSystem(systype))
                         return succeed();
                         
                     do w->getWorld->remove_system(systype);
@@ -150,9 +151,9 @@ namespace JEEditor::Editor::Action
             }
         }
         
-        pub func describe(self: AddWorldSystem)=> string
+        pub func describe(self: AddAlwaysSystem)=> string
         {
-            return F"添加系统 {self.m_system_type_name}";
+            return F"添加常驻系统 {self.m_system_type_name}";
         }
     }
 }

@@ -100,7 +100,8 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### 未保存修改（dirty）与保存
 
-- `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`editor.camera`/`gizmo` 与关键渲染/UI/相机实体概要 `key_entities`（文本同样列出系统、调试相机与实体概要）。
+- `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `always_systems`（常驻系统：编辑器编辑态即启用，调试运行/导出继续工作）、`play_systems`（启动系统：仅点击开始调试运行或导出游戏启动时装载）、`editor.camera`/`gizmo` 与关键渲染/UI/相机实体概要 `key_entities`（文本同样列出常驻/启动系统、调试相机与实体概要）。
+- **系统分组不会自动判断，`editor_world_system_add/move` 必须按语义选 `group`**：`always`（常驻系统，缺省）用于编辑器中就要工作的基础系统（渲染管线、`Translation`、`Particle`、`Tilemap` 等）；`play`（启动系统）用于只在开始调试运行/导出游戏时装载的系统（`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑等）。不确定时先看 `editor_world_get` 现有 `always_systems` 与 `play_systems`；把渲染/变换系统放进 `play` 会导致编辑器与调试时看不到渲染结果。
 - 保存：
   - 已保存世界：`editor_world_save(world)`；传不同 `path` 会报错（另存请用 `editor_world_save_as`）。
   - 未保存世界：`editor_world_save(world, path="@/xxx.je4world")`；目标已存在会拒绝（用 `save_as` + `overwrite=true` 或换路径）。
@@ -167,7 +168,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - 视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`）。新建/打开世界或刚调整布局后立刻截图，拿到的是旧的初始小分辨率 framebuffer（如 440×134），画面被压扁/文字极小；等一小会儿（约 30+ 帧，0.5~1s）再截，或截图前先做一两次读回等待。
    - 2D 光照场景记得把 `light_2d=true` 再截图，否则看不到合成后的光照结果。
    - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观用调试运行窗口（最大化的 OS 窗口）或外部窗口截图（MCP 的 `editor_viewport_screenshot` 不含调试运行画面）。
-5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `runtime_systems` 加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行中可直接用编辑工具修改运行期临时世界**（`session:<n>` 句柄；实体/组件/材质/预设体/世界系统/撤销重做均可，资源与热更新允许并带 warning）；也可 `editor_world_create/open` 新建/打开运行期临时世界，同一路径可开多个实例（各自 session 句柄）。运行期临时视口不支持保存/另存/重命名；运行期改动在停止调试运行后全部丢弃，要保留的修改必须在开始前于编辑态修改并保存。
+5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `play_systems`（启动系统）加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行中可直接用编辑工具修改运行期临时世界**（`session:<n>` 句柄；实体/组件/材质/预设体/世界系统/撤销重做均可，资源与热更新允许并带 warning）；也可 `editor_world_create/open` 新建/打开运行期临时世界，同一路径可开多个实例（各自 session 句柄）。运行期临时视口不支持保存/另存/重命名；运行期改动在停止调试运行后全部丢弃，要保留的修改必须在开始前于编辑态修改并保存。
    - 运行时状态可读可写：调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`、`path=null`）；实体/组件等工具都可用这些句柄读写运行时数据（如 `UserInterface::Text.content`、组件成员值），用来验证脚本逻辑或临场调整；同一路径存在多个世界时按会话句柄区分。
 6. **窗口布局**：`editor_window_list()` 列出已注册的编辑器窗口（`title`、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`、`min_size`、`max_size`）。`editor_window_set_geometry(title, position?, size?)` 只支持已渲染、浮动、非模态且允许移动/缩放的窗口；docked、模态、`AutoSize`/`NO_RESIZE`/`NO_MOVE`、沉浸模式未渲染窗口返回错误；只改用户数据目录里 `imgui.ini` 的运行时布局，不写项目资源。
 
@@ -199,7 +200,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 ### A. 搭建并检查一个可渲染场景
 
 1. `editor_world_list()` 找现有世界句柄；没有就 `editor_world_create()`（默认已带 Unlit 渲染、变换、粒子系统与调试摄像机）。
-2. `editor_world_get(handle)` 确认 `systems` 含 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`；缺少用 `editor_world_system_add(handle, system, group="world")`。
+2. `editor_world_get(handle)` 确认 `always_systems` 含 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`；缺少用 `editor_world_system_add(handle, system, group="always")`。
 3. 创建摄像机实体：`editor_entity_create_preset(handle, "摄像机（透视）", position=[0,1,-5])` → 得到摄像机 EUID。用 `editor_entity_set_transform(handle, cam_euid, position=..., rotation=[yaw,pitch,roll])` 调整朝向（rotation 的 3 元素形式是欧拉角度数）。若需要自定义，可查 `Camera::PerspectiveProjection` 的 `angle` 等成员再用 `editor_component_set_member` 设置。
 4. 创建渲染实体：`editor_entity_create_preset(handle, "基本渲染实体", position=[0,0,0])` → EUID（该预设含变换、`Renderer::Shape/Shaders/Textures2D`，不带着色器）。用 `editor_material_add_shader(handle, euid, "@/resource/shader/Unlit.shader")` 挂着色器；用 `editor_material_set_texture(handle, euid, pass=0, path="@/...")` 绑定纹理；用 `editor_material_set_uniform(handle, euid, shader_index=0, name=..., value=...)` 设置用户 uniform；用 `editor_component_add` + `editor_component_set_member` 加 `Renderer::Color` 等组件并设值。
 5. 给小物体集加层级：`editor_entity_attach(handle, child_euid, parent_euid)`。
@@ -215,21 +216,21 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 3. `editor_towoo_recompile()` 强制全部重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）。也可等编辑器数秒自动检测，但组件结构改变后请强制重编译。失败时错误信息附带本次编译错误摘要；完整摘要与原始输出用 `editor_compile_error_query(detail=true)`，普通运行日志用 `editor_log_query`，运行期 panic 用 `editor_panic_query`。
 4. `editor_towoo_list()` 确认 `components` / `systems` 出现新名称；`editor_type_list(kind="component", name_filter="Player")` 确认类型注册。
 5. 给实体加组件：`editor_component_add(handle, euid, "Player")`；或按组件组合加：`editor_component_add_preset(...)`。
-6. 加系统到世界：`editor_world_system_add(handle, "PlayerSystem", group="world")`（编辑时立即执行）或 `group="runtime"`（仅调试运行与导出执行）。
+6. 加系统到世界：`editor_world_system_add(handle, "PlayerSystem", group="play")`（启动系统：仅点击开始调试运行/导出游戏启动时装载，编辑态不执行；若确实要编辑时立即执行则用 `group="always"` 常驻系统）。
 7. 调 `editor_debug_run_start()` 验证行为（先保存要保留的世界！），查 `editor_debug_run_status()` / `editor_log_query`；用 `editor_debug_run_stop()` 停止并恢复编辑态快照。
 
 ### C. 2D 物理场景
 
 1. `editor_resource_create(kind="physics_config", path="@/physics/main.je4physics.wo")` 生成配置模板（`PHYSICS2D_LAYER!` / `PHYSICS2D_GROUP!` / `PHYSICS2D_COLLISIONS!`）。
 2. 创建场景配置实体：`editor_entity_create_preset(handle, "物理场景配置")` → EUID；`editor_component_set_member(handle, euid, "Physics2D::Scene", "physics_config", "@/physics/main.je4physics.wo")`。
-3. 加物理系统：`editor_world_system_add(handle, "Physics::Physics2DUpdatingSystem", group="runtime")`（或 `world` 立即模拟）。
+3. 加物理系统：`editor_world_system_add(handle, "Physics::Physics2DUpdatingSystem", group="play")`（仅调试运行/导出模拟）或 `group="always"`（编辑器内立即模拟，实时预览碰撞）。
 4. 地面/墙体：`editor_entity_create_preset(handle, "基本渲染实体")`（或贴图实体）后 `editor_component_add_preset(handle, euid, "静态刚体")`；动态物体同理加 `"动力学刚体"`（带 `Density`/`Friction`）。碰撞体尺寸是世界单位、**不读实体缩放**；需要按模型包围盒自动适配时用 `editor_collider_autofit(handle, euid, circle_fit?)`（要求实体有 `Transform::LocalScale`）。
 5. 需要在脚本中读碰撞时给实体加 `Physics2D::CollisionResult`；进入调试运行验证。
 6. 默认模板的碰撞组与碰撞关系即可让场景物体互相碰撞；自定义碰撞组时注意：不属于任何组的刚体不会与任何东西碰撞。（详见 [engine-features.md](engine-features.md#2d-物理)）
 
 ### D. 2D 光照（DeferLight2D）场景
 
-1. 世界系统：移除 Unlit 管线并加入 2D 光照管线：`editor_world_system_remove(handle, "Graphic::UnlitGraphicPipelineSystem", group="world")`、`editor_world_system_add(handle, "Graphic::DeferLight2DGraphicPipelineSystem", group="world")`；保留 `Translation::TranslationUpdatingSystem`。
+1. 世界系统：移除 Unlit 管线并加入 2D 光照管线：`editor_world_system_remove(handle, "Graphic::UnlitGraphicPipelineSystem", group="always")`、`editor_world_system_add(handle, "Graphic::DeferLight2DGraphicPipelineSystem", group="always")`；保留 `Translation::TranslationUpdatingSystem`（基础渲染/变换必须放在常驻系统 `always`，否则编辑器与调试时没有渲染结果）。
 2. 摄像机：创建 `"摄像机（平行）"` 预设；用 `editor_component_add_preset(handle, cam_euid, "光照后处理")` 加 `Light2D::CameraPostPass` 与 `Renderer::Shaders`（或分别 `editor_component_add` 后加合成着色器）；`editor_material_add_shader(handle, cam_euid, "@/resource/shader/CameraDefer2DPass.shader")`（另有 Bloom/Fog 合成变体）。只挂 `CameraPostPass` 没有合成着色器时画面会黑。
 3. 场景物体挂 2D 前向着色器：`editor_material_add_shader(handle, euid, "@/resource/shader/Forward2D.shader")`（需要法线/自发光等效果换 `Forward2DNormal` / `Forward2DSelfGlowing` 等）；需要阴影的物体用 `"带2D阴影的基本渲染实体"` 预设或 `editor_component_add_preset(handle, euid, "常用阴影")`。
 4. 光源：`editor_entity_create_preset(handle, "2D光源（点）")`（预设自动带着色器 `Light2DPoint.shader`、`Light2D::Point/Gain/ShadowBuffer` 与 `Renderer::Color`）；调整位置/颜色/`decay` 等成员。**默认 `gain=1`、1×1 光源 quad、暗色 albedo 时画面几乎全黑**：把 `Light2D::Gain.gain` 提到 10~12、放大光源 `LocalScale` 到覆盖范围（如 `[17, 17, 1]`，quad 即光照覆盖区）、把光源放在物体前方（z 比物体小 1~3；z 只影响衰减/法线项，不影响遮挡与深度）；远离光源的物体用 `Forward2DMonoSelfGlowing.shader` 保持可见。详见 [engine-render.md](engine-render.md#6-2d-光照light2d)。
@@ -242,7 +243,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 3. `editor_animation_track_add_component(path=..., action="walk", component="Renderer::Textures2D", member="offset", value=[0.0,0.0])`；或 `editor_animation_track_add_uniform(path=..., action="walk", uniform="...", type_name="float", value=0.0)`。
 4. `editor_animation_key_add(path=..., action="walk", track_index=0, time=0.2, value=[1.0,0.0])`；`editor_animation_key_set(...)` 改 `time`/`value`/`interp`（`constant`/`linear`/`hermite`）/`tangent`；`editor_animation_event_add(path=..., action="walk", time=0.2, name="footstep")` 加事件；`editor_animation_spritesheet_generate(path=..., action=..., cols=..., rows=..., frame_time=...)` 生成精灵表 offset/tiling 轨道。
 5. `editor_animation_get(path=...)` 读回检查；`editor_animation_save(path=...)` 写回源文件（不生成缓存；下次加载自动生成 `.je4cache`）。
-6. 挂到实体：给实体加 `Animation::Animator`（`editor_component_add(handle, euid, "Animation::Animator")`），通过 `editor_entity_get` 查看 `animation` 成员的 `value` 形态（序列化为 `[path, action]`）后用 `editor_component_set_member` 设置动画集路径与 autoplay 动作；`speed` 成员控制播放速度。确保世界系统有 `Animation::AnimatorSystem`（新建世界默认在 `runtime` 组）。
+6. 挂到实体：给实体加 `Animation::Animator`（`editor_component_add(handle, euid, "Animation::Animator")`），通过 `editor_entity_get` 查看 `animation` 成员的 `value` 形态（序列化为 `[path, action]`）后用 `editor_component_set_member` 设置动画集路径与 autoplay 动作；`speed` 成员控制播放速度。确保世界系统有 `Animation::AnimatorSystem`（新建世界默认在启动系统 `play` 组，仅调试运行/导出时装载）。
 7. 调试运行播放动画；脚本中用 `je::animation::play/crossfade/stop/pause/resume/is_playing/current_action/duration/progress/events` 控制。动作级操作不在撤销栈，关键帧/轨道/事件等快照操作可 `editor_animation_undo`/`editor_animation_redo`（仅当前窗口文档）。
 
 ### F. 瓦片图集与瓦片地图
@@ -255,7 +256,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 6. 绘制（笔划可撤销）：`editor_tilemap_set_cell(path, layer=0, x=..., y=..., tileset_index=0, tile_id=..., auto=false)`、`editor_tilemap_draw_rect(...)`、`editor_tilemap_flood_fill(...)`、`editor_tilemap_stamp(path, layer=0, x, y, tileset_index=0, source=0, left, top, width, height, auto?)`；`editor_tilemap_get_cell(path, layer, x, y)` 读回解码值/可走性/属性；`editor_tilemap_undo/redo(path)` 撤销重做笔划。
 7. 图层：`editor_tilemap_layer_add(path, name?, shader?)`、`_remove`、`_move`、`_set`（visible/locked/z/rend_queue/selfshadow/blockshadow 及 factor）、`_set_shader`（shader + `uniforms` 对象）、`_set_texture`（slot ≥ 1）。注意图层/尺寸/逐格属性/图集编辑不可撤销。
 8. `editor_tilemap_save(path=...)` 保存地图并同时保存关联图集（图集须已有路径）。
-9. 放入世界：`editor_entity_create(handle, name="地牢", components=["Transform::LocalPosition","Transform::LocalRotation","Transform::LocalScale","Transform::LocalToWorld","Transform::Translation","Tilemap::Map"])` 后 `editor_component_set_member(handle, euid, "Tilemap::Map", "map_path", "@/maps/level1.je4tilemap")`；世界需 `Tilemap::TilemapSystem`（`editor_world_system_add`，脚本/运行时选择）。需要墙体碰撞时给同一根实体加 `Tilemap::Wall`，并确保世界有物理系统、`Physics2D::Scene` 配置与参与碰撞的组。
+9. 放入世界：`editor_entity_create(handle, name="地牢", components=["Transform::LocalPosition","Transform::LocalRotation","Transform::LocalScale","Transform::LocalToWorld","Transform::Translation","Tilemap::Map"])` 后 `editor_component_set_member(handle, euid, "Tilemap::Map", "map_path", "@/maps/level1.je4tilemap")`；世界需 `Tilemap::TilemapSystem`（`editor_world_system_add`；要在编辑器中立即看到瓦片就放 `group="always"` 常驻系统，仅调试运行/导出时出现则放 `group="play"` 启动系统）。需要墙体碰撞时给同一根实体加 `Tilemap::Wall`，并确保世界有物理系统、`Physics2D::Scene` 配置与参与碰撞的组。
 
 ### G. 材质、着色器与模型
 

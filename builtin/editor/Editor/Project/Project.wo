@@ -451,7 +451,7 @@ namespace JEEditor::Editor
             
             /* ToWoo 更新检查持续运行：调试运行期间模块/ToWoo 依然可以经
             冻结机制（FreezeWorldsTodo）更新世界，冻结与运行各持独立的
-            世界上下文快照互不覆盖，恢复时重挂运行时系统继续运行
+            世界上下文快照互不覆盖，恢复时重挂启动系统继续运行
             （见 WorldEditorViewport::FreezeWorlds / Editor::DebugRun） */
             launch_coroutine(checkToWooUpdated);
             

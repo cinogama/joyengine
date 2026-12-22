@@ -53,7 +53,9 @@ namespace JEEditor::Editor
         // World context:
         internal m_name: string,
         
-        internal m_runtime_systems: vec<typeinfo>,
+        // 启动系统（play）：仅点击开始调试运行/导出游戏启动时才装载，
+        // 编辑器编辑态不 add_system（另一组是直接加入世界的常驻系统）。
+        internal m_play_systems: vec<typeinfo>,
         internal m_saving_path: option<path_t>,
         // 供编辑器工具使用的会话句柄缓存（运行期/未保存世界；保存路径在
         // 运行期可能不唯一，因此这些视口一律使用 session:<n> 标识具体实例）。

@@ -19,8 +19,8 @@
 | `editor_type_get` | `name` | 某类型的成员列表与成员类型 |
 | `editor_project_get` | — | 项目路径映射、editor 脚本是否存在、声明/已装载模块、ToWoo 清单 |
 | `editor_resource_list` | `path?`、`include_hidden?` | 列出目录条目：资产种类、大小、隐藏标记、伴生文件 |
-| `editor_world_list` | — | 所有已打开世界的句柄、路径、dirty/undo、实体/系统计数、聚焦 |
-| `editor_world_get` | `world` | 单世界完整状态：系统、选中 EUID、相机、gizmo、锁定鼠标；附关键渲染/UI 实体概要 |
+| `editor_world_list` | — | 所有已打开世界的句柄、路径、dirty/undo、实体数、常驻/启动系统计数（`always_system_count` / `play_system_count`）、聚焦 |
+| `editor_world_get` | `world` | 单世界完整状态：常驻系统 `always_systems`、启动系统 `play_systems`、选中 EUID、相机、gizmo、锁定鼠标；附关键渲染/UI 实体概要 |
 | `editor_entity_list` | `world`、`include_internal?`、`name_filter?`、`component_filter?`、`offset?`、`limit?` | 列出实体：EUID、名称、父子关系、组件名、预设体、隐藏标记 |
 | `editor_entity_get` | `world`、`euid`、`include_internal?`、`include_members?` | 实体详情：组件成员序列化值/JSON 值（文本也逐成员列出）、局部/世界变换、材质摘要 |
 | `editor_world_create` | — | 新建空白世界（默认系统/摄像机），返回句柄 |
@@ -29,7 +29,7 @@
 | `editor_world_close` | `world`、`discard?` | 关闭世界视口并销毁世界（dirty 须显式 discard） |
 | `editor_world_rename` | `world`、`name` | 仅改世界显示名（重建视口） |
 | `editor_world_undo` / `editor_world_redo` | `world` | 撤销/重做并等待落实 |
-| `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?` | 增删/移动世界系统（立即启用 / 调试运行） |
+| `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?` | 增删/移动世界系统；`group` 取 `always`（常驻系统：编辑器内即启用，调试/导出继续）或 `play`（启动系统：仅开始调试运行/导出游戏启动时装载） |
 | `editor_entity_presets_list` | — | 实体快速创建预设与常用组件组合清单 |
 | `editor_entity_create` | `world`、`name?`、`components`、`position?` | 新建实体（CreateEntity 可撤销） |
 | `editor_entity_create_preset` | `world`、`preset`、`position?` | 按预设创建实体 |
@@ -94,6 +94,7 @@
 `editor_*` 结构化工具按 `MCP_TODO_LIST.md` 分阶段实现：Phase 1（P0）只读查询、Phase 2（P1）核心编辑闭环与 Phase 3（P2 专有编辑器与运行，及部分 P3）已落地；写操作一律走 Practice 可撤销动作并等待结果（不弹窗），文件/属性写入等不可撤销操作在工具描述中注明。公共约定：
 
 - **世界句柄。** 统一由 `editor_world_list` 返回 `handle`：编辑态已保存世界为 `@/` 运行时路径；未保存世界为会话句柄 `session:<n>`（首次被工具访问时分配，世界关闭即失效，仅本次编辑器会话内有效）；**调试运行中所有世界（包括已保存路径的世界和同一路径的多个运行期实例）一律为唯一会话句柄 `session:<n>`，路径不再作为运行期句柄**。世界工具都按句柄解析 `WorldEditorViewport`，不依赖窗口标题；同一路径对应多个已打开实例时按路径解析返回歧义错误；未知句柄返回 `isError`。编辑态也可直接传 `@/` / `!/` 路径（唯一匹配时）。
+- **世界系统两组。** 按“何时启用”分为 **常驻系统**（`always_systems`，`group="always"`，缺省）：编辑器中未开始调试运行也立即启用，调试运行/导出继续工作，渲染管线、`Translation`、粒子、`Tilemap` 等基础系统放这里；**启动系统**（`play_systems`，`group="play"`）：仅点击开始调试运行或导出游戏启动时才装载，编辑器编辑态不运行，动画、音频更新与自定义玩法逻辑放这里。`editor_world_list` 的计数为 `always_system_count` / `play_system_count`；世界文件键仍为 `systems`（常驻）与 `running_systems`（启动，兼容保留）。
 - **资源路径。** 输入接受 `@/`（项目根）、`!/`（宿主数据目录）与绝对/相对路径；`editor_resource_list` 返回的 `path` 同样归一为 `@/`、`!/`（项目内/宿主数据目录外为绝对路径）。隐藏规则与资源管理器一致：`.` 开头的名称与 `.je4cache` / `.je4texture` / `.je4audio` / `.je4project` 视为隐藏；伴生文件通过 `satellites` 列在源文件条目上。
 - **实体 EUID。** 实体用调试 EUID（整数）定位。没有调试 EUID 的编辑器内部实体不列出；工具内不跨 `yield!` 持有 `entity` 句柄，每次都重新按 EUID 查询。
 - **动态值。** 组件成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按成员类型解码的 JSON 值）：`bool` 为布尔，整数/浮点为数字，`string`/`uuid`/`file_resource` 保持字符串，枚举为整数，向量与自定义扁平结构为数值数组。需要写入动态值时使用 `Shared::json_to_serialized`（支持 bool / int / real / string / array<dynamic>）。

@@ -293,7 +293,7 @@ C/C++：`je_audio_bus_gain_set` / `je_audio_bus_gain_get`，总线取 `JE_AUDIO_
 
 ### 编辑器工作流
 
-1. 新建世界时会把 `Audio::AudioUpdatingSystem` 加入该视口的运行时系统（仅调试运行/导出时启用，编辑态不常驻播放）；打开已有世界不会自动附加；
+1. 新建世界时会把 `Audio::AudioUpdatingSystem` 加入该视口的启动系统（`play`：仅点击开始调试运行/导出游戏启动时装载，编辑态不常驻播放）；打开已有世界不会自动附加；
 2. “添加组件 → 音频”提供五个预设：**音源**（`Audio::Source`）、**音频监听器**（`Audio::Listener`）、**声音遮挡**（`Audio::Occluder`）、**混响区域**（`Audio::ReverbZone`）、**音频门洞**（`Audio::Portal`）；
 3. 把 `Audio::Listener` 挂到摄像机实体，`use_2d` 保持默认 true 即可用于横板/俯视角；
 4. 音源实体拖入 `.wav`，按需调整 `bus`；需要距离衰减/锥形时在 `Audio::Spatial` 上调整 `reference_distance`、`max_distance` 等参数；

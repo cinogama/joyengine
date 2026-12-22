@@ -6,6 +6,7 @@
 
 - `world`：世界句柄（`editor_world_list` 的 `handle`，`@/路径` 或 `session:<n>`；**调试运行中所有世界一律为唯一 `session:<n>` 句柄**，同一路径可同时有多个实例）。`euid`：调试 EUID 整数。
 - 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。
+- **世界系统两组**：`always` = 常驻系统（编辑器中未开始调试运行也立即启用，调试运行/导出继续工作；渲染管线、`Translation`、粒子、`Tilemap` 等基础系统放这里）；`play` = 启动系统（仅点击开始调试运行/导出游戏启动时才装载，编辑器编辑态不运行；`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑放这里）。系统管理工具有 `group` 参数时必须按语义选择（缺省 `always`）。
 - 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具入口检查 `Shared::busyReason()`（冻结/恢复过渡与调试运行停止过渡期间拒绝；**调试运行中允许直接编辑运行期临时世界**，使用唯一 `session:<n>` 句柄，停止调试运行后运行期改动丢弃）；资源/文档写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**；涉及热更新/重建的结果带 `warning` 字段并在文本追加“注意：…”（组件数据保留，系统实例与 Context 重建）。结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
 - 写操作成功结果的 `structuredContent` 带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发/已触发冻结重建）与 `effect_note`，文本末尾同样追加“生效时机：…”；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。
 - “路径/文档编辑器”类工具（动画、瓦片地图、图集）的 `path?` 省略时操作当前打开的窗口文档；给出 `path` 会打开/切换到该文件（另一文件有未保存修改时返回错误）。
@@ -39,9 +40,9 @@
 
 | 签名 | 说明 |
 | --- | --- |
-| `editor_world_list()` | 所有打开世界：`handle`（`@/路径` 或 `session:<n>`）、`name`、`path`、`dirty`、`focused`、`runtime_editing`、`entity_count`（不含 `Editor::Invisible`）、`system_count`、`runtime_system_count`、`can_undo` / `can_redo`、`selected_euid` |
-| `editor_world_get(world)` | 单世界完整状态：名称/路径/dirty/撤销状态、`systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`selected_euid`、`editor`：`camera`（`position`、`rotation`、`rotation_euler_deg`、`is_2d`、`light_2d`、`orthographic_scale`、`perspective_fov`）、`gizmo`（`mode`: translate/rotate/scale、`space`: local/global、`layer`: all/transform/collider/light2d/particle/audio）、`lock_mouse`；`key_entities[]`（`euid`、`name`、`hidden`、`roles`: camera/ui/render/light2d/tilemap/particle、`components`，按 EUID 升序最多 80 个，超限时 `key_entities_truncated`/`key_entity_count`）。文本也列出系统清单、调试相机状态与关键实体概要 |
-| `editor_world_create()` | 新建空白世界视口：默认立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统含 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`；重建编辑器调试摄像机。返回 `handle` 与基本信息。冻结/恢复过渡或调试运行停止过渡期间拒绝；调试运行中创建的是运行期临时世界（唯一 `session:<n>` 句柄，停止调试运行后丢弃） |
+| `editor_world_list()` | 所有打开世界：`handle`（`@/路径` 或 `session:<n>`）、`name`、`path`、`dirty`、`focused`、`runtime_editing`、`entity_count`（不含 `Editor::Invisible`）、`always_system_count`（常驻系统数）、`play_system_count`（启动系统数）、`can_undo` / `can_redo`、`selected_euid` |
+| `editor_world_get(world)` | 单世界完整状态：名称/路径/dirty/撤销状态、`always_systems`（常驻系统：编辑器编辑态即启用，调试运行/导出继续工作）、`play_systems`（启动系统：仅点击开始调试运行或导出游戏启动时装载）、`selected_euid`、`editor`：`camera`（`position`、`rotation`、`rotation_euler_deg`、`is_2d`、`light_2d`、`orthographic_scale`、`perspective_fov`）、`gizmo`（`mode`: translate/rotate/scale、`space`: local/global、`layer`: all/transform/collider/light2d/particle/audio）、`lock_mouse`；`key_entities[]`（`euid`、`name`、`hidden`、`roles`: camera/ui/render/light2d/tilemap/particle、`components`，按 EUID 升序最多 80 个，超限时 `key_entities_truncated`/`key_entity_count`）。文本也列出常驻/启动系统清单、调试相机状态与关键实体概要 |
+| `editor_world_create()` | 新建空白世界视口：默认常驻系统 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`（编辑器内即启用，调试运行/导出继续工作）；启动系统含 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`（仅开始调试运行/导出游戏启动时装载）；重建编辑器调试摄像机。返回 `handle` 与基本信息。冻结/恢复过渡或调试运行停止过渡期间拒绝；调试运行中创建的是运行期临时世界（唯一 `session:<n>` 句柄，停止调试运行后丢弃） |
 | `editor_world_open(path)` | 打开 `.je4world` 文件并创建编辑视口（`@/` 可省略后缀，或绝对路径）。已在编辑态打开（编辑态重复）、读取失败、冻结/恢复过渡、调试运行停止过渡期间返回错误，不弹窗。返回 `handle`；调试运行中打开运行期临时世界（`session:<n>` 句柄，同一路径可打开多个实例） |
 | `editor_world_save(world, path?)` | 保存到原路径（清 dirty）；未保存世界必须给 `path`（终会重建视口并返回新句柄，目标已存在则拒绝；目标父目录不存在时自动创建）。写盘失败返回错误。已保存世界传不同 `path` 报错。冻结/恢复过渡、调试运行停止过渡与运行期临时视口（调试运行期间全部世界都是运行期临时视口）均拒绝 |
 | `editor_world_save_as(world, path, overwrite?=false)` | 另存为新的 `.je4world`，成功后以新路径重建视口（保留世界实例与编辑历史）并返回新句柄；目标存在需 `overwrite=true`；与原路径相同报错；父目录不存在自动创建，写盘失败返回错误；运行期临时视口拒绝 |
@@ -49,9 +50,9 @@
 | `editor_world_close(world, discard?=false)` | 关闭视口并销毁世界；有未保存修改时必须 `discard=true` 否则报错 |
 | `editor_world_rename(world, name)` | 仅改世界显示名（重建视口，保留实例/dirty/历史；**句柄不变**） |
 | `editor_world_undo(world)` / `editor_world_redo(world)` | 撤销/重做该世界视口上一个可撤销动作并等待落实；没有历史时返回错误 |
-| `editor_world_system_add(world, system, group?="world")` | 添加系统（可撤销）：`group=world` 立即启用，`runtime` 仅调试运行/导出启用。类型不存在/非系统/已在组内报错 |
-| `editor_world_system_remove(world, system, group?)` | 移除系统（可撤销）：`group` 缺省自动判断，同时存在于两组时须显式指定 |
-| `editor_world_system_move(world, system, group)` | 在 `world` 与 `runtime` 两组之间移动系统（可撤销）；已在目标组报错 |
+| `editor_world_system_add(world, system, group?="always")` | 添加系统（可撤销）：`group=always` 常驻系统（编辑器中立即启用，调试运行/导出继续工作）；`group=play` 启动系统（仅点击开始调试运行/导出游戏启动时装载）。类型不存在/非系统/已在组内报错 |
+| `editor_world_system_remove(world, system, group?)` | 移除系统（可撤销）：`group` 取 `always` 或 `play`，缺省自动判断，同时存在于两组时须显式指定 |
+| `editor_world_system_move(world, system, group)` | 在 `always`（常驻系统）与 `play`（启动系统）两组之间移动系统（可撤销）；已在目标组报错 |
 | `editor_world_history_get(world)` | 编辑历史（Practice）：`dirty`、`can_undo`/`can_redo`、`history_length`、`history_index`、`pending_operations`、`entries[]`（`index`、`description`、`applied`） |
 
 ### 视口与屏幕
@@ -149,7 +150,7 @@
 
 | 签名 | 说明 |
 | --- | --- |
-| `editor_debug_run_start()` | 开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界 `runtime_systems` 加入世界、关闭世界视口并进入沉浸模式、延迟恢复运行；等待进入运行态返回状态。无世界/冻结中/已运行（含停止过渡）报错 |
+| `editor_debug_run_start()` | 开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界 `play_systems`（启动系统）加入世界、关闭世界视口并进入沉浸模式、延迟恢复运行；等待进入运行态返回状态。无世界/冻结中/已运行（含停止过渡）报错 |
 | `editor_debug_run_stop()` | 停止调试运行：关闭运行期全部世界与临时编辑视口，用运行前快照重建世界/视口并恢复编辑 UI。**运行期改动全部丢弃**；等待停止过渡后返回状态。未运行或世界冻结已生效报错 |
 | `editor_debug_run_status()` | 调试运行状态：`running`、`transitioning`、`active`、`ui_visible`、`worlds_frozen`、`worlds_frozen_engaged`、`world_count`、`viewport_count`、`runtime_editing_world_count` |
 | `editor_debug_run_set_ui_visible(visible)` | 调试运行期间切换编辑器常规 UI 显隐（`visible=false` 只留调试运行停止条；等价 `Shift+F6`）；仅运行中（非停止过渡）有效；返回更新状态 |

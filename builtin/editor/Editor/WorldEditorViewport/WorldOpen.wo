@@ -111,7 +111,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 句柄）：调试运行中由 ClosingWorldChecker 补给现有存活世界，也供
     // editor_world_create/open 在调试运行中新建运行期世界。
     pub func createRuntimeEditingViewportForWorld(
-        w: world, base_name: string, runtime_systems: array<typeinfo>)
+        w: world, base_name: string, play_systems: array<typeinfo>)
         => option<WorldEditorViewport>
     {
         ensureDebugCamera(w);
@@ -125,7 +125,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             w,
             name,
             option::none,
-            runtime_systems,
+            play_systems,
             option::none);
         vp.m_is_runtime_editing = true;
 
@@ -159,7 +159,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         // Create default graphic pipe line.
         do new_world->add_system(DEFAULT_GRAPHIC_SYSTEM_TYPE);
         do new_world->add_system(TRASNLATION_SYSTEM_TYPE);
-        // 粒子系统与变换系统同为运行时系统：编辑态即模拟，便于在视口
+        // 粒子系统与变换系统同属常驻系统：编辑态即模拟，便于在视口
         // 中实时预览与调参发射器
         do new_world->add_system(PARTICLE_SYSTEM_TYPE);
 
@@ -167,16 +167,16 @@ namespace JEEditor::Editor::WorldEditorViewport
         ensureDebugCamera(new_world);
 
         // 调试运行中新建的是运行期临时世界（不参与本次运行的快照恢复，
-        // 停止运行时随全部运行世界关闭）：以临时编辑视口呈现并立即启用
-        // 默认调试运行系统；同一世界名可打开多个实例，由 session:<n> 区分。
+        // 停止运行时随全部运行世界关闭）：以临时编辑视口呈现并立即装载
+        // 默认启动系统；同一世界名可打开多个实例，由 session:<n> 区分。
         if (debug_running)
         {
-            let runtime_systems = []mut: vec<typeinfo>;
-            runtime_systems->add(ANIMATION_SYSTEM_TYPE);
-            runtime_systems->add(AUDIO_SYSTEM_TYPE);
+            let play_systems = []mut: vec<typeinfo>;
+            play_systems->add(ANIMATION_SYSTEM_TYPE);
+            play_systems->add(AUDIO_SYSTEM_TYPE);
 
             match (createRuntimeEditingViewportForWorld(
-                    new_world, "New world", runtime_systems->to_array))
+                    new_world, "New world", play_systems->to_array))
             {
                 none?
                 {
@@ -185,7 +185,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 }
                 value(world_viewport)?
                 {
-                    world_viewport->addRuntimeSystemsToWorld();
+                    world_viewport->addPlaySystemsToWorld();
                     new_world->set_enable(true);
                     return_ok! world_viewport;
                 }
@@ -208,10 +208,10 @@ namespace JEEditor::Editor::WorldEditorViewport
                 none?;
                 value(_)?
                 {
-                    world_viewport->addRuntimeSystem(ANIMATION_SYSTEM_TYPE);
+                    world_viewport->addPlaySystem(ANIMATION_SYSTEM_TYPE);
                     // 音频系统只在调试运行/导出时启用：编辑态不常驻播放，
                     // 需要试听时开始运行即可
-                    world_viewport->addRuntimeSystem(AUDIO_SYSTEM_TYPE);
+                    world_viewport->addPlaySystem(AUDIO_SYSTEM_TYPE);
                     return_ok! world_viewport;
                 }
             }
@@ -260,22 +260,22 @@ namespace JEEditor::Editor::WorldEditorViewport
                 throw! F"读取世界文件 \"{path->to_string()}\" 失败：{msg}";
             ok(wdat)?
             {
-                let (w, runtime_system_names) = Saving::World::restore(
+                let (w, play_system_names) = Saving::World::restore(
                     Singleton::Universe::getUniverse(),
                     wdat);
                 ensureDebugCamera(w);
 
-                // “调试执行/导出时才启用”的系统以类型名保存，此处解析为
-                // typeinfo 后交由视口保存；类型已卸载时跳过并记录日志。
-                let runtime_systems = []mut: vec<typeinfo>;
-                for (let tname : runtime_system_names)
+                // 启动系统以类型名保存，此处解析为 typeinfo 后交由视口
+                // 保存；类型已卸载时跳过并记录日志。
+                let play_systems = []mut: vec<typeinfo>;
+                for (let tname : play_system_names)
                 {
                     match (typeinfo::load(tname))
                     {
                         none?
                             logerr(F"Failed to load system type `{tname}`, skipped.");
                         value(systype)?
-                            runtime_systems->add(systype);
+                            play_systems->add(systype);
                     }
                 }
 
@@ -287,7 +287,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 if (debug_running)
                 {
                     match (createRuntimeEditingViewportForWorld(
-                            w, name, runtime_systems->to_array))
+                            w, name, play_systems->to_array))
                     {
                         none?
                         {
@@ -296,7 +296,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                         }
                         value(viewport)?
                         {
-                            viewport->addRuntimeSystemsToWorld();
+                            viewport->addPlaySystemsToWorld();
                             w->set_enable(true);
                             return_ok! viewport;
                         }
@@ -306,7 +306,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 w->set_enable(true);
 
                 let viewport = create(
-                    w, name, option::value(path), runtime_systems->to_array(),
+                    w, name, option::value(path), play_systems->to_array(),
                     editor_state);
 
                 match (Windows::show(viewport))

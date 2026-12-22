@@ -49,7 +49,7 @@ MCP **不提供**新建/切换项目的工具；项目目录与打开操作由�
 
 ### 各类资源文件
 
-- **世界 `.je4world`**：TOML，记录实体（组件序列化值、名称、父子关系、预设体关联等）与系统两组键（`systems` 立即启用、`running_systems` 调试运行/导出启用）。编辑器保存/加载的世界带编辑器侧数据（如 `Editor::EntityId` 这些 `Editor::*` 组件不参与游戏运行）；加载世界用 `builtin::gaming::Loading::World::load(u, path)`（`u` 为已开启图形管线的宇宙），保存用 `Saving::World::save(w)` / `restore(u, toml)`。世界资产通过 `editor_world_*` 工具修改，不要手改 TOML。
+- **世界 `.je4world`**：TOML，记录实体（组件序列化值、名称、父子关系、预设体关联等）与系统两组键（`systems` = 常驻系统 always、`running_systems` = 启动系统 play，文件格式键名为兼容保留）。编辑器保存/加载的世界带编辑器侧数据（如 `Editor::EntityId` 这些 `Editor::*` 组件不参与游戏运行）；加载世界用 `builtin::gaming::Loading::World::load(u, path)`（`u` 为已开启图形管线的宇宙），保存用 `Saving::World::save(w)` / `restore(u, toml)`。世界资产通过 `editor_world_*` 工具修改，不要手改 TOML。
 - **预设体 `.je4entity`**：实体保存为模板；可以是完整数据，也可以是相对父预设体的差异（变体，带 `prefab` 键）。编辑器中的实体通过 `Editor::Prefab` 记录关联路径；运行时 `JEGaming::Loading::Entity::loadPrefab(w, path)` 还原为真正的预制体实体（`world::add_prefab` 的持久模板）或 `load(w, path)` 直接创建实体。详见 `editor_prefab_*` 与 [engine-core.md](engine-core.md#预制体-prefab)。
 - **动画 `.je4animation`**：TOML v2（`version = 2`；不兼容也不迁移旧版本），由 `editor_animation_*` 工具/动画编辑器写出。模型：动作（名称、`loop`=`none`/`loop`/`pingpong`、时长）→ 轨道（组件成员或着色器 uniform，`absolute`/`additive`）→ 关键帧（时刻、值、插值 `constant`/`linear`/`hermite`、`tangent`）与事件点。值类型 `int`/`float`/`vec2`/`vec3`/`vec4`/`quat4`（源文件以欧拉角度数书写）。运行时读取 `.je4cache`（自动生成）。
 - **瓦片图集 `.je4tileset` / 瓦片地图 `.je4tilemap`**：TOML，编辑器工具写出。图集包含源纹理、每格瓦片 id（从 1 起、跨保存稳定不复用）、瓦片元数据（名称/通行性/自动拼接 `kind`/法线/音频遮挡/行/默认属性）、属性 schema 与附加层级；地图包含尺寸/`tile_px`/图集引用表/图层/逐格覆盖。支持自动拼接类型：`plain`、`rpgmaker_xp`、`rpgmaker_vx`、`blob47`。属性解析链：逐格覆盖 → 瓦片默认 → 图集 schema 默认；类型不符不隐式转换。
@@ -111,16 +111,16 @@ extern "C" {
 
 ### 两组系统
 
-世界文件保存两组系统：
+编辑器与 `editor_world_get` 把世界系统分为两类：
 
-- `systems`（立即启用）：直接加入世界，在编辑器中就持续运行（例如 Unlit 渲染、变换、粒子、瓦片地图）；编辑期间会读写场景数据。
-- `running_systems`（调试时启用）：编辑时不加入世界，只在“调试运行”与导出后的游戏中加入。
+- **常驻系统**（`always_systems`，世界文件键 `systems`）：编辑器中未开始调试运行也立即加入世界并持续运行；开始调试运行/导出时继续工作。渲染管线、`Translation`、`Particle`、`Tilemap` 等编辑时就要看到效果的基础系统放这里（否则编辑态或调试时没有渲染/变换结果）。
+- **启动系统**（`play_systems`，世界文件键 `running_systems`）：编辑器编辑态不加入世界，仅点击开始调试运行时装载（导出后的游戏启动时也会加入）。`Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem` 与只在运行时执行的玩法逻辑放这里。
 
-`editor_world_system_add/remove/move` 的 `group` 参数对应这两组（`world` / `runtime`）。编辑器新建的世界默认：立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`。
+`editor_world_system_add/remove/move` 的 `group` 参数对应这两组（`always` / `play`）。编辑器新建的世界默认：常驻系统 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；启动系统 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`。
 
 ### 调试运行（Play in Editor）
 
-`editor_debug_run_start` 快照所有打开的宇宙世界、`set_enable(false)` 暂停、趁暂停把各世界 `running_systems` 加入世界、关闭世界视口并进入沉浸模式，延迟几帧再恢复运行（先装系统、再启用）。运行期间：
+`editor_debug_run_start` 快照所有打开的宇宙世界、`set_enable(false)` 暂停、趁暂停把各世界启动系统（`running_systems` / `play_systems`）加入世界、关闭世界视口并进入沉浸模式，延迟几帧再恢复运行（先装系统、再启用）。运行期间：
 
 - 默认进入沉浸模式，只保留停止条；`editor_debug_run_set_ui_visible(visible)` 切换编辑器常规 UI（等价 `Shift+F6`）。
 - 运行中可能有临时的运行期编辑视口（`runtime_editing=true`），全部运行期世界一律使用唯一 `session:<n>` 句柄（同一路径可同时存在多个实例）；拥有独立编辑历史，停止时一并回收。

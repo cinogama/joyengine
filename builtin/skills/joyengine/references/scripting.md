@@ -147,7 +147,7 @@ LATE_UPDATE!
 - 修改 `Context` 字段需要该字段声明为 `mut`（如 `m_frame_count: mut int`），并使用 `context.field = ...`。
 - `je::deltatime()` / `je::smooth_deltatime()` 只能在脚本系统的更新函数里调用，在 `create`/`on_enable`/REPL 中调用会 panic。
 - 工作函数（或 `on_enable`/`on_disable`）里一旦 panic，该实例的 VM 被关闭，**此后不再执行任何更新**（实例仍留在世界中）；在 REPL/日志里排查。
-- 加入世界：`editor_world_system_add(handle, "PlayerSystem", group="world"|"runtime")`，或脚本里 `w->add_system(je::typeinfo::load("PlayerSystem")->unwrap)`。类型名就是系统脚本文件名。
+- 加入世界：`editor_world_system_add(handle, "PlayerSystem", group="play")`（启动系统：仅点击开始调试运行/导出游戏启动时装载；要在编辑器编辑态也运行则用 `group="always"` 常驻系统），或脚本里 `w->add_system(je::typeinfo::load("PlayerSystem")->unwrap)`。类型名就是系统脚本文件名。
 - 阶段顺序与执行时机：`PRE_UPDATE`（阶段 1）→ 内置状态（动画/手柄/瓦片，阶段 2）→ `UPDATE`（阶段 3）→ 变换结算/UI 布局（阶段 4）→ 物理（阶段 5）→ `LATE_UPDATE`（阶段 6）→ 提交（矩阵/粒子/音频，阶段 7）→ 图形（阶段 8）。`UPDATE` 里改局部变换，`LATE_UPDATE` 才读到本帧结算后的世界变换；`UPDATE` 里改物理相关位姿是本帧瞬移。
 
 ## 4. 常用 `je` API 速查

@@ -1,7 +1,7 @@
-// 世界编辑器视口 —— 世界保存/重命名/重开与调试系统管理。
+// 世界编辑器视口 —— 世界保存/重命名/重开与启动系统列表管理。
 // 世界落盘（saveWorldTo 是编辑器中唯一入口）、另存为流程、重命名/
-// 路径重定向的“重建窗口”逻辑，以及“调试执行/导出时才启用”的
-// 运行时系统列表管理。
+// 路径重定向的“重建窗口”逻辑，以及“启动系统”（仅开始调试运行或
+// 导出游戏启动时装载，play_systems）列表管理。
 
 import pkg::std;
 
@@ -53,14 +53,15 @@ namespace JEEditor::Editor::WorldEditorViewport
     //  系统管理
     // ==========================
 
-    pub func getRuntimeSystems(self: WorldEditorViewport)=> array<typeinfo>
+    pub func getPlaySystems(self: WorldEditorViewport)=> array<typeinfo>
     {
-        return self.m_runtime_systems->to_array();
+        return self.m_play_systems->to_array();
     }
 
-    // 系统是否已通过 add_system 加入世界（立即启用，编辑器内正在运行）；
-    // 以类型名比较，避免类型热重载后 typeinfo 句柄不一致。
-    pub func hasWorldSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
+    // 系统是否已通过 add_system 加入世界（常驻系统：编辑器编辑态即运行，
+    // 开始调试运行/导出时继续工作）；以类型名比较，避免类型热重载后
+    // typeinfo 句柄不一致。
+    pub func hasAlwaysSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
         for (let added : self.m_world_instance->impl::get_all_systems)
         {
@@ -70,10 +71,10 @@ namespace JEEditor::Editor::WorldEditorViewport
         return false;
     }
 
-    // 系统是否在“调试执行/导出时才启用”的列表中
-    pub func hasRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
+    // 系统是否在启动系统列表中（仅开始调试运行/导出游戏启动时装载）
+    pub func hasPlaySystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
-        for (let added : self.m_runtime_systems)
+        for (let added : self.m_play_systems)
         {
             if (added->name == systype->name)
                 return true;
@@ -81,30 +82,30 @@ namespace JEEditor::Editor::WorldEditorViewport
         return false;
     }
 
-    // 添加一个“调试执行/导出时才启用”的系统；已存在时保持不变（幂等）
-    pub func addRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> void
+    // 添加一个启动系统；已存在时保持不变（幂等）
+    pub func addPlaySystem(self: WorldEditorViewport, systype: typeinfo)=> void
     {
-        if (self->hasRuntimeSystem(systype))
+        if (self->hasPlaySystem(systype))
             return;
-        self.m_runtime_systems->add(systype);
+        self.m_play_systems->add(systype);
     }
 
-    // 移除一个“调试执行/导出时才启用”的系统；不存在时保持不变（幂等）
-    pub func removeRuntimeSystem(self: WorldEditorViewport, systype: typeinfo)=> void
+    // 移除一个启动系统；不存在时保持不变（幂等）
+    pub func removePlaySystem(self: WorldEditorViewport, systype: typeinfo)=> void
     {
-        let remaining = self.m_runtime_systems->to_array()
+        let remaining = self.m_play_systems->to_array()
             ->forall(\added = added->name != systype->name;);
 
-        self.m_runtime_systems->clear();
+        self.m_play_systems->clear();
         for (let added : remaining)
-            self.m_runtime_systems->add(added);
+            self.m_play_systems->add(added);
     }
 
-    // 把“调试执行/导出时才启用”的系统加入当前世界执行（开始调试运行
-    // 流程第 ③ 步；世界此刻应处于暂停态，恢复运行由 DebugRun 的协程进行）
-    pub func addRuntimeSystemsToWorld(self: WorldEditorViewport)=> void
+    // 把启动系统加入当前世界执行（开始调试运行流程第 ③ 步；世界此刻应
+    // 处于暂停态，恢复运行由 DebugRun 的协程进行）
+    pub func addPlaySystemsToWorld(self: WorldEditorViewport)=> void
     {
-        for (let systype : self.m_runtime_systems)
+        for (let systype : self.m_play_systems)
             do self.m_world_instance->add_system(systype);
     }
 
@@ -149,7 +150,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         match (toml::save(
                 JEEditor::Saving::World::save(
                     self.m_world_instance, self.m_name,
-                    self->getRuntimeSystems(), false), path))
+                    self->getPlaySystems(), false), path))
         {
             err(msg)?
                 throw! F"保存世界到 \"{path->to_string()}\" 失败：{msg}";
@@ -275,7 +276,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         // 重建窗口沿用当前世界实例与未保存的修改；同时把编辑器状态
         //（摄像机位姿/编辑模式）搬到新视口，避免重命名/另存后视角与模式复位
         let new_viewport = create(
-            self.m_world_instance, new_name, new_path, self->getRuntimeSystems(),
+            self.m_world_instance, new_name, new_path, self->getPlaySystems(),
             option::value(self->dumpEditorStateToml()));
 
         // 在尝试重新打开之前，暂时先从 Project 中移除这个窗口

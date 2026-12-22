@@ -41,7 +41,7 @@ import builtin::editor::Editor::Practice;
 import builtin::editor::Editor::EntityClipboard;
 import builtin::editor::Editor::ResourcePath;
 import builtin::editor::Editor::Action::CreateEntity;
-import builtin::editor::Editor::Action::AddWorldSystem;
+import builtin::editor::Editor::Action::AddAlwaysSystem;
 
 import builtin::editor::Editor::Project;
 import builtin::editor::Singleton::Universe;
@@ -219,7 +219,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         w: world,
         name: string,
         path: option<path_t>,
-        runtime_systems: array<typeinfo>,
+        play_systems: array<typeinfo>,
         editor_state: option<Toml>)=> WorldEditorViewport
         where require!(WorldEditorViewport: IWindows);
     {
@@ -238,7 +238,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_is_runtime_editing = mut false,
 
             m_name = name,
-            m_runtime_systems = []mut,
+            m_play_systems = []mut,
             m_saving_path = path,
             m_session_handle = mut "",
             
@@ -427,10 +427,10 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_ui_draw_ref_total_angle = mut 0.,
         };
         
-        // “调试执行/导出时才启用”的系统保存在视口中（编辑器内不 add_system），
-        // 待开始调试执行或导出时才会加入世界执行。
-        for (let systype : runtime_systems)
-            new_viewport.m_runtime_systems->add(systype);
+        // 启动系统（play）保存在视口中（编辑器编辑态不 add_system），
+        // 仅点击开始调试运行或导出游戏启动时才加入世界执行。
+        for (let systype : play_systems)
+            new_viewport.m_play_systems->add(systype);
             
         return new_viewport;
     }
@@ -1116,8 +1116,8 @@ namespace JEEditor::Editor::WorldEditorViewport
             none?;
             value(sys_type)?
             {
-                if (!self->hasWorldSystem(sys_type))
-                    self->doAction(AddWorldSystem::create(sys_type));
+                if (!self->hasAlwaysSystem(sys_type))
+                    self->doAction(AddAlwaysSystem::create(sys_type));
             }
         }
 

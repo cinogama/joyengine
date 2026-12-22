@@ -14,10 +14,10 @@ import builtin::editor::GUI::Widgets;
 import builtin::editor::GUI::Theme;
 
 import WorldEditorViewport;
-import Action::AddWorldSystem;
-import Action::RemoveWorldSystem;
-import Action::AddRuntimeSystem;
-import Action::RemoveRuntimeSystem;
+import Action::AddAlwaysSystem;
+import Action::RemoveAlwaysSystem;
+import Action::AddPlaySystem;
+import Action::RemovePlaySystem;
 import Action::SwitchSystemGroup;
 
 using std;
@@ -32,15 +32,16 @@ using JEEditor::Editor::Action;
 namespace JEEditor::Editor
 {
     // 系统列表：展示并管理当前编辑世界的两组系统——
-    //   运行时：已 add_system 到世界，编辑器内正在运行（如图形系统）；
-    //   调试时：保存在 WorldEditorViewport 中，仅在开始调试运行
-    //   （Editor::DebugRun）或导出（Editor::ExportProject）时才会
-    //   add_system。
+    //   常驻系统（always）：已 add_system 到世界，编辑器编辑态就运行，
+    //     开始调试运行/导出后继续工作（如图形管线、Translation、粒子）；
+    //   启动系统（play）：保存在 WorldEditorViewport 中，编辑器编辑态不运行，
+    //     仅在点击开始调试运行（Editor::DebugRun）或导出游戏启动
+    //     （Editor::ExportProject）时装载。
     // 系统条目按全名排序（同一命名空间的系统自然相邻），行内以强调色
     // 显示命名空间前缀、主题文字色显示短名，便于按功能类别检索。组的
     // 含义通过悬浮分组标题的气泡提示展示。增删与两组之间的转换均通过
-    // doAction 发布，支持撤销/重做并参与未保存判定；向“运行时”添加、
-    // 以及从“运行时”移除会先弹窗确认。
+    // doAction 发布，支持撤销/重做并参与未保存判定；向“常驻系统”添加、
+    // 以及从“常驻系统”移除会先弹窗确认。
     pub type SystemList: struct{
         m_close: mut bool,
     }
@@ -50,16 +51,16 @@ namespace JEEditor::Editor
         // “添加系统”选择弹窗的状态；面板是单例，用模块级状态即可
         let mut s_add_system_filter = "";
         let mut s_add_system_focus = false;
-        // 弹窗中“添加到哪一组”的选择：true=运行时，false=调试时。
-        // 默认添加到“调试时”，避免误触后系统立即在编辑器内运行
-        let mut s_add_system_immediate = false;
+        // 弹窗中“添加到哪一组”的选择：true=常驻系统，false=启动系统。
+        // 默认添加到“启动系统”，避免误触后系统立即在编辑器内运行
+        let mut s_add_system_always = false;
 
         // 两组分组标题的强调色（0..1 浮点 RGBA，与主题文字色混合
-        // 使用，明暗主题都保持可读）：运行时沿用检视面板命名空间分组
-        // 的强调蓝；调试时用与检视面板预设体差异高亮同族的强调琥珀，
+        // 使用，明暗主题都保持可读）：常驻系统沿用检视面板命名空间分组
+        // 的强调蓝；启动系统用与检视面板预设体差异高亮同族的强调琥珀，
         // 直观区分两组语义
-        let RUNTIME_GROUP_ACCENT = (0.42, 0.62, 0.95, 1.);
-        let DEBUG_GROUP_ACCENT = (0.90, 0.75, 0.31, 1.);
+        let ALWAYS_GROUP_ACCENT = (0.42, 0.62, 0.95, 1.);
+        let PLAY_GROUP_ACCENT = (0.90, 0.75, 0.31, 1.);
 
         pub func isSystemListExist()
         {
@@ -107,19 +108,19 @@ namespace JEEditor::Editor
             return SizeConstraints::Limited(((260., 200.), (420., 4096.)));
         }
 
-        // 移除系统：从“运行时”移除会立即 remove_system、影响编辑器内正在
-        // 运行的世界，因此先弹窗确认避免误触；从“调试时”移除不影响运行中
-        // 的世界，直接发布移除动作即可
-        func requestRemoveSystem(wctx: WorldEditorViewport, systype: typeinfo, is_world_system: bool)=> void
+        // 移除系统：从“常驻系统”移除会立即 remove_system、影响编辑器内
+        // 正在运行的世界，因此先弹窗确认避免误触；从“启动系统”移除不影响
+        // 运行中的世界，直接发布移除动作即可
+        func requestRemoveSystem(wctx: WorldEditorViewport, systype: typeinfo, is_always_system: bool)=> void
         {
-            if (!is_world_system)
+            if (!is_always_system)
             {
-                wctx->doAction(RemoveRuntimeSystem::create(systype));
+                wctx->doAction(RemovePlaySystem::create(systype));
                 return;
             }
 
             let name = systype->name;
-            do AskBox::show("移除系统", F"确认移除系统 \"{name}\" 吗？")
+            do AskBox::show("移除常驻系统", F"确认从世界的常驻系统中移除 \"{name}\" 吗？移除会立即生效并影响编辑器内正在运行的世界。")
                 ->onYes(func() {
                         /* 在对话框提出的时候，有可能因为模块或者 ToWoo 更新导致 typeinfo 发生变动 */
                         match (typeinfo::load(name))
@@ -128,19 +129,19 @@ namespace JEEditor::Editor
                             value(systype)?
                             {
                                 if (systype->is_system)
-                                    wctx->doAction(RemoveWorldSystem::create(systype, wctx->getWorld));
+                                    wctx->doAction(RemoveAlwaysSystem::create(systype, wctx->getWorld));
                             }
                         }
                     })
                 ;
         }
 
-        // 向“运行时”添加系统会立即 add_system 到世界并在编辑器内运行，
+        // 向“常驻系统”添加系统会立即 add_system 到世界并在编辑器内运行，
         // 因此先弹窗确认，确认后才发布添加动作
-        func requestAddWorldSystem(wctx: WorldEditorViewport, systype: typeinfo)=> void
+        func requestAddAlwaysSystem(wctx: WorldEditorViewport, systype: typeinfo)=> void
         {
             let name = systype->name;
-            do AskBox::show("添加系统", F"确认将系统 \"{name}\" 添加到运行时吗？")
+            do AskBox::show("添加常驻系统", F"确认将系统 \"{name}\" 添加到常驻系统（编辑器内立即启用，调试运行/导出时继续工作）吗？")
                 ->onYes(func() {
                         /* 在对话框提出的时候，有可能因为模块或者 ToWoo 更新导致 typeinfo 发生变动 */
                         match (typeinfo::load(name))
@@ -149,7 +150,7 @@ namespace JEEditor::Editor
                             value(systype)?
                             {
                                 if (systype->is_system)
-                                    wctx->doAction(AddWorldSystem::create(systype));
+                                    wctx->doAction(AddAlwaysSystem::create(systype));
                             }
                         }
                     });
@@ -162,7 +163,7 @@ namespace JEEditor::Editor
         // 按功能类别扫读；悬停提示完整类型名。
         func showSystemEntryRow(
             wctx: WorldEditorViewport, tag: string, systype: typeinfo,
-            is_world_system: bool, accent: (real, real, real, real))=> void
+            is_always_system: bool, accent: (real, real, real, real))=> void
         {
             let (ns, short_name) = splitTypeName(systype->name);
             let row_label = F"{short_name}##{tag}";
@@ -210,15 +211,15 @@ namespace JEEditor::Editor
             if (BeginPopupContextItemLabel(row_label))
             {
                 if (MenuItem("移除"))
-                    requestRemoveSystem(wctx, systype, is_world_system);
+                    requestRemoveSystem(wctx, systype, is_always_system);
 
                 Separator();
 
-                let switch_label = is_world_system
-                    ? "转换为调试时启用" | "转换为运行时启用";
+                let switch_label = is_always_system
+                    ? "转为启动系统" | "转为常驻系统";
                 if (MenuItem(switch_label))
                     wctx->doAction(SwitchSystemGroup::create(
-                            systype, wctx->getWorld, !is_world_system));
+                            systype, wctx->getWorld, !is_always_system));
 
                 defer EndPopup();
             }
@@ -234,7 +235,7 @@ namespace JEEditor::Editor
             PushStyleColor(ImGuiCol::BUTTON_HOVERED, Theme::DANGER);
             PushStyleColor(ImGuiCol::BUTTON_ACTIVE, Theme::DANGER_ACTIVE);
             if (ButtonSize(F"×##{tag}_remove", (24., 0.)))
-                requestRemoveSystem(wctx, systype, is_world_system);
+                requestRemoveSystem(wctx, systype, is_always_system);
             PopStyleColor(3);
             popSectionHeaderStyle();
             Spacing();
@@ -278,7 +279,7 @@ namespace JEEditor::Editor
             wctx: WorldEditorViewport,
             systems: array<typeinfo>,
             tag_prefix: string,
-            is_world_system: bool,
+            is_always_system: bool,
             title: string,
             description: string,
             accent: (real, real, real, real))=> void
@@ -292,7 +293,7 @@ namespace JEEditor::Editor
 
             for (let systype : visible)
                 showSystemEntryRow(wctx, F"{tag_prefix}_{systype->name}",
-                    systype, is_world_system, accent);
+                    systype, is_always_system, accent);
 
             if (visible->len == 0)
             {
@@ -311,10 +312,10 @@ namespace JEEditor::Editor
 
             if (Selectable(F"{short_name}##add_{name}"))
             {
-                if (s_add_system_immediate)
-                    requestAddWorldSystem(wctx, stype);
+                if (s_add_system_always)
+                    requestAddAlwaysSystem(wctx, stype);
                 else
-                    wctx->doAction(AddRuntimeSystem::create(stype));
+                    wctx->doAction(AddPlaySystem::create(stype));
             }
             if (IsItemHovered())
                 do SetTooltip(name);
@@ -322,25 +323,25 @@ namespace JEEditor::Editor
 
         // “添加系统”选择弹窗：先选择添加到哪一组，再搜索过滤 +
         // 候选列表（按命名空间分小节，悬停提示完整类型名）。选中一项
-        // 后，添加到“调试时”立即发布添加操作，添加到“运行时”则先弹窗
-        // 确认；弹窗保持打开，便于连续添加；已在任意一组中的系统自下一
-        // 帧起从候选中消失。
+        // 后，添加到“启动系统”立即发布添加操作（编辑器编辑态不运行），
+        // 添加到“常驻系统”则先弹窗确认；弹窗保持打开，便于连续添加；
+        // 已在任意一组中的系统自下一帧起从候选中消失。
         func showAddSystemPicker(wctx: WorldEditorViewport)=> void
         {
             // 弹窗大小由内容自适应；若控件用 -1 占满宽度，弹窗自身没有
             // 可参考的实宽，会塌缩成细条，因此这里给控件显式像素宽度
             let picker_width = 300.;
 
-            if (RadioButton("运行时", s_add_system_immediate))
-                s_add_system_immediate = true;
+            if (RadioButton("常驻系统", s_add_system_always))
+                s_add_system_always = true;
             if (IsItemHovered())
-                do SetTooltip("添加后立即 add_system 到世界，编辑器内马上运行");
+                do SetTooltip("编辑器中未开始调试运行也立即 add_system 并运行；开始调试运行/导出时继续工作（渲染管线、Translation 等基础系统放这里）");
 
             SameLine();
-            if (RadioButton("调试时", !s_add_system_immediate))
-                s_add_system_immediate = false;
+            if (RadioButton("启动系统", !s_add_system_always))
+                s_add_system_always = false;
             if (IsItemHovered())
-                do SetTooltip("保存在世界中，仅在开始调试执行或导出时才会 add_system");
+                do SetTooltip("保存在世界中，编辑器编辑态不运行；仅点击开始调试运行或导出游戏启动时才 add_system 装载（动画、音频更新、玩法逻辑等）");
 
             Spacing();
 
@@ -364,8 +365,8 @@ namespace JEEditor::Editor
             // 两组中已存在的系统以及不匹配搜索词的系统（按含命名空间的全名匹配）
             let candidates = typeinfo::get_all_systems_types()
                 ->forall(\stype = !stype->name->begin_with("Editor::") &&
-                        !wctx->hasWorldSystem(stype) &&
-                        !wctx->hasRuntimeSystem(stype) &&
+                        !wctx->hasAlwaysSystem(stype) &&
+                        !wctx->hasPlaySystem(stype) &&
                         (!has_filter ||
                             stype->name->lower->find(filter_lower)->is_value);)
                     |> sort(\l, r = l->name < r->name;);
@@ -412,22 +413,22 @@ namespace JEEditor::Editor
             showSystemGroup(
                 wctx,
                 wctx->getWorld->impl::get_all_systems,
-                "world",
+                "always",
                 true,
-                "运行时",
-                "已 add_system 到世界，编辑器内正在运行的系统",
-                RUNTIME_GROUP_ACCENT);
+                "常驻系统",
+                "已 add_system 到世界：编辑器编辑态就运行，开始调试运行/导出时继续工作（渲染管线、Translation、粒子等）",
+                ALWAYS_GROUP_ACCENT);
 
             Spacing();
 
             showSystemGroup(
                 wctx,
-                wctx->getRuntimeSystems(),
-                "runtime",
+                wctx->getPlaySystems(),
+                "play",
                 false,
-                "调试时",
-                "保存在世界中，仅在开始调试执行或导出时运行的系统",
-                DEBUG_GROUP_ACCENT);
+                "启动系统",
+                "保存在世界中，编辑器编辑态不运行；仅点击开始调试运行或导出游戏启动时才装载（动画、音频更新、玩法逻辑等）",
+                PLAY_GROUP_ACCENT);
 
             Spacing();
             // “添加系统”是面板的主操作：用品牌橙主按钮拉到视觉焦点，

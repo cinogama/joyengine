@@ -15,54 +15,55 @@ using je;
 
 namespace JEEditor::Editor::Action
 {
-    // 添加“调试执行/导出时才启用”的系统：这类系统保存在 WorldEditorViewport
-    // 中（m_runtime_systems），编辑器内不 add_system，待开始调试执行或导出时
-    // 才加入世界；undo 时从列表移除。
+    // 添加“启动系统”（仅在开始调试运行或导出游戏启动时装载）：这类系统
+    // 保存在 WorldEditorViewport 中（m_play_systems），编辑器编辑态不
+    // add_system，待点击开始调试运行或导出后启动游戏时才加入世界；
+    // undo 时从列表移除。
     // 只保存系统类型名，redo/undo 执行时再通过 typeinfo::load 加载，
     // 避免 typeinfo 句柄在类型热重载等情况下失效。
-    pub type AddRuntimeSystem: pub struct{
+    pub type AddPlaySystem: pub struct{
         m_system_type_name: string,
     }
     {
-        pub func create(systype: typeinfo)=> AddRuntimeSystem
-            where require!(AddRuntimeSystem: IAction);
+        pub func create(systype: typeinfo)=> AddPlaySystem
+            where require!(AddPlaySystem: IAction);
         {
-            return AddRuntimeSystem{
+            return AddPlaySystem{
                 m_system_type_name = systype->name,
             };
         }
 
-        // 系统已在调试系统列表中时视为成功（幂等）
-        pub func redo(self: AddRuntimeSystem, w: WorldEditorViewport)=> ActionResult
+        // 系统已在启动系统列表中时视为成功（幂等）
+        pub func redo(self: AddPlaySystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
                 none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
-                    do w->addRuntimeSystem(systype);
+                    do w->addPlaySystem(systype);
                     return succeed();
                 }
             }
         }
 
-        // 系统已不在调试系统列表中时视为成功（幂等）
-        pub func undo(self: AddRuntimeSystem, w: WorldEditorViewport)=> ActionResult
+        // 系统已不在启动系统列表中时视为成功（幂等）
+        pub func undo(self: AddPlaySystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
             {
                 none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
-                    do w->removeRuntimeSystem(systype);
+                    do w->removePlaySystem(systype);
                     return succeed();
                 }
             }
         }
 
-        pub func describe(self: AddRuntimeSystem)=> string
+        pub func describe(self: AddPlaySystem)=> string
         {
-            return F"添加调试系统 {self.m_system_type_name}";
+            return F"添加启动系统 {self.m_system_type_name}";
         }
     }
 }

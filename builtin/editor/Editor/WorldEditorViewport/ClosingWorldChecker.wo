@@ -47,24 +47,24 @@ namespace JEEditor::Editor::WorldEditorViewport
     
     // 用户手动关闭过临时视口的世界：本次运行期内不再为其重建
     let s_runtime_edit_dismissed = {}mut: map<world, bool>;
-    // 调试运行前各世界的“调试执行”系统列表（运行期临时视口重建时带回，
-    // 保证运行期世界系统工具看到/操作的 runtime_systems 与原视口一致）
-    let s_debug_runtime_systems = {}mut: map<world, array<typeinfo>>;
+    // 调试运行前各世界的启动系统列表（play_systems；运行期临时视口重建
+    // 时带回，保证运行期世界系统工具看到/操作的 play_systems 与原视口一致）
+    let s_debug_play_systems = {}mut: map<world, array<typeinfo>>;
 
-    // 开始调试运行时调用（关闭常规视口前）：记录各世界现有视口的 runtime_systems
-    pub func cacheRuntimeSystemsForDebugRun()=> void
+    // 开始调试运行时调用（关闭常规视口前）：记录各世界现有视口的 play_systems
+    pub func cachePlaySystemsForDebugRun()=> void
     {
-        s_debug_runtime_systems->clear();
+        s_debug_play_systems->clear();
         for (let vp : getAllViewports())
         {
-            let systems = vp->getRuntimeSystems();
+            let systems = vp->getPlaySystems();
             if (!systems->empty)
-                s_debug_runtime_systems->set(vp.m_world_instance, systems);
+                s_debug_play_systems->set(vp.m_world_instance, systems);
         }
     }
-    func debugRuntimeSystemsOf(w: world)=> array<typeinfo>
+    func debugPlaySystemsOf(w: world)=> array<typeinfo>
     {
-        match (s_debug_runtime_systems->get(w))
+        match (s_debug_play_systems->get(w))
         {
             value(systems)? return systems;
             none? return []: array<typeinfo>;
@@ -79,8 +79,8 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 标题（名字 + "##:<unsaved>"）冲突。
     func createRuntimeEditingViewport(w: world)=> void
     {
-        let runtime_systems = debugRuntimeSystemsOf(w);
-        match (createRuntimeEditingViewportForWorld(w, "", runtime_systems))
+        let play_systems = debugPlaySystemsOf(w);
+        match (createRuntimeEditingViewportForWorld(w, "", play_systems))
         {
             none?;
             value(_)?;

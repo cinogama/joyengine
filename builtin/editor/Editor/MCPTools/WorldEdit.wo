@@ -19,10 +19,10 @@ import builtin::editor::Editor::WorldEditorViewport;
 import builtin::editor::Editor::WorldEditorViewport::ClosingWorldChecker;
 import builtin::editor::Editor::Practice;
 import builtin::editor::Editor::DebugRun;
-import builtin::editor::Editor::Action::AddWorldSystem;
-import builtin::editor::Editor::Action::RemoveWorldSystem;
-import builtin::editor::Editor::Action::AddRuntimeSystem;
-import builtin::editor::Editor::Action::RemoveRuntimeSystem;
+import builtin::editor::Editor::Action::AddAlwaysSystem;
+import builtin::editor::Editor::Action::RemoveAlwaysSystem;
+import builtin::editor::Editor::Action::AddPlaySystem;
+import builtin::editor::Editor::Action::RemovePlaySystem;
 import builtin::editor::Editor::Action::SwitchSystemGroup;
 
 import Shared;
@@ -53,12 +53,12 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         return r;
     }
 
-    func systemNameArray(vp: WorldEditorViewport, runtime: bool)=> dynamic
+    func systemNameArray(vp: WorldEditorViewport, play: bool)=> dynamic
     {
         let names = []mut: vec<string>;
-        if (runtime)
+        if (play)
         {
-            for (let t : vp->getRuntimeSystems)
+            for (let t : vp->getPlaySystems)
                 names->add(t->name);
         }
         else
@@ -90,13 +90,13 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
 
     pub async! func waitWorldSystemState(
         vp: WorldEditorViewport, systype: typeinfo,
-        world_side: bool, present: bool)
+        always_side: bool, present: bool)
     {
         for (let mut i = 0; i < 20; i += 1)
         {
-            let has = world_side
-                ? vp->hasWorldSystem(systype)
-                | vp->hasRuntimeSystem(systype);
+            let has = always_side
+                ? vp->hasAlwaysSystem(systype)
+                | vp->hasPlaySystem(systype);
             if (has == present)
                 return;
             yield!;
@@ -109,7 +109,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
     {
     }
 
-    decorator![Tool::register("editor_world_create", "新建一个空白世界视口：默认立即启用 Graphic::UnlitGraphicPipelineSystem、Translation::TranslationUpdatingSystem、Particle::ParticleSystem，调试运行系统列表含 Animation::AnimatorSystem 与 Audio::AudioUpdatingSystem，并重建编辑器调试摄像机。返回新世界句柄 handle 与基本信息。冻结/恢复过渡或调试运行停止过渡期间拒绝；调试运行中允许新建运行期临时世界（session:<n> 句柄，停止运行时关闭丢弃）。")]
+    decorator![Tool::register("editor_world_create", "新建一个空白世界视口：默认为世界加入常驻系统（always，编辑器编辑态即启用，调试运行/导出时继续工作）Graphic::UnlitGraphicPipelineSystem、Translation::TranslationUpdatingSystem、Particle::ParticleSystem；启动系统列表（play，仅点击开始调试运行/导出游戏启动时装载）含 Animation::AnimatorSystem 与 Audio::AudioUpdatingSystem；并重建编辑器调试摄像机。返回新世界句柄 handle 与基本信息。冻结/恢复过渡或调试运行停止过渡期间拒绝；调试运行中允许新建运行期临时世界（session:<n> 句柄，停止运行时关闭丢弃）。")]
     async! func editor_world_create(req: WorldCreateRequest)=> result<Tool::Response, string>
     {
         do req;
@@ -529,10 +529,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
     {
         world: string: "世界句柄",
         system: string: "系统类型全名，例如 Translation::TranslationUpdatingSystem",
-        group: string?: "系统分组：world（立即启用，缺省）或 runtime（调试运行/导出时才启用）",
+        group: string?: "系统分组：always（常驻系统，缺省：编辑器中立即启用，调试运行/导出时继续工作）或 play（启动系统：仅点击开始调试运行/导出游戏启动时才装载，编辑器编辑态不运行）",
     }
 
-    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）：group=world（缺省）立即加入世界运行，group=runtime 仅加入调试运行/导出时启用的系统列表。类型不存在或不是系统类型、已在对应分组中均返回错误。返回更新后的 systems / runtime_systems 列表。")]
+    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）。group 取 always（缺省，常驻系统：编辑器中立即加入世界并运行，开始调试运行/导出时继续工作；渲染管线、Translation 等基础系统放这里）或 play（启动系统：只加入启动系统列表，仅点击开始调试运行或导出游戏启动时才 add_system，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）。类型不存在或不是系统类型、已在对应分组中均返回错误。返回更新后的 always_systems（常驻系统）/ play_systems（启动系统）列表。")]
     async! func editor_world_system_add(req: WorldSystemAddRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -549,15 +549,15 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             throw! syst_loaded->unwrap_err;
         let systype = syst_loaded->unwrap;
 
-        let group = req.group->or("world")->trim->lower;
-        if (group != "world" && group != "runtime")
-            throw! F"group 只能是 world 或 runtime，收到 {group}";
+        let group = req.group->or("always")->trim->lower;
+        if (group != "always" && group != "play")
+            throw! F"group 只能是 always 或 play，收到 {group}";
 
-        if (group == "world")
+        if (group == "always")
         {
-            if (vp->hasWorldSystem(systype))
-                throw! F"系统 {systype->name} 已在世界的立即启用列表中";
-            let ticket = vp->doActionTracked(AddWorldSystem::create(systype));
+            if (vp->hasAlwaysSystem(systype))
+                throw! F"系统 {systype->name} 已在常驻系统列表中";
+            let ticket = vp->doActionTracked(AddAlwaysSystem::create(systype));
             let outcome = await! Shared::waitActionOnViewport(vp, ticket);
             if (outcome->is_err)
                 throw! outcome->unwrap_err;
@@ -565,9 +565,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         }
         else
         {
-            if (vp->hasRuntimeSystem(systype))
-                throw! F"系统 {systype->name} 已在调试运行系统列表中";
-            let ticket = vp->doActionTracked(AddRuntimeSystem::create(systype));
+            if (vp->hasPlaySystem(systype))
+                throw! F"系统 {systype->name} 已在启动系统列表中";
+            let ticket = vp->doActionTracked(AddPlaySystem::create(systype));
             let outcome = await! Shared::waitActionOnViewport(vp, ticket);
             if (outcome->is_err)
                 throw! outcome->unwrap_err;
@@ -578,9 +578,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "system", systype->name as dynamic);
         Shared::put(r, "group", group as dynamic);
-        Shared::put(r, "systems", systemNameArray(vp, false));
-        Shared::put(r, "runtime_systems", systemNameArray(vp, true));
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新（runtime 组仅调试运行/导出时启用）");
+        Shared::put(r, "always_systems", systemNameArray(vp, false));
+        Shared::put(r, "play_systems", systemNameArray(vp, true));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新（play 组仅开始调试运行/导出时装载）");
         return_ok! Tool::Response::success(
             F"已向世界 {vp->getName} 添加系统 {systype->name}（{group}）。",
             option::value(r as dynamic));
@@ -590,10 +590,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
     {
         world: string: "世界句柄",
         system: string: "系统类型全名",
-        group: string?: "系统分组：world 或 runtime；缺省时自动判断（同时存在于两组时须显式指定）",
+        group: string?: "系统分组：always（常驻系统）或 play（启动系统）；缺省时自动判断（同时存在于两组时须显式指定）",
     }
 
-    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=world 移除立即启用的系统，group=runtime 移除调试运行系统列表条目；group 缺省时自动判断，若系统同时存在于两组须显式指定。返回更新后的 systems / runtime_systems 列表。")]
+    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=always 移除常驻系统，group=play 移除启动系统列表条目；group 缺省时自动判断，若系统同时存在于两组须显式指定。返回更新后的 always_systems / play_systems 列表。")]
     async! func editor_world_system_remove(req: WorldSystemRemoveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -616,27 +616,27 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             value(g)?
             {
                 let gl = g->trim->lower;
-                if (gl != "world" && gl != "runtime")
-                    throw! F"group 只能是 world 或 runtime，收到 {g}";
+                if (gl != "always" && gl != "play")
+                    throw! F"group 只能是 always 或 play，收到 {g}";
                 group = gl;
             }
             none?
             {
-                let in_world = vp->hasWorldSystem(systype);
-                let in_runtime = vp->hasRuntimeSystem(systype);
-                if (!in_world && !in_runtime)
+                let in_always = vp->hasAlwaysSystem(systype);
+                let in_play = vp->hasPlaySystem(systype);
+                if (!in_always && !in_play)
                     throw! F"系统 {systype->name} 不在世界中";
-                if (in_world && in_runtime)
-                    throw! F"系统 {systype->name} 同时在 world 与 runtime 两组中，请显式指定 group";
-                group = in_world ? "world" | "runtime";
+                if (in_always && in_play)
+                    throw! F"系统 {systype->name} 同时在 always 与 play 两组中，请显式指定 group";
+                group = in_always ? "always" | "play";
             }
         }
 
-        if (group == "world")
+        if (group == "always")
         {
-            if (!vp->hasWorldSystem(systype))
-                throw! F"系统 {systype->name} 不在世界的立即启用列表中";
-            let ticket = vp->doActionTracked(RemoveWorldSystem::create(systype, vp->getWorld));
+            if (!vp->hasAlwaysSystem(systype))
+                throw! F"系统 {systype->name} 不在常驻系统列表中";
+            let ticket = vp->doActionTracked(RemoveAlwaysSystem::create(systype, vp->getWorld));
             let outcome = await! Shared::waitActionOnViewport(vp, ticket);
             if (outcome->is_err)
                 throw! outcome->unwrap_err;
@@ -644,9 +644,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         }
         else
         {
-            if (!vp->hasRuntimeSystem(systype))
-                throw! F"系统 {systype->name} 不在调试运行系统列表中";
-            let ticket = vp->doActionTracked(RemoveRuntimeSystem::create(systype));
+            if (!vp->hasPlaySystem(systype))
+                throw! F"系统 {systype->name} 不在启动系统列表中";
+            let ticket = vp->doActionTracked(RemovePlaySystem::create(systype));
             let outcome = await! Shared::waitActionOnViewport(vp, ticket);
             if (outcome->is_err)
                 throw! outcome->unwrap_err;
@@ -657,8 +657,8 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "system", systype->name as dynamic);
         Shared::put(r, "group", group as dynamic);
-        Shared::put(r, "systems", systemNameArray(vp, false));
-        Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        Shared::put(r, "always_systems", systemNameArray(vp, false));
+        Shared::put(r, "play_systems", systemNameArray(vp, true));
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新");
         return_ok! Tool::Response::success(
             F"已从世界 {vp->getName} 移除系统 {systype->name}（{group}）。",
@@ -669,10 +669,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
     {
         world: string: "世界句柄",
         system: string: "系统类型全名",
-        group: string: "目标分组：world（立即启用）或 runtime（调试运行/导出时启用）",
+        group: string: "目标分组：always（常驻系统）或 play（启动系统）",
     }
 
-    decorator![Tool::register("editor_world_system_move", "在“立即启用”与“调试运行时启用”两组之间移动系统（可撤销动作，SwitchSystemGroup）。group 为目标分组：world 或 runtime；系统已在目标分组时返回错误。")]
+    decorator![Tool::register("editor_world_system_move", "在常驻系统（always：编辑器中立即启用）与启动系统（play：仅点击开始调试运行/导出游戏启动时装载）两组之间移动系统（可撤销动作，SwitchSystemGroup）。group 为目标分组：always 或 play；系统已在目标分组时返回错误。")]
     async! func editor_world_system_move(req: WorldSystemMoveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -690,36 +690,36 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         let systype = syst_loaded->unwrap;
 
         let target = req.group->trim->lower;
-        if (target != "world" && target != "runtime")
-            throw! F"group 只能是 world 或 runtime，收到 {req.group}";
+        if (target != "always" && target != "play")
+            throw! F"group 只能是 always 或 play，收到 {req.group}";
 
-        let to_immediate = target == "world";
-        let already_target = to_immediate
-            ? vp->hasWorldSystem(systype)
-            | vp->hasRuntimeSystem(systype);
+        let to_always = target == "always";
+        let already_target = to_always
+            ? vp->hasAlwaysSystem(systype)
+            | vp->hasPlaySystem(systype);
         if (already_target)
             throw! F"系统 {systype->name} 已在 {target} 分组中";
-        let in_source = to_immediate
-            ? vp->hasRuntimeSystem(systype)
-            | vp->hasWorldSystem(systype);
+        let in_source = to_always
+            ? vp->hasPlaySystem(systype)
+            | vp->hasAlwaysSystem(systype);
         if (!in_source)
             throw! F"系统 {systype->name} 不在要移出的分组中";
 
         let ticket = vp->doActionTracked(
-            SwitchSystemGroup::create(systype, vp->getWorld, to_immediate));
+            SwitchSystemGroup::create(systype, vp->getWorld, to_always));
         let outcome = await! Shared::waitActionOnViewport(vp, ticket);
         if (outcome->is_err)
             throw! outcome->unwrap_err;
 
-        await! waitWorldSystemState(vp, systype, true, to_immediate);
-        await! waitWorldSystemState(vp, systype, false, !to_immediate);
+        await! waitWorldSystemState(vp, systype, true, to_always);
+        await! waitWorldSystemState(vp, systype, false, !to_always);
 
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "system", systype->name as dynamic);
         Shared::put(r, "group", target as dynamic);
-        Shared::put(r, "systems", systemNameArray(vp, false));
-        Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        Shared::put(r, "always_systems", systemNameArray(vp, false));
+        Shared::put(r, "play_systems", systemNameArray(vp, true));
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统分组已更新");
         return_ok! Tool::Response::success(
             F"已将系统 {systype->name} 移动到 {target} 分组。",

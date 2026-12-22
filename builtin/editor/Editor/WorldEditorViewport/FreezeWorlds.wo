@@ -88,7 +88,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_world_data = JEEditor::Saving::World::save(
                 self.m_world_instance,
                 self.m_name,
-                self->getRuntimeSystems(),
+                self->getPlaySystems(),
                 true),
 
             m_editor = option::value(EditorContext{
@@ -102,14 +102,14 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 采集无对应视口（或运行期临时视口）世界的已保存上下文：仅世界快照
     //（无视口世界的系统均已 add_system 加入世界，随快照的 "systems" 一并
-    // 保存与恢复；运行期临时视口的“调试执行”系统另外随快照保存，供
-    // 冻结恢复时重建运行期视口；name 对恢复端无意义，置空）
+    // 保存与恢复；运行期临时视口的启动系统另外随快照保存，供冻结恢复时
+    // 重建运行期视口；name 对恢复端无意义，置空）
     func dumpBareWorldSavedContext(
-        w: world, runtime_systems: array<typeinfo>)=> WorldSavedContext
+        w: world, play_systems: array<typeinfo>)=> WorldSavedContext
     {
         return WorldSavedContext{
             m_world_data = JEEditor::Saving::World::save(
-                w, "", runtime_systems, true),
+                w, "", play_systems, true),
             m_editor = option::none,
         };
     }
@@ -133,7 +133,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     if (vp.m_is_runtime_editing)
                     {
                         saved->add(dumpBareWorldSavedContext(
-                            w, vp->getRuntimeSystems()));
+                            w, vp->getPlaySystems()));
                         continue;
                     }
 
@@ -366,7 +366,7 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 开始调试运行：把当前宇宙所有世界的上下文（有视口的带编辑器上下文）
     // 存入 SavedEditorWorldContext 的 m_play_saved 槽位并记录聚焦条目。
-    // 各视口“调试执行”系统的加入、世界的暂停与视口窗口的关闭由全局编排
+    // 各视口启动系统的加入、世界的暂停与视口窗口的关闭由全局编排
     //（Editor::DebugRun::startDebugRun）负责。
     pub func saveAllWorldsForDebugRun()=> void
     {
@@ -390,7 +390,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             do w->close;
     }
 
-    // 用调试运行前保存的快照重建世界与视口（不挂运行时系统，回到编辑态）
+    // 用调试运行前保存的快照重建世界与视口（不挂启动系统，回到编辑态）
     // 并清空 m_play_saved 槽位；含让出帧的编排见 Editor::DebugRun::stopDebugRun
     pub func restoreAllWorldsFromDebugRun()=> void
     {
@@ -441,21 +441,21 @@ namespace JEEditor::Editor::WorldEditorViewport
         for (let mut i = 0; i < entries->len; i += 1)
         {
             let ctx = entries[i];
-            let (w, runtime_system_names) = Saving::World::restore(
+            let (w, play_system_names) = Saving::World::restore(
                 Singleton::Universe::getUniverse(), ctx.m_world_data);
 
-            // “调试执行/导出时才启用”的系统以类型名随快照保存（采集时句柄
-            // 尚有效），期间模块可能重载使旧句柄悬空，按名重新解析装回；
-            // 类型未装载（模块卸载或装载失败）时跳过并记日志
-            let runtime_systems = []mut: vec<typeinfo>;
-            for (let tname : runtime_system_names)
+            // 启动系统以类型名随快照保存（采集时句柄尚有效），期间模块
+            // 可能重载使旧句柄悬空，按名重新解析装回；类型未装载
+            //（模块卸载或装载失败）时跳过并记日志
+            let play_systems = []mut: vec<typeinfo>;
+            for (let tname : play_system_names)
             {
                 match (typeinfo::load(tname))
                 {
                     none?
                         logerr(F"Failed to load system type `{tname}`, skipped.");
                     value(systype)?
-                        runtime_systems->add(systype);
+                        play_systems->add(systype);
                 }
             }
 
@@ -465,16 +465,16 @@ namespace JEEditor::Editor::WorldEditorViewport
                 {
                     w->set_enable(true);
                     // 调试运行中的运行期临时世界在冻结恢复后重新补给
-                    // 临时视口（保留其调试执行系统；停止过渡期间不创建）
+                    // 临时视口（保留其启动系统；停止过渡期间不创建）
                     if (DebugRun::isDebugRunning())
                     {
                         match (createRuntimeEditingViewportForWorld(
-                                w, "", runtime_systems->to_array))
+                                w, "", play_systems->to_array))
                         {
                             none?
                                 logerr("重建运行期临时编辑视口失败");
                             value(vp)?
-                                vp->addRuntimeSystemsToWorld();
+                                vp->addPlaySystemsToWorld();
                         }
                     }
                 }
@@ -486,7 +486,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     let name = Saving::World::getName(ctx.m_world_data)
                         ->or("world");
                     let vp = create(w, name, editor.m_saving_path,
-                        runtime_systems->to_array,
+                        play_systems->to_array,
                         option::value(editor.m_editor_state));
 
                     match (Windows::show(vp))

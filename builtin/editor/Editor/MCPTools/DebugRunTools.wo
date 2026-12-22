@@ -70,7 +70,7 @@ namespace JEEditor::Editor::MCPTools::DebugRunTools
     {
     }
 
-    decorator![Tool::register("editor_debug_run_start", "开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界的调试运行系统加入世界、关闭世界视口并进入沉浸模式，随后延迟恢复世界运行。等待进入运行态后返回调试运行状态。没有世界、世界冻结中或已在调试运行（含停止过渡）时返回错误。")]
+    decorator![Tool::register("editor_debug_run_start", "开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界的启动系统（play，仅此时装载）加入世界、关闭世界视口并进入沉浸模式，随后延迟恢复世界运行。等待进入运行态后返回调试运行状态。没有世界、世界冻结中或已在调试运行（含停止过渡）时返回错误。")]
     async! func editor_debug_run_start(
         req: DebugRunStartRequest)=> result<Tool::Response, string>
     {

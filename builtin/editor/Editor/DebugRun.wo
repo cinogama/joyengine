@@ -5,7 +5,7 @@
 //      SavedEditorWorldContext 单例的 m_play_saved 槽位（世界保持存活，
 //      区别于冻结的暂停+关闭视口后重建）；
 //   ② set_enable(false) 暂停所有引擎世界实例；
-//   ③ 把各视口“调试执行/导出时才启用”的系统（m_runtime_systems）
+//   ③ 把各视口启动系统（play，m_play_systems；仅开始调试运行/导出时装载）
 //      add_system 进世界——此刻世界处于暂停态，与编辑器建世界的
 //      “先装系统再启用”流程一致；
 //   ④ 关闭全部世界视口窗口（世界实例保留继续运行；关闭请求须在非沉浸
@@ -22,7 +22,8 @@
 //
 // 终止运行（stopDebugRun）：关闭当前宇宙中所有世界（运行中被游戏逻辑
 // 改动的世界与运行期新建的世界一并关闭），用 ① 的快照重建世界，为有
-// 编辑器上下文的条目重建视口窗口（不挂运行时系统，回到编辑态），恢复
+// 编辑器上下文的条目重建视口窗口（不挂启动系统，回到编辑态——常驻系统
+// 随世界快照恢复，启动系统留待下次开始调试运行），恢复
 // 编辑现场与 UI。
 //
 // 注意：调试运行期间模块/ToWoo 依然会经冻结机制（FreezeWorldsTodo）
@@ -125,13 +126,13 @@ namespace JEEditor::Editor::DebugRun
         for (let w : Singleton::Universe::getUniverse()->get_all_worlds)
             do w->set_enable(false);
 
-        // ③ 把各视口“调试执行”系统加入世界（此刻视口窗口仍在）
+        // ③ 把各视口启动系统加入世界（此刻视口窗口仍在）
         for (let vp : WorldEditorViewport::getAllViewports())
-            vp->addRuntimeSystemsToWorld();
+            vp->addPlaySystemsToWorld();
 
-        // 记录各世界的运行期系统列表：常规视口关闭后，运行期临时视口
+        // 记录各世界的启动系统列表：常规视口关闭后，运行期临时视口
         // 重建时带回这些系统，世界系统工具才能在运行期正确管理它们
-        WorldEditorViewport::cacheRuntimeSystemsForDebugRun();
+        WorldEditorViewport::cachePlaySystemsForDebugRun();
 
         // ④ 关闭全部世界视口窗口（世界实例保留继续运行）
         WorldEditorViewport::closeAllViewportWindows();
@@ -218,7 +219,7 @@ namespace JEEditor::Editor::DebugRun
                 while (WorldEditorViewport::isWorldsFrozenEngaged())
                     yield();
 
-                // 用运行前的快照重建世界与视口（不挂运行时系统，回到编辑态）
+                // 用运行前的快照重建世界与视口（不挂启动系统，回到编辑态）
                 WorldEditorViewport::restoreAllWorldsFromDebugRun();
 
                 // 让选择器/调试摄像机就绪一帧，再恢复编辑 UI

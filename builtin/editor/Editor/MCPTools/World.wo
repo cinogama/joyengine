@@ -147,7 +147,7 @@ namespace JEEditor::Editor::MCPTools::World
         return count;
     }
 
-    func systemNames(w: world)=> array<string>
+    func alwaysSystemNames(w: world)=> array<string>
     {
         let names = []mut: vec<string>;
         for (let t : w->impl::get_all_systems)
@@ -155,10 +155,10 @@ namespace JEEditor::Editor::MCPTools::World
         return std::sort(names->to_array, \a, b = a < b;);
     }
 
-    func runtimeSystemNames(vp: WorldEditorViewport)=> array<string>
+    func playSystemNames(vp: WorldEditorViewport)=> array<string>
     {
         let names = []mut: vec<string>;
-        for (let t : vp->getRuntimeSystems)
+        for (let t : vp->getPlaySystems)
             names->add(t->name);
         return std::sort(names->to_array, \a, b = a < b;);
     }
@@ -292,10 +292,10 @@ namespace JEEditor::Editor::MCPTools::World
         Shared::put(item, "focused", focused as dynamic);
         Shared::put(item, "runtime_editing", vp.m_is_runtime_editing as dynamic);
         Shared::put(item, "entity_count", countEntities(vp) as dynamic);
-        Shared::put(item, "system_count",
+        Shared::put(item, "always_system_count",
             w->impl::get_all_systems->len as dynamic);
-        Shared::put(item, "runtime_system_count",
-            vp->getRuntimeSystems->len as dynamic);
+        Shared::put(item, "play_system_count",
+            vp->getPlaySystems->len as dynamic);
         Shared::put(item, "can_undo", vp->canUndo as dynamic);
         Shared::put(item, "can_redo", vp->canRedo as dynamic);
         Shared::put(item, "selected_euid", selectedEuidJson(vp));
@@ -306,7 +306,7 @@ namespace JEEditor::Editor::MCPTools::World
     {
     }
 
-    decorator![Tool::register("editor_world_list", "列出编辑器中所有已打开的世界视口。每个世界包含句柄 handle（编辑态已保存世界为 @/ 运行时路径；未保存世界与调试运行中的所有世界（包括同路径多个实例）为唯一会话句柄 session:<n>，仅在本次编辑器会话内有效）、名称 name、保存路径 path（未保存/运行期临时为 null）、未保存修改标记 dirty、是否当前聚焦 focused、是否调试运行的运行期临时视口 runtime_editing、实体数 entity_count（不含 Editor::Invisible 内部实体）、立即启用系统数 system_count、调试运行系统数 runtime_system_count、是否可撤销/重做 can_undo / can_redo、当前选中实体 EUID selected_euid（无选中为 null）。后续世界/实体/组件工具都以这里的 handle 指定世界；调试运行中编辑与保存限制见 editor_status_get / editor_debug_run_*。")]
+    decorator![Tool::register("editor_world_list", "列出编辑器中所有已打开的世界视口。系统分两类：常驻系统 always（编辑器中未开始调试运行也立即启用，开始调试运行/导出时继续工作，如渲染管线、Translation）与启动系统 play（仅点击开始调试运行或导出游戏启动时才装载，编辑器编辑态不运行）。每个世界包含句柄 handle（编辑态已保存世界为 @/ 运行时路径；未保存世界与调试运行中的所有世界（包括同路径多个实例）为唯一会话句柄 session:<n>，仅在本次编辑器会话内有效）、名称 name、保存路径 path（未保存/运行期临时为 null）、未保存修改标记 dirty、是否当前聚焦 focused、是否调试运行的运行期临时视口 runtime_editing、实体数 entity_count（不含 Editor::Invisible 内部实体）、常驻系统数 always_system_count、启动系统数 play_system_count、是否可撤销/重做 can_undo / can_redo、当前选中实体 EUID selected_euid（无选中为 null）。后续世界/实体/组件工具都以这里的 handle 指定世界；调试运行中编辑与保存限制见 editor_status_get / editor_debug_run_*。")]
     async! func editor_world_list(req: WorldListRequest)=> result<Tool::Response, string>
     {
         do req;
@@ -362,7 +362,7 @@ namespace JEEditor::Editor::MCPTools::World
         world: string: "世界句柄（editor_world_list 返回的 handle）",
     }
 
-    decorator![Tool::register("editor_world_get", "获取指定世界的完整状态：名称、保存路径、未保存修改、撤销/重做状态、立即启用的系统列表 systems、调试运行/导出时才启用的系统列表 runtime_systems、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。另返回关键渲染/UI 实体概要 key_entities（含 EUID、name、hidden、roles（camera/ui/render/light2d/tilemap/particle）与组件类型名列表 components，按 EUID 升序，最多 80 个；超出时 key_entities_truncated=true，总匹配数见 key_entity_count）。文本内容同样列出系统清单、调试相机状态与关键实体概要。")]
+    decorator![Tool::register("editor_world_get", "获取指定世界的完整状态：名称、保存路径、未保存修改、撤销/重做状态、两类系统列表——常驻系统 always_systems（编辑器中未开始调试运行也立即启用，开始调试运行/导出时继续工作；渲染管线、Translation、粒子等基础系统放这里）与启动系统 play_systems（仅点击开始调试运行或导出游戏启动时才装载，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。另返回关键渲染/UI 实体概要 key_entities（含 EUID、name、hidden、roles（camera/ui/render/light2d/tilemap/particle）与组件类型名列表 components，按 EUID 升序，最多 80 个；超出时 key_entities_truncated=true，总匹配数见 key_entity_count）。文本内容同样列出常驻/启动系统清单、调试相机状态与关键实体概要。")]
     async! func editor_world_get(req: WorldGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);
@@ -370,8 +370,8 @@ namespace JEEditor::Editor::MCPTools::World
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
         let w = vp->getWorld;
-        let systems = systemNames(w);
-        let runtime_systems = runtimeSystemNames(vp);
+        let always_systems = alwaysSystemNames(w);
+        let play_systems = playSystemNames(vp);
 
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
@@ -387,8 +387,8 @@ namespace JEEditor::Editor::MCPTools::World
         Shared::put(r, "runtime_editing", vp.m_is_runtime_editing as dynamic);
         Shared::put(r, "can_undo", vp->canUndo as dynamic);
         Shared::put(r, "can_redo", vp->canRedo as dynamic);
-        Shared::put(r, "systems", stringsJson(systems));
-        Shared::put(r, "runtime_systems", stringsJson(runtime_systems));
+        Shared::put(r, "always_systems", stringsJson(always_systems));
+        Shared::put(r, "play_systems", stringsJson(play_systems));
         Shared::put(r, "selected_euid", selectedEuidJson(vp));
 
         let editor = Shared::object();
@@ -467,8 +467,8 @@ namespace JEEditor::Editor::MCPTools::World
         }
         if (vp.m_action_history->isDirty)
             text += " [有未保存修改]";
-        text += F"\n立即启用系统（{systems->len}）：{joinNames(systems)}";
-        text += F"\n调试运行系统（{runtime_systems->len}）：{joinNames(runtime_systems)}";
+        text += F"\n常驻系统（{always_systems->len}）：{joinNames(always_systems)}";
+        text += F"\n启动系统（{play_systems->len}）：{joinNames(play_systems)}";
         text += "\n" + cameraStateText(vp);
         text += F"\ngizmo：{gizmoModeName(vp)} / {gizmoSpaceName(vp)} / {gizmoLayerName(vp)}，锁定鼠标：{vp.m_lock_mouse_on_look ? "是" | "否"}";
         match (vp->getSelectedEntityId)

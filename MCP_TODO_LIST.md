@@ -117,8 +117,8 @@
 
 ### 2.4 世界管理与编辑器状态
 
-- [x] **P0** `editor_world_list` — 已实现：handle（编辑态已保存世界为 `@/` 路径、未保存世界与调试运行中所有世界为唯一 `session:<n>` 句柄）、name、path（运行期临时为 null）、dirty、focused、runtime_editing、entity_count（不含 Editor::Invisible）、system_count、runtime_system_count、can_undo / can_redo、selected_euid。
-- [x] **P0** `editor_world_get` — 已实现：世界基本信息与 undo 状态、systems / runtime_systems、selected_euid、editor.camera（position/rotation/rotation_euler_deg/is_2d/light_2d/orthographic_scale/perspective_fov）、editor.gizmo（mode/space/layer）、lock_mouse、key_entities（关键渲染/UI/相机实体概要，roles/components，最多 80 个）；文本同步列出系统、调试相机与关键实体。
+- [x] **P0** `editor_world_list` — 已实现：handle（编辑态已保存世界为 `@/` 路径、未保存世界与调试运行中所有世界为唯一 `session:<n>` 句柄）、name、path（运行期临时为 null）、dirty、focused、runtime_editing、entity_count（不含 Editor::Invisible）、always_system_count（常驻系统数）、play_system_count（启动系统数）、can_undo / can_redo、selected_euid。
+- [x] **P0** `editor_world_get` — 已实现：世界基本信息与 undo 状态、always_systems（常驻系统）/ play_systems（启动系统）、selected_euid、editor.camera（position/rotation/rotation_euler_deg/is_2d/light_2d/orthographic_scale/perspective_fov）、editor.gizmo（mode/space/layer）、lock_mouse、key_entities（关键渲染/UI/相机实体概要，roles/components，最多 80 个）；文本同步列出常驻/启动系统、调试相机与关键实体。
 - [x] **P1** `editor_world_create` — 已实现（`tryCreateNewWorldToEdit` + 等待视口注册）。
 - [x] **P1** `editor_world_open` — 已实现（`tryOpenWorldEditorViewportFromFile`）。
 - [x] **P1** `editor_world_save` — 已实现（`saveWorldToResult` / 未保存世界走 `saveWorldAsToResult` 并返回新句柄）。
