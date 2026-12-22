@@ -261,6 +261,183 @@ namespace JEEditor::Editor::MCPTools::Entity
         return m as dynamic;
     }
 
+    // ---- UI 布局解析与可读信息 ----
+
+    // 解析实体的 UI 布局信息：可读枚举名、带符号偏移说明、显示像素矩形、
+    // 比例通道折算后的像素量、文本字号基准与配置警告。返回 (JSON, 文本摘要)。
+    func uiLayoutInfo(
+        vp: WorldEditorViewport, e: entity,
+        display_size_opt: option<vec2>)=> (option<dynamic>, string)
+    {
+        let elem_may = e->towoo::get_component:<UserInterface::Element>();
+        if (elem_may->is_none)
+            return (option::none: option<dynamic>, "");
+        let elem = elem_may->unwrap;
+
+        let obj = Shared::object();
+        let anchor_bits = elem.anchor->get as int;
+        let pivot_bits = elem.pivot->get as int;
+        let unit_kind = elem.unit_kind->get as int;
+
+        let anchor_obj = Shared::object();
+        Shared::put(anchor_obj, "bits", anchor_bits as dynamic);
+        Shared::put(anchor_obj, "name", Shared::uiAlignmentName(anchor_bits) as dynamic);
+        Shared::put(anchor_obj, "flags", Shared::uiAlignmentFlags(anchor_bits) as dynamic);
+        Shared::put(obj, "anchor", anchor_obj as dynamic);
+
+        let pivot_obj = Shared::object();
+        Shared::put(pivot_obj, "bits", pivot_bits as dynamic);
+        Shared::put(pivot_obj, "name", Shared::uiAlignmentName(pivot_bits) as dynamic);
+        Shared::put(obj, "pivot", pivot_obj as dynamic);
+
+        let unit_obj = Shared::object();
+        Shared::put(unit_obj, "value", unit_kind as dynamic);
+        Shared::put(unit_obj, "name", Shared::uiRatioUnitName(unit_kind) as dynamic);
+        Shared::put(obj, "unit_kind", unit_obj as dynamic);
+
+        let offset = elem.offset->get;
+        let offset_ratio = elem.offset_ratio->get;
+        let size_input = elem.size->get;
+        let size_ratio = elem.size_ratio->get;
+        Shared::put(obj, "offset", Shared::vec2_json(offset));
+        Shared::put(obj, "offset_ratio", Shared::vec2_json(offset_ratio));
+        Shared::put(obj, "size", Shared::vec2_json(size_input));
+        Shared::put(obj, "size_ratio", Shared::vec2_json(size_ratio));
+        Shared::put(obj, "coordinate_space",
+            "display_px_origin_bottom_left_y_up" as dynamic);
+        Shared::put(obj, "offset_sign_hint",
+            "offset/offset_ratio 的 x 向右为正、y 向上为正（原点=显示区左下角）；anchor=TOP 时向下移动用负 y，anchor=BOTTOM 时向上移动用正 y；偏移起点在 anchor 所在边/角，pivot 是元素盒对齐到偏移起点的点" as dynamic);
+        Shared::put(obj, "unit_kind_hint",
+            "unit_kind 同时决定 offset_ratio 与 size_ratio 的单位一：HEIGHT_UNIT 两轴按参考矩形高；WIDTH_UNIT 两轴按参考矩形宽；PER_AXIS x 按参考宽、y 按参考高" as dynamic);
+
+        let has_world_layout =
+            e->towoo::get_component:<UserInterface::WorldLayout>()->is_value;
+        Shared::put(obj, "has_world_layout", has_world_layout as dynamic);
+
+        let mut display_opt = display_size_opt;
+        if (display_opt->is_none)
+            display_opt = Shared::uiDisplayRange(vp);
+
+        let mut has_resolved = false;
+        let mut resolved_center = (0., 0.) as vec2;
+        let mut resolved_size = (0., 0.) as vec2;
+        let mut resolved_rotation = 0.;
+        let mut unit_px_out = (0., 0.) as vec2;
+        match (display_opt)
+        {
+            value(display_range)?
+            {
+                Shared::put(obj, "display_size", Shared::vec2_json(display_range));
+                if (has_world_layout)
+                {
+                    let layout_opt = e->towoo::get_component:<UserInterface::WorldLayout>();
+                    let (center, disp_size, pivot_off, total, anchor_display, unit_px) =
+                        elem->get_display_layout(layout_opt, display_range);
+                    has_resolved = true;
+                    resolved_center = center;
+                    resolved_size = disp_size;
+                    resolved_rotation = total;
+                    unit_px_out = unit_px;
+
+                    let resolved = Shared::object();
+                    Shared::put(resolved, "center", Shared::vec2_json(center));
+                    Shared::put(resolved, "size", Shared::vec2_json(disp_size));
+                    Shared::put(resolved, "pivot_offset", Shared::vec2_json(pivot_off));
+                    Shared::put(resolved, "rotation_deg", total as dynamic);
+                    Shared::put(resolved, "anchor_display", Shared::vec2_json(anchor_display));
+                    Shared::put(resolved, "unit_px", Shared::vec2_json(unit_px));
+                    let half_w = disp_size[0] * 0.5;
+                    let half_h = disp_size[1] * 0.5;
+                    let rect = Shared::object();
+                    Shared::put(rect, "left", (center[0] - half_w) as dynamic);
+                    Shared::put(rect, "bottom", (center[1] - half_h) as dynamic);
+                    Shared::put(rect, "right", (center[0] + half_w) as dynamic);
+                    Shared::put(rect, "top", (center[1] + half_h) as dynamic);
+                    Shared::put(rect, "width", disp_size[0] as dynamic);
+                    Shared::put(rect, "height", disp_size[1] as dynamic);
+                    Shared::put(resolved, "rect_unrotated", rect as dynamic);
+                    Shared::put(obj, "resolved", resolved as dynamic);
+
+                    let offset_ratio_px =
+                        (offset_ratio[0] * unit_px[0], offset_ratio[1] * unit_px[1]) as vec2;
+                    let size_ratio_px =
+                        (size_ratio[0] * unit_px[0], size_ratio[1] * unit_px[1]) as vec2;
+                    Shared::put(obj, "offset_ratio_px", Shared::vec2_json(offset_ratio_px));
+                    Shared::put(obj, "size_ratio_px", Shared::vec2_json(size_ratio_px));
+                }
+                else
+                    Shared::put_null(obj, "resolved");
+            }
+            none?
+            {
+                Shared::put_null(obj, "display_size");
+                Shared::put_null(obj, "resolved");
+            }
+        }
+
+        let mut font_px = 0;
+        let mut has_text = false;
+        let mut font_axis_is_width = false;
+        let text_may = e->towoo::get_component:<UserInterface::Text>();
+        match (text_may)
+        {
+            value(text)?
+            {
+                has_text = true;
+                font_axis_is_width = unit_kind == 1;
+                let tobj = Shared::object();
+                let wrap_v = text.wrap->get as int;
+                let align_bits = text.alignment->get as int;
+                Shared::put(tobj, "wrap", Shared::uiWrapModeName(wrap_v) as dynamic);
+                Shared::put(tobj, "wrap_value", wrap_v as dynamic);
+                Shared::put(tobj, "alignment", Shared::uiAlignmentName(align_bits) as dynamic);
+                Shared::put(tobj, "alignment_bits", align_bits as dynamic);
+                let font_res = text.font->get;
+                let font_path = font_res.path->or("");
+                Shared::put(tobj, "font", font_path as dynamic);
+                Shared::put(tobj, "has_font", (font_path->len > 0) as dynamic);
+                let axis_name = font_axis_is_width ? "width" | "height";
+                Shared::put(tobj, "font_axis", axis_name as dynamic);
+                Shared::put(tobj, "font_px_note",
+                    "文本字号=元素解析后的高度（WIDTH_UNIT 时取宽度），不是多行文本框高度；放大 size.y 会同步放大字号" as dynamic);
+                if (has_resolved)
+                {
+                    let base = font_axis_is_width
+                        ? resolved_size[0] | resolved_size[1];
+                    if (base > 0.)
+                        font_px = (base + 0.5) as int;
+                    Shared::put(tobj, "font_px", font_px as dynamic);
+                }
+                else
+                    Shared::put_null(tobj, "font_px");
+                Shared::put(obj, "text", tobj as dynamic);
+            }
+            none?;
+        }
+
+        let warns = Shared::uiEntityWarnings(vp, e);
+        let warn_items = []mut: vec<dynamic>;
+        for (let wmsg : warns)
+            warn_items->add(wmsg as dynamic);
+        Shared::put(obj, "warnings", warn_items as dynamic);
+
+        let mut summary = F"UI 布局：anchor={Shared::uiAlignmentName(anchor_bits)}、pivot={Shared::uiAlignmentName(pivot_bits)}、unit_kind={Shared::uiRatioUnitName(unit_kind)}";
+        if (has_resolved)
+        {
+            summary += F"，解析矩形 center=({resolved_center[0]}, {resolved_center[1]}) size=({resolved_size[0]} × {resolved_size[1]})，rotation={resolved_rotation}°（显示像素，原点左下角），单位一像素=({unit_px_out[0]}, {unit_px_out[1]})";
+        }
+        else
+            summary += "（缺少 WorldLayout 或显示区尺寸，未解析矩形）";
+        if (has_text)
+        {
+            if (font_axis_is_width)
+                summary += F"；文本字号≈{font_px}px（按元素宽度，WIDTH_UNIT）";
+            else
+                summary += F"；文本字号≈{font_px}px（按元素高度，不是文本框高度）";
+        }
+        return (option::value(obj as dynamic), summary);
+    }
+
     func componentEntry(e: entity, ctype: typeinfo, include_members: bool)
         => (dynamic, string)
     {
@@ -301,9 +478,22 @@ namespace JEEditor::Editor::MCPTools::Entity
                         value(serialized)?
                         {
                             Shared::put(m, "serialized", serialized as dynamic);
-                            Shared::put(m, "value",
-                                Shared::serialized_member_to_json(mtype, serialized));
+                            let decoded =
+                                Shared::serialized_member_to_json(mtype, serialized);
+                            Shared::put(m, "value", decoded);
                             comp_text += F"\n  - {mname} ({member_type_name}) = {serialized}";
+                            if (decoded is int)
+                            {
+                                match (Shared::uiEnumNameFor(mtype, decoded as int))
+                                {
+                                    value(ename)?
+                                    {
+                                        Shared::put(m, "value_name", ename as dynamic);
+                                        comp_text += F"（{ename}）";
+                                    }
+                                    none?;
+                                }
+                            }
                             if (Shared::isColorMemberType(mtype))
                             {
                                 match (Shared::serialized_color_to_linear(serialized))
@@ -583,9 +773,10 @@ namespace JEEditor::Editor::MCPTools::Entity
         euid: int: "实体调试 EUID（editor_entity_list 返回的 euid）",
         include_internal: bool?: "是否在 components 中包含 Editor::* 内部组件，以及父子关系包含内部实体；缺省 false",
         include_members: bool?: "是否展开每个组件的成员名、类型与序列化值（缺省 true）；false 只返回组件类型清单（文本只列组件名，结构化 members 为 null）",
+        display_size: array<real>?: "可选：解析 UI 布局用的显示区尺寸 [宽, 高]（像素）；缺省使用当前视口 framebuffer 尺寸。UI 元素额外返回 ui_layout（可读枚举名、解析后的像素矩形、单位一像素、文本字号基准与警告）",
     }
 
-    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；color 成员额外附 sRGB 预览 srgb_value（0..1 归一化 RGBA）与 srgb_hex（如 #03050E）；文本内容也会逐成员列出“成员名 (类型) = 序列化值”并在颜色成员后附 sRGB 预览，可用 include_members=false 只看组件类型清单）、局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；color 类型附 srgb_value/srgb_hex 预览；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
+    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；已知 UI 枚举额外附可读名 value_name（如 LEFT_TOP、HEIGHT_UNIT、WORD）；color 成员额外附 sRGB 预览 srgb_value（0..1 归一化 RGBA）与 srgb_hex（如 #03050E）；文本内容也会逐成员列出“成员名 (类型) = 序列化值”并附可读名/颜色 sRGB 预览，可用 include_members=false 只看组件类型清单）。带 UserInterface::Element 的实体额外返回 ui_layout：anchor/pivot/unit_kind 可读名与位掩码、offset/offset_ratio/size/size_ratio、offset_sign_hint 与 unit_kind_hint、resolved（显示像素空间解析矩形 center/size/pivot_offset/rotation_deg/anchor_display/unit_px/rect_unrotated，原点=显示区左下角、y 向上；需有 WorldLayout 与显示区尺寸，未挂 WorldLayout 时为 null）、offset_ratio_px/size_ratio_px、text（wrap/alignment 可读名与 font_px：文本字号=元素解析后的高度、WIDTH_UNIT 时取宽度，不是文本框高度）、warnings（缺少 UI 管线/摄像机/Rendqueue/Shaders/WorldLayout/字体等配置提示；同时写入结构化 warning）。局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；color 类型附 srgb_value/srgb_hex 预览；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
     async! func editor_entity_get(req: EntityGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);
@@ -606,6 +797,18 @@ namespace JEEditor::Editor::MCPTools::Entity
             none?;
         }
         let include_members = req.include_members->or(true);
+
+        let mut display_size_opt = option::none: option<vec2>;
+        match (req.display_size)
+        {
+            value(arr)?
+            {
+                if (arr->len != 2 || arr[0] <= 0. || arr[1] <= 0.)
+                    throw! "display_size 需要 2 个正数 [宽, 高]（像素）";
+                display_size_opt = option::value((arr[0], arr[1]) as vec2);
+            }
+            none?;
+        }
 
         let anchor_to_euid = buildAnchorToEuid(w, include_internal);
 
@@ -692,6 +895,16 @@ namespace JEEditor::Editor::MCPTools::Entity
         Shared::put(item, "transform", transformsJson(e));
         Shared::put(item, "material", materialJson(e));
 
+        let (ui_layout_opt, ui_text) = uiLayoutInfo(vp, e, display_size_opt);
+        match (ui_layout_opt)
+        {
+            value(ui_obj)? Shared::put(item, "ui_layout", ui_obj);
+            none?;
+        }
+        let ui_warns = Shared::uiEntityWarnings(vp, e);
+        if (!ui_warns->empty)
+            Shared::put(item, "warning", Shared::joinWarnings(ui_warns) as dynamic);
+
         let mut display_name = e->impl::name;
         if (display_name->len == 0)
             display_name = "<匿名实体>";
@@ -712,6 +925,8 @@ namespace JEEditor::Editor::MCPTools::Entity
         }
         if (!child_items->empty)
             text += F"\n子实体数：{child_items->len}";
+        if (ui_text->len > 0)
+            text += "\n" + ui_text;
 
         return_ok! Tool::Response::success(text, option::value(item as dynamic));
     }

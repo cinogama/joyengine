@@ -131,6 +131,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `string` / `uuid` / `file_resource` | JSON 字符串 |
 | `vec2` / `vec3` / `vec4` / `quat` / 扁平数组结构（如 `ivec2`、Range `shape` 等） | JSON 数值数组 |
 | `color` | 推荐 sRGB 标记对象 `{"srgb": [r,g,b]}` / `{"srgb": [r,g,b,a]}` 或十六进制字符串 `"#RRGGBB"` / `"#RRGGBBAA"`（自动转线性）；也可传 3/4 个**线性**数值数组（旧行为） |
+| UI 枚举 | `UserInterface::Element.anchor/pivot` 与 `UserInterface::Text.alignment` 可传可读对齐名（`CENTER`，或 `LEFT`/`RIGHT`/`TOP`/`BOTTOM` 以 `_` 组合，如 `LEFT_TOP`、`RIGHT_BOTTOM`）或整数位掩码（`LEFT=1 RIGHT=2 TOP=4 BOTTOM=8`）；`UserInterface::Element.unit_kind` 可传 `HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS` 或 0..2；`UserInterface::Text.wrap` 可传 `NONE`/`WORD` 或 0/1。`editor_entity_get` 对已知 UI 枚举同时返回 `value_name` |
 | 枚举 | 通常用整数；部分新工具用受控字符串（如动画 `loop`/`interp`、瓦片 `kind`/阴影模式），以工具描述为准 |
 
 - `editor_entity_get` 的成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按类型解码的 JSON），文本内容也会逐成员列出“成员名 (类型) = 序列化值”；`include_members=false` 可只看组件类型清单。个别自定义脚本类型（如 `Animation::Animator::animation_binding`）的 `value` 就是其序列化文本解析出的 JSON（例如 `[path, action]`）；**写之前先读一次看结构**。
@@ -148,8 +149,8 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 ### 路径与命名
 
 - 类型名、组件成员名区分大小写并用 `::` 命名空间：`Transform::LocalPosition`、`Renderer::Shaders`、`Camera::Projection`、`Physics2D::Collider::Box`。写之前用 `editor_type_list(kind="component")` / `editor_type_get(name)` 验证。
-- 预设名（`editor_entity_create_preset` 的 `preset`）：传入 `editor_entity_presets_list` 返回的 `menu_label`（最稳妥），或唯一的 `entity_name`。例如“基本渲染实体”“带2D阴影的基本渲染实体”“摄像机（透视）”“摄像机（平行）”“基本UI”“基本UI文本”“粒子发射器”“2D光源（点）”“物理场景配置”“音源”“音频监听器”“混响房间”“音频门洞”等。预设会按表写入默认着色器（若有）。
-- 常用组件组合名（`editor_component_add_preset` 的 `preset`，可选 `group` 消歧）：如“一般变换”“UI变换”“基本渲染”“UI文本”“动画播放器”“粒子发射器”“点光源”“范围光源”“平行光源”“常用阴影”“透视相机”“正交相机”“仅UI投影”“光照后处理”“静态刚体”“静态网格刚体”“动力学刚体”“高速动力学”“运动学刚体”“触发器”“物理场景”“音源”“音频监听器”“声音遮挡”“混响房间”“音频门洞”。**以 `editor_entity_presets_list` 的实时结果为准**。
+- 预设名（`editor_entity_create_preset` 的 `preset`）：传入 `editor_entity_presets_list` 返回的 `menu_label`（最稳妥），或唯一的 `entity_name`。例如“基本渲染实体”“带2D阴影的基本渲染实体”“摄像机（透视）”“摄像机（平行）”“基本UI摄像机”“基本UI”“基本UI文本”“粒子发射器”“2D光源（点）”“物理场景配置”“音源”“音频监听器”“混响房间”“音频门洞”等。预设会按表写入默认着色器与默认成员初值（`default_members`：如「基本UI摄像机」设 `Renderer::Rendqueue.rend_queue=100`，「基本UI文本」设默认字体）。
+- 常用组件组合名（`editor_component_add_preset` 的 `preset`，可选 `group` 消歧）：如“一般变换”“UI变换”“基本渲染”“UI文本”“动画播放器”“粒子发射器”“点光源”“范围光源”“平行光源”“常用阴影”“透视相机”“正交相机”“UI摄像机”“仅UI投影”“光照后处理”“静态刚体”“静态网格刚体”“动力学刚体”“高速动力学”“运动学刚体”“触发器”“物理场景”“音源”“音频监听器”“声音遮挡”“混响房间”“音频门洞”。**以 `editor_entity_presets_list` 的实时结果为准**。
 
 ## 5. 写入、撤销与并发
 
@@ -304,3 +305,35 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - 项目自带 `resource/editor/types.wo`（类型序列化）与 `resource/editor/editor.wo`（检视面板编辑控件），新建项目时从 `!/builtin/script/` 拷贝。
 - 修改这两个文件后调用 `editor_types_reload()`（冻结世界 → 重编译装载脚本 → 解冻重建视口；未保存世界会话句柄变化）。失败看 `editor_compile_error_query()`。
 - 只有需要在编辑器里正确序列化/展示的自定义 C++ 类型才需要改它们；普通 ToWoo 组件成员会由 `dynamic_parser` 自动处理。
+
+### M. UI / HUD 场景
+
+1. 创建/确认 UI 世界：`editor_world_create()`；UI 单独世界时移除 Unlit 管线（`editor_world_system_remove(handle, "Graphic::UnlitGraphicPipelineSystem", group="always")`），加入 UI 管线 `editor_world_system_add(handle, "Graphic::UserInterfaceGraphicPipelineSystem", group="always")`；确认 `Translation::TranslationUpdatingSystem` 在常驻系统（`editor_world_get(handle).ui.ui_pipeline_active/translation_system_active` 为 true）。相机：`editor_entity_create_preset(handle, "基本UI摄像机")`（正交投影 + `Renderer::Rendqueue`，预设把 `rend_queue` 默认设为 100；与游戏画面同窗叠加可调大）。
+2. 创建 UI 元素/文本（可用 `editor_entities_create_batch` 一次建多个）：
+
+```json
+{
+  "world": "@/world/UI.je4world",
+  "entities": [
+    {
+      "name": "ScoreText",
+      "components": ["Transform::LocalToWorld", "UserInterface::Element", "UserInterface::WorldLayout", "UserInterface::Text", "Renderer::Shaders", "Renderer::Color"],
+      "component_values": {
+        "UserInterface::Element": {
+          "anchor": "LEFT_TOP", "pivot": "LEFT_TOP", "unit_kind": "HEIGHT_UNIT",
+          "offset": [48, -40], "size": [320, 56]
+        },
+        "UserInterface::Text": { "content": "SCORE  0", "font": "@/resource/font/HarmonyOS_Sans_SC_Regular.ttf", "wrap": "WORD" },
+        "Renderer::Color": { "color": {"srgb": [255, 230, 180]} }
+      },
+      "shaders": ["@/resource/shader/UIText.shader"]
+    }
+  ]
+}
+```
+
+   - `anchor/pivot` 可写可读名（`CENTER`、`LEFT_TOP`、`RIGHT_BOTTOM` 等；位掩码 LEFT=1 RIGHT=2 TOP=4 BOTTOM=8）；显示空间原点左下、x 向右、y 向上：`anchor=TOP` 时向下用**负** y，`anchor=BOTTOM` 时向上用**正** y。
+   - `unit_kind` 同时决定 `offset_ratio` 与 `size_ratio` 的单位一（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）。
+   - **文本字号 = 元素解析后的 `size.y`**（`WIDTH_UNIT` 时取 `size.x`），不是多行文本框高度；多行文本保持单行高度的 `size.y` 并用 `wrap="WORD"` 在 `size.x` 内折行（`wrap="NONE"` 不折行）。`UserInterface::Text` 还必须设置 `font`（「基本UI文本」预设默认提供字体），否则不渲染。
+3. 读回/调布局：`editor_entity_get(handle, euid)` 的 `ui_layout` 给出可读枚举名、`resolved`（显示像素矩形 `center/size/pivot_offset/rotation_deg/rect_unrotated`）、`unit_px`、`offset_ratio_px`/`size_ratio_px`、`text.font_px` 与 `warnings`；默认按视口 framebuffer 尺寸解析，也可传 `display_size=[1280,720]` 按目标分辨率换算。
+4. 验证：`editor_viewport_screenshot(handle)`（注意视口 framebuffer 稳定需等 30 帧左右；UI 文本在调试运行最大化窗口更可靠），`editor_world_get(handle).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。

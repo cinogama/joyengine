@@ -26,6 +26,7 @@ import builtin::editor::Editor::DebugRun;
 using std;
 using fsys;
 using je;
+using je::towoo;
 using JEEditor::Editor::ResourcePath;
 
 namespace JEEditor::Editor::MCPTools::Shared
@@ -432,6 +433,436 @@ namespace JEEditor::Editor::MCPTools::Shared
         let arr = parsed->unwrap;
         let a = arr->len == 4 ? arr[3] | 1.0;
         return option::value((arr[0], arr[1], arr[2], a));
+    }
+
+    // ---- UI 布局与枚举可读名 ----
+
+    // 对齐位掩码（UserInterface::Element::alignment）：LEFT=1 RIGHT=2 TOP=4 BOTTOM=8
+    pub func uiAlignmentFlags(bits: int)=> array<string>
+    {
+        let flags = []mut: vec<string>;
+        if ((bits->band(1)) != 0)
+            flags->add("LEFT");
+        if ((bits->band(2)) != 0)
+            flags->add("RIGHT");
+        if ((bits->band(4)) != 0)
+            flags->add("TOP");
+        if ((bits->band(8)) != 0)
+            flags->add("BOTTOM");
+        return flags->to_array;
+    }
+
+    // 对齐位掩码的可读名：0 -> CENTER，5 -> LEFT_TOP，9 -> LEFT_BOTTOM 等
+    pub func uiAlignmentName(bits: int)=> string
+    {
+        if (bits == 0)
+            return "CENTER";
+        let flags = uiAlignmentFlags(bits);
+        if (flags->empty)
+            return F"MASK_{bits}";
+        let mut name = "";
+        for (let mut i = 0; i < flags->len; i += 1)
+        {
+            if (i > 0)
+                name += "_";
+            name += flags[i];
+        }
+        return name;
+    }
+
+    pub func uiRatioUnitName(v: int)=> string
+    {
+        if (v == 0)
+            return "HEIGHT_UNIT";
+        if (v == 1)
+            return "WIDTH_UNIT";
+        if (v == 2)
+            return "PER_AXIS";
+        return F"MASK_{v}";
+    }
+
+    pub func uiWrapModeName(v: int)=> string
+    {
+        if (v == 0)
+            return "NONE";
+        if (v == 1)
+            return "WORD";
+        return F"MASK_{v}";
+    }
+
+    // 解析可读对齐名（CENTER 或 LEFT/RIGHT/TOP/BOTTOM 以 _ | + 空格组合）
+    pub func uiAlignmentParse(text: string)=> result<int, string>
+    {
+        let s = text->trim->upper;
+        if (s == "CENTER" || s == "NONE" || s == "0")
+            return result::ok(0);
+
+        let normalized = s->replace("|", "_")->replace("+", "_")
+            ->replace(",", "_")->replace(" ", "_");
+        let sp = normalized->split("_");
+        let mut bits = 0;
+        let mut count = 0;
+        for (;;)
+        {
+            match (sp->next())
+            {
+                none? break;
+                value(tok)?
+                {
+                    if (tok->len == 0)
+                        continue;
+                    count += 1;
+                    if (tok == "LEFT" || tok == "L")
+                        bits = bits->bor(1);
+                    else if (tok == "RIGHT" || tok == "R")
+                        bits = bits->bor(2);
+                    else if (tok == "TOP" || tok == "T")
+                        bits = bits->bor(4);
+                    else if (tok == "BOTTOM" || tok == "B")
+                        bits = bits->bor(8);
+                    else
+                        return result::err(
+                            "无效的 UI 对齐名 " + tok
+                            + "；可用 CENTER 或 LEFT/RIGHT/TOP/BOTTOM 组合（如 LEFT_TOP、RIGHT_BOTTOM）");
+                }
+            }
+        }
+        if (count == 0)
+            return result::err("UI 对齐名不能为空（可用 CENTER 或 LEFT_TOP 等）");
+        if ((bits->band(3)) == 3)
+            return result::err("UI 对齐名不能同时包含 LEFT 与 RIGHT");
+        if ((bits->band(12)) == 12)
+            return result::err("UI 对齐名不能同时包含 TOP 与 BOTTOM");
+        return result::ok(bits);
+    }
+
+    pub func uiRatioUnitParse(text: string)=> result<int, string>
+    {
+        let s = text->trim->upper;
+        if (s == "HEIGHT_UNIT" || s == "HEIGHT")
+            return result::ok(0);
+        if (s == "WIDTH_UNIT" || s == "WIDTH")
+            return result::ok(1);
+        if (s == "PER_AXIS" || s == "PERAXIS")
+            return result::ok(2);
+        return result::err(
+            "无效的 unit_kind：" + text
+            + "；可用 HEIGHT_UNIT、WIDTH_UNIT 或 PER_AXIS");
+    }
+
+    pub func uiWrapModeParse(text: string)=> result<int, string>
+    {
+        let s = text->trim->upper;
+        if (s == "NONE")
+            return result::ok(0);
+        if (s == "WORD" || s == "WRAP")
+            return result::ok(1);
+        return result::err("无效的 wrap 模式：" + text + "；可用 NONE（不自动换行）或 WORD（按元素宽度换行）");
+    }
+
+    // 按类型名取已知 UI 枚举的可读名（editor_entity_get 展示用）
+    pub func uiEnumNameFor(mtype: typeinfo, value: int)=> option<string>
+    {
+        let tn = mtype->script_name->or(mtype->name);
+        if (tn == "UserInterface::Element::alignment")
+            return option::value(uiAlignmentName(value));
+        if (tn == "UserInterface::Element::ratio_unit")
+            return option::value(uiRatioUnitName(value));
+        if (tn == "UserInterface::Text::wrap_mode")
+            return option::value(uiWrapModeName(value));
+        return option::none: option<string>;
+    }
+
+    // 已知 UI 枚举的 JSON 输入 -> 序列化整数字符串（支持可读名称或整数）；
+    // 非已知 UI 枚举返回 none，由调用方走通用分支。
+    pub func uiEnumParseToSerialized(tn: string, v: dynamic)
+        => option<result<string, string>>
+    {
+        if (tn == "UserInterface::Element::alignment")
+        {
+            if (v is string)
+            {
+                let parsed = uiAlignmentParse(v as string);
+                if (parsed->is_err)
+                    return option::value(result::err(parsed->unwrap_err));
+                return option::value(result::ok(F"{parsed->unwrap}"));
+            }
+            if (v is int)
+            {
+                let n = v as int;
+                if (n < 0 || n > 15)
+                    return option::value(result::err(
+                        F"alignment 位掩码须在 0..15 之间（LEFT=1 RIGHT=2 TOP=4 BOTTOM=8），收到 {n}"));
+                return option::value(result::ok(F"{n}"));
+            }
+            return option::value(result::err(
+                "alignment 需要一个可读名称（如 CENTER、LEFT_TOP）或 0..15 的整数位掩码"));
+        }
+        if (tn == "UserInterface::Element::ratio_unit")
+        {
+            if (v is string)
+            {
+                let parsed = uiRatioUnitParse(v as string);
+                if (parsed->is_err)
+                    return option::value(result::err(parsed->unwrap_err));
+                return option::value(result::ok(F"{parsed->unwrap}"));
+            }
+            if (v is int)
+            {
+                let n = v as int;
+                if (n < 0 || n > 2)
+                    return option::value(result::err(
+                        F"unit_kind 须为 0..2（HEIGHT_UNIT/WIDTH_UNIT/PER_AXIS），收到 {n}"));
+                return option::value(result::ok(F"{n}"));
+            }
+            return option::value(result::err(
+                "unit_kind 需要 HEIGHT_UNIT、WIDTH_UNIT、PER_AXIS 或 0..2 的整数"));
+        }
+        if (tn == "UserInterface::Text::wrap_mode")
+        {
+            if (v is string)
+            {
+                let parsed = uiWrapModeParse(v as string);
+                if (parsed->is_err)
+                    return option::value(result::err(parsed->unwrap_err));
+                return option::value(result::ok(F"{parsed->unwrap}"));
+            }
+            if (v is int)
+            {
+                let n = v as int;
+                if (n < 0 || n > 1)
+                    return option::value(result::err(
+                        F"wrap 须为 0..1（NONE/WORD），收到 {n}"));
+                return option::value(result::ok(F"{n}"));
+            }
+            return option::value(result::err(
+                "wrap 需要 NONE、WORD 或 0/1 整数"));
+        }
+        return option::none: option<result<string, string>>;
+    }
+
+    func uiHasComponent(e: entity, typename_: string)=> bool
+    {
+        match (typeinfo::load(typename_))
+        {
+            none? return false;
+            value(ctype)? return e->get_component(ctype)->is_value;
+        }
+    }
+
+    pub func uiDisplayRange(vp: WorldEditorViewport)=> option<vec2>
+    {
+        match (vp.m_editor_walk_camera_frame_buffer)
+        {
+            value(fb)?
+            {
+                let (fw, fh) = fb->size;
+                if (fw > 0 && fh > 0)
+                    return option::value((fw as real, fh as real) as vec2);
+            }
+            none?;
+        }
+        return option::none: option<vec2>;
+    }
+
+    func uiSystemActive(w: world, sysname: string)=> bool
+    {
+        for (let t : w->impl::get_all_systems)
+            if (t->name == sysname)
+                return true;
+        return false;
+    }
+
+    func uiSystemInPlay(vp: WorldEditorViewport, sysname: string)=> bool
+    {
+        for (let t : vp->getPlaySystems)
+            if (t->name == sysname)
+                return true;
+        return false;
+    }
+
+    // 世界级 UI 配置警告（UI 管线/变换系统/摄像机/Rendqueue；没有 UI 元素时返回空）
+    pub func uiWorldWarnings(vp: WorldEditorViewport)=> array<string>
+    {
+        let w = vp->getWorld;
+        let mut ui_element_count = 0;
+        let mut camera_count = 0;
+        let mut hidden_camera_count = 0;
+        let missing_queue = []mut: vec<int>;
+        for (let e : w->impl::get_all_entities)
+        {
+            let is_cam = uiHasComponent(e, "Camera::Projection");
+            let hidden = isHiddenEntity(e);
+            if (hidden)
+            {
+                if (is_cam)
+                    hidden_camera_count += 1;
+                continue;
+            }
+            if (uiHasComponent(e, "UserInterface::Element"))
+                ui_element_count += 1;
+            if (is_cam)
+            {
+                camera_count += 1;
+                if (e->towoo::get_component:<Renderer::Rendqueue>()->is_none)
+                {
+                    match (euidNumber(e))
+                    {
+                        value(n)? missing_queue->add(n);
+                        none? missing_queue->add(-1);
+                    }
+                }
+            }
+        }
+
+        let warnings = []mut: vec<string>;
+        if (ui_element_count <= 0)
+            return warnings->to_array;
+
+        let has_ui_always =
+            uiSystemActive(w, "Graphic::UserInterfaceGraphicPipelineSystem");
+        let has_ui_play =
+            uiSystemInPlay(vp, "Graphic::UserInterfaceGraphicPipelineSystem");
+        if (!has_ui_always)
+        {
+            if (has_ui_play)
+                warnings->add("UI 管线 Graphic::UserInterfaceGraphicPipelineSystem 只在启动系统（play）中：编辑态不会渲染 UI，开始调试运行/导出后可见；要在编辑器立即看到请加入常驻系统（group=always）");
+            else
+                warnings->add("世界缺少 UI 管线 Graphic::UserInterfaceGraphicPipelineSystem：UI 元素不会被绘制；可用 editor_world_system_add 添加（group=always 编辑态生效，或 group=play 仅调试运行/导出）");
+        }
+        if (!uiSystemActive(w, "Translation::TranslationUpdatingSystem"))
+            warnings->add("世界缺少 Translation::TranslationUpdatingSystem（常驻系统）：UserInterface::WorldLayout 不会更新，UI 布局不会生效");
+        if (camera_count == 0)
+        {
+            if (hidden_camera_count > 0)
+                warnings->add("世界没有非内部的 UI 摄像机（Camera::Projection），只有编辑器调试摄像机：编辑器可预览，但导出/调试运行时 UI 无人渲染；请添加 UI 摄像机（预设「基本UI摄像机」）");
+            else
+                warnings->add("世界没有带 Camera::Projection 的摄像机，UI 元素不会被绘制；请添加 UI 摄像机（预设「基本UI摄像机」）");
+        }
+        else if (!missing_queue->empty)
+        {
+            let mut ids = "";
+            for (let mut i = 0; i < missing_queue->len; i += 1)
+            {
+                if (i > 0)
+                    ids += ", ";
+                let n = missing_queue[i];
+                if (n < 0)
+                    ids += "?";
+                else
+                    ids += F"{n}";
+            }
+            warnings->add(F"UI 摄像机缺少 Renderer::Rendqueue（EUID: {ids}）：与其他相机/清屏同屏时队列为 0，UI 可能被清屏或其他相机覆盖；建议添加 Renderer::Rendqueue 并设较大的 rend_queue（如 100），可用预设「基本UI摄像机」");
+        }
+        return warnings->to_array;
+    }
+
+    pub func isUiElement(e: entity)=> bool
+    {
+        return uiHasComponent(e, "UserInterface::Element");
+    }
+
+    // 实体自身（组件完整性）的 UI 配置警告，不含世界级警告
+    pub func uiEntityLocalWarnings(e: entity)=> array<string>
+    {
+        let warnings = []mut: vec<string>;
+        if (!uiHasComponent(e, "UserInterface::Element"))
+            return warnings->to_array;
+        if (!uiHasComponent(e, "UserInterface::WorldLayout"))
+            warnings->add("缺少 UserInterface::WorldLayout：元素不参与布局与渲染（请用 editor_component_add 添加）");
+        if (!uiHasComponent(e, "Renderer::Shaders"))
+            warnings->add("缺少 Renderer::Shaders：UI 管线不会绘制该元素（文本也需要 Renderer::Shaders，如 UIText.shader）");
+        let has_shape = uiHasComponent(e, "Renderer::Shape");
+        let has_text = uiHasComponent(e, "UserInterface::Text");
+        if (!has_shape && !has_text)
+            warnings->add("缺少 Renderer::Shape 与 UserInterface::Text：没有可绘制内容（作为不可见热区时可忽略）");
+        if (has_text)
+        {
+            match (e->towoo::get_component:<UserInterface::Text>())
+            {
+                value(text)?
+                {
+                    let font_res = text.font->get;
+                    if (font_res.path->or("")->len == 0)
+                        warnings->add("UserInterface::Text 未设置 font：没有字体不会渲染文本（请设置 UserInterface::Text.font）");
+                }
+                none?;
+            }
+        }
+        return warnings->to_array;
+    }
+
+    // 实体级 UI 配置警告（实体自身 + 世界级）
+    pub func uiEntityWarnings(vp: WorldEditorViewport, e: entity)=> array<string>
+    {
+        let warnings = []mut: vec<string>;
+        if (!uiHasComponent(e, "UserInterface::Element"))
+            return warnings->to_array;
+        for (let emsg : uiEntityLocalWarnings(e))
+            warnings->add(emsg);
+        for (let wmsg : uiWorldWarnings(vp))
+            warnings->add(wmsg);
+        return warnings->to_array;
+    }
+
+    // 世界 UI 诊断信息（editor_world_get 用）
+    pub func uiWorldDiagnosticsJson(vp: WorldEditorViewport)
+        => map<dynamic, dynamic>
+    {
+        let w = vp->getWorld;
+        let warnings = uiWorldWarnings(vp);
+        let cameras = []mut: vec<dynamic>;
+        let mut ui_element_count = 0;
+        for (let e : w->impl::get_all_entities)
+        {
+            let hidden = isHiddenEntity(e);
+            if (!hidden && uiHasComponent(e, "UserInterface::Element"))
+                ui_element_count += 1;
+            if (!uiHasComponent(e, "Camera::Projection"))
+                continue;
+            let item = object();
+            match (euidNumber(e))
+            {
+                value(n)? put(item, "euid", n as dynamic);
+                none? put_null(item, "euid");
+            }
+            put(item, "name", e->impl::name as dynamic);
+            put(item, "hidden", hidden as dynamic);
+            let has_rq = e->towoo::get_component:<Renderer::Rendqueue>()->is_value;
+            put(item, "has_rendqueue", has_rq as dynamic);
+            let mut rq = 0;
+            match (e->towoo::get_component:<Renderer::Rendqueue>())
+            {
+                value(r)? rq = r.rend_queue->get;
+                none?;
+            }
+            put(item, "rend_queue", rq as dynamic);
+            cameras->add(item as dynamic);
+        }
+        let diag = object();
+        put(diag, "ui_pipeline_active",
+            uiSystemActive(w, "Graphic::UserInterfaceGraphicPipelineSystem") as dynamic);
+        put(diag, "ui_pipeline_in_play_systems",
+            uiSystemInPlay(vp, "Graphic::UserInterfaceGraphicPipelineSystem") as dynamic);
+        put(diag, "translation_system_active",
+            uiSystemActive(w, "Translation::TranslationUpdatingSystem") as dynamic);
+        put(diag, "ui_element_count", ui_element_count as dynamic);
+        put(diag, "cameras", cameras->to_array as dynamic);
+        put(diag, "warnings", warnings as dynamic);
+        return diag;
+    }
+
+    // 警告列表 → 文本（分号分隔，空列表返回空串）
+    pub func joinWarnings(items: array<string>)=> string
+    {
+        let mut out = "";
+        for (let item : items)
+        {
+            if (out->len > 0)
+                out += "；";
+            out += item;
+        }
+        return out;
     }
 
     // ---- 资源类型校验 ----
@@ -941,6 +1372,12 @@ namespace JEEditor::Editor::MCPTools::Shared
             if (len_may->is_none)
                 return result::err(F"该成员类型是 {tn}，需要一个数值数组（扁平序列化）");
             return json_to_serialized(v);
+        }
+        // 已知 UI 枚举支持可读名称（如 LEFT_TOP / HEIGHT_UNIT / WORD）或整数
+        match (uiEnumParseToSerialized(tn, v))
+        {
+            value(conv)? return conv;
+            none?;
         }
         // 枚举（脚本类型、无成员）与自定义结构：整数或数组等通用 JSON 值
         return json_to_serialized(v);

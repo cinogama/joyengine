@@ -103,6 +103,13 @@ namespace JEEditor::Editor::EntityClipboard
                         ->connect(UI_TRANSFORM_COMPONENTS),
                     default_shader = option::value("@/resource/shader/UIText.shader"),
                 },
+                EntityPreset{
+                    menu_label = "基本UI摄像机",
+                    entity_name = "UI摄像机",
+                    components = BASE_TRANSFORM_COMPONENTS
+                        ->connect(UI_CAMERA_COMPONENTS),
+                    default_shader = option::none,
+                },
             ],
         },
         EntityPresetGroup{
@@ -255,6 +262,23 @@ namespace JEEditor::Editor::EntityClipboard
         }
     }
 
+    // 预设附加的默认成员值：
+    //  - 「基本UI文本」默认字体（新建项目会拷贝内置字体到 resource/font）
+    //  - 「基本UI摄像机」Renderer::Rendqueue.rend_queue = 100（使 UI 相机
+    //    默认排在其他相机与清屏之后，避免 UI 被覆盖；需要更高/更低优先级
+    //    可再用 editor_component_set_member 修改）
+    pub func presetDefaultMembers(preset: EntityPreset)
+        => array<(string, string, string)>
+    {
+        let items = []mut: vec<(string, string, string)>;
+        if (preset.menu_label == "基本UI文本")
+            items->add(("UserInterface::Text", "font",
+                "@/resource/font/HarmonyOS_Sans_SC_Regular.ttf"));
+        else if (preset.menu_label == "基本UI摄像机")
+            items->add(("Renderer::Rendqueue", "rend_queue", "100"));
+        return items->to_array;
+    }
+
     // 按预设构造可撤销的“创建实体”动作；预设的组件类型均已失效时返回 none。
     pub func createPresetAction(
         preset: EntityPreset, spawn_pos: option<vec3>)=> option<CreateEntity>
@@ -270,6 +294,23 @@ namespace JEEditor::Editor::EntityClipboard
                 {
                     components_dat->set(ctype->name, new_table());
                     valid_count += 1;
+                }
+            }
+        }
+        for (let (cname, mname, serialized) : presetDefaultMembers(preset))
+        {
+            match (typeinfo::load(cname))
+            {
+                none?;
+                value(ctype)?
+                {
+                    if (!components_dat->contains(ctype->name))
+                    {
+                        components_dat->set(ctype->name, new_table());
+                        valid_count += 1;
+                    }
+                    let comp_dat = components_dat->get(ctype->name)->unwrap();
+                    comp_dat->set(mname, serialized);
                 }
             }
         }

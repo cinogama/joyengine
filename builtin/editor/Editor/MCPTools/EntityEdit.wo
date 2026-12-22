@@ -95,6 +95,67 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         }
     }
 
+    // 收集实体列表的 UI 配置警告（去重）：缺少 UI 管线/摄像机/Rendqueue/
+    // Shaders/WorldLayout/字体等。非 UI 实体不产生警告。
+    func collectUiWarnings(
+        vp: WorldEditorViewport, w: world, euids: array<int>)=> array<string>
+    {
+        let seen = map::create:<string, bool>(0);
+        let out = []mut: vec<string>;
+        let mut has_ui_entity = false;
+        for (let euid : euids)
+        {
+            match (Shared::findEntityByEuid(w, euid))
+            {
+                none?;
+                value(e)?
+                {
+                    if (!Shared::isUiElement(e))
+                        continue;
+                    has_ui_entity = true;
+                    for (let emsg : Shared::uiEntityLocalWarnings(e))
+                    {
+                        if (!seen->contains(emsg))
+                        {
+                            seen->set(emsg, true);
+                            out->add(emsg);
+                        }
+                    }
+                }
+            }
+        }
+        if (has_ui_entity)
+        {
+            for (let wmsg : Shared::uiWorldWarnings(vp))
+            {
+                if (!seen->contains(wmsg))
+                {
+                    seen->set(wmsg, true);
+                    out->add(wmsg);
+                }
+            }
+        }
+        return out->to_array;
+    }
+
+    // 把 UI 配置警告写入结构化结果（warning 字段会被文本自动追加为“注意：…”）
+    // 并记录到编辑器日志。
+    func attachUiWarnings(
+        r: map<dynamic, dynamic>,
+        vp: WorldEditorViewport, w: world, euids: array<int>)=> void
+    {
+        let warns = collectUiWarnings(vp, w, euids);
+        if (warns->empty)
+            return;
+        let items = []mut: vec<dynamic>;
+        for (let wmsg : warns)
+            items->add(wmsg as dynamic);
+        Shared::put(r, "ui_warnings", items->to_array as dynamic);
+        let joined = Shared::joinWarnings(warns);
+        Shared::put(r, "warning", joined as dynamic);
+        logwarn("UI 配置警告：" + joined);
+    }
+
     // 声明式内容是否已通过 component_values 显式给出 LocalPosition.pos
     func hasExplicitLocalPosition(content: Toml)=> bool
     {
@@ -514,7 +575,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         world: string: "世界句柄",
         name: string?: "实体名称；缺省为空",
         components: array<string>?: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件；重复/未知/非组件会报错）；与 component_values 至少给出一个",
-        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加（无需在 components 重复列出），值转换规则同 editor_component_set_member（枚举用整数、向量用数值数组；color 成员可用线性数组、sRGB 标记 {\"srgb\": [3,5,14]} 或十六进制 \"#03050E\"）",
+        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加（无需在 components 重复列出），值转换规则同 editor_component_set_member（普通枚举用整数；UI 枚举支持可读名，如 UserInterface::Element 的 anchor/pivot=\"LEFT_TOP\"/\"CENTER\"、unit_kind=\"HEIGHT_UNIT\"/\"WIDTH_UNIT\"/\"PER_AXIS\"、UserInterface::Text 的 alignment=\"LEFT_CENTER\"、wrap=\"WORD\"/\"NONE\"；向量用数值数组；color 成员可用线性数组、sRGB 标记 {\"srgb\": [3,5,14]} 或十六进制 \"#03050E\"）",
         shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
         textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定，@/ 开头或绝对路径）；自动补 Renderer::Textures2D 组件",
         shape: string?: "模型文件路径（.obj/.fbx 等，@/ 开头或绝对路径）；设置时自动补 Renderer::Shape 组件",
@@ -562,6 +623,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", euid as dynamic);
         Shared::put(r, "name", display_name as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        let created_euids = []mut: vec<int>;
+        created_euids->add(euid);
+        attachUiWarnings(r, vp, vp->getWorld, created_euids->to_array);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已创建实体 #{euid}（{display_name->len > 0 ? display_name | "<匿名实体>"}）。",
@@ -572,7 +636,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     {
         name: string?: "实体名称；缺省为空",
         components: array<string>?: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件）；与 component_values 至少给出一个",
-        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加，值转换规则同 editor_component_set_member（color 支持 sRGB 标记或十六进制）",
+        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加，值转换规则同 editor_component_set_member（UI 枚举支持 LEFT_TOP/HEIGHT_UNIT/WORD 等可读名；color 支持 sRGB 标记或十六进制）",
         shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
         textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定）；自动补 Renderer::Textures2D 组件",
         shape: string?: "模型文件路径（.obj/.fbx 等）；设置时自动补 Renderer::Shape 组件",
@@ -700,6 +764,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "count", euids->len as dynamic);
         Shared::put(r, "euids", euid_items as dynamic);
         Shared::put(r, "entities", entity_items as dynamic);
+        attachUiWarnings(r, vp, w, euids);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "批量实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已批量创建 {euids->len} 个实体（EUID 列表见结构化结果 euids）。",
@@ -748,6 +813,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "preset", preset.menu_label as dynamic);
         Shared::put(r, "name", preset.entity_name as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        let created_euids = []mut: vec<int>;
+        created_euids->add(euid);
+        attachUiWarnings(r, vp, vp->getWorld, created_euids->to_array);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已按预设 {preset.menu_label} 创建实体 #{euid}（{preset.entity_name}）。",
@@ -1336,6 +1404,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
+        let affected = []mut: vec<int>;
+        affected->add(req.euid);
+        attachUiWarnings(r, vp, w, affected->to_array);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已为实体 #{req.euid} 添加组件 {ctype->name}。",
@@ -1415,6 +1486,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "preset", req.preset as dynamic);
         Shared::put(r, "added", added_names as dynamic);
+        let affected = []mut: vec<int>;
+        affected->add(req.euid);
+        attachUiWarnings(r, vp, w, affected->to_array);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已为实体 #{req.euid} 按组合 {req.preset} 添加 {added_names->len} 个组件。",
@@ -1516,10 +1590,10 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         euid: int: "实体调试 EUID",
         component: string: "组件类型全名，例如 Transform::LocalPosition、Renderer::Textures2D",
         member: string: "成员名，例如 pos、tiling、offset",
-        value: dynamic: "新值（JSON 值）：bool 用布尔；整数/浮点用数字；string/uuid/file_resource 用字符串；vec2/vec3/vec4/quat 与扁平数组类型用数值数组；枚举用整数；color 可用 3/4 个线性数值数组，或 sRGB 标记 {\"srgb\": [3,5,14]}（RGB 任一 >1 按 0..255，否则 0..1；alpha 省略为 1）或十六进制 \"#03050E\"/\"#03050E80\"（自动转换到线性）",
+        value: dynamic: "新值（JSON 值）：bool 用布尔；整数/浮点用数字；string/uuid/file_resource 用字符串；vec2/vec3/vec4/quat 与扁平数组类型用数值数组；普通枚举用整数；UI 枚举可直接传可读名（UserInterface::Element 的 anchor/pivot：CENTER 或 LEFT/RIGHT/TOP/BOTTOM 以 _ 组合，如 LEFT_TOP、RIGHT_BOTTOM；unit_kind：HEIGHT_UNIT/WIDTH_UNIT/PER_AXIS；UserInterface::Text 的 alignment 同上、wrap：NONE/WORD），也可传整数位掩码；color 可用 3/4 个线性数值数组，或 sRGB 标记 {\"srgb\": [3,5,14]}（RGB 任一 >1 按 0..255，否则 0..1；alpha 省略为 1）或十六进制 \"#03050E\"/\"#03050E80\"（自动转换到线性）",
     }
 
-    decorator![Tool::register("editor_component_set_member", "设置实体某个组件成员的值（ModifyComponentMember 可撤销动作，等待落实）。先用成员类型把 JSON 值 value 转换为序列化格式（bool/整数/浮点/字符串/向量数组/枚举整数等，类型不符会报错），随后读取旧序列化值并提交动作。color 成员存储为线性空间颜色：可直接传线性 3/4 数值数组，也可传 sRGB 标记 {\"srgb\": [3,5,14]} / {\"srgb\": [0.5,0.5,0.5]}（自动按 sRGB→线性转换）或十六进制 \"#03050E\"/\"#03050E80\"。返回 old_value / new_value（解码后的 JSON 值）与序列化原文；color 成员另附新值的 sRGB 预览 srgb_value / srgb_hex。无实际变化时仍视为成功但不产生撤销记录。")]
+    decorator![Tool::register("editor_component_set_member", "设置实体某个组件成员的值（ModifyComponentMember 可撤销动作，等待落实）。先用成员类型把 JSON 值 value 转换为序列化格式（bool/整数/浮点/字符串/向量数组/枚举等，类型不符会报错），随后读取旧序列化值并提交动作。UI 枚举支持可读名输入（UserInterface::Element 的 anchor/pivot：CENTER/LEFT_TOP/RIGHT_BOTTOM 等；unit_kind：HEIGHT_UNIT/WIDTH_UNIT/PER_AXIS；UserInterface::Text 的 wrap：NONE/WORD、alignment 同对齐名）或整数位掩码。color 成员存储为线性空间颜色：可直接传线性 3/4 数值数组，也可传 sRGB 标记 {\"srgb\": [3,5,14]} / {\"srgb\": [0.5,0.5,0.5]}（自动按 sRGB→线性转换）或十六进制 \"#03050E\"/\"#03050E80\"。返回 old_value / new_value（解码后的 JSON 值）与序列化原文；color 成员另附新值的 sRGB 预览 srgb_value / srgb_hex。无实际变化时仍视为成功但不产生撤销记录。")]
     async! func editor_component_set_member(
         req: ComponentSetMemberRequest)=> result<Tool::Response, string>
     {
@@ -1592,7 +1666,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     mcp_object! MemberAssignment
     {
         name: string: "成员名",
-        value: dynamic: "新值（JSON 值；规格同 editor_component_set_member 的 value，含 color 的 sRGB 标记与十六进制）",
+        value: dynamic: "新值（JSON 值；规格同 editor_component_set_member 的 value，含 UI 枚举可读名与 color 的 sRGB 标记/十六进制）",
     }
 
     mcp_object! ComponentSetMembersRequest
@@ -1603,7 +1677,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         members: array<MemberAssignment>: "要设置的成员数组；每项含 name 与 value",
     }
 
-    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：逐项转换并提交 ModifyComponentMember 可撤销动作——每个成员是一条独立撤销记录。任一成员类型转换/设置失败时停止并返回错误（此前已成功的成员保持生效）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。返回每项成员的 old_value / new_value 列表。")]
+    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：逐项转换并提交 ModifyComponentMember 可撤销动作——每个成员是一条独立撤销记录。任一成员类型转换/设置失败时停止并返回错误（此前已成功的成员保持生效）。UI 枚举成员支持可读名（如 anchor/pivot 的 LEFT_TOP、unit_kind 的 HEIGHT_UNIT、Text.wrap 的 WORD/NONE）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。返回每项成员的 old_value / new_value 列表。")]
     async! func editor_component_set_members(
         req: ComponentSetMembersRequest)=> result<Tool::Response, string>
     {

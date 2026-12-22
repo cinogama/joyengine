@@ -96,7 +96,7 @@ namespace JEEditor::Editor::MCPTools::Presets
     {
     }
 
-    decorator![Tool::register("editor_entity_presets_list", "列出编辑器内置的快速创建预设与常用组件组合。entity_presets 按分组给出每组预设的菜单标签 menu_label、默认实体名 entity_name、组件全名列表 components 与默认着色器 default_shader（可为 null）；可用 editor_entity_create_preset 以 menu_label（或唯一的 entity_name）创建。component_presets 按分组列出组合名 name 与组件列表 components；可用 editor_component_add_preset 整组添加到实体。")]
+    decorator![Tool::register("editor_entity_presets_list", "列出编辑器内置的快速创建预设与常用组件组合。entity_presets 按分组给出每组预设的菜单标签 menu_label、默认实体名 entity_name、组件全名列表 components、默认着色器 default_shader（可为 null）与默认成员初值 default_members（每项 component/member/serialized，如「基本UI摄像机」把 Renderer::Rendqueue.rend_queue 设为 100；UI 元素请配合「基本UI/基本UI文本」预设）；可用 editor_entity_create_preset 以 menu_label（或唯一的 entity_name）创建。component_presets 按分组列出组合名 name 与组件列表 components（含「UI变换」「UI文本」「UI摄像机」等）；可用 editor_component_add_preset 整组添加到实体。")]
     async! func editor_entity_presets_list(req: EntityPresetsListRequest)=> result<Tool::Response, string>
     {
         do req;
@@ -121,6 +121,17 @@ namespace JEEditor::Editor::MCPTools::Presets
                         Shared::put(item, "default_shader", shader_path as dynamic);
                     none? Shared::put_null(item, "default_shader");
                 }
+                let default_members = EntityClipboard::presetDefaultMembers(preset);
+                let dm_items = []mut: vec<dynamic>;
+                for (let (cname, mname, serialized) : default_members)
+                {
+                    let dm = Shared::object();
+                    Shared::put(dm, "component", cname as dynamic);
+                    Shared::put(dm, "member", mname as dynamic);
+                    Shared::put(dm, "serialized", serialized as dynamic);
+                    dm_items->add(dm as dynamic);
+                }
+                Shared::put(item, "default_members", dm_items->to_array as dynamic);
                 items->add(item as dynamic);
                 entity_count += 1;
                 if (text->len > 0)

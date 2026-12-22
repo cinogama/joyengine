@@ -629,3 +629,18 @@ namespace UserInterface::Element::ratio_unit
         }
     }
 }
+
+namespace UserInterface::Text::wrap_mode
+{
+    pub type parser: void
+    {
+        pub extern func saving(val: UserInterface::Text::wrap_mode)=> string
+        {
+            return val as int as string;
+        }
+        pub extern func restoring(dat: string)=> UserInterface::Text::wrap_mode
+        {
+            return dat as int as UserInterface::Text::wrap_mode;
+        }
+    }
+}

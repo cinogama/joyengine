@@ -516,6 +516,42 @@ namespace JEEditor::Editor
             let types_path = editor_script_path / "types.wo";
             if (isfile(types_path))
             {
+                // 兼容旧项目：早期模板的 types.wo 缺少 Text::wrap_mode 的
+                // 序列化器（saving/restoring），导致 MCP/检视面板无法读写
+                // UserInterface::Text.wrap。缺少时在文件末尾补齐标准解析器
+                //（幂等；与 !/builtin/script/types.wo 中的定义一致）。
+                match (file::readall(types_path->to_string))
+                {
+                    none?;
+                    value(content)?
+                    {
+                        if (content->find("namespace UserInterface::Text::wrap_mode")->is_none)
+                        {
+                            let wrap_parser = "\nnamespace UserInterface::Text::wrap_mode\n"
+                                + "{\n"
+                                + "    pub type parser: void\n"
+                                + "    {\n"
+                                + "        pub extern func saving(val: UserInterface::Text::wrap_mode)=> string\n"
+                                + "        {\n"
+                                + "            return val as int as string;\n"
+                                + "        }\n"
+                                + "        pub extern func restoring(dat: string)=> UserInterface::Text::wrap_mode\n"
+                                + "        {\n"
+                                + "            return dat as int as UserInterface::Text::wrap_mode;\n"
+                                + "        }\n"
+                                + "    }\n"
+                                + "}\n";
+                            match (ModulePrepare::writeAllText(
+                                    types_path, content + wrap_parser))
+                            {
+                                ok(_)?
+                                    loginfo(F"已为项目 types.wo 补充 UserInterface::Text::wrap_mode 序列化器：{types_path->to_string}");
+                                err(msg)?
+                                    logerr(F"补充 types.wo 的 wrap_mode 序列化器失败：{msg}");
+                            }
+                        }
+                    }
+                }
                 match (unsafe::dynamic_parser::update_types(types_path->to_string))
                 {
                     ok(_)?;
