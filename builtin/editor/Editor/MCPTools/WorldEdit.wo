@@ -34,7 +34,7 @@ using JEEditor::Editor::Action;
 
 namespace JEEditor::Editor::MCPTools::WorldEdit
 {
-    func worldBriefJson(vp: WorldEditorViewport)=> dynamic
+    func worldBriefJson(vp: WorldEditorViewport)=> map<dynamic, dynamic>
     {
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
@@ -49,7 +49,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "can_undo", vp->canUndo as dynamic);
         Shared::put(r, "can_redo", vp->canRedo as dynamic);
         Shared::put(r, "runtime_editing", vp.m_is_runtime_editing as dynamic);
-        return r as dynamic;
+        return r;
     }
 
     func systemNameArray(vp: WorldEditorViewport, runtime: bool)=> dynamic
@@ -130,7 +130,8 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         let handle = Shared::worldHandle(vp);
         let r = worldBriefJson(vp);
         let text = F"已创建世界 {vp->getName}（句柄 {handle}）。";
-        return_ok! Tool::Response::success(text, option::value(r));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界视口已创建并注册");
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     // ---- open ----
@@ -161,7 +162,8 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         let handle = Shared::worldHandle(vp);
         let r = worldBriefJson(vp);
         let text = F"已打开世界 {vp->getName}（句柄 {handle}），路径 {Shared::runtimeResourcePath(path)}。";
-        return_ok! Tool::Response::success(text, option::value(r));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已打开并注册视口");
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     // ---- save ----
@@ -208,9 +210,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
                 if (saved->is_err)
                     throw! saved->unwrap_err;
                 let r = worldBriefJson(vp);
+                Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已保存到文件");
                 return_ok! Tool::Response::success(
                     F"世界 {vp->getName} 已保存到 {Shared::runtimeResourcePath(current)}。",
-                    option::value(r));
+                    option::value(r as dynamic));
             }
             none?
             {
@@ -230,9 +233,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
                     yield!;
                 }
                 let r = worldBriefJson(new_vp);
+                Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已保存到文件");
                 return_ok! Tool::Response::success(
                     F"世界 {new_vp->getName} 已保存到 {Shared::runtimeResourcePath(dst)}（句柄 {Shared::worldHandle(new_vp)}）。",
-                    option::value(r));
+                    option::value(r as dynamic));
             }
         }
         return result::err("保存世界失败");
@@ -289,9 +293,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         }
         let handle = Shared::worldHandle(new_vp);
         let r = worldBriefJson(new_vp);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已另存并等待视口注册");
         return_ok! Tool::Response::success(
             F"世界 {new_vp->getName} 已另存为 {Shared::runtimeResourcePath(dst)}（句柄 {handle}）。",
-            option::value(r));
+            option::value(r as dynamic));
     }
 
     // ---- save all ----
@@ -352,6 +357,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "unsaved", unsaved as dynamic);
 
         text_lines = F"已保存 {saved_count} 个世界，失败 {failed->len} 个，未保存路径 {unsaved->len} 个。";
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "全部已绑定路径世界已保存");
         return_ok! Tool::Response::success(text_lines, option::value(r as dynamic));
     }
 
@@ -402,6 +408,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "handle", handle as dynamic);
         Shared::put(r, "name", name as dynamic);
         Shared::put(r, "closed", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界视口已关闭并销毁世界");
         return_ok! Tool::Response::success(F"已关闭世界 {name}（句柄 {handle}）。", option::value(r as dynamic));
     }
 
@@ -444,6 +451,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         let r = Shared::object();
         Shared::put(r, "handle", handle as dynamic);
         Shared::put(r, "name", req.name->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已重命名并等待视口重建");
         return_ok! Tool::Response::success(
             F"世界已重命名为 {req.name->trim}（句柄 {handle}）。",
             option::value(r as dynamic));
@@ -475,9 +483,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             throw! outcome->unwrap_err;
 
         let r = worldBriefJson(vp);
+        Shared::putEffect(r, Shared::EFFECT_NEXT_FRAME, "撤销动作已落实（结构性变更在下一帧反映）");
         return_ok! Tool::Response::success(
             F"已撤销世界 {vp->getName} 的上一个操作。",
-            option::value(r));
+            option::value(r as dynamic));
     }
 
     decorator![Tool::register("editor_world_redo", "重做指定世界编辑视口的上一个撤销动作，并等待动作落实。返回世界当前 dirty / can_undo / can_redo 状态；没有可重做操作时返回错误。")]
@@ -499,9 +508,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             throw! outcome->unwrap_err;
 
         let r = worldBriefJson(vp);
+        Shared::putEffect(r, Shared::EFFECT_NEXT_FRAME, "重做动作已落实（结构性变更在下一帧反映）");
         return_ok! Tool::Response::success(
             F"已重做世界 {vp->getName} 的上一个操作。",
-            option::value(r));
+            option::value(r as dynamic));
     }
 
     // ---- systems ----
@@ -561,6 +571,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "group", group as dynamic);
         Shared::put(r, "systems", systemNameArray(vp, false));
         Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新（runtime 组仅调试运行/导出时启用）");
         return_ok! Tool::Response::success(
             F"已向世界 {vp->getName} 添加系统 {systype->name}（{group}）。",
             option::value(r as dynamic));
@@ -639,6 +650,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "group", group as dynamic);
         Shared::put(r, "systems", systemNameArray(vp, false));
         Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新");
         return_ok! Tool::Response::success(
             F"已从世界 {vp->getName} 移除系统 {systype->name}（{group}）。",
             option::value(r as dynamic));
@@ -699,6 +711,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         Shared::put(r, "group", target as dynamic);
         Shared::put(r, "systems", systemNameArray(vp, false));
         Shared::put(r, "runtime_systems", systemNameArray(vp, true));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统分组已更新");
         return_ok! Tool::Response::success(
             F"已将系统 {systype->name} 移动到 {target} 分组。",
             option::value(r as dynamic));

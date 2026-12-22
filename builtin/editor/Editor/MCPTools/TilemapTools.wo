@@ -200,6 +200,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_create(
         req: TilemapCreateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let trimmed = req.path->trim;
         if (trimmed->len == 0)
             throw! "path 不能为空";
@@ -287,6 +292,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         Shared::put(r, "tile_px", tile_px as dynamic);
         Shared::put(r, "layer_name", final_layer_name as dynamic);
         Shared::put(r, "shader", shader_path as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已创建瓦片地图：{runtime_text}（{w}x{h}，tile_px={tile_px}）。",
             option::value(r as dynamic));
@@ -303,6 +309,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_save(
         req: TilemapSaveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -318,6 +329,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "saved", true as dynamic);
         Shared::put(r, "saved_tilesets", saved_tilesets as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已保存瓦片地图：{TilemapEditor::mapPathText(state)}。",
             option::value(r as dynamic));
@@ -334,6 +346,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_save_as(
         req: TilemapSaveAsRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -367,6 +384,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "saved", true as dynamic);
         Shared::put(r, "saved_tilesets", saved_tilesets as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"瓦片地图已另存为：{TilemapEditor::mapPathText(state)}。",
             option::value(r as dynamic));
@@ -385,6 +403,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_resize(
         req: TilemapResizeRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.width < 1 || req.width > 65536)
             throw! F"width 须在 1 ~ 65536 之间，收到 {req.width}";
         if (req.height < 1 || req.height > 65536)
@@ -402,6 +425,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         {
             let r = TilemapCommon::mapStateFields(state);
             Shared::put(r, "changed", false as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
             return_ok! Tool::Response::success(
                 "地图尺寸未变化。", option::value(r as dynamic));
         }
@@ -412,6 +436,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         Shared::put(r, "width", req.width as dynamic);
         Shared::put(r, "height", req.height as dynamic);
         Shared::put(r, "changed", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"地图尺寸已调整为 {req.width}x{req.height}。",
             option::value(r as dynamic));
@@ -430,6 +455,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_add(
         req: TilemapLayerAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -487,6 +517,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
 
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "layer", TilemapCommon::layerJson(map, idx));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已添加图层 {layer_name}（下标 {idx}）。",
             option::value(r as dynamic));
@@ -502,6 +533,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_remove(
         req: TilemapLayerIndexRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -529,6 +565,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
 
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "removed_layer", req.layer as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已删除图层 {req.layer}。", option::value(r as dynamic));
     }
@@ -544,6 +581,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_move(
         req: TilemapLayerMoveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -574,6 +616,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "layer", req.layer as dynamic);
         Shared::put(r, "new_position", req.new_position as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已将图层 {req.layer} 移动到位置 {req.new_position}。",
             option::value(r as dynamic));
@@ -598,6 +641,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_set(
         req: TilemapLayerSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.name->is_none && req.visible->is_none && req.locked->is_none
             && req.z->is_none && req.rend_queue->is_none
             && req.selfshadow->is_none && req.selfshadow_factor->is_none
@@ -722,6 +770,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
 
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "layer", TilemapCommon::layerJson(map, req.layer));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已更新图层 {req.layer} 的属性。",
             option::value(r as dynamic));
@@ -739,6 +788,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_set_shader(
         req: TilemapLayerSetShaderRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -833,6 +887,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
 
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "layer", TilemapCommon::layerJson(map, req.layer));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已更新图层 {req.layer} 的样式着色器。",
             option::value(r as dynamic));
@@ -850,6 +905,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_set_texture(
         req: TilemapLayerSetTextureRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.slot < 1)
             throw! F"slot 必须 >= 1（槽 0 保留给图集源纹理），收到 {req.slot}";
         let state_res = await! TilemapCommon::resolveMapState(req.path);
@@ -893,6 +953,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
 
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "layer", TilemapCommon::layerJson(map, req.layer));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已更新图层 {req.layer} 的纹理槽 {req.slot}。",
             option::value(r as dynamic));
@@ -910,6 +971,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_tileset_ref_add(
         req: TilemapTilesetRefAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -935,6 +1001,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "tileset_index", idx as dynamic);
         Shared::put(r, "tilesets", refs as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已引用图集 {runtime_text}（下标 {idx}）。",
             option::value(r as dynamic));
@@ -950,6 +1017,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_tileset_ref_remove(
         req: TilemapTilesetRefRemoveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -971,6 +1043,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
             refs->add(map->tileset_path(i) as dynamic);
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "tilesets", refs as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已移除图集引用 {req.tileset_index}。",
             option::value(r as dynamic));
@@ -1092,6 +1165,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_set_cell(
         req: TilemapSetCellRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1127,6 +1205,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         Shared::put(r, "raw_value", new_value as dynamic);
         Shared::put(r, "old_value", old_value as dynamic);
         Shared::put(r, "changed", changed as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已设置格子 ({req.x},{req.y})：{old_value} -> {new_value}。",
             option::value(r as dynamic));
@@ -1151,6 +1230,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_draw_rect(
         req: TilemapDrawRectRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.width <= 0 || req.height <= 0)
             throw! F"矩形宽高必须大于 0：{req.width}x{req.height}";
         let state_res = await! TilemapCommon::resolveMapState(req.path);
@@ -1187,6 +1271,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         Shared::put(r, "layer", req.layer as dynamic);
         Shared::put(r, "filled", (req.width * req.height) as dynamic);
         Shared::put(r, "raw_value", fill_value as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已填充矩形 {req.width}x{req.height}（{req.width * req.height} 格）。",
             option::value(r as dynamic));
@@ -1209,6 +1294,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_flood_fill(
         req: TilemapFloodFillRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1236,6 +1326,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
             let r = TilemapCommon::mapStateFields(state);
             Shared::put(r, "changed", 0 as dynamic);
             Shared::put(r, "raw_value", replacement as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
             return_ok! Tool::Response::success(
                 "起点值与目标值相同，未做修改。", option::value(r as dynamic));
         }
@@ -1288,6 +1379,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "changed", changed as dynamic);
         Shared::put(r, "raw_value", replacement as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已填充 {changed} 个格子。", option::value(r as dynamic));
     }
@@ -1311,6 +1403,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_stamp(
         req: TilemapStampRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.width <= 0 || req.height <= 0)
             throw! F"框选宽高必须大于 0：{req.width}x{req.height}";
         let state_res = await! TilemapCommon::resolveMapState(req.path);
@@ -1380,6 +1477,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "layer", req.layer as dynamic);
         Shared::put(r, "written", written as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已绘制图章 {req.width}x{req.height}，写入 {written} 格。",
             option::value(r as dynamic));
@@ -1478,6 +1576,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_set_cell_property(
         req: TilemapSetCellPropertyRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1519,6 +1622,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "property", prop_name as dynamic);
         Shared::put(r, "updated", req.cells->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已为 {req.cells->len} 个格子设置属性覆盖 {prop_name}。",
             option::value(r as dynamic));
@@ -1535,6 +1639,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_clear_cell_property(
         req: TilemapClearCellPropertyRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1588,6 +1697,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
             state->mark_dirty();
         let r = TilemapCommon::mapStateFields(state);
         Shared::put(r, "cleared", cleared as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已清除 {cleared} 项逐格属性覆盖。",
             option::value(r as dynamic));
@@ -1604,6 +1714,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_undo(
         req: TilemapUndoRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1615,6 +1730,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
             throw! "没有可撤销的绘制操作";
         state->undo();
         let r = TilemapCommon::mapStateFields(state);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             "已撤销上一条绘制笔划。", option::value(r as dynamic));
     }
@@ -1623,6 +1739,11 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_redo(
         req: TilemapUndoRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveMapState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1634,6 +1755,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
             throw! "没有可重做的绘制操作";
         state->redo();
         let r = TilemapCommon::mapStateFields(state);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "瓦片地图文档/文件已更新");
         return_ok! Tool::Response::success(
             "已重做绘制笔划。", option::value(r as dynamic));
     }

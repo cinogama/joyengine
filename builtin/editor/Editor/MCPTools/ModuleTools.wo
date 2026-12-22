@@ -389,6 +389,12 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             none? Shared::put_null(r, "dylib");
         }
         putLog(r, outcome.m_log);
+        if (outcome.m_reloaded)
+            Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
+                "模块已构建并热重载（触发冻结重建，未保存世界句柄可能变化）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                F"模块已构建（{config_text} 配置，未热重载）");
 
         let text = outcome.m_reloaded
             ? F"已构建并热重载模块 {module_name}（{config_text}）。"
@@ -474,6 +480,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         {
             Shared::put(r, "built", false as dynamic);
             Shared::put(r, "reloaded", false as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                "模块目录与模板文件已创建（未构建）");
             return_ok! Tool::Response::success(
                 F"已创建模块目录与模板文件：{Shared::runtimeResourcePath(module_path)}（未构建）。",
                 option::value(r as dynamic));
@@ -493,6 +501,12 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             none? Shared::put_null(r, "dylib");
         }
         putLog(r, outcome.m_log);
+        Shared::putEffect(r,
+            outcome.m_reloaded ? Shared::EFFECT_FREEZE_REBUILD
+                | Shared::EFFECT_APPLIED,
+            outcome.m_reloaded
+                ? "模块已创建并构建热重载（触发冻结重建，未保存世界句柄可能变化）"
+                | "模块已创建并构建（未热重载）");
         return_ok! Tool::Response::success(
             F"已创建并构建模块 {module_name}：{Shared::runtimeResourcePath(module_path)}。",
             option::value(r as dynamic));
@@ -606,6 +620,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         {
             Shared::put(r, "built", false as dynamic);
             Shared::put(r, "reloaded", false as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                F"{kind} 源文件已创建（未构建）");
             return_ok! Tool::Response::success(
                 F"已创建 {kind} 源文件 {type_name}（{file_items->len} 个文件，未构建）。",
                 option::value(r as dynamic));
@@ -625,6 +641,12 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             none? Shared::put_null(r, "dylib");
         }
         putLog(r, outcome.m_log);
+        Shared::putEffect(r,
+            outcome.m_reloaded ? Shared::EFFECT_FREEZE_REBUILD
+                | Shared::EFFECT_APPLIED,
+            outcome.m_reloaded
+                ? "类型源文件已创建并构建热重载（触发冻结重建，未保存世界句柄可能变化）"
+                | "类型源文件已创建并构建（未热重载）");
         return_ok! Tool::Response::success(
             F"已创建并构建 {kind} {type_name}（模块 {module_name}）。",
             option::value(r as dynamic));

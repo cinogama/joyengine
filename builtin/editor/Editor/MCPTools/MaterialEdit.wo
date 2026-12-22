@@ -295,6 +295,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
             Shared::put_null(r, "path");
         else
             Shared::put(r, "path", runtime_path as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             want_clear ? F"已清除实体 #{req.euid} 的模型" | F"已为实体 #{req.euid} 设置模型 {runtime_path}",
             option::value(r as dynamic));
@@ -382,6 +383,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         Shared::put(r, "index", at as dynamic);
         Shared::put(r, "shader_count", new_shaders->len as dynamic);
         Shared::put(r, "shaders", paths as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             F"已为实体 #{req.euid} 添加着色器 {runtime_path}（位置 {at}）。",
             option::value(r as dynamic));
@@ -461,6 +463,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "shader_count", new_shaders->len as dynamic);
         Shared::put(r, "shaders", paths as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             F"已移除实体 #{req.euid} 的着色器（剩余 {new_shaders->len} 个）。",
             option::value(r as dynamic));
@@ -510,6 +513,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
             let r = Shared::object();
             Shared::put(r, "euid", req.euid as dynamic);
             Shared::put(r, "shader_count", old_shaders->len as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
             return_ok! Tool::Response::success(
                 "着色器顺序未变化。", option::value(r as dynamic));
         }
@@ -526,6 +530,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "from", req.from as dynamic);
         Shared::put(r, "to", req.to as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             F"已把实体 #{req.euid} 的着色器从下标 {req.from} 移动到 {req.to}。",
             option::value(r as dynamic));
@@ -599,6 +604,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "shader_index", req.shader_index as dynamic);
         Shared::put(r, "name", uname as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 着色器 {req.shader_index} 的 uniform {uname}。",
             option::value(r as dynamic));
@@ -684,6 +690,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
             Shared::put_null(r, "path");
         else
             Shared::put(r, "path", runtime_path as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             unbind ? F"已解绑实体 #{req.euid} 的纹理通道 {req.pass}"
             | F"已绑定实体 #{req.euid} 的纹理通道 {req.pass} → {runtime_path}",

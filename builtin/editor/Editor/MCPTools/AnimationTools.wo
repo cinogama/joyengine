@@ -538,6 +538,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_create(
         req: AnimationActionCreateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -569,6 +574,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         Shared::put(r, "action", req.name->trim as dynamic);
         Shared::put(r, "loop", loopName(loop_mode) as dynamic);
         Shared::put(r, "duration", duration as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已创建动作 {req.name->trim}。",
             option::value(r as dynamic));
@@ -584,6 +590,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_delete(
         req: AnimationActionDeleteRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -594,6 +605,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
 
         let r = stateFields(state);
         Shared::put(r, "deleted", req.action->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已删除动作 {req.action->trim}。",
             option::value(r as dynamic));
@@ -610,6 +622,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_rename(
         req: AnimationActionRenameRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -621,6 +638,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "old_action", req.action->trim as dynamic);
         Shared::put(r, "new_action", req.new_name->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已将动作 {req.action->trim} 重命名为 {req.new_name->trim}。",
             option::value(r as dynamic));
@@ -638,6 +656,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_update(
         req: AnimationActionUpdateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -679,6 +702,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
             }
             none?;
         }
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已更新动作 {target_action} 的属性。",
             option::value(r as dynamic));
@@ -695,6 +719,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_duplicate(
         req: AnimationActionDuplicateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -707,6 +736,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "source_action", req.action->trim as dynamic);
         Shared::put(r, "new_action", new_name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已复制动作 {req.action->trim} 为 {new_name}。",
             option::value(r as dynamic));
@@ -722,6 +752,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_import(
         req: AnimationActionImportRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -741,6 +776,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "imported", items as dynamic);
         Shared::put(r, "count", imported->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已从 {Shared::runtimeResourcePath(src_path)} 导入 {imported->len} 个动作。",
             option::value(r as dynamic));
@@ -757,6 +793,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_export(
         req: AnimationActionExportRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -774,6 +815,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "output", Shared::runtimeResourcePath(dst_path) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已导出动作 {target_action} 到 {Shared::runtimeResourcePath(dst_path)}。",
             option::value(r as dynamic));
@@ -794,6 +836,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_add_component(
         req: AnimationTrackAddComponentRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -832,6 +879,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         Shared::put(r, "track_index", track_index as dynamic);
         Shared::put(r, "label",
             F"{req.component->trim}.{req.member->trim}" as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已在动作 {target_action} 添加组件成员轨道 {req.component->trim}.{req.member->trim}（下标 {track_index}）。",
             option::value(r as dynamic));
@@ -850,6 +898,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_add_uniform(
         req: AnimationTrackAddUniformRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -888,6 +941,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "track_index", track_index as dynamic);
         Shared::put(r, "uniform", req.uniform->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已在动作 {target_action} 添加 uniform 轨道 {req.uniform->trim}（下标 {track_index}）。",
             option::value(r as dynamic));
@@ -904,6 +958,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_remove(
         req: AnimationTrackRefRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -920,6 +979,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "track_index", req.track_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已删除动作 {target_action} 的轨道 {req.track_index}。",
             option::value(r as dynamic));
@@ -937,6 +997,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_set_additive(
         req: AnimationTrackSetAdditiveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -957,6 +1022,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         Shared::put(r, "track_index", req.track_index as dynamic);
         Shared::put(r, "additive", req.additive as dynamic);
         Shared::put(r, "changed", changed as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"动作 {target_action} 轨道 {req.track_index} 的叠加模式已设为 {req.additive ? "开启" | "关闭"}。",
             option::value(r as dynamic));
@@ -977,6 +1043,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_add(
         req: AnimationKeyAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1011,6 +1082,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "track_index", req.track_index as dynamic);
         Shared::put(r, "key_index", key_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已在动作 {target_action} 轨道 {req.track_index} 的时间 {req.time} 添加关键帧（下标 {key_index}）。",
             option::value(r as dynamic));
@@ -1027,6 +1099,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_add_all(
         req: AnimationKeyAddAllRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1044,6 +1121,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "added", added as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已在动作 {target_action} 的时间 {req.time} 为 {added} 条轨道添加关键帧。",
             option::value(r as dynamic));
@@ -1067,6 +1145,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_set(
         req: AnimationKeySetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1133,6 +1216,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "track_index", req.track_index as dynamic);
         Shared::put(r, "key_index", new_key_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已修改动作 {target_action} 轨道 {req.track_index} 的关键帧（当前下标 {new_key_index}）。",
             option::value(r as dynamic));
@@ -1159,6 +1243,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_delete(
         req: AnimationKeyDeleteRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1209,6 +1298,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "deleted", deleted as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已从动作 {target_action} 删除 {deleted} 个关键帧。",
             option::value(r as dynamic));
@@ -1276,6 +1366,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_keys_paste(
         req: AnimationKeysPasteRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1293,6 +1388,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "pasted", pasted as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已粘贴 {pasted} 个关键帧到动作 {target_action}。",
             option::value(r as dynamic));
@@ -1311,6 +1407,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_spritesheet_generate(
         req: AnimationSpriteSheetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1334,6 +1435,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "frames", (req.cols * req.rows) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已为动作 {target_action} 生成 {req.cols} x {req.rows} 帧精灵表轨道。",
             option::value(r as dynamic));
@@ -1353,6 +1455,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_event_add(
         req: AnimationEventAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1371,6 +1478,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "event_index", event_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已在动作 {target_action} 添加事件 {req.name}（下标 {event_index}）。",
             option::value(r as dynamic));
@@ -1389,6 +1497,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_event_set(
         req: AnimationEventSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1408,6 +1521,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "event_index", req.event_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已修改动作 {target_action} 的事件 {req.event_index}。",
             option::value(r as dynamic));
@@ -1424,6 +1538,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_event_delete(
         req: AnimationEventRefRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1440,6 +1559,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         let r = stateFields(state);
         Shared::put(r, "action", target_action as dynamic);
         Shared::put(r, "event_index", req.event_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已删除动作 {target_action} 的事件 {req.event_index}。",
             option::value(r as dynamic));
@@ -1456,6 +1576,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_save(
         req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1467,6 +1592,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
 
         let r = stateFields(state);
         Shared::put(r, "saved", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已保存动画文档：{Shared::runtimeResourcePath(state.m_context.m_path)}。",
             option::value(r as dynamic));
@@ -1476,6 +1602,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_undo(
         req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1484,6 +1615,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
             throw! "没有可撤销的动画操作";
         state->undo();
         let r = stateFields(state);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             "已撤销动画编辑操作。", option::value(r as dynamic));
     }
@@ -1492,6 +1624,11 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_redo(
         req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! resolveState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1500,6 +1637,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
             throw! "没有可重做的动画操作";
         state->redo();
         let r = stateFields(state);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
         return_ok! Tool::Response::success(
             "已重做动画编辑操作。", option::value(r as dynamic));
     }

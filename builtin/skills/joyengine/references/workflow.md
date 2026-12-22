@@ -52,6 +52,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - 工具在主线程上执行。需要等待编辑器落实动作的工具会逐帧让出（`yield!`），等待期间编辑器照常运行；但两次让出之间的同步代码会占住这一帧。**工具调用没有超时、没有取消、没有进度通知**；客户端断开也不会中止已入队的调用。
 - **串行调用相互依赖的写操作**。不要并行修改同一世界/同一文档；工具 table 中的等待保证前一个调用返回时动作已落实，基于它的下一次读取/写入才是可靠的。
 - 工具描述（`tools/list` 返回的 `description` 与 `inputSchema`）是判断参数约束和“是否可撤销”的最终依据；本 Skill 的 [tools.md](tools.md) 是精简速查。
+- 写操作成功结果在 `structuredContent` 里带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发或已触发冻结重建）与 `effect_note`，文本末尾也会追加“生效时机：…”；`freeze_rebuild` 操作后未保存世界的 `session:<n>` 句柄可能变化，重新 `editor_world_list`。需要等待实体/组件结构生效的工具（实体创建/销毁、组件增删、挂接等）已在返回前等待落实，仍可用 `editor_entity_get` 立即读回。
 
 ## 3. 状态、忙碌与句柄生命周期
 
@@ -68,7 +69,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `busy` | `worlds_frozen || debug_run_active` |
 | `editable` | `project_ready && !busy` |
 
-- 写工具在入口检查忙碌守卫：世界冻结/恢复流程中或调试运行（含停止过渡）中会直接返回 `isError`（如“当前世界处于冻结/恢复流程中…”“当前正处于调试运行中…”）。**先重新 `editor_status_get` 确认，不要盲目重试**；冻结过渡会在几帧内结束，调试运行则要先 `editor_debug_run_stop`。
+- 写工具在入口检查忙碌守卫：世界冻结/恢复流程中或调试运行（含停止过渡）中会直接返回 `isError`（如“当前世界处于冻结/恢复流程中…”“当前正处于调试运行中…”）。资源写操作（含 `editor_resource_create` 注册/热更新 ToWoo 脚本）、着色器/类型重编译、动画/瓦片/图集/Workflow/属性/模块写工具同样被拒绝；**先重新 `editor_status_get` 确认，不要盲目重试**；冻结过渡会在几帧内结束，调试运行则要先 `editor_debug_run_stop`。
 - 只读工具在忙碌时一般仍可用，但只读数据可能处于过渡态（如世界即将重建）。
 
 ### 对象标识

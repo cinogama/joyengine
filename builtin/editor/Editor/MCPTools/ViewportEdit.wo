@@ -164,6 +164,11 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_select(
         req: ViewportSelectRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let resolved = Shared::resolveWorld(req.world);
         if (resolved->is_err)
             throw! resolved->unwrap_err;
@@ -195,6 +200,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         let text = selected_dyn is nil
             ? F"已清空世界 {vp->getName} 的选中实体。"
             | F"已选中实体 #{selected_dyn}。";
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "视口选中实体已更新");
         return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
@@ -213,6 +219,11 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_gizmo_set(
         req: ViewportGizmoSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let resolved = Shared::resolveWorld(req.world);
         if (resolved->is_err)
             throw! resolved->unwrap_err;
@@ -279,6 +290,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         let r = Shared::object();
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "gizmo", gizmoStateJson(vp));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "视口 gizmo 状态已更新");
         return_ok! Tool::Response::success(
             F"已更新视口 gizmo 状态（{vp->getName}）。",
             option::value(r as dynamic));
@@ -302,6 +314,11 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_camera_set(
         req: ViewportCameraSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let resolved = Shared::resolveWorld(req.world);
         if (resolved->is_err)
             throw! resolved->unwrap_err;
@@ -523,6 +540,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         let r = Shared::object();
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "camera", cameraStateJson(vp, cam_after->unwrap));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "调试相机状态已更新");
         return_ok! Tool::Response::success(
             F"已更新世界 {vp->getName} 的调试相机状态。",
             option::value(r as dynamic));
@@ -542,6 +560,11 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_ui_view_set(
         req: ViewportUIViewSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let resolved = Shared::resolveWorld(req.world);
         if (resolved->is_err)
             throw! resolved->unwrap_err;
@@ -591,6 +614,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         Shared::put(r, "zoom", new_zoom as dynamic);
         Shared::put(r, "offset", Shared::vec2_json((offset_x, offset_y) as vec2));
         Shared::put(r, "edit_locked", vp.m_ui_edit_locked as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "UI 编辑视图状态已更新");
         return_ok! Tool::Response::success(
             F"已更新视口 UI 视图状态（{vp->getName}）。",
             option::value(r as dynamic));

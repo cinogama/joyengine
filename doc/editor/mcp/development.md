@@ -24,6 +24,7 @@ async! func example(req: ExampleRequest)=> result<Tool::Response, string>
 - **等待。** `yield!` 让出一帧，`await!` 等另一个 async 任务（`pkg::async`）。等待期间编辑器照常运行，其他连接的请求照常处理；工具函数返回之后，结果才回给客户端。不等待的工具在第一次 flush 里执行完毕。
 - **同步段。** 两次 `yield!` 之间是同步执行的，会占住主线程的这一帧：耗时的循环要么拆成多次 `yield!`，要么交给后台线程。
 - **返回。** `result::ok` 是成功，`Response` 里的文本与结构化数据原样回给模型；`result::err` 是执行失败（`isError: true`），原因给模型看。参数不合法由框架判为协议错误，工具函数拿到的参数一定符合声明的类型。
+- **写操作约定。** 写工具入口必须检查 `Shared::busyReason()`（冻结/恢复过渡、调试运行含停止过渡期间拒绝，覆盖 ToWoo 注册/重编译与资源覆盖类工具）。写操作成功时在结构化结果里用 `Shared::putEffect(r, effect, detail)` 标注生效时机：`Shared::EFFECT_APPLIED`（已生效，可直接读回）、`Shared::EFFECT_NEXT_FRAME`（下一帧生效）、`Shared::EFFECT_FREEZE_REBUILD`（将触发/已触发冻结重建，未保存世界句柄可能变化）；`Tool::Response::success` 会自动在文本末尾追加“生效时机：…”。
 - **没有超时。** 工具一直不返回，这次调用就一直等着，直到服务停止。
 
 ## 在此基础上开发

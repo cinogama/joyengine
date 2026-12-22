@@ -134,6 +134,11 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     async! func editor_texture_properties_set(
         req: TexturePropertiesSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let local_path = Shared::resolveResourcePath(req.path);
         let ext = string::lower(extension(local_path));
         if (!isImageExt(ext))
@@ -171,6 +176,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         let r = Shared::object();
         Shared::put(r, "path", runtime_path as dynamic);
         Shared::put(r, "color_space", cs as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "属性文件已写入；已加载纹理需重新加载后生效");
         return_ok! Tool::Response::success(
             F"已保存图片属性 {runtime_path}：color_space={cs}（已加载的纹理需重新加载后生效）。",
             option::value(r as dynamic));
@@ -371,6 +377,11 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     async! func editor_audio_properties_set(
         req: AudioPropertiesSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let local_path = Shared::resolveResourcePath(req.path);
         let ext = string::lower(extension(local_path));
         if (!isAudioExt(ext))
@@ -439,6 +450,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         Shared::put(r, "format_index", format_index as dynamic);
         Shared::put(r, "format", formatIndexName(format_index) as dynamic);
         Shared::put(r, "quality", quality as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "属性文件已写入；缓存下次加载时按校验码重建");
         return_ok! Tool::Response::success(
             F"已保存音频属性 {runtime_path}：streaming={streaming ? "是" | "否"}，format={formatIndexName(format_index)}，quality={quality}（缓存下次加载时按校验码重建）。",
             option::value(r as dynamic));
@@ -496,6 +508,11 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     decorator![Tool::register("editor_audio_buses_set", "设置一条或多条音频总线的增益（0~1）并立即调用引擎总线增益接口生效。先校验全部键名与范围，再逐项应用；save=true 时同时把当前全部总线增益立即写入项目 .temp/audio_bus_settings.toml。返回更新后的全部总线列表。")]
     async! func editor_audio_buses_set(req: AudioBusesSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.buses->empty)
             throw! "buses 不能为空";
         let infos = AudioBuses::audioBusInfos();
@@ -532,6 +549,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         let r = Shared::object();
         Shared::put(r, "count", infos->len as dynamic);
         Shared::put(r, "buses", audioBusesJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "音频总线增益已立即应用");
         return_ok! Tool::Response::success(
             F"已设置 {req.buses->len} 条音频总线增益{save_now ? " 并保存设置" | ""}。",
             option::value(r as dynamic));
@@ -546,6 +564,11 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     async! func editor_audio_buses_reset(
         req: AudioBusesResetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         AudioBuses::resetAudioBusGainsNow();
         let mut save_now = false;
         match (req.save)
@@ -561,6 +584,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         }
         let r = Shared::object();
         Shared::put(r, "buses", audioBusesJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "音频总线增益已重置并立即应用");
         return_ok! Tool::Response::success(
             F"已把全部音频总线增益重置为 1.0{save_now ? " 并保存设置" | ""}。",
             option::value(r as dynamic));

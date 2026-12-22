@@ -368,6 +368,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_create(
         req: TilesetCreateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let trimmed = req.path->trim;
         if (trimmed->len == 0)
             throw! "path 不能为空";
@@ -411,6 +416,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         let r = Shared::object();
         Shared::put(r, "path", runtime_text as dynamic);
         Shared::put(r, "name", ts_name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已创建瓦片图集：{runtime_text}（{ts_name}）。",
             option::value(r as dynamic));
@@ -425,6 +431,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_save(
         req: TilesetSaveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -437,6 +448,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         Shared::put(r, "saved_path",
             ResourcePath::toRuntimeResourcePath(
                 ResourcePath::toLocalResourcePath(res->unwrap)) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已保存瓦片图集：{res->unwrap}。", option::value(r as dynamic));
     }
@@ -452,6 +464,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_save_as(
         req: TilesetSaveAsRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -479,6 +496,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
             throw! res->unwrap_err;
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "saved", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"瓦片图集已另存为：{res->unwrap}。",
             option::value(r as dynamic));
@@ -497,6 +515,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_source_add(
         req: TilesetSourceAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -527,6 +550,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "source_index", idx as dynamic);
         Shared::put(r, "source", TilemapCommon::tilesetSourceJson(ts, idx));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已添加图集源纹理 {runtime_text}（下标 {idx}）。",
             option::value(r as dynamic));
@@ -542,6 +566,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_source_remove(
         req: TilesetSourceRefRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -559,6 +588,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "source_count", ts->source_count() as dynamic);
         Shared::put(r, "tile_count", ts->tile_count() as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已移除源纹理 {req.source_index}。", option::value(r as dynamic));
     }
@@ -575,6 +605,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_source_extra_add(
         req: TilesetSourceExtraAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.pass < 1)
             throw! F"pass 必须 >= 1（通道 0 由主纹理占用），收到 {req.pass}";
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
@@ -599,6 +634,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         Shared::put(r, "source_index", req.source_index as dynamic);
         Shared::put(r, "source",
             TilemapCommon::tilesetSourceJson(ts, req.source_index));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已为源 {req.source_index} 添加附加层级 pass={req.pass}。",
             option::value(r as dynamic));
@@ -615,6 +651,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_source_extra_remove(
         req: TilesetSourceExtraRefRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -636,6 +677,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         Shared::put(r, "source_index", req.source_index as dynamic);
         Shared::put(r, "source",
             TilemapCommon::tilesetSourceJson(ts, req.source_index));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已移除源 {req.source_index} 的附加层级 {req.extra_index}。",
             option::value(r as dynamic));
@@ -653,6 +695,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_source_extra_set_pass(
         req: TilesetSourceExtraSetPassRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.pass < 1)
             throw! F"pass 必须 >= 1（通道 0 由主纹理占用），收到 {req.pass}";
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
@@ -677,6 +724,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         Shared::put(r, "source_index", req.source_index as dynamic);
         Shared::put(r, "source",
             TilemapCommon::tilesetSourceJson(ts, req.source_index));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已把源 {req.source_index} 附加层级 {req.extra_index} 的通道改为 {req.pass}。",
             option::value(r as dynamic));
@@ -696,6 +744,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_property_add(
         req: TilesetPropertyAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -732,6 +785,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
             TilemapCommon::tilesetDefaultPropertyJson(
                 ts, req.name->trim, ptype));
         Shared::put(r, "property", po as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已添加图集属性 {req.name->trim}（{req.type_name}）。",
             option::value(r as dynamic));
@@ -747,6 +801,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_property_remove(
         req: TilesetPropertyRemoveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -765,6 +824,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         state->mark_dirty();
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "property_count", ts->property_count() as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已移除图集属性 {key}。", option::value(r as dynamic));
     }
@@ -780,6 +840,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_property_set_default(
         req: TilesetPropertySetDefaultRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -802,6 +867,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         Shared::put(r, "type", TilemapCommon::propertyTypeName(ptype) as dynamic);
         Shared::put(r, "default",
             TilemapCommon::tilesetDefaultPropertyJson(ts, key, ptype));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已更新属性 {key} 的默认值。", option::value(r as dynamic));
     }
@@ -824,6 +890,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_tiles_set(
         req: TilesetTilesSetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.tile_ids->empty)
             throw! "tile_ids 不能为空";
         if (req.name->is_none && req.walkable->is_none && req.kind->is_none
@@ -937,6 +1008,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         state->mark_dirty();
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "updated", req.tile_ids->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已更新 {req.tile_ids->len} 个瓦片的元数据。",
             option::value(r as dynamic));
@@ -952,6 +1024,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_tile_variants_clear(
         req: TilesetTileRefRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -970,6 +1047,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "tile_id", req.tile_id as dynamic);
         Shared::put(r, "variant_count", 0 as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已清除瓦片 {req.tile_id} 的变体表。", option::value(r as dynamic));
     }
@@ -985,6 +1063,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_tile_variants_add(
         req: TilesetTileVariantsAddRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
         if (state_res->is_err)
             throw! state_res->unwrap_err;
@@ -1013,6 +1096,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         Shared::put(r, "tile_id", req.tile_id as dynamic);
         Shared::put(r, "variant_count", variants->len as dynamic);
         Shared::put(r, "variants", variants as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已为瓦片 {req.tile_id} 添加变体 {req.variant_tile_id}。",
             option::value(r as dynamic));
@@ -1030,6 +1114,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_tile_set_property(
         req: TilesetTilePropertySetRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.tile_ids->empty)
             throw! "tile_ids 不能为空";
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
@@ -1063,6 +1152,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "property", pname as dynamic);
         Shared::put(r, "updated", req.tile_ids->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已为 {req.tile_ids->len} 个瓦片设置属性 {pname}。",
             option::value(r as dynamic));
@@ -1079,6 +1169,11 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
     async! func editor_tileset_tile_clear_property(
         req: TilesetTilePropertyClearRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.tile_ids->empty)
             throw! "tile_ids 不能为空";
         let state_res = await! TilemapCommon::resolveTilesetState(req.path);
@@ -1112,6 +1207,7 @@ namespace JEEditor::Editor::MCPTools::TilesetTools
         let r = TilemapCommon::tilesetStateFields(state);
         Shared::put(r, "property", pname as dynamic);
         Shared::put(r, "cleared", req.tile_ids->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
         return_ok! Tool::Response::success(
             F"已清除 {req.tile_ids->len} 个瓦片的属性 {pname}。",
             option::value(r as dynamic));

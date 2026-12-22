@@ -93,6 +93,7 @@ namespace JEEditor::Editor::MCPTools::DebugRunTools
 
         let r = Shared::object();
         Shared::put(r, "debug_run", statusJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "已进入调试运行并完成等待帧");
         return_ok! Tool::Response::success(
             statusText("已开始调试运行"),
             option::value(r as dynamic));
@@ -126,6 +127,8 @@ namespace JEEditor::Editor::MCPTools::DebugRunTools
 
         let r = Shared::object();
         Shared::put(r, "debug_run", statusJson());
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
+            "已用运行前快照重建世界并恢复编辑态（未保存世界句柄可能变化）");
         return_ok! Tool::Response::success(
             statusText("已停止调试运行并恢复编辑现场"),
             option::value(r as dynamic));
@@ -171,6 +174,7 @@ namespace JEEditor::Editor::MCPTools::DebugRunTools
 
         let r = Shared::object();
         Shared::put(r, "debug_run", statusJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "编辑器 UI 显隐已切换");
         return_ok! Tool::Response::success(
             statusText(req.visible ? "已显示运行期编辑器 UI" | "已进入运行期沉浸模式"),
             option::value(r as dynamic));

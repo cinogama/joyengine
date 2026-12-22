@@ -6,7 +6,8 @@
 
 - `world`：世界句柄（`editor_world_list` 的 `handle`，`@/路径` 或 `session:<n>`）。`euid`：调试 EUID 整数。
 - 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。
-- 写工具入口检查忙碌守卫（冻结/恢复过渡、调试运行期间拒绝）；结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
+- 写工具入口检查忙碌守卫（冻结/恢复过渡、调试运行期间拒绝，含 `editor_resource_*` 资源写/ToWoo 注册、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具；调试运行中先 `editor_debug_run_stop`）；结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
+- 写操作成功结果的 `structuredContent` 带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发/已触发冻结重建）与 `effect_note`，文本末尾同样追加“生效时机：…”；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。
 - “路径/文档编辑器”类工具（动画、瓦片地图、图集）的 `path?` 省略时操作当前打开的窗口文档；给出 `path` 会打开/切换到该文件（另一文件有未保存修改时返回错误）。
 - 所有工具均运行在编辑器主线程上；读取类不弹窗，写入类不弹模态框，失败原因通过 `isError` 返回。
 

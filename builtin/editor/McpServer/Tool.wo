@@ -2,6 +2,7 @@ import pkg::std;
 import pkg::interface;
 import pkg::toml;
 import pkg::async;
+import pkg::worst;
 
 import builtin::editor::Singleton;
 import builtin::editor::Editor::WorldEditorViewport;
@@ -30,6 +31,37 @@ namespace JEEditor::McpServer::Tool
         }
     }
 
+    // 给模型看的文本：若结构化结果带 effect_note（写操作生效时机），自动在文本末尾追加一行
+    func textWithEffect(text: string, structured: option<dynamic>)=> string
+    {
+        match (structured)
+        {
+            none? return text;
+            value(data)?
+            {
+                match (data->trycast:<dict<dynamic, dynamic>>())
+                {
+                    none? return text;
+                    value(m)?
+                    {
+                        match (m->get("effect_note" as dynamic))
+                        {
+                            none? return text;
+                            value(note_d)?
+                            {
+                                match (note_d->trycast:<string>())
+                                {
+                                    value(note_s)? return text + "\n生效时机：" + note_s;
+                                    none? return text;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // 工具响应：给模型看的文本 + 结构化数据（可选）+ 图片内容块（可选）；failed 对应 MCP 的 isError
     pub type Response: pub struct{
         pub text: string,
@@ -41,7 +73,7 @@ namespace JEEditor::McpServer::Tool
         pub func success(text: string, structured: option<dynamic>)=> Response
         {
             return Response{
-                text = text,
+                text = textWithEffect(text, structured),
                 structured = structured,
                 failed = false,
                 images = []mut as vec<ImageContent>,

@@ -295,9 +295,9 @@ namespace JEEditor::Editor::MCPTools::Shared
     pub func busyReason()=> option<string>
     {
         if (WorldEditorViewport::isWorldsFrozen())
-            return option::value("当前世界处于冻结/恢复流程中，暂时无法编辑，请稍后再试");
+            return option::value("当前世界处于冻结/恢复流程中（会触发冻结重建的写操作已拒绝），暂时无法编辑，请稍后再试");
         if (DebugRun::isDebugRunActive())
-            return option::value("当前正处于调试运行中，暂时无法编辑，请先停止调试运行");
+            return option::value("当前正处于调试运行中，已拒绝可能触发编辑/热更新/冻结重建的写操作，请先停止调试运行");
         return option::none;
     }
 
@@ -443,6 +443,28 @@ namespace JEEditor::Editor::MCPTools::Shared
     }
 
     // ---- 写操作辅助 ----
+
+    // 工具结果里的生效时机标记：
+    //   applied        已生效（返回时可直接读回确认）
+    //   next_frame     下一帧生效（已提交的命令/结构性变更由引擎下一帧应用）
+    //   freeze_rebuild 将触发（或已触发）世界冻结/重建（未保存世界句柄可能变化）
+    pub let EFFECT_APPLIED = "applied";
+    pub let EFFECT_NEXT_FRAME = "next_frame";
+    pub let EFFECT_FREEZE_REBUILD = "freeze_rebuild";
+
+    // 把生效时机写入结构化结果；Tool::Response::success 会据此在文本末尾追加“生效时机：…”
+    pub func putEffect(r: map<dynamic, dynamic>, effect: string, detail: string)=> void
+    {
+        let mut note = detail;
+        if (effect == EFFECT_APPLIED)
+            note = "已生效（" + detail + "）";
+        else if (effect == EFFECT_NEXT_FRAME)
+            note = "下一帧生效（" + detail + "）";
+        else if (effect == EFFECT_FREEZE_REBUILD)
+            note = "将触发/已触发冻结重建（" + detail + "）";
+        Shared::put(r, "effect", effect as dynamic);
+        Shared::put(r, "effect_note", note as dynamic);
+    }
 
     // 空值检查：busyReason 有值时返回其作为工具失败原因
     pub func requireWritable()=> option<string>

@@ -166,10 +166,15 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         path: string?: "单个 .shader 文件路径（@/ 或绝对路径）；省略时更新项目工作目录下所有 .shader（递归）",
     }
 
-    decorator![Tool::register("editor_shader_update", "更新着色器：失效共享着色器缓存并重新加载；刷新所有世界实体 Renderer::Shaders 中同路径的实例（保留用户 uniform 值）以及所有已加载瓦片地图图层的同路径样式。传 path 更新单个 .shader；省略则递归更新项目目录下全部 .shader。单个加载失败不弹窗，收集到 failed 列表返回；成功列表在 updated。")]
+    decorator![Tool::register("editor_shader_update", "更新着色器：失效共享着色器缓存并重新加载；刷新所有世界实体 Renderer::Shaders 中同路径的实例（保留用户 uniform 值）以及所有已加载瓦片地图图层的同路径样式。传 path 更新单个 .shader；省略则递归更新项目目录下全部 .shader。单个加载失败不弹窗，收集到 failed 列表返回；成功列表在 updated。冻结/恢复过渡或调试运行期间拒绝。")]
     async! func editor_shader_update(
         req: ShaderUpdateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let updated = []mut: vec<dynamic>;
         let failed = []mut: vec<dynamic>;
 
@@ -218,6 +223,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         Shared::put(r, "failed", failed as dynamic);
         Shared::put(r, "updated_count", updated->len as dynamic);
         Shared::put(r, "failed_count", failed->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "着色器缓存已失效并已刷新世界/瓦片地图引用");
         return_ok! Tool::Response::success(
             F"已更新 {updated->len} 个着色器，失败 {failed->len} 个。",
             option::value(r as dynamic));
@@ -229,13 +235,13 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register_with_access("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（编译错误摘要用 editor_compile_error_query 查看）。", Tool::WorldAccess::FREEZE)]
+    decorator![Tool::register_with_access("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（编译错误摘要用 editor_compile_error_query 查看）。调试运行期间拒绝。", Tool::WorldAccess::FREEZE)]
     async! func editor_types_reload(
         req: TypesReloadRequest)=> result<Tool::Response, string>
     {
         do req;
         if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，请先停止调试运行";
+            throw! "当前正处于调试运行中，调试运行期间不能重编译/热更新编辑器类型脚本（将触发冻结重建），请先停止调试运行";
         let ok = mutable::create(false);
         await! WorldEditorViewport::submitFreezeJob(func(){
             ok->set(Singleton::apply:<Project>(
@@ -247,6 +253,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         let r = Shared::object();
         Shared::put(r, "reloaded", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "已冻结世界并重建视口与编辑器类型脚本（未保存世界会话句柄会变化）");
         return_ok! Tool::Response::success(
             "已重新装载编辑器类型脚本并恢复世界。",
             option::value(r as dynamic));
@@ -298,7 +305,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register_with_access("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的编译错误摘要（完整摘要可用 editor_compile_error_query 查看）。冻结期间未保存世界的会话句柄会变化。", Tool::WorldAccess::FREEZE)]
+    decorator![Tool::register_with_access("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的编译错误摘要（完整摘要可用 editor_compile_error_query 查看）。冻结期间未保存世界的会话句柄会变化。调试运行期间拒绝。", Tool::WorldAccess::FREEZE)]
     async! func editor_towoo_recompile(
         req: TowooRecompileRequest)=> result<Tool::Response, string>
     {
@@ -306,7 +313,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         if (!Project::isLoaded())
             throw! "项目尚未打开";
         if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，请先停止调试运行";
+            throw! "当前正处于调试运行中，调试运行期间不能重编译/热更新 ToWoo 脚本（将触发冻结重建），请先停止调试运行";
 
         // 临时日志钩子：收集后台编译期间记入的错误日志，失败时作为错误摘要返回
         let log_hook = impl::hooklog();
@@ -352,6 +359,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         let r = Shared::object();
         Shared::put(r, "recompiled", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "已冻结世界并重建视口与 ToWoo 类型（未保存世界会话句柄会变化）");
         return_ok! Tool::Response::success(
             "已重新编译全部 ToWoo 组件与系统并恢复世界。",
             option::value(r as dynamic));
@@ -462,6 +470,11 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     async! func editor_towoo_vfs_generate(
         req: TowooVfsGenerateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         do req;
         if (!Project::isLoaded())
             throw! "项目尚未打开";
@@ -471,6 +484,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         let vfs_path = workpath() / ".temp" / "vfs";
         let r = Shared::object();
         Shared::put(r, "vfs_path", vfs_path->to_string as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, ".temp/vfs 已重新生成");
         return_ok! Tool::Response::success(
             F"已重新生成 {vfs_path->to_string}。",
             option::value(r as dynamic));

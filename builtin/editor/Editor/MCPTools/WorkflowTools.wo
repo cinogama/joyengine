@@ -516,6 +516,11 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
     async! func editor_workflow_create(
         req: WorkflowCreateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let path_res = resolveWorkflowFile(req.path, true);
         if (path_res->is_err)
             throw! path_res->unwrap_err;
@@ -548,6 +553,7 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
         Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
         Shared::put(r, "node_count", 0 as dynamic);
         Shared::put(r, "link_count", 0 as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 文件已写入（不刷新已打开的编辑器窗口）");
         return_ok! Tool::Response::success(
             F"已创建 Workflow 文件：{Shared::runtimeResourcePath(path)}。",
             option::value(r as dynamic));
@@ -566,6 +572,11 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
     async! func editor_workflow_save(
         req: WorkflowSaveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         if (req.graph->is_none && req.extra->is_none)
             throw! "至少需要指定 graph 或 extra 之一";
         let path_res = resolveWorkflowFile(req.path, false);
@@ -624,6 +635,7 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
         Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
         Shared::put(r, "node_count", node_count as dynamic);
         Shared::put(r, "link_count", link_count as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 文件已写入（不刷新已打开的编辑器窗口）");
         return_ok! Tool::Response::success(
             F"已保存 Workflow 文件：{Shared::runtimeResourcePath(path)}（{node_count} 节点 / {link_count} 连线）。",
             option::value(r as dynamic));
@@ -649,6 +661,11 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
     async! func editor_workflow_graph_edit(
         req: WorkflowGraphEditRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let path_res = resolveWorkflowFile(req.path, false);
         if (path_res->is_err)
             throw! path_res->unwrap_err;
@@ -1012,6 +1029,7 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
         Shared::put(r, "link_count", link_count as dynamic);
         if (new_node_uid_text->len > 0)
             Shared::put(r, "new_node_uid", new_node_uid_text as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 文件已写入（不刷新已打开的编辑器窗口）");
         return_ok! Tool::Response::success(
             F"已执行 Workflow 图编辑 {op}：{node_count} 节点 / {link_count} 连线。",
             option::value(r as dynamic));

@@ -187,6 +187,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "prefab", runtime_path as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "预设体文件已写入，实体关联动作已落实");
         return_ok! Tool::Response::success(
             F"已将实体 #{req.euid} 保存为预设体 {runtime_path} 并建立关联。",
             option::value(r as dynamic));
@@ -242,6 +243,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "prefab", path as dynamic);
         Shared::put(r, "updated", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "预设体文件已写入并同步同源实例");
         return_ok! Tool::Response::success(
             F"已把实体 #{req.euid} 更新到预设体 {path}，并同步同源实例。",
             option::value(r as dynamic));
@@ -289,6 +291,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "prefab", path as dynamic);
         Shared::put(r, "updated", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "预设体共有成员数据已写回并同步同源实例");
         return_ok! Tool::Response::success(
             F"已把实体 #{req.euid} 的共有组件数据更新到预设体 {path}，并同步同源实例。",
             option::value(r as dynamic));
@@ -332,6 +335,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "unlinked", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "预设体关联已解除");
         return_ok! Tool::Response::success(
             F"已解除实体 #{req.euid} 的预设体关联。",
             option::value(r as dynamic));

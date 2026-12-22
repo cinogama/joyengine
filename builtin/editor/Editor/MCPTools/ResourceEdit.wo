@@ -165,6 +165,11 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
     decorator![Tool::register("editor_resource_mkdir", "在项目内新建一个目录（单层；父目录必须已存在）。目录已存在或创建失败时返回错误。")]
     async! func editor_resource_mkdir(req: ResourceMkdirRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let checked = requireProjectPath(req.path);
         if (checked->is_err)
             throw! checked->unwrap_err;
@@ -180,6 +185,7 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         notifyBrowser();
         let r = Shared::object();
         Shared::put(r, "path", Shared::runtimeResourcePath(dst) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "目录已创建并刷新资源浏览器");
         return_ok! Tool::Response::success(
             F"已创建目录 {Shared::runtimeResourcePath(dst)}。",
             option::value(r as dynamic));
@@ -196,6 +202,11 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
     decorator![Tool::register("editor_resource_rename", "重命名项目内的文件或目录：文件连同 .je4cache / .je4texture / .je4audio 伴生文件一起移动；已打开的 .je4world 会同步重定向视口路径（句柄随之变化）。新名称不能包含 / 或 \\；目标已存在时返回错误。目录按整树重命名。")]
     async! func editor_resource_rename(req: ResourceRenameRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let checked = requireProjectPath(req.path);
         if (checked->is_err)
             throw! checked->unwrap_err;
@@ -227,6 +238,7 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         let r = Shared::object();
         Shared::put(r, "old_path", Shared::runtimeResourcePath(src) as dynamic);
         Shared::put(r, "path", Shared::runtimeResourcePath(dst) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "文件/目录已重命名并同步伴生文件；已打开世界视口重定向完成");
         return_ok! Tool::Response::success(
             F"已重命名 {Shared::runtimeResourcePath(src)} → {Shared::runtimeResourcePath(dst)}。",
             option::value(r as dynamic));
@@ -243,6 +255,11 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
     decorator![Tool::register("editor_resource_move", "把项目内的文件或目录移动到另一个已存在的项目目录：文件连同 .je4cache / .je4texture / .je4audio 伴生文件一起移动；已打开的 .je4world 会同步重定向视口路径。目标重名、目标与源同目录或把目录移入自身/子目录时返回错误。")]
     async! func editor_resource_move(req: ResourceMoveRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let checked_src = requireProjectPath(req.path);
         if (checked_src->is_err)
             throw! checked_src->unwrap_err;
@@ -285,6 +302,7 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         let r = Shared::object();
         Shared::put(r, "old_path", Shared::runtimeResourcePath(src) as dynamic);
         Shared::put(r, "path", Shared::runtimeResourcePath(dst) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "文件/目录已移动并同步伴生文件；已打开世界视口重定向完成");
         return_ok! Tool::Response::success(
             F"已移动 {Shared::runtimeResourcePath(src)} → {Shared::runtimeResourcePath(dst)}。",
             option::value(r as dynamic));
@@ -301,6 +319,11 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
     decorator![Tool::register("editor_resource_delete", "删除项目内的文件或目录（目录递归删除）及其 .je4cache / .je4texture / .je4audio 伴生文件。这是不可撤销的破坏性操作；默认拒绝删除 .je4module 模块目录（除非 force=true），也拒绝删除项目根目录。")]
     async! func editor_resource_delete(req: ResourceDeleteRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let checked = requireProjectPath(req.path);
         if (checked->is_err)
             throw! checked->unwrap_err;
@@ -329,6 +352,7 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         let r = Shared::object();
         Shared::put(r, "path", Shared::runtimeResourcePath(target) as dynamic);
         Shared::put(r, "deleted", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "文件/目录及伴生文件已删除");
         return_ok! Tool::Response::success(
             F"已删除 {Shared::runtimeResourcePath(target)}。",
             option::value(r as dynamic));
@@ -349,9 +373,14 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         tileset_name: string?: "kind=tileset：图集名称（缺省“新建图集”）",
     }
 
-    decorator![Tool::register("editor_resource_create", "按种类新建项目资产文件（不可撤销；目标已存在时须 overwrite=true）：shader（从内置着色器模板复制，可用 template 指定模板名）、animation（version=2 空动画文档 .je4animation）、tilemap（.je4tilemap，默认尺寸 32×32×32px 单图层，可用 width/height/tile_px/shader 参数）、tileset（.je4tileset，可设 tileset_name）、physics_config（.je4physics.wo 模板）、towoo_component（.je4component.wo 模板并自动注册编译）、towoo_system（.je4system.wo 模板并自动注册编译）。返回创建/覆盖后的运行时路径；不弹窗，失败返回原因。")]
+    decorator![Tool::register("editor_resource_create", "按种类新建项目资产文件（不可撤销；目标已存在时须 overwrite=true）：shader（从内置着色器模板复制，可用 template 指定模板名）、animation（version=2 空动画文档 .je4animation）、tilemap（.je4tilemap，默认尺寸 32×32×32px 单图层，可用 width/height/tile_px/shader 参数）、tileset（.je4tileset，可设 tileset_name）、physics_config（.je4physics.wo 模板）、towoo_component（.je4component.wo 模板并自动注册编译）、towoo_system（.je4system.wo 模板并自动注册编译）。冻结/恢复过渡或调试运行期间拒绝（避免调试运行中注册/热更新脚本）。返回创建/覆盖后的运行时路径；不弹窗，失败返回原因。")]
     async! func editor_resource_create(req: ResourceCreateRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let kind = req.kind->trim->lower;
         let mut suffix = "";
         if (kind == "shader") suffix = ".shader";
@@ -518,6 +547,11 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         Shared::put(r, "kind", kind as dynamic);
         Shared::put(r, "path", runtime_path as dynamic);
         Shared::put(r, "overwritten", existed_before as dynamic);
+        if (kind == "towoo_component" || kind == "towoo_system")
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                "资源文件已写入，ToWoo 脚本已立即注册/编译（既有世界结构变更需重新重编译或重启调试运行）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "资源文件已写入");
         return_ok! Tool::Response::success(
             F"已创建 {kind}：{runtime_path}（{created_note}）。",
             option::value(r as dynamic));
@@ -702,6 +736,11 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
     async! func editor_resource_create_workflow(
         req: ResourceCreateWorkflowRequest)=> result<Tool::Response, string>
     {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
         let checked = requireProjectPath(req.path);
         if (checked->is_err)
             throw! checked->unwrap_err;
@@ -872,6 +911,7 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         Shared::put(r, "eval_nodes", eval_items as dynamic);
         Shared::put(r, "flow_nodes", flow_items as dynamic);
         Shared::put(r, "types", type_items as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 集骨架与清单文件已写入");
         return_ok! Tool::Response::success(
             F"已创建 Workflow 集：{runtime_path}。",
             option::value(r as dynamic));

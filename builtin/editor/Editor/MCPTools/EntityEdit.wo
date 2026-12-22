@@ -236,6 +236,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", euid as dynamic);
         Shared::put(r, "name", display_name as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已创建实体 #{euid}（{display_name->len > 0 ? display_name | "<匿名实体>"}）。",
             option::value(r as dynamic));
@@ -283,6 +284,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "preset", preset.menu_label as dynamic);
         Shared::put(r, "name", preset.entity_name as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已按预设 {preset.menu_label} 创建实体 #{euid}（{preset.entity_name}）。",
             option::value(r as dynamic));
@@ -337,6 +339,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", euid as dynamic);
         Shared::put(r, "prefab", runtime_path as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已从预设体 {runtime_path} 创建实体 #{euid}。",
             option::value(r as dynamic));
@@ -381,6 +384,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "destroyed", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体销毁已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已销毁实体 #{req.euid}。",
             option::value(r as dynamic));
@@ -427,6 +431,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "old_name", old_name as dynamic);
         Shared::put(r, "name", req.name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体名称已写入并可立即读回");
         return_ok! Tool::Response::success(
             F"实体 #{req.euid} 已重命名为 {req.name}。",
             option::value(r as dynamic));
@@ -447,6 +452,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "copied", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体快照已复制到编辑器剪贴板");
         return_ok! Tool::Response::success(
             F"已复制实体 #{req.euid} 到实体剪贴板。",
             option::value(r as dynamic));
@@ -489,6 +495,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "euid", euid as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体粘贴已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已粘贴新实体 #{euid}。",
             option::value(r as dynamic));
@@ -542,6 +549,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "child_euid", req.child_euid as dynamic);
         Shared::put(r, "parent_euid", req.parent_euid as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "挂接组件变更已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已把实体 #{req.child_euid} 挂接到实体 #{req.parent_euid}。",
             option::value(r as dynamic));
@@ -582,6 +590,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "detached", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "解除挂接组件变更已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已解除实体 #{req.euid} 的父子挂接。",
             option::value(r as dynamic));
@@ -735,6 +744,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "space", space as dynamic);
         Shared::put(r, "applied", applied as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "变换成员值已写入并可立即读回");
         return_ok! Tool::Response::success(
             F"已更新实体 #{req.euid} 的变换（{applied->len} 项）。",
             option::value(r as dynamic));
@@ -787,6 +797,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已为实体 #{req.euid} 添加组件 {ctype->name}。",
             option::value(r as dynamic));
@@ -864,6 +875,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "preset", req.preset as dynamic);
         Shared::put(r, "added", added_names as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已为实体 #{req.euid} 按组合 {req.preset} 添加 {added_names->len} 个组件。",
             option::value(r as dynamic));
@@ -949,6 +961,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件移除已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已从实体 #{req.euid} 移除组件 {ctype->name}。",
             option::value(r as dynamic));
@@ -1019,6 +1032,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             Shared::serialized_member_to_json(mtype, new_ser));
         Shared::put(r, "old_serialized", old_serialized as dynamic);
         Shared::put(r, "new_serialized", new_ser as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件成员值已写入并可立即读回");
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 的 {ctype->name}.{member_name}。",
             option::value(r as dynamic));
@@ -1103,6 +1117,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
         Shared::put(r, "results", results as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件成员值已逐个写入并可立即读回");
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 的 {ctype->name} 共 {results->len} 个成员。",
             option::value(r as dynamic));
@@ -1187,6 +1202,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "euid", euid as dynamic);
         Shared::put(r, "source_euid", req.euid as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体复制已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已复制实体 #{req.euid} 为新实体 #{euid}。",
             option::value(r as dynamic));
@@ -1395,6 +1411,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "extent",
             Shared::vec2_json((ext_w, ext_h) as vec2));
         Shared::put(r, "changes", changes as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "碰撞体尺寸成员值已写入并可立即读回");
         return_ok! Tool::Response::success(
             F"已自动适配实体 #{req.euid} 的 {collider}（目标尺寸 {ext_w} x {ext_h}）。",
             option::value(r as dynamic));
