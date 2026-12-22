@@ -16,7 +16,8 @@ JoyEngine 的游戏逻辑以 Woolang 脚本（`.wo`）为主。本文件讲与�
 
 - 项目脚本通过 `import je;`、`import je::ecs;`、`import je::towoo;` 等 `je` 系列模块访问引擎能力；`import pkg::std;` 等使用随引擎提供的 Woolang 包（项目不需要 baozi）。
 - 编辑器打开项目时扫描并注册全部 ToWoo 脚本；顺序是 **组件 → 刷新 towoo 声明（`je::towoo::update_api()`）→ 系统**。手工注册时必须遵守这个顺序。
-- 修改 ToWoo 脚本后编辑器每隔数秒检查修改时间并重编译发生变化的脚本；组件结构改动后引用它的系统若没一起改不会被自动重编译，**用 `editor_towoo_recompile` 强制全重编译**。`editor_resource_create(kind="towoo_component"|"towoo_system")` 生成的模板会自动注册编译；冻结/恢复过渡期间拒绝，调试运行中允许注册/热更新并以 `warning` 提示（组件数据保留，系统实例与 `Context` 重建）。
+- **运行期新增 ToWoo 脚本**：用文件工具直接写好的 `.je4component.wo` / `.je4system.wo` **不会被自动发现**。用 `editor_towoo_register(path)` 注册单个文件（不改文件内容），或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（先组件后系统，已注册跳过）；也可 `editor_resource_create(kind=..., register_only=true)` 仅注册已有文件。**不要用 `editor_resource_create(kind=towoo_component|towoo_system, overwrite=true)` 注册已有脚本——它会用空白模板覆盖并清空原内容**。冻结/恢复过渡期间注册/重编译拒绝，调试运行中允许并返回 `warning` 提示（组件数据保留，系统实例与 `Context` 重建）。
+- 修改已注册 ToWoo 脚本后编辑器每隔数秒检查修改时间并只重编译变化的脚本；组件结构改动后引用它的系统若没一起改不会被自动重编译，**用 `editor_towoo_recompile` 强制全重编译**（只重编译已注册脚本，不发现新文件）。`editor_towoo_list()` 可查看每项 `kind`、`status`（`ok` / `failed` / `stale` / `pending`）、`last_compile_time_ms`（Unix 毫秒）与路径。
 - `je::towoo::update_component(name, path)` / `je::towoo::update_system(name, path)` 返回 `option<typeinfo>`；`je::towoo::update_api()` 重新生成脚本侧的 `je::towoo::types` / `je::towoo::components`（虚拟文件系统，不落盘）。
 - 入口脚本（先于项目类型注册执行）**不要 import `je::towoo` 或 `je::towoo::components`**（后者导入阶段就会按名字查找全部组件类型，此时项目类型还未注册）。入口只需要 `import je;` 并使用 `je::towoo::update_api/update_component/update_system`。
 
@@ -270,10 +271,11 @@ namespace MyModule::MyType
 
 1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::impl::get_runtime_path()` 取。
 2. ToWoo 脚本（`.je4component.wo` / `.je4system.wo`）：
-   - 等几秒自动检测**只重编译变化的脚本**；不同时改系统时组件结构变化可能留下旧系统 → **用 `editor_towoo_recompile()` 强制全重编译**；
+   - 新建脚本请先用 `editor_towoo_register(path)` 注册单个文件，或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（`editor_towoo_recompile()` 不会发现新文件）；
+   - 等几秒自动检测**只重编译已注册且变化的脚本**；不同时改系统时组件结构变化可能留下旧系统 → **用 `editor_towoo_recompile()` 强制全重编译**；
    - `editor_towoo_recompile()` 强制全重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）；冻结/恢复过渡期间拒绝，调试运行中允许热更新并返回 warning 提示；
    - 检查 `editor_compile_error_query()`（编译失败摘要，`detail=true` 展开原始输出）/ `editor_log_query()`（普通运行日志）/ `editor_panic_query`；
-   - `editor_towoo_list()` / `editor_type_list()` 确认注册名；
+   - `editor_towoo_list()` 查看每项 `kind`、`status`（`ok`/`failed`/`stale`/`pending`）与 `last_compile_time_ms`，`editor_type_list()` 确认注册名；
    - 未保存世界的 `session:<n>` 句柄会因冻结重建变化，重新 `editor_world_list`。
 3. `.shader`：`editor_shader_update(path="@/resource/shader/Foo.shader")`，失败项在返回的 `failed` 与日志里。
 4. `resource/editor/types.wo` / `editor.wo`：`editor_types_reload()`。

@@ -138,7 +138,7 @@ extern "C" {
 
 ### 热更新
 
-- **ToWoo 脚本**：编辑器每隔数秒检查已注册脚本的修改时间，冻结世界后只重编译变化的脚本（组件 → 刷新声明 → 系统）；组件结构变化后请用 `editor_towoo_recompile` 强制全重编译。
+- **ToWoo 脚本**：编辑器打开项目时扫描并注册全部 `.je4component.wo` / `.je4system.wo`；之后每隔数秒检查**已注册**脚本的修改时间，冻结世界后只重编译变化的脚本（组件 → 刷新声明 → 系统）；组件结构变化后请用 `editor_towoo_recompile` 强制全重编译（只重编译已注册脚本，不发现新文件）。**文件工具直接新建的 ToWoo 脚本不会被自动发现**：用 `editor_towoo_register(path)` 注册单个文件或 `editor_towoo_rescan()` 扫描注册项目内全部未注册脚本（不修改文件内容；`editor_resource_create(kind=towoo_component|towoo_system, register_only=true)` 也可仅注册已有文件；`overwrite=true` 会把已有文件清空为空白模板）。`editor_towoo_list` 返回每项的 `kind`、`status`（`ok`/`failed`/`stale`/`pending`）与 `last_compile_time_ms`。
 - **C++ 模块**：`editor_module_build`（或资源管理器右键“重新构建并载入”）编译后冻结、替换动态库、恢复世界。
 - **类型扩展脚本**：`editor_types_reload`（菜单“编辑 → 更新类型 & 编辑器”）。
 - **着色器**：`editor_shader_update`（菜单“工具 → 更新全部着色器”）；修改 `.shader` 后调用，刷新世界与瓦片地图中的同路径实例（保留用户 uniform 值）。

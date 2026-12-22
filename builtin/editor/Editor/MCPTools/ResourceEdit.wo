@@ -368,7 +368,8 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
     {
         kind: string: "资源种类：shader | animation | tilemap | tileset | physics_config | towoo_component | towoo_system",
         path: string: "目标文件路径（项目内路径，@/ 开头或相对路径）；缺少对应后缀时自动补全",
-        overwrite: bool?: "目标文件已存在时是否覆盖；缺省 false",
+        overwrite: bool?: "目标文件已存在时是否覆盖；缺省 false。注意：对 towoo_component / towoo_system，overwrite=true 会用空白模板覆盖并清空已有内容（只想注册已有脚本请用 register_only=true 或 editor_towoo_register）",
+        register_only: bool?: "仅 towoo_component / towoo_system：不写入模板、不改动文件内容，仅把已存在的脚本注册/重新编译；文件不存在时报错；缺省 false",
         template: string?: "kind=shader：内置着色器模板文件名（host builtin/shader 下，缺省 Unlit.shader）",
         width: int?: "kind=tilemap：地图宽（格，缺省 32，范围 1~65536）",
         height: int?: "kind=tilemap：地图高（格，缺省 32，范围 1~65536）",
@@ -377,7 +378,7 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         tileset_name: string?: "kind=tileset：图集名称（缺省“新建图集”）",
     }
 
-    decorator![Tool::register("editor_resource_create", "按种类新建项目资产文件（不可撤销；目标已存在时须 overwrite=true）：shader（从内置着色器模板复制，可用 template 指定模板名）、animation（version=2 空动画文档 .je4animation）、tilemap（.je4tilemap，默认尺寸 32×32×32px 单图层，可用 width/height/tile_px/shader 参数）、tileset（.je4tileset，可设 tileset_name）、physics_config（.je4physics.wo 模板）、towoo_component（.je4component.wo 模板并自动注册编译）、towoo_system（.je4system.wo 模板并自动注册编译）。冻结/恢复过渡期间拒绝；调试运行中允许并以 warning 提示注册/热更新。返回创建/覆盖后的运行时路径；不弹窗，失败返回原因。")]
+    decorator![Tool::register("editor_resource_create", "按种类新建项目资产文件（不可撤销；目标已存在时须 overwrite=true）：shader（从内置着色器模板复制，可用 template 指定模板名）、animation（version=2 空动画文档 .je4animation）、tilemap（.je4tilemap，默认尺寸 32×32×32px 单图层，可用 width/height/tile_px/shader 参数）、tileset（.je4tileset，可设 tileset_name）、physics_config（.je4physics.wo 模板）、towoo_component（.je4component.wo 模板并自动注册编译）、towoo_system（.je4system.wo 模板并自动注册编译）。**对已存在的 towoo_component / towoo_system，overwrite=true 会用空白模板覆盖并清空原内容**；只想注册/重编译已写好的脚本请用 register_only=true（或直接 editor_towoo_register），不会改动文件内容。冻结/恢复过渡期间拒绝；调试运行中允许并以 warning 提示注册/热更新。返回创建/覆盖后的运行时路径；不弹窗，失败返回原因。")]
     async! func editor_resource_create(req: ResourceCreateRequest)=> result<Tool::Response, string>
     {
         match (Shared::freezeReason())
@@ -408,17 +409,31 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
             value(v)? overwrite = v;
             none?;
         }
+        let mut register_only = false;
+        match (req.register_only)
+        {
+            value(v)? register_only = v;
+            none?;
+        }
+        if (register_only && kind != "towoo_component" && kind != "towoo_system")
+            throw! "register_only 仅支持 towoo_component / towoo_system";
         let mut existed_before = false;
-        if (exist(dst))
+        if (register_only)
+        {
+            if (!isfile(dst))
+                throw! F"register_only=true 要求目标文件已存在且是普通文件：{Shared::runtimeResourcePath(dst)}；新建脚本请去掉 register_only 让工具写入模板，或先用文件工具创建脚本";
+            existed_before = true;
+        }
+        else if (exist(dst))
         {
             if (isdir(dst))
                 throw! F"目标已存在且是目录：{Shared::runtimeResourcePath(dst)}";
             if (!overwrite)
-                throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖";
+                throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖（对 towoo_component/towoo_system 会用空白模板清空原内容；仅注册已有脚本请用 register_only=true 或 editor_towoo_register）";
             existed_before = true;
         }
         let dst_parent = parent(dst);
-        if (!isdir(dst_parent))
+        if (!register_only && !isdir(dst_parent))
             throw! F"目标父目录不存在：{Shared::runtimeResourcePath(dst_parent)}";
 
         let mut created_note = "";
@@ -519,20 +534,23 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
             || kind == "towoo_component"
             || kind == "towoo_system")
         {
-            let mut ttype = Template::Type::PHYSICS_CONFIG;
-            if (kind == "towoo_component")
-                ttype = Template::Type::TOWOO_COMPONENT;
-            else if (kind == "towoo_system")
-                ttype = Template::Type::TOWOO_SYSTEM;
+            if (!register_only)
+            {
+                let mut ttype = Template::Type::PHYSICS_CONFIG;
+                if (kind == "towoo_component")
+                    ttype = Template::Type::TOWOO_COMPONENT;
+                else if (kind == "towoo_system")
+                    ttype = Template::Type::TOWOO_SYSTEM;
 
-            let content_may = Template::load(ttype);
-            if (content_may->is_none)
-                throw! F"无法加载内置模板：{kind}";
-            let content = content_may->unwrap;
-            let wrote = ModulePrepare::writeAllText(dst, content);
-            if (wrote->is_err)
-                throw! wrote->unwrap_err;
-            created_note = "模板文件";
+                let content_may = Template::load(ttype);
+                if (content_may->is_none)
+                    throw! F"无法加载内置模板：{kind}";
+                let content = content_may->unwrap;
+                let wrote = ModulePrepare::writeAllText(dst, content);
+                if (wrote->is_err)
+                    throw! wrote->unwrap_err;
+                created_note = "模板文件";
+            }
 
             if (kind == "towoo_component" || kind == "towoo_system")
             {
@@ -540,8 +558,18 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
                     ? Project::tryAppendTowooComponent(dst)
                     | Project::tryAppendTowooSystem(dst);
                 if (registered->is_err)
-                    throw! F"文件已写入，但注册 ToWoo 失败：{registered->unwrap_err}";
-                created_note = "模板文件，已注册并编译";
+                {
+                    let fail_prefix = register_only ? "注册" | "文件已写入，但注册";
+                    throw! F"{fail_prefix} ToWoo 失败：{registered->unwrap_err}";
+                }
+                if (register_only)
+                    created_note = existed_before
+                        ? "仅注册已有脚本（未改动文件内容；同路径已注册时重新编译）"
+                        | "仅注册脚本（未改动文件内容）";
+                else if (existed_before)
+                    created_note = "已用空白模板覆盖并清空原内容，已注册并编译";
+                else
+                    created_note = "模板文件，已注册并编译";
             }
         }
 
@@ -550,11 +578,19 @@ namespace JEEditor::Editor::MCPTools::ResourceEdit
         let r = Shared::object();
         Shared::put(r, "kind", kind as dynamic);
         Shared::put(r, "path", runtime_path as dynamic);
-        Shared::put(r, "overwritten", existed_before as dynamic);
+        Shared::put(r, "overwritten", (existed_before && !register_only) as dynamic);
+        Shared::put(r, "register_only", register_only as dynamic);
+        if (!register_only && existed_before
+            && (kind == "towoo_component" || kind == "towoo_system"))
+            Shared::put(r, "content_cleared_to_template", true as dynamic);
         if (kind == "towoo_component" || kind == "towoo_system")
         {
-            Shared::putEffect(r, Shared::EFFECT_APPLIED,
-                "资源文件已写入，ToWoo 脚本已立即注册/编译（既有世界结构变更需重新重编译或重启调试运行）");
+            let mut effect_note = "资源文件已写入，ToWoo 脚本已立即注册/编译（既有世界结构变更需重新重编译或重启调试运行）";
+            if (register_only)
+                effect_note = "ToWoo 脚本已注册/重新编译（未改动文件内容）";
+            else if (existed_before)
+                effect_note = "文件已用空白模板覆盖并清空原内容，ToWoo 脚本已立即注册/编译";
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, effect_note);
             Shared::warnIfDebugRun(r,
                 "正在注册/热更新 ToWoo 脚本；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
         }

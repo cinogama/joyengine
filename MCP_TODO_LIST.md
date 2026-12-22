@@ -24,7 +24,7 @@
 | `editor_material_set_shape/add_shader/remove_shader/move_shader/set_uniform/set_texture` | 材质编辑 |
 | `editor_prefab_save/update/update_data/unlink/get` | 预设体 |
 | `editor_resource_mkdir/rename/move/delete/create` | 项目资源文件操作与创建 |
-| `editor_diagnostics_get`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_list`、`editor_towoo_recompile`、`editor_module_list` | 诊断/着色器/编辑器类型/ToWoo/模块清单 |
+| `editor_diagnostics_get`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_list`、`editor_towoo_register`、`editor_towoo_rescan`、`editor_towoo_recompile`、`editor_module_list` | 诊断/着色器/编辑器类型/ToWoo/模块清单 |
 | `editor_texture_properties_get/set`、`editor_audio_properties_get/set`、`editor_audio_buses_get/set/reset` | 纹理/音频属性与音频总线 |
 
 优先级：
@@ -96,9 +96,9 @@
   - `tilemap`（`.je4tilemap`，默认尺寸/tile_px 与默认图层着色器可参数）
   - `tileset`（`.je4tileset`）
   - `physics_config`（`.je4physics.wo`）
-  - `towoo_component`（`.je4component.wo`，落盘后自动注册编译）
+  - `towoo_component`（`.je4component.wo`，落盘后自动注册编译；`overwrite=true` 会用空白模板覆盖并清空已有内容）
   - `towoo_system`（`.je4system.wo`，同上）
-  - 统一处理后缀补全、覆盖确认（`overwrite` 参数）与已存在错误。
+  - 统一处理后缀补全、覆盖确认（`overwrite` 参数）与已存在错误；`register_only=true` 仅注册已存在的 ToWoo 脚本、不改文件内容。
 - [x] **P2** `editor_resource_open` — 已实现：.je4world → 世界视口（等待视口注册并返回 handle）；.je4animation / .je4tilemap / .je4tileset → 对应编辑器（无弹窗 tryOpen 入口，解析失败或现有编辑器有未保存修改时返回错误）；图片（png/jpg/jpeg/bmp/tga）→ 图片属性窗口；.wav → 音频属性窗口；*.je4workflows 目录 → Workflow 编辑器集。不打开外部程序。
 - [x] **P3** `editor_resource_create_workflow` — 已实现：创建 <path>.je4workflows 目录与骨架（.gitattributes、editor.wo、runtime.wo、nodes/types/.gitkeepme、nodes.wo 清单）；可选 eval_nodes / flow_nodes / types 按 `Template::Type::WORKFLOW_*` 模板替换 `$NODE_NAME$` / `$TYPE_NAME$` 生成节点/类型声明并写入 `export import nodes::...` 清单；名称校验与去重。
 - [ ] **P3** `editor_resource_reveal` / `editor_resource_open_external` — 系统资源管理器展示路径、VS Code 打开、系统默认程序打开（副作用在编辑器进程外，工具化价值低）。
@@ -107,8 +107,10 @@
 
 - [x] **P1** `editor_shader_update` — 已实现：`path` 更新单个或省略更新全部（递归项目目录），基于 `ShaderUpdater::tryUpdate`，不弹窗，`failed` 返回逐项原因。
 - [x] **P1** `editor_types_reload` — 已实现：直接 freeze → `Project::updateEditorTypesDuringFreeze` → restore（无模态窗口），等待恢复完成。
-- [x] **P1** `editor_towoo_list` — 已实现。
-- [x] **P1** `editor_towoo_recompile` — 已实现：冻结世界 → 后台线程 `Project::recompileToWooDuringFreeze`（ToWooCollection::updateAll）→ 解冻恢复；失败返回错误并提示查看日志。
+- [x] **P1** `editor_towoo_list` — 已实现：`components`/`systems`（以及文本）逐项返回 `name`、`path`、`kind`、`status`（`ok`/`failed`/`stale`/`pending`）与 `last_compile_time_ms`（Unix 毫秒，未编译为 null）。
+- [x] **P1** `editor_towoo_register` — 已实现：注册单个已存在的 `.je4component.wo`/`.je4system.wo` 并立即编译（不修改文件内容；已注册同路径则重新编译）。
+- [x] **P1** `editor_towoo_rescan` — 已实现：扫描项目内未注册的 ToWoo 脚本（先组件后系统、已注册跳过、不动文件内容），返回新注册清单、`failed`（含错误）与计数；失败不中断其余文件。
+- [x] **P1** `editor_towoo_recompile` — 已实现：冻结世界 → 后台线程 `Project::recompileToWooDuringFreeze`（ToWooCollection::updateAll）→ 解冻恢复；失败返回错误并提示查看日志；只重编译已注册脚本，不扫描新文件。
 - [x] **P1** `editor_module_list` — 已实现：声明/装载模块合并列表、目录存在性、`.runtime` 下动态库路径。
 - [x] **P1/P2** `editor_module_build` — 已实现：新增 ModulePrepare 无弹窗轮询 API（`isFinished/errorMessage/takeMessages`）与 `installModuleDylib/initNewCppModuleDir`；编译在隐藏 ModulePrepare 工作线程执行（不阻塞编辑器、不弹窗），debug 配置成功后经冻结→背景线程 `reloadModuleWhileWorldsFreezed` 热重载→解冻；release 仅编译不装载；失败附带最近构建日志。实机 CMake 编译与热重载验证通过。
 - [x] **P2** `editor_module_create` — 已实现：校验模块名（合法 C++ 标识符），创建 `<name>.je4module` 目录并调用 `ModulePrepare::initNewCppModuleDir` 生成模板，可选是否立即 DEBUG 构建并热重载（缺省 true）；build=false 只创建文件。

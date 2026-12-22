@@ -180,14 +180,22 @@ namespace JEEditor::Editor::Project
         {
             match (self.m_system_collection->append(path))
             {
-                Ok(_)? return_ok!;
+                Ok(_)?
+                {
+                    do updateAndGenerateVFS();
+                    return_ok!;
+                }
                 AlreadyExist(info)?
                 {
                     if (info.m_path == path)
                     {
                         match (self.m_system_collection->update(path))
                         {
-                            Ok(_)? return_ok!;
+                            Ok(_)?
+                            {
+                                do updateAndGenerateVFS();
+                                return_ok!;
+                            }
                             CompileFailed?
                                 throw! F"编译 \"{path->to_string()}\" 失败，该系统未被注册";
                             Invalid?
@@ -210,7 +218,10 @@ namespace JEEditor::Editor::Project
             match (self.m_system_collection->append(path))
             {
                 Ok(_)?
+                {
+                    do updateAndGenerateVFS();
                     return true;
+                }
                 AlreadyExist(info)?
                 {
                     if (info.m_path == path)
@@ -248,7 +259,12 @@ namespace JEEditor::Editor::Project
         }
         pub func updateSystem(self: ToWooCollection, path: path_t)
         {
-            return self.m_system_collection->update(path)->isOk;
+            if (self.m_system_collection->update(path)->isOk)
+            {
+                do updateAndGenerateVFS();
+                return true;
+            }
+            return false;
         }
         /* 无条件重编译全部已注册的组件与系统（区别于 updateAllUpdated 只处理
         有变更的脚本），返回是否全部编译成功；各失败脚本的编译错误由更新器
@@ -283,6 +299,23 @@ namespace JEEditor::Editor::Project
         pub func getAllSystemNameAndPath(self: ToWooCollection)
         {
             return self.m_system_collection->getAllNameAndPath;
+        }
+
+        // 路径是否已经属于任一已注册 ToWoo 脚本（rescan 用于跳过已注册项）
+        pub func hasScriptPath(self: ToWooCollection, path: path_t)=> bool
+        {
+            return self.m_component_collection->hasPath(path)
+                || self.m_system_collection->hasPath(path);
+        }
+
+        // editor_towoo_list 用：全部已注册组件/系统的名称、路径、状态与编译时间。
+        pub func getAllComponentStatuses(self: ToWooCollection)
+        {
+            return self.m_component_collection->getAllEntryStatuses;
+        }
+        pub func getAllSystemStatuses(self: ToWooCollection)
+        {
+            return self.m_system_collection->getAllEntryStatuses;
         }
     }
 }

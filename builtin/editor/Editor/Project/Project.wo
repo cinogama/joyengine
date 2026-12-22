@@ -584,6 +584,21 @@ namespace JEEditor::Editor
         {
             return self.m_towoo_collection->getAllSystemNameAndPath;
         }
+        /* MCP 工具用：已注册 ToWoo 组件的名称、路径、编译状态与最后编译时间。 */
+        pub func getAllToWooComponentStatuses(self: Project)
+        {
+            return self.m_towoo_collection->getAllComponentStatuses;
+        }
+        pub func getAllToWooSystemStatuses(self: Project)
+        {
+            return self.m_towoo_collection->getAllSystemStatuses;
+        }
+        /* 路径是否已注册为 ToWoo 脚本（供 rescan 跳过已注册项）。 */
+        pub func isToWooScriptRegistered(path: path_t)=> bool
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->hasScriptPath(path););
+        }
         /* 项目文件（project.je4project）中声明的模块表，未经本次会话装载合并。 */
         pub func getDeclaredModuleEntries(self: Project)=> array<(string, path_t)>
         {

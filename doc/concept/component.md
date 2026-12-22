@@ -41,7 +41,7 @@
 
 ### 用 Woolang 声明脚本组件
 
-脚本组件写在名为 `<组件名>.je4component.wo` 的文件里：**文件名去掉后缀就是组件名**。编辑器会自动发现项目中的组件脚本并完成注册，新建文件时也可直接使用资源管理器里的“ToWoo 组件”模板。组件成员用 `component!` 宏声明：
+脚本组件写在名为 `<组件名>.je4component.wo` 的文件里：**文件名去掉后缀就是组件名**。编辑器打开项目时会自动扫描并注册组件脚本；运行期直接新建的脚本需用 `editor_towoo_register` / `editor_towoo_rescan` 注册，新建文件时也可直接使用资源管理器里的“ToWoo 组件”模板。组件成员用 `component!` 宏声明：
 
 ```woolang
 // Health.je4component.wo —— 组件名即 Health

@@ -45,11 +45,14 @@
 | `editor_material_set_uniform` | `world`、`euid`、`shader_index`、`name`、`value: dynamic` | 设置可写 uniform |
 | `editor_material_set_texture` | `world`、`euid`、`pass`、`path?` | 绑定/解绑纹理通道 |
 | `editor_prefab_save` / `update` / `update_data` / `unlink` / `get` | `world`、`euid`、`path`、`overwrite?` | 预设体保存/更新/同步/解除/读取 |
-| `editor_resource_mkdir` / `rename` / `move` / `delete` / `create` | `path`、`name?`、`target_dir?`、`kind?`、`overwrite?` 等 | 项目资源文件操作与按种类创建资产 |
+| `editor_resource_mkdir` / `rename` / `move` / `delete` / `create` | `path`、`name?`、`target_dir?`、`kind?`、`overwrite?`、`register_only?` 等 | 项目资源文件操作与按种类创建资产；`editor_resource_create` 对已有 ToWoo 脚本传 `overwrite=true` 会用空白模板清空原内容，仅注册已有脚本用 `register_only=true` |
 | `editor_diagnostics_get` | — | 引擎/平台/项目/世界/模块诊断信息 |
 | `editor_shader_update` | `path?` | 更新单个/全部着色器并刷新世界与瓦片地图引用 |
 | `editor_types_reload` | — | 冻结世界并重载 `resource/editor/*.wo` |
-| `editor_towoo_list` / `editor_towoo_recompile` | — | ToWoo 清单 / 强制重编译（冻结世界） |
+| `editor_towoo_list` | — | 列出已注册 ToWoo 组件/系统：`name`、`path`、`kind`（component/system）、`status`（`ok`/`failed`/`stale`/`pending`）、`last_compile_time_ms`（Unix 毫秒，未编译 null）；文本逐项列出 |
+| `editor_towoo_register` | `path` | 注册已存在的 `.je4component.wo` / `.je4system.wo` 并立即编译（不改文件内容；同路径已注册则重新编译） |
+| `editor_towoo_rescan` | — | 扫描项目内未注册的 ToWoo 脚本并注册（先组件后系统；已注册跳过）；返回新注册清单与 `failed`（name/path/kind/error）及计数 |
+| `editor_towoo_recompile` | — | 强制重编译全部已注册 ToWoo 组件与系统（冻结世界；不扫描新文件）；重编译后可查 `editor_towoo_list` 状态 |
 | `editor_module_list` | — | 原生模块声明/装载/运行时动态库清单 |
 | `editor_texture_properties_get` / `set` | `path`、`color_space?` | 读取/写入 `.je4texture` |
 | `editor_audio_properties_get` / `set` | `path`、`streaming?`、`format?`、`quality?` | 读取/写入 `.je4audio` |
@@ -99,6 +102,7 @@
 - **实体 EUID。** 实体用调试 EUID（整数）定位。没有调试 EUID 的编辑器内部实体不列出；工具内不跨 `yield!` 持有 `entity` 句柄，每次都重新按 EUID 查询。
 - **动态值。** 组件成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按成员类型解码的 JSON 值）：`bool` 为布尔，整数/浮点为数字，`string`/`uuid`/`file_resource` 保持字符串，枚举为整数，向量与自定义扁平结构为数值数组。需要写入动态值时使用 `Shared::json_to_serialized`（支持 bool / int / real / string / array<dynamic>）。
 - **参数类型。** `mcp_object!` 支持 `int` / `real` / `bool` / `string` / `array<T>` / 嵌套 `mcp_object` / `dynamic`（任意 JSON 值，用于类型由运行时决定的成员值/uniform 值，schema 为空对象不限制类型）；可选字段在类型后加 `?`，缺省时字段为 `option::none`，`inputSchema` 里对应 `"type": "boolean"` 等标准 JSON Schema 类型且不列入 `required`。
+- **ToWoo 新脚本注册与编译状态。** 编辑器只在打开项目时扫描项目内的 `.je4component.wo` / `.je4system.wo`，运行期中用文件工具直接新建的脚本不会被自动发现；`editor_towoo_recompile` 只重编译已注册脚本。用 `editor_towoo_register(path)` 注册单个已有脚本，或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（先组件、再系统；已注册跳过；编译失败不中断其余文件并进入 `failed`）；`editor_resource_create(kind=towoo_component|towoo_system, register_only=true)` 也可在不改文件内容的前提下注册已有脚本。注意 `editor_resource_create(..., overwrite=true)` 对已存在的 ToWoo 脚本会用空白模板覆盖并清空原内容。`editor_towoo_list` 返回每项 `name`、`path`、`kind`、`status`（`ok` 最近编译成功且未变更 / `failed` 最近编译失败 / `stale` 源文件已变更待重编译 / `pending` 尚未编译）与 `last_compile_time_ms`（Unix 毫秒时间戳，未编译为 null）；文本同步列出。
 - **忙碌守卫、热更新与生效时机。** 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具用 `Shared::busyReason()` 在冻结/恢复过渡与调试运行停止过渡期间拒绝；**调试运行中允许直接编辑运行期临时世界（`session:<n>` 句柄，停止后改动丢弃），也允许 `editor_world_create/open` 新建/打开运行期临时世界**；运行期临时视口不支持保存/另存/重命名，`editor_world_save_all` 在调试运行中拒绝。资源/文档写入与热更新工具（`editor_resource_create` 含 `towoo_component`/`towoo_system` 注册/热更新、`editor_resource_mkdir/rename/move/delete/create_workflow`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/模块/动画/瓦片/图集/Workflow/视口写工具）用 `Shared::freezeReason()` 只在冻结/恢复过渡期间拒绝，**调试运行中允许执行热更新/资源写入**：重载时世界的实体与组件数据会保存保留，系统实例与 `Context` 会重建；涉及热更新/重建的工具在其中会写 `warning` 字段并在文本追加“注意：…”。写操作成功结果在 `structuredContent` 中带 `effect`（`applied` = 调用返回时已生效；`next_frame` = 已提交、结构性变更在下一帧由引擎应用；`freeze_rebuild` = 将触发/已触发世界冻结与重建，未保存世界句柄可能变化）与 `effect_note`，文本末尾同步追加“生效时机：…”。
 - **冻结类工具。** `editor_types_reload` 与 `editor_towoo_recompile` 直接调用 `WorldEditorViewport::freezeAllWorlds/restoreAllWorlds`（不经过模态 FreezeWorldsTodo），冻结期间重建世界与视口：已保存世界保持原 `@/` 句柄，未保存世界的会话句柄会变化。ToWoo 重编译在后台线程执行并在主线程逐帧等待。
 - **资源写入边界。** `editor_resource_mkdir/rename/move/delete/create` 只允许操作项目根目录（`workpath()`）内的路径；删除 `.je4module` 目录需显式 `force=true`；资源重命名/移动会同步搬移 `.je4cache/.je4texture/.je4audio` 伴生文件，并对已打开的 `.je4world` 重定向视口路径。

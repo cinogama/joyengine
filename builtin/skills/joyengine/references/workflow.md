@@ -189,6 +189,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `status=incomplete` | 代码既不是以分号结尾的语句，也不是完整表达式；把要取值的表达式**单独**提交一次，不要接在语句后面 |
 | `status=runtime_error` | 代码 panic；查 `editor_panic_query` 与 `editor_log_query`，换新会话/修正代码；注意 REPL 死循环会冻结编辑器 |
 | 编译错误、ToWoo 重编译失败、资源加载失败 | `editor_towoo_recompile` 失败时错误信息会附带本次编译错误摘要；完整摘要与原始输出用 `editor_compile_error_query`（`detail=true`）；普通运行日志用 `editor_log_query`；修脚本后重试 `editor_towoo_recompile` / `editor_shader_update`；代码文件本身需用文件工具或 REPL 写盘 |
+| 写好新 ToWoo 脚本但不在列表 / `editor_towoo_recompile` 不编译它 | 文件工具直接写盘不会被自动发现：调 `editor_towoo_register(path)` 或 `editor_towoo_rescan()`，再用 `editor_towoo_list()` 查看 `status`/`last_compile_time_ms`；**不要**用 `editor_resource_create(..., overwrite=true)` 注册已有脚本（会清空为空白模板），应改用 `register_only=true` 或 `editor_towoo_register` |
 | `Editor::*` 内部组件被拒绝（添加/移除/设置） | 内部组件不允许通过结构化工具写；这是预期行为 |
 | 工具执行失败但原因不明 | 先 `editor_status_get` + `editor_log_query` 读回状态，再对照 `tools/list` 参数说明，不要盲目重放写操作 |
 | 客户端看不到 `editor_*` 工具 | MCP 未连接：确认客户端 MCP 配置指向 `http://127.0.0.1:23365/mcp` 且编辑器已启动打开项目 |
@@ -209,12 +210,12 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### B. 编写并启用一个 ToWoo 组件 + 系统脚本
 
-1. 创建模板：
-   - `editor_resource_create(kind="towoo_component", path="@/scripts/Player.je4component.wo")`
-   - `editor_resource_create(kind="towoo_system", path="@/scripts/PlayerSystem.je4system.wo")`
-2. 用文件工具或 REPL 写脚本内容（例见 [scripting.md](scripting.md)）：组件文件名为组件名、系统文件名为系统名；组件成员用 `component! { speed: float, }`（无裸 `int`）。
+1. 新建/写入脚本（二选一）：
+   - `editor_resource_create(kind="towoo_component", path="@/scripts/Player.je4component.wo")` / `editor_resource_create(kind="towoo_system", path="@/scripts/PlayerSystem.je4system.wo")` 生成空白模板（**注意：对已存在的 ToWoo 脚本传 `overwrite=true` 会用空白模板覆盖并清空原内容**），再用文件工具或 REPL 写内容；
+   - 或直接用文件工具写好 `.je4component.wo` / `.je4system.wo`，然后调用 `editor_towoo_register(path)` 注册单个文件（不修改内容；未注册则注册，同路径已注册则重新编译），多个新文件用 `editor_towoo_rescan()`（扫描整个项目，先组件后系统；也可用 `editor_resource_create(..., register_only=true)` 仅注册已有文件）。
+2. 脚本内容（例见 [scripting.md](scripting.md)）：组件文件名为组件名、系统文件名为系统名；组件成员用 `component! { speed: float, }`（无裸 `int`）。
 3. `editor_towoo_recompile()` 强制全部重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）。也可等编辑器数秒自动检测，但组件结构改变后请强制重编译。失败时错误信息附带本次编译错误摘要；完整摘要与原始输出用 `editor_compile_error_query(detail=true)`，普通运行日志用 `editor_log_query`，运行期 panic 用 `editor_panic_query`。
-4. `editor_towoo_list()` 确认 `components` / `systems` 出现新名称；`editor_type_list(kind="component", name_filter="Player")` 确认类型注册。
+4. `editor_towoo_list()` 确认 `components` / `systems` 出现新名称，并检查 `kind`、`status`（`ok` / `failed` / `stale` / `pending`）与 `last_compile_time_ms`；`editor_type_list(kind="component", name_filter="Player")` 确认类型注册。若新增脚本未被发现，检查是否调用了 `editor_towoo_register` / `editor_towoo_rescan`（`editor_towoo_recompile` 不会扫描新文件）。
 5. 给实体加组件：`editor_component_add(handle, euid, "Player")`；或按组件组合加：`editor_component_add_preset(...)`。
 6. 加系统到世界：`editor_world_system_add(handle, "PlayerSystem", group="play")`（启动系统：仅点击开始调试运行/导出游戏启动时装载，编辑态不执行；若确实要编辑时立即执行则用 `group="always"` 常驻系统）。
 7. 调 `editor_debug_run_start()` 验证行为（先保存要保留的世界！），查 `editor_debug_run_status()` / `editor_log_query`；用 `editor_debug_run_stop()` 停止并恢复编辑态快照。
