@@ -18,6 +18,7 @@ import builtin::editor::McpServer::Type;
 import builtin::editor::Editor::WorldEditorViewport;
 import builtin::editor::Editor::WorldEditorViewport::ClosingWorldChecker;
 import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::DebugRun;
 import builtin::editor::Editor::Action::AddWorldSystem;
 import builtin::editor::Editor::Action::RemoveWorldSystem;
 import builtin::editor::Editor::Action::AddRuntimeSystem;
@@ -108,7 +109,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
     {
     }
 
-    decorator![Tool::register("editor_world_create", "新建一个空白世界视口：默认立即启用 Graphic::UnlitGraphicPipelineSystem、Translation::TranslationUpdatingSystem、Particle::ParticleSystem，调试运行系统列表含 Animation::AnimatorSystem 与 Audio::AudioUpdatingSystem，并重建编辑器调试摄像机。返回新世界句柄 handle 与基本信息。冻结/恢复过渡或调试运行期间拒绝创建。")]
+    decorator![Tool::register("editor_world_create", "新建一个空白世界视口：默认立即启用 Graphic::UnlitGraphicPipelineSystem、Translation::TranslationUpdatingSystem、Particle::ParticleSystem，调试运行系统列表含 Animation::AnimatorSystem 与 Audio::AudioUpdatingSystem，并重建编辑器调试摄像机。返回新世界句柄 handle 与基本信息。冻结/恢复过渡或调试运行停止过渡期间拒绝；调试运行中允许新建运行期临时世界（session:<n> 句柄，停止运行时关闭丢弃）。")]
     async! func editor_world_create(req: WorldCreateRequest)=> result<Tool::Response, string>
     {
         do req;
@@ -141,7 +142,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         path: string: "要打开的世界文件路径：@/ 开头的项目内路径（可省略 .je4world 后缀）或绝对路径",
     }
 
-    decorator![Tool::register("editor_world_open", "从 .je4world 文件打开世界并创建编辑视口。返回世界句柄 handle（通常为 @/ 运行时路径）与基本信息。已在编辑器中打开的世界、文件读取失败、冻结/调试运行期间均返回错误，不弹窗。")]
+    decorator![Tool::register("editor_world_open", "从 .je4world 文件打开世界并创建编辑视口。返回世界句柄 handle（编辑态通常为 @/ 运行时路径；调试运行中打开的是运行期临时世界，返回唯一 session:<n> 句柄，同一路径可打开多个实例，停止运行时关闭丢弃）。已在编辑器中打开的世界、文件读取失败、冻结/恢复过渡或调试运行停止过渡期间均返回错误，不弹窗。")]
     async! func editor_world_open(req: WorldOpenRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -174,7 +175,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         path: string?: "未保存世界必填：保存目标路径（@/ 开头或绝对路径，可省略 .je4world 后缀）。已保存世界忽略此参数（另存为请用 editor_world_save_as）",
     }
 
-    decorator![Tool::register("editor_world_save", "保存指定世界到其原保存路径：清除 dirty 标记并 markSaved。世界尚未保存时须通过 path 指定目标路径（终会重建视口绑定该路径并返回新句柄；目标已存在则拒绝，覆盖请用 editor_world_save_as；目标父目录不存在时自动创建）。写盘失败（如路径不可写）返回错误，不会报成功。已保存世界如传入不同 path 会报错。调试运行（含停止过渡）、冻结/恢复过渡、运行期临时视口均拒绝保存。")]
+    decorator![Tool::register("editor_world_save", "保存指定世界到其原保存路径：清除 dirty 标记并 markSaved。世界尚未保存时须通过 path 指定目标路径（终会重建视口绑定该路径并返回新句柄；目标已存在则拒绝，覆盖请用 editor_world_save_as；目标父目录不存在时自动创建）。写盘失败（如路径不可写）返回错误，不会报成功。已保存世界如传入不同 path 会报错。冻结/恢复过渡、调试运行停止过渡与运行期临时视口均拒绝保存。")]
     async! func editor_world_save(req: WorldSaveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -186,6 +187,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         if (resolved->is_err)
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
+
+        if (vp.m_is_runtime_editing)
+            throw! "调试运行的临时视口不支持保存：运行期改动会随停止调试运行丢弃；请在停止调试运行后修改编辑世界并保存";
 
         let mut target = option::none: option<path_t>;
         match (req.path)
@@ -251,7 +255,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         overwrite: bool?: "目标文件已存在时是否覆盖；缺省 false",
     }
 
-    decorator![Tool::register("editor_world_save_as", "把世界另存为到新的 .je4world 路径：写盘成功后以新路径重建视口（保留世界实例与编辑历史），返回新句柄（通常为 @/ 新路径）。目标已有文件时需 overwrite=true 才覆盖；与原路径相同会报错。冻结/调试运行/运行期临时视口均拒绝。")]
+    decorator![Tool::register("editor_world_save_as", "把世界另存为到新的 .je4world 路径：写盘成功后以新路径重建视口（保留世界实例与编辑历史），返回新句柄（通常为 @/ 新路径）。目标已有文件时需 overwrite=true 才覆盖；与原路径相同会报错。冻结/恢复过渡、调试运行停止过渡与运行期临时视口均拒绝。")]
     async! func editor_world_save_as(req: WorldSaveAsRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -263,6 +267,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         if (resolved->is_err)
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
+
+        if (vp.m_is_runtime_editing)
+            throw! "调试运行的临时视口不支持另存为：运行期改动会随停止调试运行丢弃";
 
         let dst = Shared::resolveWorldFilePath(req.path, true);
         let mut overwrite = false;
@@ -314,6 +321,8 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             value(reason)? throw! reason;
             none?;
         }
+        if (DebugRun::isDebugRunActive())
+            throw! "调试运行期间没有可保存的编辑世界：运行期临时视口不支持保存，请先停止调试运行";
 
         let viewports = WorldEditorViewport::getAllViewports();
         let mut saved_count = 0;
@@ -369,7 +378,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         discard: bool?: "世界有未保存修改时是否丢弃修改并关闭；缺省 false（有未保存修改时返回错误）",
     }
 
-    decorator![Tool::register("editor_world_close", "关闭指定的世界视口并销毁其世界（从 Project 已打开世界记录移除）。世界有未保存修改时必须传 discard=true 才会关闭，否则返回错误（不会弹确认框）。调试运行的运行期临时视口关闭时按其现有语义同时关闭其世界。冻结/调试运行期间拒绝。")]
+    decorator![Tool::register("editor_world_close", "关闭指定的世界视口并销毁其世界（从 Project 已打开世界记录移除）。世界有未保存修改时必须传 discard=true 才会关闭，否则返回错误（不会弹确认框）。调试运行的运行期临时视口关闭时按其现有语义同时关闭其世界（本次运行内不再重建）。冻结/恢复过渡与调试运行停止过渡期间拒绝，调试运行中允许。")]
     async! func editor_world_close(req: WorldCloseRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())

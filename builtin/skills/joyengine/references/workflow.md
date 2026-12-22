@@ -66,17 +66,17 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `immersive` | 编辑器是否处于沉浸模式 |
 | `window_count` / `world_count` / `runtime_editing_world_count` | 已注册 ImGui 窗口数 / 打开世界视口数 / 运行期临时视口数 |
 | `focused_world` | 当前聚焦世界句柄（没有则为 null） |
-| `busy` | `worlds_frozen || debug_run_active` |
-| `editable` | `project_ready && !busy` |
+| `busy` | `worlds_frozen || (debug_run_active && !debug_run_running)`（冻结/恢复过渡或调试运行停止过渡） |
+| `editable` | `project_ready && !busy`（调试运行中为 true：可编辑 `session:<n>` 运行期临时世界） |
 
-- 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具在入口检查忙碌守卫：世界冻结/恢复流程中或调试运行（含停止过渡）中会直接返回 `isError`（如“当前世界处于冻结/恢复流程中…”“当前正处于调试运行中…”）。资源写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）仅在冻结/恢复过渡期间拒绝，**调试运行中允许**（涉及热更新/重建会返回 `warning` 提示）。不要盲目重试：先重新 `editor_status_get` 确认；冻结过渡会在几帧内结束，需要直接编辑场景时先 `editor_debug_run_stop`。
+- 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具在入口检查忙碌守卫：世界冻结/恢复过渡或调试运行停止过渡中会直接返回 `isError`（如“当前世界处于冻结/恢复流程中…”“当前正处于调试运行停止过渡中…”）。**调试运行中（running）允许直接编辑运行期临时世界**（使用 `session:<n>` 句柄；同一路径的多个世界实例各自唯一），也允许 `editor_world_create/open` 新建/打开运行期临时世界；保存/另存/重命名运行期临时视口仍不支持，停止调试运行后运行期改动丢弃。资源写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**（涉及热更新/重建会返回 `warning` 提示）。不要盲目重试：先重新 `editor_status_get` 确认；冻结过渡会在几帧内结束。
 - 只读工具在忙碌时一般仍可用，但只读数据可能处于过渡态（如世界即将重建）。
 
 ### 对象标识
 
 | 对象 | 标识 | 说明 |
 | --- | --- | --- |
-| 世界 | `world` 句柄 | 已保存世界为 `@/` 运行时路径；未保存世界为 `session:<n>`（首次出现在 `editor_world_list` 时分配，本次编辑器会话内稳定，世界关闭即失效）。世界工具也接受 `@/` / `!/` 路径或直接传项目内/绝对路径（容错）。未知句柄返回 `isError` |
+| 世界 | `world` 句柄 | 编辑态已保存世界为 `@/` 运行时路径；未保存世界与**调试运行中的所有世界（包括同路径多个实例）**为唯一会话句柄 `session:<n>`（视口首次被工具访问时分配，本次编辑器会话内稳定，世界关闭即失效）。调试运行中路径不再作为句柄（实体 ID/句柄解析不会把同路径世界混为一谈）；世界工具也接受 `@/` / `!/` 路径（仅编辑态唯一匹配）或直接传项目内/绝对路径。未知或歧义句柄返回 `isError` |
 | 实体 | `euid`（整数） | 调试 EUID，由 `Editor::EntityId` 组件提供；`editor_entity_*`、`editor_component_*`、`editor_material_*`、`editor_prefab_*`、`editor_viewport_select` 等都用它定位。没有 EUID 的实体不列出。工具内不跨 `yield!` 持有实体句柄，每次都重新按 EUID 查询 |
 | 资源 | 路径 | 输入接受 `@/`（项目根，缺省）、`!/`（宿主数据目录，`builtin/` 等）及绝对/相对路径；`editor_resource_list` 返回的 `path` 归一为 `@/` 或 `!/`（项目外/宿主外为绝对路径） |
 | 世界句柄的例外 | 运行期临时视口 | 调试运行期间可能有 `runtime_editing=true` 的临时视口，保存在运行结束时会连同改动一起丢弃 |
@@ -93,7 +93,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `editor_world_close(world)` | 句柄失效；有未保存修改时须 `discard=true` |
 | `editor_resource_rename` / `editor_resource_move` 作用于已打开的 `.je4world` | 视口路径被重定向，句柄随新路径变化 |
 | `editor_types_reload`、`editor_towoo_recompile`、`editor_module_build(config=debug)` 成功（以及 `editor_module_create` / `editor_module_type_create` 默认 `build=true` 的构建） | 冻结世界、重建视口与世界：已保存世界恢复原 `@/` 句柄，**未保存世界的 `session:<n>` 句柄会变化** |
-| `editor_debug_run_start` / `editor_debug_run_stop` | 开始：世界快照、暂停、关闭视口并进入调试；停止：关闭运行期世界并用快照重建视口——运行期改动全部丢弃，未保存世界的 `session:<n>` 句柄可能变化 |
+| `editor_debug_run_start` / `editor_debug_run_stop` | 开始：世界快照、暂停、关闭常规视口并进入调试，运行期世界改由 `session:<n>` 临时编辑视口承载（已保存世界的 `@/` 句柄变为 session 句柄）；停止：关闭全部运行期世界并用快照重建视口——运行期改动全部丢弃，编辑态 `@/` 句柄恢复、未保存世界 `session:<n>` 可能变化。运行期同一路径可同时存在多个世界实例，各自独立 session 句柄 |
 | 实体销毁 / 重建 | EUID 失效或重新分配；冻结/调试运行恢复后要重新 `editor_entity_list` 取 EUID |
 
 **规则：任何可能改变句柄/EUID 的工具返回后，重新用 `editor_world_list` / `editor_entity_list` 获取最新标识，不要复用旧值。**
@@ -105,7 +105,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
   - 已保存世界：`editor_world_save(world)`；传不同 `path` 会报错（另存请用 `editor_world_save_as`）。
   - 未保存世界：`editor_world_save(world, path="@/xxx.je4world")`；目标已存在会拒绝（用 `save_as` + `overwrite=true` 或换路径）。
   - 全部保存：`editor_world_save_all()`，结果列出 `saved` 数、`failed`（含原因）与 `unsaved`（没有路径的世界，需逐个指定 `path`）。
-- 保存被拒绝的情形：调试运行（含停止过渡）、冻结/恢复过渡、运行期临时视口。
+- 保存被拒绝的情形：冻结/恢复过渡、调试运行停止过渡、运行期临时视口（调试运行中全部世界都是运行期临时视口，不能保存/另存/重命名；需保留改动请停止调试运行后在编辑态修改并保存）。
 - 关闭未保存世界：必须 `discard=true` 才会关闭，否则返回错误（不弹窗确认）。
 
 ## 4. 数据约定
@@ -167,8 +167,8 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - 视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`）。新建/打开世界或刚调整布局后立刻截图，拿到的是旧的初始小分辨率 framebuffer（如 440×134），画面被压扁/文字极小；等一小会儿（约 30+ 帧，0.5~1s）再截，或截图前先做一两次读回等待。
    - 2D 光照场景记得把 `light_2d=true` 再截图，否则看不到合成后的光照结果。
    - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观用调试运行窗口（最大化的 OS 窗口）或外部窗口截图（MCP 的 `editor_viewport_screenshot` 不含调试运行画面）。
-5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `runtime_systems` 加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行期间写工具被忙碌守卫拒绝**，要保留的修改必须在开始前完成并保存。
-   - 运行时状态可读：调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；只读工具 `editor_entity_list` / `editor_entity_get` / `editor_world_get` 可在这些世界上读取脚本写入的运行时数据（如 `UserInterface::Text.content`、组件成员值），用来验证脚本逻辑而不只是看日志。
+5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `runtime_systems` 加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行中可直接用编辑工具修改运行期临时世界**（`session:<n>` 句柄；实体/组件/材质/预设体/世界系统/撤销重做均可，资源与热更新允许并带 warning）；也可 `editor_world_create/open` 新建/打开运行期临时世界，同一路径可开多个实例（各自 session 句柄）。运行期临时视口不支持保存/另存/重命名；运行期改动在停止调试运行后全部丢弃，要保留的修改必须在开始前于编辑态修改并保存。
+   - 运行时状态可读可写：调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`、`path=null`）；实体/组件等工具都可用这些句柄读写运行时数据（如 `UserInterface::Text.content`、组件成员值），用来验证脚本逻辑或临场调整；同一路径存在多个世界时按会话句柄区分。
 6. **窗口布局**：`editor_window_list()` 列出已注册的编辑器窗口（`title`、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`、`min_size`、`max_size`）。`editor_window_set_geometry(title, position?, size?)` 只支持已渲染、浮动、非模态且允许移动/缩放的窗口；docked、模态、`AutoSize`/`NO_RESIZE`/`NO_MOVE`、沉浸模式未渲染窗口返回错误；只改用户数据目录里 `imgui.ini` 的运行时布局，不写项目资源。
 
 ## 7. 错误处理速查
@@ -177,7 +177,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | --- | --- |
 | 找不到世界句柄 / 世界可能已关闭 | `editor_world_list` 重新取 handle；确认没有保存/另存/重载/停止调试运行导致变化 |
 | 实体不存在 / EUID 无效 | `editor_entity_list(world)` 重新查 EUID（可加 `name_filter`/`component_filter`）；确认 `include_internal` 是否需要 |
-| 当前世界处于冻结/恢复流程中 / 当前正处于调试运行中（直接编辑世界/实体等被拒） | `editor_status_get`；冻结过渡稍后重查；要直接改场景先 `editor_debug_run_stop`；调试运行中资源写入与脚本/着色器/模块热更新允许（结果带 warning） |
+| 当前世界处于冻结/恢复流程中或调试运行停止过渡中（直接编辑世界/实体等被拒） | `editor_status_get`；冻结过渡/停止过渡稍后重查。调试运行中直接编辑工具允许，使用 `session:<n>` 句柄；若要操作编辑态 `@/` 保存世界或保存改动，先 `editor_debug_run_stop` |
 | 世界有未保存修改，关闭被拒 | 先 `editor_world_save` 或 `editor_world_save_as`，或确认可丢弃后 `editor_world_close(..., discard=true)` |
 | 目标文件已存在 | 换路径，或明确需要覆盖时传 `overwrite=true`（不可撤销操作谨慎） |
 | 路径不在项目目录内 | 用 `@/` 相对路径或确保路径位于 `project_root` 下 |

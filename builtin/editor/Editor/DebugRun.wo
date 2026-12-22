@@ -129,6 +129,10 @@ namespace JEEditor::Editor::DebugRun
         for (let vp : WorldEditorViewport::getAllViewports())
             vp->addRuntimeSystemsToWorld();
 
+        // 记录各世界的运行期系统列表：常规视口关闭后，运行期临时视口
+        // 重建时带回这些系统，世界系统工具才能在运行期正确管理它们
+        WorldEditorViewport::cacheRuntimeSystemsForDebugRun();
+
         // ④ 关闭全部世界视口窗口（世界实例保留继续运行）
         WorldEditorViewport::closeAllViewportWindows();
 

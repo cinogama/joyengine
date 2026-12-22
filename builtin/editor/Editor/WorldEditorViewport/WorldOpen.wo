@@ -104,15 +104,54 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
     }
     
+    // 运行期临时编辑视口命名计数：多世界同路径/同名时保证窗口标题唯一
+    let mut s_runtime_editing_window_serial = 0;
+
+    // 为世界创建运行期临时编辑视口（无保存路径、独立编辑历史、session:<n>
+    // 句柄）：调试运行中由 ClosingWorldChecker 补给现有存活世界，也供
+    // editor_world_create/open 在调试运行中新建运行期世界。
+    pub func createRuntimeEditingViewportForWorld(
+        w: world, base_name: string, runtime_systems: array<typeinfo>)
+        => option<WorldEditorViewport>
+    {
+        ensureDebugCamera(w);
+
+        s_runtime_editing_window_serial += 1;
+        let name = base_name->trim->len > 0
+            ? F"{base_name->trim}（运行编辑 {s_runtime_editing_window_serial}）"
+            | F"运行编辑 {s_runtime_editing_window_serial}";
+
+        let vp = create(
+            w,
+            name,
+            option::none,
+            runtime_systems,
+            option::none);
+        vp.m_is_runtime_editing = true;
+
+        match (Windows::show(vp))
+        {
+            none?
+            {
+                logerr(F"创建运行期临时编辑视口失败：\"{name}\"");
+                return option::none;
+            }
+            value(iw)?
+            {
+                trackRuntimeEditingWindow(iw);
+                return option::value(vp);
+            }
+        }
+    }
+
     pub func tryCreateNewWorldToEdit()=> result<WorldEditorViewport, string>
     {
         // 冻结期间禁止创建世界视口（见 FreezeWorlds）
         if (isWorldsFrozen())
             throw! "当前正处于世界冻结流程中，请稍后再试";
-
-        // 调试运行期间禁止创建：新世界不属于本次运行的暂停/恢复编排
-        if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，请先终止运行";
+        if (DebugRun::isDebugRunActive() && !DebugRun::isDebugRunning())
+            throw! "当前正处于调试运行停止过渡中，请稍后再试";
+        let debug_running = DebugRun::isDebugRunning();
 
         let new_world = world::create(
             Singleton::Universe::getUniverse());
@@ -126,6 +165,32 @@ namespace JEEditor::Editor::WorldEditorViewport
 
         // Create editor camera.
         ensureDebugCamera(new_world);
+
+        // 调试运行中新建的是运行期临时世界（不参与本次运行的快照恢复，
+        // 停止运行时随全部运行世界关闭）：以临时编辑视口呈现并立即启用
+        // 默认调试运行系统；同一世界名可打开多个实例，由 session:<n> 区分。
+        if (debug_running)
+        {
+            let runtime_systems = []mut: vec<typeinfo>;
+            runtime_systems->add(ANIMATION_SYSTEM_TYPE);
+            runtime_systems->add(AUDIO_SYSTEM_TYPE);
+
+            match (createRuntimeEditingViewportForWorld(
+                    new_world, "New world", runtime_systems->to_array))
+            {
+                none?
+                {
+                    do new_world->close;
+                    throw! "新建运行期世界视口失败";
+                }
+                value(world_viewport)?
+                {
+                    world_viewport->addRuntimeSystemsToWorld();
+                    new_world->set_enable(true);
+                    return_ok! world_viewport;
+                }
+            }
+        }
 
         new_world->set_enable(true);
 
@@ -173,16 +238,20 @@ namespace JEEditor::Editor::WorldEditorViewport
         // 冻结期间禁止创建世界视口（见 FreezeWorlds）
         if (isWorldsFrozen())
             throw! "当前正处于世界冻结流程中，请稍后再试";
+        if (DebugRun::isDebugRunActive() && !DebugRun::isDebugRunning())
+            throw! "当前正处于调试运行停止过渡中，请稍后再试";
+        let debug_running = DebugRun::isDebugRunning();
 
-        // 调试运行期间禁止打开：新世界不属于本次运行的暂停/恢复编排
-        if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，请先终止运行";
-
-        match (findWorldEditorViewportByPath(path))
+        // 编辑态已打开同路径世界时拒绝重复打开；调试运行中同一路径可以
+        // 打开多个运行期世界实例（由各自的 session:<n> 句柄区分）。
+        if (!debug_running)
         {
-            none?;
-            value(_)?
-                throw! F"世界文件 \"{path->to_string()}\" 已在编辑器中打开";
+            match (findWorldEditorViewportByPath(path))
+            {
+                none?;
+                value(_)?
+                    throw! F"世界文件 \"{path->to_string()}\" 已在编辑器中打开";
+            }
         }
 
         match (toml::load(path))
@@ -195,7 +264,6 @@ namespace JEEditor::Editor::WorldEditorViewport
                     Singleton::Universe::getUniverse(),
                     wdat);
                 ensureDebugCamera(w);
-                w->set_enable(true);
 
                 // “调试执行/导出时才启用”的系统以类型名保存，此处解析为
                 // typeinfo 后交由视口保存；类型已卸载时跳过并记录日志。
@@ -215,6 +283,27 @@ namespace JEEditor::Editor::WorldEditorViewport
                 // 旧版本文件未保存名字，退回文件名。
                 let name = JEEditor::Saving::World::getName(wdat)
                     ->or(purename(path));
+
+                if (debug_running)
+                {
+                    match (createRuntimeEditingViewportForWorld(
+                            w, name, runtime_systems->to_array))
+                    {
+                        none?
+                        {
+                            do w->close;
+                            throw! F"世界 \"{name}\" 运行期视口创建失败";
+                        }
+                        value(viewport)?
+                        {
+                            viewport->addRuntimeSystemsToWorld();
+                            w->set_enable(true);
+                            return_ok! viewport;
+                        }
+                    }
+                }
+
+                w->set_enable(true);
 
                 let viewport = create(
                     w, name, option::value(path), runtime_systems->to_array(),

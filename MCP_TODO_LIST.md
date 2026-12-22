@@ -44,10 +44,10 @@
 - [x] **枚举与受控字符串约定**：动画 loop/interp/tangent、瓦片 kind/shadow mode/property type 等采用 string 字段 + 服务端逐项校验并返回明确错误信息（未扩展 JSON Schema enum）。
 - [x] **动态值的统一表示**：已约定 JSON 值（bool/int/real/string/array）与 `dynamic_parser` 序列化文本的互转，实现在 `Editor/MCPTools/Shared.wo`：`serialized_member_to_json`（按成员类型解码 string/uuid/file_resource 并还原枚举/向量/扁平结构）、`serialized_to_json`、`json_to_serialized`。
 - [x] **公共句柄与解析约定**：
-  - 世界：已保存路径（`@/...`）或未保存世界的会话句柄 `session:<n>`；工具统一通过句柄解析 `WorldEditorViewport`，不依赖窗口标题。已实现 `Shared::worldHandle` / `findWorldByHandle` / `resolveWorld`。
+  - 世界：编辑态已保存路径（`@/...`）或未保存世界的会话句柄 `session:<n>`；调试运行中所有世界（含同路径多实例）一律为唯一会话句柄 `session:<n>`；工具统一通过句柄解析 `WorldEditorViewport`，不依赖窗口标题。已实现 `Shared::worldHandle` / `findWorldByHandle` / `resolveWorld`（会话句柄缓存在视口、路径歧义检测）。
   - 实体：调试 EUID（整数）；**工具内绝不跨 `yield!` 持有 `entity` 句柄**，每次都用 EUID 重新查询。已实现 `Shared::findEntityByEuid`。
   - 资源：统一接受/返回 `@/`（项目内）与 `!/`（引擎内）运行时路径。已实现 `Shared::resolveResourcePath` / `runtimeResourcePath`。
-- [x] **异步等待与忙碌守卫**（基础部分）：`Shared::busyReason()` 守卫冻结/恢复过渡与调试运行；`Shared::waitActionOnViewport` 封装 `doActionTracked` + 逐帧等待 ticket（视口关闭时返回错误），并配有视图注册/关闭、实体出现/消失、组件存在性等待 helper；`editor_types_reload` / `editor_towoo_recompile` 已实现冻结→作业→解冻等待。模块构建等待随对应工具补齐。
+- [x] **异步等待与忙碌守卫**（基础部分）：`Shared::busyReason()` 守卫冻结/恢复过渡与调试运行停止过渡（调试运行中允许直接编辑运行期临时世界，`freezeReason()` 守卫冻结/恢复过渡用于热更新/资源写入）；`Shared::waitActionOnViewport` 封装 `doActionTracked` + 逐帧等待 ticket（视口关闭时返回错误），并配有视图注册/关闭、实体出现/消失、组件存在性等待 helper；`editor_types_reload` / `editor_towoo_recompile` 已实现冻结→作业→解冻等待。模块构建等待随对应工具补齐。
 - [x] **工具不使用模态窗口**：P0/P1/P2 工具路径均无弹窗；已抽出无 UI 入口：`WorldEditorViewport::tryCreateNewWorldToEdit` / `tryOpenWorldEditorViewportFromFile` / `saveWorldToResult` / `saveWorldAsToResult` / `renameWorldToResult`、`ShaderUpdater::tryUpdate`、`JEEditor::Saving::Entity::update_prefab_data_result`、`ToWooCollection::tryAppendComponent/tryAppendSystem`、`AudioBuses` 公共读写接口、动画/瓦片/图集 tryOpen 入口与编辑器状态访问器、`ModulePrepare` 隐藏任务轮询 API、`ModuleTypeCreator::createTypeFiles`。
 - [x] **撤销/保存语义**：实体/组件/材质/预设体关联/世界系统与撤销重做走 Practice 动作并等待 ticket；资源文件写入、`editor_texture_properties_set`、`editor_audio_properties_set`、预设体文件本体写入、ToWoo 编译、音频总线设置等不可撤销写操作均在工具描述中注明。
 - [ ] **权限与安全**（部分）：资源写工具限制只能操作项目目录（workpath）内路径、默认拒绝覆盖/删除 `.je4module`（需显式 force/overwrite）、关闭未保存世界须 discard=true；鉴权令牌/高风险确认机制仍未实现。
@@ -117,7 +117,7 @@
 
 ### 2.4 世界管理与编辑器状态
 
-- [x] **P0** `editor_world_list` — 已实现：handle（@/ 路径或未保存世界会话句柄 session:<n>）、name、path、dirty、focused、runtime_editing、entity_count（不含 Editor::Invisible）、system_count、runtime_system_count、can_undo / can_redo、selected_euid。
+- [x] **P0** `editor_world_list` — 已实现：handle（编辑态已保存世界为 `@/` 路径、未保存世界与调试运行中所有世界为唯一 `session:<n>` 句柄）、name、path（运行期临时为 null）、dirty、focused、runtime_editing、entity_count（不含 Editor::Invisible）、system_count、runtime_system_count、can_undo / can_redo、selected_euid。
 - [x] **P0** `editor_world_get` — 已实现：世界基本信息与 undo 状态、systems / runtime_systems、selected_euid、editor.camera（position/rotation/rotation_euler_deg/is_2d/light_2d/orthographic_scale/perspective_fov）、editor.gizmo（mode/space/layer）、lock_mouse、key_entities（关键渲染/UI/相机实体概要，roles/components，最多 80 个）；文本同步列出系统、调试相机与关键实体。
 - [x] **P1** `editor_world_create` — 已实现（`tryCreateNewWorldToEdit` + 等待视口注册）。
 - [x] **P1** `editor_world_open` — 已实现（`tryOpenWorldEditorViewportFromFile`）。
@@ -195,7 +195,7 @@
 - [x] **P2** `editor_debug_run_stop` — 已实现：等待停止过渡完成，冻结已生效或未运行时返回错误；说明运行期改动全部丢弃。
 - [x] **P2** `editor_debug_run_status` — 已实现（running/transitioning/active/ui_visible/worlds_frozen/world_count/viewport_count/runtime_editing_world_count）。
 - [x] **P3** `editor_debug_run_set_ui_visible` — 已实现（按目标值与当前状态差异调用 toggleDebugRunUI；仅运行中有效）。
-- 说明：冻结窗口（`FreezeWorldsTodo`）不直接暴露；世界写工具与模块构建等经 `Shared::busyReason()` 在冻结/恢复过渡或调试运行期间返回明确错误。
+- 说明：冻结窗口（`FreezeWorldsTodo`）不直接暴露；直接编辑世界/实体/组件/材质/预设体/世界系统的写工具经 `Shared::busyReason()` 在冻结/恢复过渡或调试运行停止过渡期间返回明确错误；**调试运行中允许直接编辑运行期临时世界**（唯一 `session:<n>` 句柄，同一路径可打开多个实例；`editor_world_create/open` 创建运行期临时世界，保存/另存/重命名视口仍拒绝，停止后运行期改动丢弃）。资源写入与热更新/模块构建工具经 `Shared::freezeReason()` 仅在冻结/恢复过渡期间拒绝，调试运行中允许并带 `warning`。
 
 ### 2.11 纹理属性、音频属性与音频总线
 

@@ -4,9 +4,9 @@
 
 通用约定：
 
-- `world`：世界句柄（`editor_world_list` 的 `handle`，`@/路径` 或 `session:<n>`）。`euid`：调试 EUID 整数。
+- `world`：世界句柄（`editor_world_list` 的 `handle`，`@/路径` 或 `session:<n>`；**调试运行中所有世界一律为唯一 `session:<n>` 句柄**，同一路径可同时有多个实例）。`euid`：调试 EUID 整数。
 - 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。
-- 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具入口检查 `Shared::busyReason()`（冻结/恢复过渡、调试运行期间拒绝）；资源/文档写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**；涉及热更新/重建的结果带 `warning` 字段并在文本追加“注意：…”（组件数据保留，系统实例与 Context 重建）。结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
+- 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具入口检查 `Shared::busyReason()`（冻结/恢复过渡与调试运行停止过渡期间拒绝；**调试运行中允许直接编辑运行期临时世界**，使用唯一 `session:<n>` 句柄，停止调试运行后运行期改动丢弃）；资源/文档写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**；涉及热更新/重建的结果带 `warning` 字段并在文本追加“注意：…”（组件数据保留，系统实例与 Context 重建）。结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
 - 写操作成功结果的 `structuredContent` 带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发/已触发冻结重建）与 `effect_note`，文本末尾同样追加“生效时机：…”；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。
 - “路径/文档编辑器”类工具（动画、瓦片地图、图集）的 `path?` 省略时操作当前打开的窗口文档；给出 `path` 会打开/切换到该文件（另一文件有未保存修改时返回错误）。
 - 所有工具均运行在编辑器主线程上；读取类不弹窗，写入类不弹模态框，失败原因通过 `isError` 返回。
@@ -41,11 +41,11 @@
 | --- | --- |
 | `editor_world_list()` | 所有打开世界：`handle`（`@/路径` 或 `session:<n>`）、`name`、`path`、`dirty`、`focused`、`runtime_editing`、`entity_count`（不含 `Editor::Invisible`）、`system_count`、`runtime_system_count`、`can_undo` / `can_redo`、`selected_euid` |
 | `editor_world_get(world)` | 单世界完整状态：名称/路径/dirty/撤销状态、`systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`selected_euid`、`editor`：`camera`（`position`、`rotation`、`rotation_euler_deg`、`is_2d`、`light_2d`、`orthographic_scale`、`perspective_fov`）、`gizmo`（`mode`: translate/rotate/scale、`space`: local/global、`layer`: all/transform/collider/light2d/particle/audio）、`lock_mouse`；`key_entities[]`（`euid`、`name`、`hidden`、`roles`: camera/ui/render/light2d/tilemap/particle、`components`，按 EUID 升序最多 80 个，超限时 `key_entities_truncated`/`key_entity_count`）。文本也列出系统清单、调试相机状态与关键实体概要 |
-| `editor_world_create()` | 新建空白世界视口：默认立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统含 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`；重建编辑器调试摄像机。返回 `handle` 与基本信息。冻结/调试运行期间拒绝 |
-| `editor_world_open(path)` | 打开 `.je4world` 文件并创建编辑视口（`@/` 可省略后缀，或绝对路径）。已打开/读取失败/冻结/调试运行期间返回错误，不弹窗。返回 `handle` |
-| `editor_world_save(world, path?)` | 保存到原路径（清 dirty）；未保存世界必须给 `path`（终会重建视口并返回新句柄，目标已存在则拒绝；目标父目录不存在时自动创建）。写盘失败返回错误。已保存世界传不同 `path` 报错。调试运行/冻结/运行期临时视口拒绝 |
-| `editor_world_save_as(world, path, overwrite?=false)` | 另存为新的 `.je4world`，成功后以新路径重建视口（保留世界实例与编辑历史）并返回新句柄；目标存在需 `overwrite=true`；与原路径相同报错；父目录不存在自动创建，写盘失败返回错误 |
-| `editor_world_save_all()` | 保存全部已绑定路径的世界（跳过运行期临时视口），返回 `saved`、`failed`（含原因）、`unsaved`（未指定路径的世界列表） |
+| `editor_world_create()` | 新建空白世界视口：默认立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统含 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`；重建编辑器调试摄像机。返回 `handle` 与基本信息。冻结/恢复过渡或调试运行停止过渡期间拒绝；调试运行中创建的是运行期临时世界（唯一 `session:<n>` 句柄，停止调试运行后丢弃） |
+| `editor_world_open(path)` | 打开 `.je4world` 文件并创建编辑视口（`@/` 可省略后缀，或绝对路径）。已在编辑态打开（编辑态重复）、读取失败、冻结/恢复过渡、调试运行停止过渡期间返回错误，不弹窗。返回 `handle`；调试运行中打开运行期临时世界（`session:<n>` 句柄，同一路径可打开多个实例） |
+| `editor_world_save(world, path?)` | 保存到原路径（清 dirty）；未保存世界必须给 `path`（终会重建视口并返回新句柄，目标已存在则拒绝；目标父目录不存在时自动创建）。写盘失败返回错误。已保存世界传不同 `path` 报错。冻结/恢复过渡、调试运行停止过渡与运行期临时视口（调试运行期间全部世界都是运行期临时视口）均拒绝 |
+| `editor_world_save_as(world, path, overwrite?=false)` | 另存为新的 `.je4world`，成功后以新路径重建视口（保留世界实例与编辑历史）并返回新句柄；目标存在需 `overwrite=true`；与原路径相同报错；父目录不存在自动创建，写盘失败返回错误；运行期临时视口拒绝 |
+| `editor_world_save_all()` | 保存全部已绑定路径的世界（跳过运行期临时视口），返回 `saved`、`failed`（含原因）、`unsaved`（未指定路径的世界列表）；调试运行中无编辑态可保存世界，直接返回错误 |
 | `editor_world_close(world, discard?=false)` | 关闭视口并销毁世界；有未保存修改时必须 `discard=true` 否则报错 |
 | `editor_world_rename(world, name)` | 仅改世界显示名（重建视口，保留实例/dirty/历史；**句柄不变**） |
 | `editor_world_undo(world)` / `editor_world_redo(world)` | 撤销/重做该世界视口上一个可撤销动作并等待落实；没有历史时返回错误 |
@@ -121,7 +121,7 @@
 | `editor_resource_move(path, target_dir)` | 移动到已存在的项目内目录；伴生文件同步、已打开世界重定向路径；目标重名/同目录/移入自身或子目录报错。**【不可撤销】** |
 | `editor_resource_delete(path, force?=false)` | 递归删除文件/目录及伴生文件；拒绝删除项目根目录；默认拒绝删除 `.je4module` 目录（需 `force=true`）。**【不可撤销】破坏性操作** |
 | `editor_resource_create(kind, path, overwrite?=false, template?, width?, height?, tile_px?, shader?, tileset_name?)` | 按种类新建资产文件。**【不可撤销】** `kind`: `shader`（`template` 内置模板名，缺省 `Unlit.shader`）、`animation`（v2 空文档）、`tilemap`（默认 32×32×32px 单图层，`width`/`height` 1~65536、`tile_px`、`shader` 缺省 `@/resource/shader/TilemapUnlitBlend.shader`）、`tileset`（`tileset_name`）、`physics_config`（`.je4physics.wo` 模板）、`towoo_component`（`.je4component.wo` 模板并自动注册编译）、`towoo_system`（`.je4system.wo` 模板并自动注册编译）。缺后缀自动补，目标存在需 `overwrite=true` |
-| `editor_resource_open(path)` | 用编辑器对应窗口打开资源（不调外部程序）：`.je4world` → 世界视口（返回 `handle`）；`.je4animation` → 动画编辑器；`.je4tilemap` → 瓦片地图编辑器；`.je4tileset` → 瓦片图集编辑器；图片（png/jpg/jpeg/bmp/tga）→ 图片属性窗口；`.wav` → 音频属性窗口；`*.je4workflows` 目录 → Workflow 编辑器。解析失败或当前编辑器有未保存修改时报错 |
+| `editor_resource_open(path)` | 用编辑器对应窗口打开资源（不调外部程序）：`.je4world` → 世界视口（返回 `handle`；调试运行中打开的是运行期临时世界，返回唯一 `session:<n>` 句柄，同一路径可打开多个实例）；`.je4animation` → 动画编辑器；`.je4tilemap` → 瓦片地图编辑器；`.je4tileset` → 瓦片图集编辑器；图片（png/jpg/jpeg/bmp/tga）→ 图片属性窗口；`.wav` → 音频属性窗口；`*.je4workflows` 目录 → Workflow 编辑器。解析失败或当前编辑器有未保存修改时报错 |
 | `editor_resource_create_workflow(path, eval_nodes?, flow_nodes?, types?)` | 创建 Workflow 集目录 `*.je4workflows`（`.gitattributes`、`editor.wo`、`runtime.wo`、`nodes.wo`、`nodes/types/.gitkeepme`）；可选在 `nodes/` 生成 Eval/Flow 节点声明、在 `nodes/types/` 生成类型声明并写入 `nodes.wo` 导入清单；名称为合法标识符且不得重复 |
 | `editor_shader_update(path?)` | 使共享着色器缓存失效并重新加载；刷新所有世界实体与瓦片地图图层的同路径实例（保留用户 uniform）。`path` 单个 `.shader`（`@/`/绝对），省略递归更新项目全部 `.shader`。失败收集在 `failed`，成功在 `updated`；不弹窗 |
 | `editor_types_reload()` | 冻结世界 → 重新编译装载 `resource/editor/types.wo` 与 `editor.wo` → 解冻重建世界/视口。未保存世界会话句柄会变化。失败报错（编译错误摘要用 `editor_compile_error_query` 查看） |
@@ -154,7 +154,7 @@
 | `editor_debug_run_status()` | 调试运行状态：`running`、`transitioning`、`active`、`ui_visible`、`worlds_frozen`、`worlds_frozen_engaged`、`world_count`、`viewport_count`、`runtime_editing_world_count` |
 | `editor_debug_run_set_ui_visible(visible)` | 调试运行期间切换编辑器常规 UI 显隐（`visible=false` 只留调试运行停止条；等价 `Shift+F6`）；仅运行中（非停止过渡）有效；返回更新状态 |
 
-调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；只读工具（`editor_entity_list` / `editor_entity_get` / `editor_world_get`）可用于读取脚本写入的运行时状态（组件成员、`UserInterface::Text.content` 等），写工具仍被忙碌守卫拒绝。
+调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；**可直接用编辑工具读写运行期临时世界**（实体/组件/材质/预设体/世界系统/撤销重做等，`session:<n>` 句柄；同一路径的多个世界实例各有唯一句柄），也可 `editor_world_create/open` 新建/打开更多运行期临时世界。停止调试运行后运行期改动全部丢弃；运行期临时视口不支持保存/另存/重命名。
 
 ## 动画编辑器
 

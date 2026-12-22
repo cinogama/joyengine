@@ -83,6 +83,28 @@ using JEEditor::Editor::ResourcePath;
 
 namespace JEEditor::Editor::WorldEditorViewport
 {
+    // 已创建的运行期临时编辑视口窗口句柄：沉浸模式隐藏期间窗口不泵 run，
+    // 停止运行/冻结关闭时须经窗口状态 requestToClose 才能生效。
+    let s_runtime_edit_windows = []mut: vec<IWindows>;
+
+    pub func trackRuntimeEditingWindow(iw: IWindows)=> void
+    {
+        s_runtime_edit_windows->add(iw);
+    }
+    pub func resetRuntimeEditingWindows()=> void
+    {
+        s_runtime_edit_windows->clear();
+    }
+    pub func requestCloseRuntimeEditingWindows()=> void
+    {
+        for (let iw : s_runtime_edit_windows)
+            do impl::tryGetWindowState(iw)
+                ->> \state = state->requestToClose();
+                ;
+
+        s_runtime_edit_windows->clear();
+    }
+
     // 视口挂在世界实例上的全部实体选择器，随视口在 create 时于所属世界
     // 上创建（冻结/调试运行的恢复会重建世界并新建视口，见 FreezeWorlds）。
     pub type WorldSelectors: internal struct{

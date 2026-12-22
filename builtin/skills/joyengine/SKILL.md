@@ -19,7 +19,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 1. **确认连接与状态**：调用 `editor_status_get`。
    - 如果客户端没有 `editor_*` 工具，说明它没连上编辑器 MCP 服务（地址 `http://127.0.0.1:23365/mcp`，仅本机、HTTP、无鉴权）或编辑器未启动；如实告知用户，不要编造工具调用结果。
    - `project_ready=false`：编辑器还没有打开项目。MCP 不提供新建/切换项目的工具，需要用户在编辑器界面操作。
-   - `busy=true` 或 `editable=false`（世界冻结/恢复过渡、调试运行/停止过渡中）：先不要发起写操作；稍后重新查询，或在调试运行中先 `editor_debug_run_stop`。
+   - `busy=true` 或 `editable=false`（世界冻结/恢复过渡、调试运行停止过渡中）：先不要发起写操作；稍后重新查询。调试运行中 `editable=true`，可直接编辑运行期临时世界（用 `session:<n>` 句柄；停止调试运行后运行期改动丢弃）。
 2. **先查询再编辑**：
    - 世界：`editor_world_list`（取 `handle`）、`editor_world_get`、`editor_world_history_get`
    - 类型与成员：`editor_type_list`、`editor_type_get`（写成员前确认成员真名与类型）
@@ -28,7 +28,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
    - 预设与组件组合：`editor_entity_presets_list`
    - 具体参数以客户端拿到的 `tools/list` inputSchema 为准；[references/tools.md](references/tools.md) 是签名速查。
 3. **使用正确的标识符**：
-   - **世界句柄**：已保存世界为 `@/相对路径`（也接受 `!/` 路径或项目内相对/绝对路径），未保存世界为会话句柄 `session:<n>`。保存/另存、世界文件被移动/重命名、冻结类工具、停止调试运行都可能让句柄变化；操作后重新 `editor_world_list`（规则见 [references/workflow.md](references/workflow.md)）。
+   - **世界句柄**：编辑态已保存世界为 `@/相对路径`（也接受 `!/` 路径或项目内相对/绝对路径），未保存世界为会话句柄 `session:<n>`。**调试运行中的世界一律使用唯一 `session:<n>` 句柄**：同一路径在运行期可能同时打开多个世界实例，路径不再作为句柄；玩法逻辑/`editor_world_open` 打开的多个同路径世界各自拥有独立 session 句柄。保存/另存、世界文件被移动/重命名、冻结类工具、停止调试运行都可能让句柄变化；操作后重新 `editor_world_list`（规则见 [references/workflow.md](references/workflow.md)）。
    - **实体**：用 `editor_entity_list` 返回的调试 EUID（整数）定位；实体销毁或组件构成变化后 EUID 可能失效，重新查询。
    - **资源路径**：`@/` 指向项目根，`!/` 指向宿主数据目录（引擎内置资源），工具也接受绝对/相对路径；`.je4cache` 等隐藏条目默认不在 `editor_resource_list` 中出现。
 4. **选对工具层**：
@@ -38,7 +38,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
    - 读回：`editor_world_get` / `editor_entity_get` / `editor_world_history_get` / 对应文档的 `editor_*_get`。
    - 日志与异常：`editor_log_query`（普通日志，可调 `level`、`contains`、`after_seq`、`since_time`、`tail`、`latest_first`、`max_message_length`；响应含 `seq`/`latest_seq`）、`editor_compile_error_query`（脚本/着色器编译失败摘要，`detail=true` 展开完整输出）、`editor_panic_query`。
    - 视觉：`editor_viewport_camera_set` 调机位，再 `editor_viewport_screenshot`（默认返回 PNG 图片块与保存路径；`include_image=false` 只保存文件）。2D 场景可设 `is_2d=true`，2D 光照场景设 `light_2d=true`。
-   - 运行：`editor_debug_run_start` → 用日志/状态/窗口观察 → `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
+   - 运行：`editor_debug_run_start` → 用日志/状态/窗口观察（也可用编辑工具直接修改运行期临时世界，句柄 `session:<n>`）→ `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
 6. **收尾**：需要保留的世界用 `editor_world_save` / `editor_world_save_all`；关闭有未保存修改的世界必须显式 `discard=true`；REPL 会话用完关闭。
 
 ## 典型任务 → 入口工具
@@ -83,7 +83,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 ## 常见陷阱
 
 - **句柄/ EUID 过期**：保存未保存世界后句柄从 `session:<n>` 变为 `@/` 路径；`world_save_as` 也会换句柄；`editor_types_reload`、`editor_towoo_recompile`、debug 模块构建会冻结并重建世界，未保存世界的 `session:<n>` 句柄变化；`editor_debug_run_stop` 重建世界；资源重命名/移动已打开的 `.je4world` 会重定向句柄。完成后一律重新 `editor_world_list`。`editor_world_rename` 不改句柄。
-- **忙碌守卫与热更新**：直接编辑世界/实体/组件/材质/预设体/世界系统的工具在冻结/恢复过渡与调试运行（含停止过渡）期间返回 `isError: true`；不要把它当参数错误或反复重试，先 `editor_status_get`，调试运行中要改场景先 `editor_debug_run_stop()`。**资源写入与热更新工具在调试运行中是允许的**：`editor_resource_create`（含 `towoo_component`/`towoo_system` 注册/热更新）、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、模块构建/创建、动画/瓦片/图集/Workflow/属性视口写工具在冻结/恢复过渡期间拒绝，但调试运行中可执行；涉及热更新/重建时结果带 `warning` 字段并在文本追加“注意：…”，提示组件数据会保留但系统实例与 `Context` 会重建。写操作成功结果的 `structuredContent` 带 `effect`（`applied` / `next_frame` / `freeze_rebuild`）与 `effect_note`，文本末尾也会追加“生效时机：…”，据此判断是否需要重新查询或注意未保存世界句柄变化。
+- **忙碌守卫与热更新**：直接编辑世界/实体/组件/材质/预设体/世界系统的工具在冻结/恢复过渡与调试运行停止过渡期间返回 `isError: true`；**调试运行中允许直接编辑运行期临时世界**（运行期世界一律使用 `session:<n>` 句柄，同一路径可打开多个实例；`editor_world_create/open` 在调试运行中创建的也是运行期临时世界；保存/另存/重命名运行期临时视口仍拒绝，停止调试运行后运行期改动丢弃）。资源写入与热更新工具（`editor_resource_create`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、模块构建/创建、动画/瓦片/图集/Workflow/属性/视口写工具）在冻结/恢复过渡期间拒绝，调试运行中允许；涉及热更新/重建时结果带 `warning` 字段并在文本追加“注意：…”，提示组件数据会保留但系统实例与 `Context` 会重建。写操作成功结果的 `structuredContent` 带 `effect`（`applied` / `next_frame` / `freeze_rebuild`）与 `effect_note`，文本末尾也会追加“生效时机：…”，据此判断是否需要重新查询或注意未保存世界句柄变化。
 - **工具失败层次**：协议错误（JSON-RPC 错误，如缺少参数/类型不符）与工具执行失败（结果 `isError: true`，带中文原因）不同。失败先读原因，不盲目重放。
 - **撤销边界**：世界/实体/组件/材质/预设体关联/世界系统/撤销重做走 Practice 可撤销动作，可用 `editor_world_undo` / `editor_world_redo`。资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预制体文件本体写入、ToWoo 脚本编译、音频总线设置、动画/瓦片的结构性修改（图层、尺寸、逐格属性、图集编辑；动画仅动作级操作不可撤销）**不可撤销**；工具描述为准。
 - **`editor_resource_create` 只生成模板**：`towoo_component` / `towoo_system` / `shader` / `physics_config` 等只复制模板；编辑其内容需用文件工具或 REPL 写盘，ToWoo 脚本改完后 `editor_towoo_recompile`（或等编辑器自动检测，但结构调整后必须强制全重编译），脚本编译错误用 `editor_compile_error_query` 查看摘要。
@@ -96,7 +96,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **系统上下文与实体来源**：`system!` 体内隐式 `e`/`context`、`work!` 体内隐式 `context` 可直接使用；系统状态放 `create` 返回的 `Context` 并通过 `context` 读写，不要用脚本全局变量（同类型实例共享且热重载后可能残留旧值）。系统应保持无状态/弱状态：调试运行中允许热更新，组件数据会保存保留，但系统实例与 `Context` 会重建，重要游戏状态存组件。不要把业务实体创建/筛选写进系统脚本：用 `editor_entity_create*` 或场景实体，系统用 `system!` 切片筛选；`create` 在恢复/热重载同帧执行，早于新实体下一帧进入 ECS，`create` 里查询新实体拿不到。
 - **UI 文本折行**：文本按 `UserInterface::Element.size` 排版，宽度不足会自动折行；按最长文案留足 `size`。
 - **挂接不继承缩放**：`editor_entity_attach` 只换算/继承位置与旋转，子实体仍使用自己的 `LocalScale`（父缩放不放大子实体，也不缩放子局部位置）。
-- **调试运行期间可读运行期世界**：`editor_world_list` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`），`editor_entity_get` 等只读工具可直接校验脚本写入的运行时状态（HUD 文本、组件值），写工具仍被忙碌守卫拒绝。
+- **调试运行期间可编辑运行期世界**：`editor_world_list` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；可用实体/组件/材质/预设体/世界系统等编辑工具直接修改（同一路径的多个运行期世界用各自 `session:N` 句柄区分），也可新建/打开运行期临时世界。停止调试运行后运行期改动全部丢弃，需要保留请在编辑态修改保存；运行期临时视口不支持保存/另存/重命名。`editor_status_get` 在调试运行中 `editable=true`、`busy=false`。运行期世界状态（HUD 文本、组件值）仍可用 `editor_entity_get` 等读取验证。
 - **场景脚本可能只在调试运行/导出时执行**：系统分 `world`（编辑时立即运行）与 `runtime`（仅调试运行与导出启用）两组；编辑态看到的效果与调试运行可能不同。新增世界的默认动画/音频系统在 `runtime` 组。
 
 ## 参考文档

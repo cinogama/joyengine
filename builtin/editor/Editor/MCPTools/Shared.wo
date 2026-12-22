@@ -339,12 +339,17 @@ namespace JEEditor::Editor::MCPTools::Shared
                 none?;
             }
         }
-        if (matches->empty)
-            return result::err(
-                F"找不到世界句柄 \"{handle}\"：世界可能已关闭，可用 editor_world_list 查看当前打开的世界");
         if (matches->len > 1)
             return result::err(
                 F"世界路径 \"{handle}\" 对应多个已打开世界实例（路径在运行期不再唯一），请使用 editor_world_list 返回的 session:<n> 句柄");
+        if (matches->empty)
+        {
+            if (DebugRun::isDebugRunActive())
+                return result::err(
+                    F"找不到世界句柄 \"{handle}\"：调试运行中的世界路径不再作为句柄，请使用 editor_world_list 返回的 session:<n> 句柄");
+            return result::err(
+                F"找不到世界句柄 \"{handle}\"：世界可能已关闭，可用 editor_world_list 查看当前打开的世界");
+        }
         return result::ok(matches[0]);
     }
 

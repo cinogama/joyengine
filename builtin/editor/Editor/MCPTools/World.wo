@@ -306,7 +306,7 @@ namespace JEEditor::Editor::MCPTools::World
     {
     }
 
-    decorator![Tool::register("editor_world_list", "列出编辑器中所有已打开的世界视口。每个世界包含句柄 handle（已保存世界为 @/ 运行时路径；未保存世界为会话句柄 session:<n>，仅在本次编辑器会话内有效）、名称 name、保存路径 path（未保存为 null）、未保存修改标记 dirty、是否当前聚焦 focused、是否调试运行的运行期临时视口 runtime_editing、实体数 entity_count（不含 Editor::Invisible 内部实体）、立即启用系统数 system_count、调试运行系统数 runtime_system_count、是否可撤销/重做 can_undo / can_redo、当前选中实体 EUID selected_euid（无选中为 null）。后续世界/实体/组件工具都以这里的 handle 指定世界。")]
+    decorator![Tool::register("editor_world_list", "列出编辑器中所有已打开的世界视口。每个世界包含句柄 handle（编辑态已保存世界为 @/ 运行时路径；未保存世界与调试运行中的所有世界（包括同路径多个实例）为唯一会话句柄 session:<n>，仅在本次编辑器会话内有效）、名称 name、保存路径 path（未保存/运行期临时为 null）、未保存修改标记 dirty、是否当前聚焦 focused、是否调试运行的运行期临时视口 runtime_editing、实体数 entity_count（不含 Editor::Invisible 内部实体）、立即启用系统数 system_count、调试运行系统数 runtime_system_count、是否可撤销/重做 can_undo / can_redo、当前选中实体 EUID selected_euid（无选中为 null）。后续世界/实体/组件工具都以这里的 handle 指定世界；调试运行中编辑与保存限制见 editor_status_get / editor_debug_run_*。")]
     async! func editor_world_list(req: WorldListRequest)=> result<Tool::Response, string>
     {
         do req;
