@@ -47,28 +47,51 @@ namespace JEEditor::Editor::WorldEditorViewport
     
     // 用户手动关闭过临时视口的世界：本次运行期内不再为其重建
     let s_runtime_edit_dismissed = {}mut: map<world, bool>;
-    // 调试运行前各世界的启动系统列表（play_systems；运行期临时视口重建
-    // 时带回，保证运行期世界系统工具看到/操作的 play_systems 与原视口一致）
-    let s_debug_play_systems = {}mut: map<world, array<typeinfo>>;
+    // 调试运行前各世界的启动系统类型名（运行期临时视口重建时带回，保证运行期
+    // 世界系统工具看到/操作的 play_systems 与原视口一致）。只存类型名：运行期
+    // 模块 / ToWoo 热重载会让 typeinfo 句柄失效，使用时再按名加载。
+    // 条目的存续跟随世界：世界消亡即由前置任务丢弃（world 句柄会被引擎复用，
+    // 残留条目会让之后拿到同一句柄的新世界读到别的世界的启动系统），停止
+    // 运行时整体清空。
+    let s_debug_play_systems = {}mut: map<world, array<string>>;
 
-    // 开始调试运行时调用（关闭常规视口前）：记录各世界现有视口的 play_systems
+    // 开始调试运行时调用（关闭常规视口前）：记录各世界现有视口的启动系统
     pub func cachePlaySystemsForDebugRun()=> void
     {
         s_debug_play_systems->clear();
         for (let vp : getAllViewports())
         {
-            let systems = vp->getPlaySystems();
-            if (!systems->empty)
-                s_debug_play_systems->set(vp.m_world_instance, systems);
+            let names = []mut: vec<string>;
+            for (let systype : vp->getPlaySystems())
+                names->add(systype->name);
+            if (!names->empty)
+                s_debug_play_systems->set(
+                    vp.m_world_instance, names->to_array);
         }
     }
+
+    // 世界在调试运行前的启动系统；类型已卸载（模块重载或装载失败）的跳过
     func debugPlaySystemsOf(w: world)=> array<typeinfo>
     {
+        let systems = []mut: vec<typeinfo>;
         match (s_debug_play_systems->get(w))
         {
-            value(systems)? return systems;
-            none? return []: array<typeinfo>;
+            none?;
+            value(names)?
+            {
+                for (let tname : names)
+                {
+                    match (typeinfo::load(tname))
+                    {
+                        none?
+                            logerr(F"Failed to load play system type `{tname}` of a debug-run world, skipped.");
+                        value(systype)?
+                            systems->add(systype);
+                    }
+                }
+            }
         }
+        return systems->to_array;
     }
     
     // 为世界 w 创建运行期临时编辑视口：独立编辑历史（create 全新、不
@@ -114,7 +137,8 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 窗口状态 requestToClose（沉浸模式隐藏期间同样生效；onPreClose 据
     // m_close != NORMALLY 识别为程序化关闭，不弹确认框、不记
     // dismissed）。回收是程序化关闭，世界不随窗口关闭（见 onClose），
-    // 由停止运行流程统一关闭。
+    // 由停止运行流程统一关闭。“已忽略”记录与各世界的启动系统类型名随之
+    // 清空（下一轮运行开始时重新记录）。
     pub func closeAllRuntimeEditingViewports()=> void
     {
         for (let vp : getAllViewports())
@@ -128,6 +152,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         
         requestCloseRuntimeEditingWindows();
         s_runtime_edit_dismissed->clear();
+        s_debug_play_systems->clear();
     }
     
     // 注册“世界视口意外关闭检查 + 运行期临时视口补给”前置任务
@@ -144,6 +169,12 @@ namespace JEEditor::Editor::WorldEditorViewport
                             return true;
                     return false;
                 }
+
+                // 世界消亡后丢弃其启动系统缓存：world 句柄会被引擎复用，残留
+                // 条目会让之后拿到同一句柄的新世界读到别的世界的启动系统
+                for (let cached_world : s_debug_play_systems->keys)
+                    if (!isAlive(cached_world))
+                        do s_debug_play_systems->remove(cached_world);
                 
                 let mut closed_names = "";
                 for (let viewport : getAllViewports())
