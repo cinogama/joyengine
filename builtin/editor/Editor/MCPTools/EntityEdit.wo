@@ -1727,6 +1727,19 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         members: array<MemberAssignment>: "要设置的成员数组；每项含 name 与 value",
     }
 
+    // failed 列表的一项。attempted=false 表示没有尝试写入：校验未通过，或
+    // 前序成员写入失败后中止；true 表示写入已提交但失败
+    func memberSetFailureItem(
+        index: int, member: string, error: string, attempted: bool)=> dynamic
+    {
+        let fitem = Shared::object();
+        Shared::put(fitem, "index", index as dynamic);
+        Shared::put(fitem, "member", member as dynamic);
+        Shared::put(fitem, "error", error as dynamic);
+        Shared::put(fitem, "attempted", attempted as dynamic);
+        return fitem as dynamic;
+    }
+
     func memberSetFailureResult(
         vp: WorldEditorViewport, euid: int, component_name: string,
         applied_names: array<dynamic>, results: array<dynamic>,
@@ -1744,7 +1757,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         return r;
     }
 
-    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：先整体校验全部成员（组件/成员存在、JSON 值转换、成员可序列化），任一项校验失败则不写入任何成员，返回 isError 与结构化 applied=[] / failed=[{index,member,error}]；校验通过后逐项提交 ModifyComponentMember 可撤销动作（每个成员一条独立撤销记录），若写入阶段中途失败返回部分成功结果（applied 名称列表、已完成的 results、failed 列表及 applied_count/failed_count）。UI 枚举成员支持可读名（如 anchor/pivot 的 LEFT_TOP、unit_kind 的 HEIGHT_UNIT、Text.wrap 的 WORD/NONE）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。成功时返回 applied、failed=[] 与每项成员的 old_value / new_value 列表。")]
+    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：先整体校验全部成员（组件/成员存在、JSON 值转换、成员可序列化），任一项校验失败则不写入任何成员，返回 isError 与结构化 applied=[] / failed=[{index,member,error,attempted:false}]；校验通过后逐项提交 ModifyComponentMember 可撤销动作（每个成员一条独立撤销记录），写入阶段中途失败即中止并返回部分成功结果（applied 名称列表、已完成的 results、failed 列表及 applied_count/failed_count）；failed 同时包含写入失败的成员（attempted=true）与其后未尝试的成员（attempted=false），failed_count 即未应用的成员数。UI 枚举成员支持可读名（如 anchor/pivot 的 LEFT_TOP、unit_kind 的 HEIGHT_UNIT、Text.wrap 的 WORD/NONE）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。成功时返回 applied、failed=[] 与每项成员的 old_value / new_value 列表。")]
     async! func editor_component_set_members(
         req: ComponentSetMembersRequest)=> result<Tool::Response, string>
     {
@@ -1809,11 +1822,8 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             }
             if (fail_msg->len > 0)
             {
-                let fitem = Shared::object();
-                Shared::put(fitem, "index", i as dynamic);
-                Shared::put(fitem, "member", member_name as dynamic);
-                Shared::put(fitem, "error", fail_msg as dynamic);
-                failed_items->add(fitem as dynamic);
+                failed_items->add(memberSetFailureItem(
+                    i, member_name, fail_msg, false));
                 if (failed_text->len > 0)
                     failed_text += "；";
                 failed_text += F"{member_name}: {fail_msg}";
@@ -1841,16 +1851,32 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 vp, req.euid, ctype->name, member_name, new_serialized);
             if (res->is_err)
             {
-                let fitem = Shared::object();
-                Shared::put(fitem, "index", idx as dynamic);
-                Shared::put(fitem, "member", member_name as dynamic);
-                Shared::put(fitem, "error", res->unwrap_err as dynamic);
+                // 写入中途失败即中止：失败项与其后尚未尝试的成员一并列入
+                // failed（以 attempted 区分），保证 applied ∪ failed 覆盖
+                // 全部成员，failed_count 即未应用的成员数
                 let fitems = []mut: vec<dynamic>;
-                fitems->add(fitem as dynamic);
+                fitems->add(memberSetFailureItem(
+                    idx, member_name, res->unwrap_err, true));
+                let mut unattempted_text = "";
+                for (let mut j = k + 1; j < prepared->len; j += 1)
+                {
+                    let (later_idx, later_name, _, _) = prepared[j];
+                    fitems->add(memberSetFailureItem(
+                        later_idx, later_name,
+                        "未尝试：前序成员写入失败后已中止", false));
+                    if (unattempted_text->len > 0)
+                        unattempted_text += "、";
+                    unattempted_text += later_name;
+                }
+                let unattempted_count = fitems->len - 1;
                 let r = memberSetFailureResult(
                     vp, req.euid, ctype->name,
                     applied_names->to_array, results->to_array,
                     fitems->to_array);
+
+                let mut unattempted_note = "";
+                if (unattempted_count > 0)
+                    unattempted_note = F"；其后 {unattempted_count} 个成员未尝试（{unattempted_text}）";
                 if (applied_names->len > 0)
                 {
                     let mut applied_text = "";
@@ -1861,11 +1887,11 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                         applied_text += applied_names[j] as string;
                     }
                     return_ok! Tool::Response::failure(
-                        F"设置 {ctype->name} 部分成功：已应用 {applied_names->len} 项（{applied_text}），{member_name} 失败：{res->unwrap_err}。",
+                        F"设置 {ctype->name} 部分成功：已应用 {applied_names->len} 项（{applied_text}），{member_name} 失败：{res->unwrap_err}{unattempted_note}。",
                         option::value(r as dynamic));
                 }
                 return_ok! Tool::Response::failure(
-                    F"设置 {ctype->name}.{member_name} 失败：{res->unwrap_err}；未应用任何成员。",
+                    F"设置 {ctype->name}.{member_name} 失败：{res->unwrap_err}；未应用任何成员{unattempted_note}。",
                     option::value(r as dynamic));
             }
             let (old_serialized, new_ser) = res->unwrap;

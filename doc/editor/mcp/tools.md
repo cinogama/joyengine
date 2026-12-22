@@ -41,7 +41,7 @@
 | `editor_entity_attach` / `detach` | `world`、`child_euid`/`parent_euid` 或 `euid` | 建立/解除父子挂接（保持世界位置） |
 | `editor_entity_set_transform` | `world`、`euid`、`position?`、`rotation?`、`scale?`、`space?` | 便捷设置局部/世界变换（逐成员独立撤销，非原子事务；返回 `applied`） |
 | `editor_component_add` / `add_preset` / `remove` | `world`、`euid`、`component` / `preset`、`idempotent?` | 添加/组合添加/移除组件；`add`/`add_preset` 已满足时缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_present=true`） |
-| `editor_component_set_member` / `set_members` | `world`、`euid`、`component`、`member`、`value: dynamic` | 设置单个/批量组件成员值（ModifyComponentMember）；`set_members` 先整体校验，失败不写入任何成员并返回 `applied=[]`/`failed`，写入阶段失败返回 `applied`/`results`/`failed` 部分成功结构 |
+| `editor_component_set_member` / `set_members` | `world`、`euid`、`component`、`member`、`value: dynamic` | 设置单个/批量组件成员值（ModifyComponentMember）；`set_members` 先整体校验，失败不写入任何成员并返回 `applied=[]`/`failed`，写入阶段中途失败即中止并返回 `applied`/`results`/`failed` 部分成功结构；`failed` 项带 `attempted`（`false` = 未尝试写入：校验未通过或前序成员失败后中止），因此 `failed_count` 即未应用的成员数 |
 | `editor_material_set_shape` | `world`、`euid`、`path?` | 设置/清除模型（ModifyEntityShape） |
 | `editor_material_add_shader` / `remove_shader` / `move_shader` | `world`、`euid`、`path`/`index`/`from`/`to` | 编辑着色器列表 |
 | `editor_material_set_uniform` | `world`、`euid`、`shader_index`、`name`、`value: dynamic` | 设置可写 uniform |
