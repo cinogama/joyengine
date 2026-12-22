@@ -89,7 +89,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `editor_world_save(world, path=...)`（未保存世界） | 保存成功后视口绑定该路径，句柄从 `session:<n>` 变为 `@/` 路径 |
 | `editor_world_save_as(world, path)` | 以新路径重建视口，返回新句柄（通常为新 `@/` 路径） |
 | `editor_world_save(world)`（已保存世界） | 句柄不变（脏标记清除） |
-| `editor_world_rename(world, name)` | **只改显示名，句柄不变**（重建视口但保留路径） |
+| `editor_world_rename(world, name)` | **只改显示名，句柄不变**（重建视口但保留路径、世界实例、未保存修改与历史）；重命名立即标记 `dirty=true`（无撤销记录），下一次 `editor_world_save` 会把新名字写入 `.je4world` 的 `name` 字段并清除 dirty；名称未变化时幂等成功（`renamed=false`）；运行期临时视口拒绝 |
 | `editor_world_close(world)` | 句柄失效；有未保存修改时须 `discard=true` |
 | `editor_resource_rename` / `editor_resource_move` 作用于已打开的 `.je4world` | 视口路径被重定向，句柄随新路径变化 |
 | `editor_types_reload`、`editor_towoo_recompile`、`editor_module_build(config=debug)` 成功（以及 `editor_module_create` / `editor_module_type_create` 默认 `build=true` 的构建） | 冻结世界、重建视口与世界：已保存世界恢复原 `@/` 句柄，**未保存世界的 `session:<n>` 句柄会变化** |
@@ -101,7 +101,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 ### 未保存修改（dirty）与保存
 
 - `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `always_systems`（常驻系统：编辑器编辑态即启用，调试运行/导出继续工作）、`play_systems`（启动系统：仅点击开始调试运行或导出游戏启动时装载）、`editor.camera`/`gizmo` 与关键渲染/UI/相机实体概要 `key_entities`（文本同样列出常驻/启动系统、调试相机与实体概要）。
-- **系统分组不会自动判断，`editor_world_system_add/move` 必须按语义选 `group`**：`always`（常驻系统，缺省）用于编辑器中就要工作的基础系统（渲染管线、`Translation`、`Particle`、`Tilemap` 等）；`play`（启动系统）用于只在开始调试运行/导出游戏时装载的系统（`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑等）。不确定时先看 `editor_world_get` 现有 `always_systems` 与 `play_systems`；把渲染/变换系统放进 `play` 会导致编辑器与调试时看不到渲染结果。
+- **系统分组不会自动判断，`editor_world_system_add/move` 必须按语义选 `group`**：`always`（常驻系统，缺省）用于编辑器中就要工作的基础系统（渲染管线、`Translation`、`Particle`、`Tilemap` 等）；`play`（启动系统）用于只在开始调试运行/导出游戏时装载的系统（`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑等）。不确定时先看 `editor_world_get` 现有 `always_systems` 与 `play_systems`；把渲染/变换系统放进 `play` 会导致编辑器与调试时看不到渲染结果。重复 add/remove/move 可传 `idempotent=true` 幂等成功：目标状态已满足时不报错，返回 `changed=false` 与 `already_present` / `already_absent` / `already_in_group`；缺省 `false` 时重复操作报错（错误信息会提示可传 `idempotent=true`）。
 - 保存：
   - 已保存世界：`editor_world_save(world)`；传不同 `path` 会报错（另存请用 `editor_world_save_as`）。
   - 未保存世界：`editor_world_save(world, path="@/xxx.je4world")`；目标已存在会拒绝（用 `save_as` + `overwrite=true` 或换路径）。
@@ -156,8 +156,11 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 - 结构化编辑实体/组件/材质/预制体关联/世界系统的动作走 Practice：可 `editor_world_undo(world)` / `editor_world_redo(world)`，每次动作等待落实。`editor_world_history_get(world)` 返回 `history_length`、`history_index`、`pending_operations` 与每条 `entries`（`index`、`description`、`applied`）。
 - **不可撤销**（工具描述会注明）：资源文件读写（mkdir/rename/move/delete/create）、`.je4texture` / `.je4audio` 属性写盘、预制体文件本体写入（`editor_prefab_save/update/update_data` 的文件部分；关联动作可撤销）、ToWoo 编译与 `editor_towoo_recompile`、`editor_types_reload`、模块构建、音频总线设置、Workflow 的原始图写盘、动画的动作级操作与瓦片地图的结构性/逐格属性/图集编辑（瓦片地图只有绘制笔划可撤销，动画关键帧/轨道/事件可快照撤销）。删除前确认目标，必要时先读 `editor_resource_list`。
-- `editor_component_set_members`、`editor_entity_set_transform` 的多个成员各是一条独立撤销记录（不是原子事务）；任一失败时此前成功的部分保持生效。
-- 一次工具调用的失败不保证没有副作用（例如 `component_set_members` 中途失败），先读回状态再决定下一步。
+- `editor_component_set_members` 先整体校验全部成员（组件/成员存在、JSON 值转换、成员可序列化），任一校验失败则不写入任何成员，返回 `isError` 与结构化 `applied=[]`、`failed=[{index,member,error}]`、`applied_count`/`failed_count`；校验通过后逐项提交 `ModifyComponentMember`，每个成员仍是一条独立撤销记录（不是原子事务）。写入阶段中途失败返回部分成功结果：`applied`（已应用成员名）、`results`（已完成项）、`failed` 与计数。成功返回 `applied`、`applied_count`、`results`、`failed=[]`、`failed_count=0`。
+- `editor_entity_set_transform` 的 position/rotation/scale 各是一条独立撤销记录（不是原子事务）；任一失败时此前成功的部分保持生效，响应 `applied` 列出成功项。
+- 一次工具调用的失败不保证没有副作用（例如写入阶段中途失败），先按响应里的 `applied`/`failed` 与读回状态决定下一步。
+- 幂等操作：`editor_world_system_add/remove/move`、`editor_component_add`、`editor_component_add_preset` 传 `idempotent=true` 时，目标状态已满足不报错，返回成功、`changed=false` 及对应标记（`already_present` / `already_absent` / `already_in_group`）；缺省 `false` 时重复操作报错。批量/重试脚本建议按需开启。
+- 世界重命名（`editor_world_rename`）只改显示名：以新名称重建视口后立即标记 `dirty=true`（无撤销记录），下一次 `editor_world_save` 会把新名称写入 `.je4world` 的 `name` 字段并清除 dirty；句柄不变。
 
 ## 6. 验证循环
 

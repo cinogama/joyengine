@@ -27,9 +27,9 @@
 | `editor_world_open` | `path` | 从 `.je4world` 打开世界 |
 | `editor_world_save` / `editor_world_save_as` / `editor_world_save_all` | `world`、`path?`、`overwrite?` | 保存、另存为、保存全部（无弹窗） |
 | `editor_world_close` | `world`、`discard?` | 关闭世界视口并销毁世界（dirty 须显式 discard） |
-| `editor_world_rename` | `world`、`name` | 仅改世界显示名（重建视口） |
+| `editor_world_rename` | `world`、`name` | 仅改世界显示名（重建视口，句柄不变）；重命名立即标记 dirty，下一次保存把新名字写入 `.je4world` 的 `name` 字段；名称未变化时幂等成功 |
 | `editor_world_undo` / `editor_world_redo` | `world` | 撤销/重做并等待落实 |
-| `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?` | 增删/移动世界系统；`group` 取 `always`（常驻系统：编辑器内即启用，调试/导出继续）或 `play`（启动系统：仅开始调试运行/导出游戏启动时装载） |
+| `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?`、`idempotent?` | 增删/移动世界系统；`group` 取 `always`（常驻系统：编辑器内即启用，调试/导出继续）或 `play`（启动系统：仅开始调试运行/导出游戏启动时装载）；返回 `changed` 与 `already_present`/`already_absent`/`already_in_group`，`idempotent=true` 时重复操作幂等成功 |
 | `editor_entity_presets_list` | — | 实体快速创建预设与常用组件组合清单 |
 | `editor_entity_create` | `world`、`name?`、`components?`、`component_values?`、`shaders?`、`textures?`、`shape?`、`position?` | 新建实体（CreateEntity 可撤销）：支持组件成员初值、着色器、纹理通道与模型，相关组件自动补齐 |
 | `editor_entities_create_batch` | `world`、`entities`（每项同 `editor_entity_create`） | 批量声明式创建实体（单个可撤销 CreateEntitiesBatch，整批撤销/重做；先整体校验）；返回 `euids` 列表与逐项信息 |
@@ -39,9 +39,9 @@
 | `editor_entity_clear` | `world` | 清空世界全部非编辑器内部实体（保留 `Editor::Invisible` 隐藏实体与系统配置；可撤销 ClearWorldEntities）；返回 `cleared` |
 | `editor_entity_copy` / `paste` | `world`、`euid` / `position?` | 共享实体剪贴板复制 / 粘贴 |
 | `editor_entity_attach` / `detach` | `world`、`child_euid`/`parent_euid` 或 `euid` | 建立/解除父子挂接（保持世界位置） |
-| `editor_entity_set_transform` | `world`、`euid`、`position?`、`rotation?`、`scale?`、`space?` | 便捷设置局部/世界变换 |
-| `editor_component_add` / `add_preset` / `remove` | `world`、`euid`、`component` / `preset` | 添加/组合添加/移除组件 |
-| `editor_component_set_member` / `set_members` | `world`、`euid`、`component`、`member`、`value: dynamic` | 设置单个/批量组件成员值（ModifyComponentMember） |
+| `editor_entity_set_transform` | `world`、`euid`、`position?`、`rotation?`、`scale?`、`space?` | 便捷设置局部/世界变换（逐成员独立撤销，非原子事务；返回 `applied`） |
+| `editor_component_add` / `add_preset` / `remove` | `world`、`euid`、`component` / `preset`、`idempotent?` | 添加/组合添加/移除组件；`add`/`add_preset` 已满足时缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_present=true`） |
+| `editor_component_set_member` / `set_members` | `world`、`euid`、`component`、`member`、`value: dynamic` | 设置单个/批量组件成员值（ModifyComponentMember）；`set_members` 先整体校验，失败不写入任何成员并返回 `applied=[]`/`failed`，写入阶段失败返回 `applied`/`results`/`failed` 部分成功结构 |
 | `editor_material_set_shape` | `world`、`euid`、`path?` | 设置/清除模型（ModifyEntityShape） |
 | `editor_material_add_shader` / `remove_shader` / `move_shader` | `world`、`euid`、`path`/`index`/`from`/`to` | 编辑着色器列表 |
 | `editor_material_set_uniform` | `world`、`euid`、`shader_index`、`name`、`value: dynamic` | 设置可写 uniform |

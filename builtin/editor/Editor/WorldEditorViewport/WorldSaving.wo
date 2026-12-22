@@ -347,7 +347,14 @@ namespace JEEditor::Editor::WorldEditorViewport
         match (self->reopenWith(new_name, self.m_saving_path))
         {
             none? throw! "重命名世界失败，存在同名的未保存世界";
-            value(_)? return_ok!;
+            value(new_vp)?
+            {
+                // 重命名不产生撤销动作，但世界文件（若已保存）的 name 字段
+                // 需随下一次保存更新：标记为未保存，状态里立即体现 dirty，
+                // 保存时 saveWorldToResult 写出新名字后清除标记。
+                new_vp.m_action_history->markDirty();
+                return_ok!;
+            }
         }
     }
 
@@ -355,14 +362,10 @@ namespace JEEditor::Editor::WorldEditorViewport
     {
         if (self->isCurrentViewportAvailable && self.m_name != new_name)
         {
-            if (self->reopenWith(new_name, self.m_saving_path)->is_none)
+            match (self->renameWorldToResult(new_name))
             {
-                MsgBox::err(
-                    "重命名失败", "重命名世界失败，存在同名的未保存世界");
-
-                if (!self.m_saving_path->is_none)
-                    // 这种情况通常情况下不应该发生
-                    logerr("Failed to rename world: duplicated opened world?");
+                ok(_)?;
+                err(msg)? MsgBox::err("重命名失败", msg);
             }
         }
     }

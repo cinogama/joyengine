@@ -48,11 +48,11 @@
 | `editor_world_save_as(world, path, overwrite?=false)` | 另存为新的 `.je4world`，成功后以新路径重建视口（保留世界实例与编辑历史）并返回新句柄；目标存在需 `overwrite=true`；与原路径相同报错；父目录不存在自动创建，写盘失败返回错误；运行期临时视口拒绝 |
 | `editor_world_save_all()` | 保存全部已绑定路径的世界（跳过运行期临时视口），返回 `saved`、`failed`（含原因）、`unsaved`（未指定路径的世界列表）；调试运行中无编辑态可保存世界，直接返回错误 |
 | `editor_world_close(world, discard?=false)` | 关闭视口并销毁世界；有未保存修改时必须 `discard=true` 否则报错 |
-| `editor_world_rename(world, name)` | 仅改世界显示名（重建视口，保留实例/dirty/历史；**句柄不变**） |
+| `editor_world_rename(world, name)` | 仅改世界显示名（重建视口，保留实例/未保存修改/历史；**句柄不变**）；重命名立即标记 `dirty=true`（无撤销记录），随后 `editor_world_save` 会把新名字写入 `.je4world` 的 `name` 字段并清除 dirty；名称未变化时幂等成功（`renamed=false`）；冻结/调试运行/运行期临时视口拒绝 |
 | `editor_world_undo(world)` / `editor_world_redo(world)` | 撤销/重做该世界视口上一个可撤销动作并等待落实；没有历史时返回错误 |
-| `editor_world_system_add(world, system, group?="always")` | 添加系统（可撤销）：`group=always` 常驻系统（编辑器中立即启用，调试运行/导出继续工作）；`group=play` 启动系统（仅点击开始调试运行/导出游戏启动时装载）。类型不存在/非系统/已在组内报错 |
-| `editor_world_system_remove(world, system, group?)` | 移除系统（可撤销）：`group` 取 `always` 或 `play`，缺省自动判断，同时存在于两组时须显式指定 |
-| `editor_world_system_move(world, system, group)` | 在 `always`（常驻系统）与 `play`（启动系统）两组之间移动系统（可撤销）；已在目标组报错 |
+| `editor_world_system_add(world, system, group?="always", idempotent?=false)` | 添加系统（可撤销）：`group=always` 常驻系统（编辑器中立即启用，调试运行/导出继续工作）；`group=play` 启动系统（仅点击开始调试运行/导出游戏启动时装载）。类型不存在/非系统报错；已在组内缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_present=true`）。返回 `changed` 与更新后的系统列表 |
+| `editor_world_system_remove(world, system, group?, idempotent?=false)` | 移除系统（可撤销）：`group` 取 `always` 或 `play`，缺省自动判断，同时存在于两组时须显式指定；系统不在目标分组时缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_absent=true`）。返回 `changed` 与更新后的系统列表 |
+| `editor_world_system_move(world, system, group, idempotent?=false)` | 在 `always`（常驻系统）与 `play`（启动系统）两组之间移动系统（可撤销）；已在目标组时缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_in_group=true`）。返回 `changed` 与更新后的系统列表 |
 | `editor_world_history_get(world)` | 编辑历史（Practice）：`dirty`、`can_undo`/`can_redo`、`history_length`、`history_index`、`pending_operations`、`entries[]`（`index`、`description`、`applied`） |
 
 ### 视口与屏幕
@@ -84,13 +84,13 @@
 | `editor_entity_paste(world, position?)` | 粘贴共享剪贴板快照（可撤销 CreateEntity；保持预设体派生关系）；空剪贴板报错；返回新 EUID |
 | `editor_entity_attach(world, child_euid, parent_euid)` | 建立父子挂接（可撤销 AttachEntity，保持子实体世界位置，自动补 `LocalToParent`/`Anchor`、移除 `LocalToWorld`）；拒绝自挂/直接子实体/成环。子实体不继承父缩放（仍用自身 `LocalScale`，父缩放不缩放子局部位置） |
 | `editor_entity_detach(world, euid)` | 解除与父实体挂接回到根（可撤销 DetachEntity，保持世界位置，移除 `LocalToParent` 补回 `LocalToWorld`）；无父级报错 |
-| `editor_entity_set_transform(world, euid, position?, rotation?, scale?, space?="local")` | 设置变换（逐成员 ModifyComponentMember 撤销）：`position` 局部（`space="world"` 时世界坐标换算到父局部）；`rotation` 四元数 `[x,y,z,w]` 或欧拉 `[yaw,pitch,roll]` 度（挂接实体不支持 world 旋转）；`scale` 局部；至少一项；缺少对应 Transform 组件报错 |
+| `editor_entity_set_transform(world, euid, position?, rotation?, scale?, space?="local")` | 设置变换（逐成员 ModifyComponentMember 撤销，非原子事务；中途失败时此前已应用项保持生效，返回 `applied` 列出成功项）：`position` 局部（`space="world"` 时世界坐标换算到父局部）；`rotation` 四元数 `[x,y,z,w]` 或欧拉 `[yaw,pitch,roll]` 度（挂接实体不支持 world 旋转）；`scale` 局部；至少一项；缺少对应 Transform 组件报错 |
 | `editor_entity_duplicate(world, euid, position?, offset?)` | 同世界复制实体（可撤销 CreateEntity，新 EUID、保留预设派生并选中）：`position` 或 `offset` 互斥（相对源实体世界位置，需源有 Translation）；都省略保持原位置；返回新 EUID |
-| `editor_component_add(world, euid, component)` | 添加组件（可撤销 AddComponent，等待生效）；已拥有/未知/非组件/`Editor::*` 报错 |
-| `editor_component_add_preset(world, euid, preset, group?)` | 按常用组件组合整组添加尚缺组件（AddComponentBatch 一步可撤销，已有跳过）；组合名/分组见 `editor_entity_presets_list` |
+| `editor_component_add(world, euid, component, idempotent?=false)` | 添加组件（可撤销 AddComponent，等待生效）：返回 `changed`/`already_present`；已拥有时缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_present=true`，不产生撤销记录）；未知/非组件/`Editor::*` 报错 |
+| `editor_component_add_preset(world, euid, preset, group?, idempotent?=false)` | 按常用组件组合整组添加尚缺组件（AddComponentBatch 一步可撤销，已有跳过；返回 `changed`/`added`/`already_present`）；全部已存在或类型全部失效时缺省报错，`idempotent=true` 幂等成功（`changed=false`、`already_present=true`、`added=[]`）；组合名/分组见 `editor_entity_presets_list` |
 | `editor_component_remove(world, euid, component)` | 移除组件（可撤销；不允许 `Editor::*`；若组件是最后一个可见组件则报错，应销毁实体） |
 | `editor_component_set_member(world, euid, component, member, value: dynamic)` | 设置单个成员值（可撤销 ModifyComponentMember，等待落实）：先按成员类型转换 JSON 值（见 [workflow.md](workflow.md#动态成员值-value-dynamic)）；UI 枚举支持可读名（`UserInterface::Element.anchor/pivot`：`CENTER` 或 `LEFT_TOP`/`RIGHT_BOTTOM` 等；`unit_kind`：`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`；`UserInterface::Text.wrap`：`NONE`/`WORD`）或整数；`color` 成员支持线性 3/4 数值数组、sRGB 标记 `{"srgb": [3,5,14]}`（RGB >1 按 0..255、否则 0..1；alpha 省略 1）或十六进制 `"#03050E"`，自动转线性，返回结果附新值 sRGB 预览 `srgb_value`/`srgb_hex`；返回 `old_value`/`new_value` 与序列化原文；无变化仍成功但不产生撤销记录 |
-| `editor_component_set_members(world, euid, component, members: array<{name, value}>)` | 批量设置同一组件成员：每个成员一条独立撤销记录；UI 枚举支持可读名，`color` 成员同样支持 sRGB 标记/十六进制并附 `srgb_value`/`srgb_hex` 预览；某项失败即停止并返回错误（此前成功项保持生效） |
+| `editor_component_set_members(world, euid, component, members: array<{name, value}>)` | 批量设置同一组件成员：**先整体校验全部成员**（组件/成员存在、JSON 值转换、成员可序列化），任一校验失败则不写入任何成员，返回 `isError` 与结构化 `applied=[]`、`failed=[{index,member,error}]`、`applied_count`/`failed_count`；校验通过后逐项提交 ModifyComponentMember（每个成员一条独立撤销记录，非原子事务），写入阶段中途失败返回部分成功结果（`applied` 已应用成员名、`results` 已完成项、`failed`、计数）；成功返回 `applied`、`applied_count`、`results`、`failed=[]`、`failed_count=0`；UI 枚举支持可读名，`color` 成员同样支持 sRGB 标记/十六进制并附 `srgb_value`/`srgb_hex` 预览 |
 | `editor_collider_autofit(world, euid, circle_fit?="circumscribed")` | 按 `LocalScale` × 模型包围盒自动适配 2D 碰撞体尺寸（可撤销）：Box 设 `size=(w,h)`；Circle 设 `radius`（`circumscribed`/`max_half`/`min_half`）；Capsule 设 `radius=min(w,h)/2`、`height=max(w,h)`；要求实体有 `Transform::LocalScale`，Mesh 不支持。返回 `extent` 与修改列表 |
 
 ## 材质

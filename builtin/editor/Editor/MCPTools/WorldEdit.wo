@@ -429,7 +429,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         name: string: "新的世界显示名",
     }
 
-    decorator![Tool::register("editor_world_rename", "修改世界的显示名（不改保存路径）。以新名称重建视口并保留世界实例、未保存修改与编辑历史；句柄保持不变。冻结/调试运行/运行期临时视口均拒绝。")]
+    decorator![Tool::register("editor_world_rename", "修改世界的显示名（不改保存路径）。以新名称重建视口并保留世界实例、未保存修改与编辑历史；句柄保持不变。已保存世界重命名后立即标记为未保存（状态 dirty=true，随后 editor_world_save 会把新名字写入 .je4world 的 name 字段并清除 dirty）；名称未变化时幂等成功。冻结/调试运行/运行期临时视口均拒绝。")]
     async! func editor_world_rename(req: WorldRenameRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -442,28 +442,38 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
 
-        let renamed = vp->renameWorldToResult(req.name->trim);
+        let target_name = req.name->trim;
+        let same_name = vp->getName == target_name;
+        let renamed = vp->renameWorldToResult(target_name);
         if (renamed->is_err)
             throw! renamed->unwrap_err;
 
         let w = vp->getWorld;
+        let mut current_vp = vp;
         for (let mut i = 0; i < 30; i += 1)
         {
             match (WorldEditorViewport::findWorldEditorViewport(w))
             {
-                value(nvp)? if (nvp->getName == req.name->trim) break;
+                value(nvp)? if (nvp->getName == target_name)
+                {
+                    current_vp = nvp;
+                    break;
+                }
                 none?;
             }
             yield!;
         }
-        let handle = Shared::worldHandle(vp);
-        let r = Shared::object();
-        Shared::put(r, "handle", handle as dynamic);
-        Shared::put(r, "name", req.name->trim as dynamic);
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已重命名并等待视口重建");
-        return_ok! Tool::Response::success(
-            F"世界已重命名为 {req.name->trim}（句柄 {handle}）。",
-            option::value(r as dynamic));
+        let r = worldBriefJson(current_vp);
+        Shared::put(r, "renamed", (!same_name) as dynamic);
+        if (same_name)
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界名称未变化（幂等）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界已重命名并标记未保存；保存后新名称写入 .je4world 的 name 字段");
+        let handle = Shared::worldHandle(current_vp);
+        let renamed_text = same_name
+            ? F"世界名称未变化（{target_name}，句柄 {handle}）。"
+            | F"世界已重命名为 {target_name}（句柄 {handle}；已标记未保存，保存后写入文件 name 字段）。";
+        return_ok! Tool::Response::success(renamed_text, option::value(r as dynamic));
     }
 
     // ---- undo / redo ----
@@ -530,9 +540,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         world: string: "世界句柄",
         system: string: "系统类型全名，例如 Translation::TranslationUpdatingSystem",
         group: string?: "系统分组：always（常驻系统，缺省：编辑器中立即启用，调试运行/导出时继续工作）或 play（启动系统：仅点击开始调试运行/导出游戏启动时才装载，编辑器编辑态不运行）",
+        idempotent: bool?: "幂等模式：系统已在目标分组时不报错，直接返回 changed=false 与当前列表；缺省 false（已在分组中返回错误）",
     }
 
-    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）。group 取 always（缺省，常驻系统：编辑器中立即加入世界并运行，开始调试运行/导出时继续工作；渲染管线、Translation 等基础系统放这里）或 play（启动系统：只加入启动系统列表，仅点击开始调试运行或导出游戏启动时才 add_system，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）。类型不存在或不是系统类型、已在对应分组中均返回错误。返回更新后的 always_systems（常驻系统）/ play_systems（启动系统）列表。")]
+    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）。group 取 always（缺省，常驻系统：编辑器中立即加入世界并运行，开始调试运行/导出时继续工作；渲染管线、Translation 等基础系统放这里）或 play（启动系统：只加入启动系统列表，仅点击开始调试运行或导出游戏启动时才 add_system，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）。类型不存在或不是系统类型返回错误；已在对应分组中时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_present=true）。返回 changed 与更新后的 always_systems（常驻系统）/ play_systems（启动系统）列表。")]
     async! func editor_world_system_add(req: WorldSystemAddRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -552,38 +563,60 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         let group = req.group->or("always")->trim->lower;
         if (group != "always" && group != "play")
             throw! F"group 只能是 always 或 play，收到 {group}";
+        let idempotent = req.idempotent->or(false);
+        let mut changed = true;
 
         if (group == "always")
         {
             if (vp->hasAlwaysSystem(systype))
-                throw! F"系统 {systype->name} 已在常驻系统列表中";
-            let ticket = vp->doActionTracked(AddAlwaysSystem::create(systype));
-            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-            if (outcome->is_err)
-                throw! outcome->unwrap_err;
-            await! waitWorldSystemState(vp, systype, true, true);
+            {
+                if (!idempotent)
+                    throw! F"系统 {systype->name} 已在常驻系统列表中（可传 idempotent=true 幂等成功）";
+                changed = false;
+            }
+            else
+            {
+                let ticket = vp->doActionTracked(AddAlwaysSystem::create(systype));
+                let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+                if (outcome->is_err)
+                    throw! outcome->unwrap_err;
+                await! waitWorldSystemState(vp, systype, true, true);
+            }
         }
         else
         {
             if (vp->hasPlaySystem(systype))
-                throw! F"系统 {systype->name} 已在启动系统列表中";
-            let ticket = vp->doActionTracked(AddPlaySystem::create(systype));
-            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-            if (outcome->is_err)
-                throw! outcome->unwrap_err;
-            await! waitWorldSystemState(vp, systype, false, true);
+            {
+                if (!idempotent)
+                    throw! F"系统 {systype->name} 已在启动系统列表中（可传 idempotent=true 幂等成功）";
+                changed = false;
+            }
+            else
+            {
+                let ticket = vp->doActionTracked(AddPlaySystem::create(systype));
+                let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+                if (outcome->is_err)
+                    throw! outcome->unwrap_err;
+                await! waitWorldSystemState(vp, systype, false, true);
+            }
         }
 
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "system", systype->name as dynamic);
         Shared::put(r, "group", group as dynamic);
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::put(r, "already_present", (!changed) as dynamic);
         Shared::put(r, "always_systems", systemNameArray(vp, false));
         Shared::put(r, "play_systems", systemNameArray(vp, true));
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新（play 组仅开始调试运行/导出时装载）");
-        return_ok! Tool::Response::success(
-            F"已向世界 {vp->getName} 添加系统 {systype->name}（{group}）。",
-            option::value(r as dynamic));
+        if (changed)
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新（play 组仅开始调试运行/导出时装载）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "系统已在目标分组中（幂等未变更）");
+        let text = changed
+            ? F"已向世界 {vp->getName} 添加系统 {systype->name}（{group}）。"
+            | F"系统 {systype->name} 已在 {group} 分组中（幂等未变更）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     mcp_object! WorldSystemRemoveRequest
@@ -591,9 +624,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         world: string: "世界句柄",
         system: string: "系统类型全名",
         group: string?: "系统分组：always（常驻系统）或 play（启动系统）；缺省时自动判断（同时存在于两组时须显式指定）",
+        idempotent: bool?: "幂等模式：系统不在目标分组（或根本不在世界）时不报错，直接返回 changed=false、already_absent=true；缺省 false",
     }
 
-    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=always 移除常驻系统，group=play 移除启动系统列表条目；group 缺省时自动判断，若系统同时存在于两组须显式指定。返回更新后的 always_systems / play_systems 列表。")]
+    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=always 移除常驻系统，group=play 移除启动系统列表条目；group 缺省时自动判断，若系统同时存在于两组须显式指定。系统不在对应分组时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_absent=true）。返回 changed 与更新后的 always_systems / play_systems 列表。")]
     async! func editor_world_system_remove(req: WorldSystemRemoveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -609,6 +643,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         if (syst_loaded->is_err)
             throw! syst_loaded->unwrap_err;
         let systype = syst_loaded->unwrap;
+        let idempotent = req.idempotent->or(false);
 
         let mut group = "";
         match (req.group)
@@ -624,45 +659,75 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             {
                 let in_always = vp->hasAlwaysSystem(systype);
                 let in_play = vp->hasPlaySystem(systype);
-                if (!in_always && !in_play)
-                    throw! F"系统 {systype->name} 不在世界中";
                 if (in_always && in_play)
                     throw! F"系统 {systype->name} 同时在 always 与 play 两组中，请显式指定 group";
-                group = in_always ? "always" | "play";
+                if (!in_always && !in_play)
+                {
+                    if (!idempotent)
+                        throw! F"系统 {systype->name} 不在世界中（可传 idempotent=true 幂等成功）";
+                }
+                else
+                    group = in_always ? "always" | "play";
             }
         }
 
+        let mut changed = true;
         if (group == "always")
         {
             if (!vp->hasAlwaysSystem(systype))
-                throw! F"系统 {systype->name} 不在常驻系统列表中";
-            let ticket = vp->doActionTracked(RemoveAlwaysSystem::create(systype, vp->getWorld));
-            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-            if (outcome->is_err)
-                throw! outcome->unwrap_err;
-            await! waitWorldSystemState(vp, systype, true, false);
+            {
+                if (!idempotent)
+                    throw! F"系统 {systype->name} 不在常驻系统列表中（可传 idempotent=true 幂等成功）";
+                changed = false;
+            }
+            else
+            {
+                let ticket = vp->doActionTracked(RemoveAlwaysSystem::create(systype, vp->getWorld));
+                let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+                if (outcome->is_err)
+                    throw! outcome->unwrap_err;
+                await! waitWorldSystemState(vp, systype, true, false);
+            }
         }
-        else
+        else if (group == "play")
         {
             if (!vp->hasPlaySystem(systype))
-                throw! F"系统 {systype->name} 不在启动系统列表中";
-            let ticket = vp->doActionTracked(RemovePlaySystem::create(systype));
-            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-            if (outcome->is_err)
-                throw! outcome->unwrap_err;
-            await! waitWorldSystemState(vp, systype, false, false);
+            {
+                if (!idempotent)
+                    throw! F"系统 {systype->name} 不在启动系统列表中（可传 idempotent=true 幂等成功）";
+                changed = false;
+            }
+            else
+            {
+                let ticket = vp->doActionTracked(RemovePlaySystem::create(systype));
+                let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+                if (outcome->is_err)
+                    throw! outcome->unwrap_err;
+                await! waitWorldSystemState(vp, systype, false, false);
+            }
         }
+        else
+            changed = false;
 
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "system", systype->name as dynamic);
-        Shared::put(r, "group", group as dynamic);
+        if (group->len > 0)
+            Shared::put(r, "group", group as dynamic);
+        else
+            Shared::put_null(r, "group");
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::put(r, "already_absent", (!changed) as dynamic);
         Shared::put(r, "always_systems", systemNameArray(vp, false));
         Shared::put(r, "play_systems", systemNameArray(vp, true));
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新");
-        return_ok! Tool::Response::success(
-            F"已从世界 {vp->getName} 移除系统 {systype->name}（{group}）。",
-            option::value(r as dynamic));
+        if (changed)
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统列表已更新");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "系统不在对应分组中（幂等未变更）");
+        let text = changed
+            ? F"已从世界 {vp->getName} 移除系统 {systype->name}（{group}）。"
+            | F"系统 {systype->name} 不在对应分组中（幂等未变更）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     mcp_object! WorldSystemMoveRequest
@@ -670,9 +735,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         world: string: "世界句柄",
         system: string: "系统类型全名",
         group: string: "目标分组：always（常驻系统）或 play（启动系统）",
+        idempotent: bool?: "幂等模式：系统已在目标分组时不报错，直接返回 changed=false、already_in_group=true；缺省 false",
     }
 
-    decorator![Tool::register("editor_world_system_move", "在常驻系统（always：编辑器中立即启用）与启动系统（play：仅点击开始调试运行/导出游戏启动时装载）两组之间移动系统（可撤销动作，SwitchSystemGroup）。group 为目标分组：always 或 play；系统已在目标分组时返回错误。")]
+    decorator![Tool::register("editor_world_system_move", "在常驻系统（always：编辑器中立即启用）与启动系统（play：仅点击开始调试运行/导出游戏启动时装载）两组之间移动系统（可撤销动作，SwitchSystemGroup）。group 为目标分组：always 或 play；系统已在目标分组时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_in_group=true）。返回 changed 与更新后的 always_systems / play_systems 列表。")]
     async! func editor_world_system_move(req: WorldSystemMoveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -692,38 +758,53 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         let target = req.group->trim->lower;
         if (target != "always" && target != "play")
             throw! F"group 只能是 always 或 play，收到 {req.group}";
+        let idempotent = req.idempotent->or(false);
 
         let to_always = target == "always";
         let already_target = to_always
             ? vp->hasAlwaysSystem(systype)
             | vp->hasPlaySystem(systype);
+        let mut changed = true;
         if (already_target)
-            throw! F"系统 {systype->name} 已在 {target} 分组中";
-        let in_source = to_always
-            ? vp->hasPlaySystem(systype)
-            | vp->hasAlwaysSystem(systype);
-        if (!in_source)
-            throw! F"系统 {systype->name} 不在要移出的分组中";
+        {
+            if (!idempotent)
+                throw! F"系统 {systype->name} 已在 {target} 分组中（可传 idempotent=true 幂等成功）";
+            changed = false;
+        }
+        else
+        {
+            let in_source = to_always
+                ? vp->hasPlaySystem(systype)
+                | vp->hasAlwaysSystem(systype);
+            if (!in_source)
+                throw! F"系统 {systype->name} 不在要移出的分组中";
 
-        let ticket = vp->doActionTracked(
-            SwitchSystemGroup::create(systype, vp->getWorld, to_always));
-        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-        if (outcome->is_err)
-            throw! outcome->unwrap_err;
+            let ticket = vp->doActionTracked(
+                SwitchSystemGroup::create(systype, vp->getWorld, to_always));
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
 
-        await! waitWorldSystemState(vp, systype, true, to_always);
-        await! waitWorldSystemState(vp, systype, false, !to_always);
+            await! waitWorldSystemState(vp, systype, true, to_always);
+            await! waitWorldSystemState(vp, systype, false, !to_always);
+        }
 
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "system", systype->name as dynamic);
         Shared::put(r, "group", target as dynamic);
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::put(r, "already_in_group", (!changed) as dynamic);
         Shared::put(r, "always_systems", systemNameArray(vp, false));
         Shared::put(r, "play_systems", systemNameArray(vp, true));
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统分组已更新");
-        return_ok! Tool::Response::success(
-            F"已将系统 {systype->name} 移动到 {target} 分组。",
-            option::value(r as dynamic));
+        if (changed)
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界系统分组已更新");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "系统已在目标分组中（幂等未变更）");
+        let text = changed
+            ? F"已将系统 {systype->name} 移动到 {target} 分组。"
+            | F"系统 {systype->name} 已在 {target} 分组中（幂等未变更）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
     // ---- history ----
 

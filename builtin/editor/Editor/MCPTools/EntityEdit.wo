@@ -1363,9 +1363,10 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         world: string: "世界句柄",
         euid: int: "实体调试 EUID",
         component: string: "组件类型全名，例如 Renderer::Shaders、Transform::LocalPosition",
+        idempotent: bool?: "幂等模式：实体已拥有该组件时不报错，返回 changed=false、already_present=true；缺省 false（已拥有则报错）",
     }
 
-    decorator![Tool::register("editor_component_add", "为实体添加一个组件（AddComponent 可撤销动作）；类型必须存在且是组件类型，不允许 Editor::* 内部组件；实体已拥有该组件时返回错误。等待组件生效。")]
+    decorator![Tool::register("editor_component_add", "为实体添加一个组件（AddComponent 可撤销动作）；类型必须存在且是组件类型，不允许 Editor::* 内部组件；实体已拥有该组件时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_present=true）。等待组件生效。")]
     async! func editor_component_add(req: ComponentAddRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -1388,29 +1389,43 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         if (found->is_none)
             throw! F"找不到 EUID 为 {req.euid} 的实体";
         let e = found->unwrap;
+        let idempotent = req.idempotent->or(false);
+        let mut changed = true;
         if (e->get_component(ctype)->is_value)
-            throw! F"实体 #{req.euid} 已拥有组件 {ctype->name}";
-
-        let action_may = AddComponent::try_create(e, ctype);
-        if (action_may->is_none)
-            throw! "无法创建添加组件动作（实体缺少调试 EUID）";
-        let ticket = vp->doActionTracked(action_may->unwrap);
-        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-        if (outcome->is_err)
-            throw! outcome->unwrap_err;
-        await! Shared::waitComponentPresent(w, req.euid, ctype, true, 20);
+        {
+            if (!idempotent)
+                throw! F"实体 #{req.euid} 已拥有组件 {ctype->name}（可传 idempotent=true 幂等成功）";
+            changed = false;
+        }
+        else
+        {
+            let action_may = AddComponent::try_create(e, ctype);
+            if (action_may->is_none)
+                throw! "无法创建添加组件动作（实体缺少调试 EUID）";
+            let ticket = vp->doActionTracked(action_may->unwrap);
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            await! Shared::waitComponentPresent(w, req.euid, ctype, true, 20);
+        }
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::put(r, "already_present", (!changed) as dynamic);
         let affected = []mut: vec<int>;
         affected->add(req.euid);
         attachUiWarnings(r, vp, w, affected->to_array);
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
-        return_ok! Tool::Response::success(
-            F"已为实体 #{req.euid} 添加组件 {ctype->name}。",
-            option::value(r as dynamic));
+        if (changed)
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体已拥有该组件（幂等未变更）");
+        let text = changed
+            ? F"已为实体 #{req.euid} 添加组件 {ctype->name}。"
+            | F"实体 #{req.euid} 已拥有组件 {ctype->name}（幂等未变更）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     mcp_object! ComponentAddPresetRequest
@@ -1419,9 +1434,10 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         euid: int: "实体调试 EUID",
         preset: string: "常用组件组合名（如“一般变换”“基本渲染”）；可用 editor_entity_presets_list 查看",
         group: string?: "可选：限定组合所在的分组标题（组合名重名时用于消歧）",
+        idempotent: bool?: "幂等模式：组合内组件均已存在于实体（或已无可添加组件）时不报错，返回 changed=false、already_present=true、added=[]；缺省 false",
     }
 
-    decorator![Tool::register("editor_component_add_preset", "按常用组件组合名给实体添加该组合中尚缺少的组件（AddComponentBatch 一步可撤销动作，已在实体上的组件跳过）。组合名见 editor_entity_presets_list 的 component_presets；可选 group 限定分组。全部组件已存在或类型全部失效时返回错误。等待组件生效。")]
+    decorator![Tool::register("editor_component_add_preset", "按常用组件组合名给实体添加该组合中尚缺少的组件（AddComponentBatch 一步可撤销动作，已在实体上的组件跳过）。组合名见 editor_entity_presets_list 的 component_presets；可选 group 限定分组。全部组件已存在或类型全部失效时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_present=true、added=[]）。等待组件生效。")]
     async! func editor_component_add_preset(
         req: ComponentAddPresetRequest)=> result<Tool::Response, string>
     {
@@ -1451,6 +1467,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         if (found->is_none)
             throw! F"找不到 EUID 为 {req.euid} 的实体";
         let e = found->unwrap;
+        let idempotent = req.idempotent->or(false);
 
         let ctypes = []mut: vec<typeinfo>;
         let added_names = []mut: vec<dynamic>;
@@ -1468,31 +1485,44 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 added_names->add(ctype->name as dynamic);
             }
         }
+        let mut changed = true;
         if (ctypes->empty)
-            throw! "实体的组件均已包含该组合中的组件（或组合内组件类型均已失效），无需添加";
-
-        let action_may = AddComponentBatch::try_create(e, ctypes->to_array);
-        if (action_may->is_none)
-            throw! "无法创建批量添加组件动作（实体缺少调试 EUID）";
-        let ticket = vp->doActionTracked(action_may->unwrap);
-        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
-        if (outcome->is_err)
-            throw! outcome->unwrap_err;
-        for (let ctype : ctypes)
-            await! Shared::waitComponentPresent(w, req.euid, ctype, true, 20);
+        {
+            if (!idempotent)
+                throw! "实体的组件均已包含该组合中的组件（或组合内组件类型均已失效），无需添加（可传 idempotent=true 幂等成功）";
+            changed = false;
+        }
+        else
+        {
+            let action_may = AddComponentBatch::try_create(e, ctypes->to_array);
+            if (action_may->is_none)
+                throw! "无法创建批量添加组件动作（实体缺少调试 EUID）";
+            let ticket = vp->doActionTracked(action_may->unwrap);
+            let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+            if (outcome->is_err)
+                throw! outcome->unwrap_err;
+            for (let ctype : ctypes)
+                await! Shared::waitComponentPresent(w, req.euid, ctype, true, 20);
+        }
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "preset", req.preset as dynamic);
         Shared::put(r, "added", added_names as dynamic);
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::put(r, "already_present", (!changed) as dynamic);
         let affected = []mut: vec<int>;
         affected->add(req.euid);
         attachUiWarnings(r, vp, w, affected->to_array);
-        Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
-        return_ok! Tool::Response::success(
-            F"已为实体 #{req.euid} 按组合 {req.preset} 添加 {added_names->len} 个组件。",
-            option::value(r as dynamic));
+        if (changed)
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "组合内组件均已存在（幂等未变更）");
+        let text = changed
+            ? F"已为实体 #{req.euid} 按组合 {req.preset} 添加 {added_names->len} 个组件。"
+            | F"实体 #{req.euid} 已包含组合 {req.preset} 的全部组件（幂等未变更）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     mcp_object! ComponentRemoveRequest
@@ -1677,7 +1707,24 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         members: array<MemberAssignment>: "要设置的成员数组；每项含 name 与 value",
     }
 
-    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：逐项转换并提交 ModifyComponentMember 可撤销动作——每个成员是一条独立撤销记录。任一成员类型转换/设置失败时停止并返回错误（此前已成功的成员保持生效）。UI 枚举成员支持可读名（如 anchor/pivot 的 LEFT_TOP、unit_kind 的 HEIGHT_UNIT、Text.wrap 的 WORD/NONE）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。返回每项成员的 old_value / new_value 列表。")]
+    func memberSetFailureResult(
+        vp: WorldEditorViewport, euid: int, component_name: string,
+        applied_names: array<dynamic>, results: array<dynamic>,
+        failed_items: array<dynamic>)=> map<dynamic, dynamic>
+    {
+        let r = Shared::object();
+        Shared::put(r, "euid", euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "component", component_name as dynamic);
+        Shared::put(r, "applied", applied_names as dynamic);
+        Shared::put(r, "applied_count", applied_names->len as dynamic);
+        Shared::put(r, "results", results as dynamic);
+        Shared::put(r, "failed", failed_items as dynamic);
+        Shared::put(r, "failed_count", failed_items->len as dynamic);
+        return r;
+    }
+
+    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：先整体校验全部成员（组件/成员存在、JSON 值转换、成员可序列化），任一项校验失败则不写入任何成员，返回 isError 与结构化 applied=[] / failed=[{index,member,error}]；校验通过后逐项提交 ModifyComponentMember 可撤销动作（每个成员一条独立撤销记录），若写入阶段中途失败返回部分成功结果（applied 名称列表、已完成的 results、failed 列表及 applied_count/failed_count）。UI 枚举成员支持可读名（如 anchor/pivot 的 LEFT_TOP、unit_kind 的 HEIGHT_UNIT、Text.wrap 的 WORD/NONE）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。成功时返回 applied、failed=[] 与每项成员的 old_value / new_value 列表。")]
     async! func editor_component_set_members(
         req: ComponentSetMembersRequest)=> result<Tool::Response, string>
     {
@@ -1700,31 +1747,107 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         if (req.members->empty)
             throw! "members 不能为空";
 
-        let results = []mut: vec<dynamic>;
-        for (let assignment : req.members)
+        let found = Shared::findEntityByEuid(w, req.euid);
+        if (found->is_none)
+            throw! F"找不到 EUID 为 {req.euid} 的实体";
+        let e = found->unwrap;
+        let comp_may = e->get_component(ctype);
+        if (comp_may->is_none)
+            throw! F"实体 #{req.euid} 缺少组件 {ctype->name}";
+        let comp = comp_may->unwrap;
+
+        // 先整体校验，收集全部校验失败项；有失败则不提交任何动作。
+        let prepared = []mut: vec<(int, string, typeinfo, string)>;
+        let failed_items = []mut: vec<dynamic>;
+        let mut failed_text = "";
+        for (let mut i = 0; i < req.members->len; i += 1)
         {
-            let found = Shared::findEntityByEuid(w, req.euid);
-            if (found->is_none)
-                throw! F"找不到 EUID 为 {req.euid} 的实体";
-            let e = found->unwrap;
-            let comp_may = e->get_component(ctype);
-            if (comp_may->is_none)
-                throw! F"实体 #{req.euid} 缺少组件 {ctype->name}";
+            let assignment = req.members[i];
             let member_name = assignment.name->trim;
-            let member_may = comp_may->unwrap->get_member(member_name);
-            if (member_may->is_none)
-                throw! F"组件 {ctype->name} 没有成员 {member_name}";
-            let (mtype, _) = member_may->unwrap;
+            let mut fail_msg = "";
+            match (comp->get_member(member_name))
+            {
+                none?
+                    fail_msg = F"组件 {ctype->name} 没有成员 {member_name}";
+                value((mtype, mhandle))?
+                {
+                    let conv = Shared::json_to_serialized_for_type(
+                        mtype, assignment.value);
+                    if (conv->is_err)
+                        fail_msg = conv->unwrap_err;
+                    else
+                    {
+                        match (unsafe::dynamic_parser::save(mtype, mhandle))
+                        {
+                            none?
+                                fail_msg = F"组件成员 {ctype->name}.{member_name} 无法序列化（不支持编辑）";
+                            value(_)?
+                                prepared->add((i, member_name, mtype, conv->unwrap));
+                        }
+                    }
+                }
+            }
+            if (fail_msg->len > 0)
+            {
+                let fitem = Shared::object();
+                Shared::put(fitem, "index", i as dynamic);
+                Shared::put(fitem, "member", member_name as dynamic);
+                Shared::put(fitem, "error", fail_msg as dynamic);
+                failed_items->add(fitem as dynamic);
+                if (failed_text->len > 0)
+                    failed_text += "；";
+                failed_text += F"{member_name}: {fail_msg}";
+            }
+        }
+        if (!failed_items->empty)
+        {
+            let no_applied = []mut: vec<dynamic>;
+            let no_results = []mut: vec<dynamic>;
+            let r = memberSetFailureResult(
+                vp, req.euid, ctype->name,
+                no_applied->to_array, no_results->to_array,
+                failed_items->to_array);
+            return_ok! Tool::Response::failure(
+                F"设置 {ctype->name} 失败：{failed_items->len} 个成员校验未通过，未写入任何成员（{failed_text}）。",
+                option::value(r as dynamic));
+        }
 
-            let conv = Shared::json_to_serialized_for_type(mtype, assignment.value);
-            if (conv->is_err)
-                throw! F"设置 {ctype->name}.{member_name} 失败：{conv->unwrap_err}";
-            let new_serialized = conv->unwrap;
-
+        let results = []mut: vec<dynamic>;
+        let applied_names = []mut: vec<dynamic>;
+        for (let mut k = 0; k < prepared->len; k += 1)
+        {
+            let (idx, member_name, mtype, new_serialized) = prepared[k];
             let res = await! applyMemberSerializedChange(
                 vp, req.euid, ctype->name, member_name, new_serialized);
             if (res->is_err)
-                throw! F"设置 {ctype->name}.{member_name} 失败：{res->unwrap_err}";
+            {
+                let fitem = Shared::object();
+                Shared::put(fitem, "index", idx as dynamic);
+                Shared::put(fitem, "member", member_name as dynamic);
+                Shared::put(fitem, "error", res->unwrap_err as dynamic);
+                let fitems = []mut: vec<dynamic>;
+                fitems->add(fitem as dynamic);
+                let r = memberSetFailureResult(
+                    vp, req.euid, ctype->name,
+                    applied_names->to_array, results->to_array,
+                    fitems->to_array);
+                if (applied_names->len > 0)
+                {
+                    let mut applied_text = "";
+                    for (let mut j = 0; j < applied_names->len; j += 1)
+                    {
+                        if (j > 0)
+                            applied_text += "、";
+                        applied_text += applied_names[j] as string;
+                    }
+                    return_ok! Tool::Response::failure(
+                        F"设置 {ctype->name} 部分成功：已应用 {applied_names->len} 项（{applied_text}），{member_name} 失败：{res->unwrap_err}。",
+                        option::value(r as dynamic));
+                }
+                return_ok! Tool::Response::failure(
+                    F"设置 {ctype->name}.{member_name} 失败：{res->unwrap_err}；未应用任何成员。",
+                    option::value(r as dynamic));
+            }
             let (old_serialized, new_ser) = res->unwrap;
 
             let item = Shared::object();
@@ -1745,13 +1868,19 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 }
             }
             results->add(item as dynamic);
+            applied_names->add(member_name as dynamic);
         }
 
+        let no_failed = []mut: vec<dynamic>;
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
+        Shared::put(r, "applied", applied_names->to_array as dynamic);
+        Shared::put(r, "applied_count", applied_names->len as dynamic);
         Shared::put(r, "results", results as dynamic);
+        Shared::put(r, "failed", no_failed->to_array as dynamic);
+        Shared::put(r, "failed_count", 0 as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件成员值已逐个写入并可立即读回");
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 的 {ctype->name} 共 {results->len} 个成员。",
