@@ -1020,16 +1020,11 @@ namespace JEEditor::Editor::MCPTools::TilemapCommon
             }
             color(_)?
             {
-                let nums = numbersOf(value);
-                if (nums->is_err) return result::err(nums->unwrap_err);
-                let a = nums->unwrap;
-                if (a->len == 4)
-                    return result::ok(shader::uniform_variable::color(
-                        (a[0], a[1], a[2], a[3])));
-                if (a->len == 3)
-                    return result::ok(shader::uniform_variable::color(
-                        (a[0], a[1], a[2], 1.0)));
-                return result::err(F"uniform 类型为 color，需要 3 或 4 个线性 RGBA 数值，收到 {a->len} 个");
+                let linear = Shared::color_json_to_linear(value);
+                if (linear->is_err)
+                    return result::err("uniform 类型为 color：" + linear->unwrap_err);
+                let (r, g, b, a) = linear->unwrap;
+                return result::ok(shader::uniform_variable::color((r, g, b, a)));
             }
             texture(_)?
                 return result::err(

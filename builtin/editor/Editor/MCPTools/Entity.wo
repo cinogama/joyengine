@@ -168,10 +168,11 @@ namespace JEEditor::Editor::MCPTools::Entity
                 Shared::put(item, "type", "float4" as dynamic);
                 Shared::put(item, "value", realArray4(v));
             }
-            color(v)?
+            color((r, g, b, a))?
             {
                 Shared::put(item, "type", "color" as dynamic);
-                Shared::put(item, "value", realArray4(v));
+                Shared::put(item, "value", realArray4((r, g, b, a)));
+                Shared::putSrgbPreview(item, r, g, b, a);
             }
             texture(pass_id)?
             {
@@ -303,6 +304,18 @@ namespace JEEditor::Editor::MCPTools::Entity
                             Shared::put(m, "value",
                                 Shared::serialized_member_to_json(mtype, serialized));
                             comp_text += F"\n  - {mname} ({member_type_name}) = {serialized}";
+                            if (Shared::isColorMemberType(mtype))
+                            {
+                                match (Shared::serialized_color_to_linear(serialized))
+                                {
+                                    value((cr, cg, cb, ca))?
+                                    {
+                                        Shared::putSrgbPreview(m, cr, cg, cb, ca);
+                                        comp_text += F"（sRGB {Shared::linear_color_to_srgb_hex(cr, cg, cb, ca)}）";
+                                    }
+                                    none?;
+                                }
+                            }
                         }
                         none?
                         {
@@ -572,7 +585,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         include_members: bool?: "是否展开每个组件的成员名、类型与序列化值（缺省 true）；false 只返回组件类型清单（文本只列组件名，结构化 members 为 null）",
     }
 
-    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；文本内容也会逐成员列出“成员名 (类型) = 序列化值”，可用 include_members=false 只看组件类型清单）、局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
+    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；color 成员额外附 sRGB 预览 srgb_value（0..1 归一化 RGBA）与 srgb_hex（如 #03050E）；文本内容也会逐成员列出“成员名 (类型) = 序列化值”并在颜色成员后附 sRGB 预览，可用 include_members=false 只看组件类型清单）、局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；color 类型附 srgb_value/srgb_hex 预览；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
     async! func editor_entity_get(req: EntityGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);

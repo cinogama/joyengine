@@ -514,14 +514,14 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         world: string: "世界句柄",
         name: string?: "实体名称；缺省为空",
         components: array<string>?: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件；重复/未知/非组件会报错）；与 component_values 至少给出一个",
-        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加（无需在 components 重复列出），值转换规则同 editor_component_set_member（枚举用整数、向量用数值数组等）",
+        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加（无需在 components 重复列出），值转换规则同 editor_component_set_member（枚举用整数、向量用数值数组；color 成员可用线性数组、sRGB 标记 {\"srgb\": [3,5,14]} 或十六进制 \"#03050E\"）",
         shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
         textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定，@/ 开头或绝对路径）；自动补 Renderer::Textures2D 组件",
         shape: string?: "模型文件路径（.obj/.fbx 等，@/ 开头或绝对路径）；设置时自动补 Renderer::Shape 组件",
         position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方（覆盖 LocalPosition.pos 初值）",
     }
 
-    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。可声明式给出组件类型列表 components 与组件成员初值 component_values（列出的组件自动添加）、着色器列表 shaders、纹理通道 textures（对象或路径数组）与模型 shape，相关组件会自动补齐；至少需要一个组件。可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
+    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。可声明式给出组件类型列表 components 与组件成员初值 component_values（列出的组件自动添加；color 成员支持 sRGB 标记/十六进制）、着色器列表 shaders、纹理通道 textures（对象或路径数组）与模型 shape，相关组件会自动补齐；至少需要一个组件。可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
     async! func editor_entity_create(req: EntityCreateRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -572,7 +572,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     {
         name: string?: "实体名称；缺省为空",
         components: array<string>?: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件）；与 component_values 至少给出一个",
-        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加，值转换规则同 editor_component_set_member",
+        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加，值转换规则同 editor_component_set_member（color 支持 sRGB 标记或十六进制）",
         shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
         textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定）；自动补 Renderer::Textures2D 组件",
         shape: string?: "模型文件路径（.obj/.fbx 等）；设置时自动补 Renderer::Shape 组件",
@@ -623,7 +623,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         }
     }
 
-    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities。")]
+    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加；color 支持 sRGB 标记/十六进制）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities。")]
     async! func editor_entities_create_batch(
         req: EntitiesCreateBatchRequest)=> result<Tool::Response, string>
     {
@@ -1516,10 +1516,10 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         euid: int: "实体调试 EUID",
         component: string: "组件类型全名，例如 Transform::LocalPosition、Renderer::Textures2D",
         member: string: "成员名，例如 pos、tiling、offset",
-        value: dynamic: "新值（JSON 值）：bool 用布尔；整数/浮点用数字；string/uuid/file_resource 用字符串；vec2/vec3/vec4/quat/color 与扁平数组类型用数值数组；枚举用整数",
+        value: dynamic: "新值（JSON 值）：bool 用布尔；整数/浮点用数字；string/uuid/file_resource 用字符串；vec2/vec3/vec4/quat 与扁平数组类型用数值数组；枚举用整数；color 可用 3/4 个线性数值数组，或 sRGB 标记 {\"srgb\": [3,5,14]}（RGB 任一 >1 按 0..255，否则 0..1；alpha 省略为 1）或十六进制 \"#03050E\"/\"#03050E80\"（自动转换到线性）",
     }
 
-    decorator![Tool::register("editor_component_set_member", "设置实体某个组件成员的值（ModifyComponentMember 可撤销动作，等待落实）。先用成员类型把 JSON 值 value 转换为序列化格式（bool/整数/浮点/字符串/向量数组/枚举整数等，类型不符会报错），随后读取旧序列化值并提交动作。返回 old_value / new_value（解码后的 JSON 值）与序列化原文。无实际变化时仍视为成功但不产生撤销记录。")]
+    decorator![Tool::register("editor_component_set_member", "设置实体某个组件成员的值（ModifyComponentMember 可撤销动作，等待落实）。先用成员类型把 JSON 值 value 转换为序列化格式（bool/整数/浮点/字符串/向量数组/枚举整数等，类型不符会报错），随后读取旧序列化值并提交动作。color 成员存储为线性空间颜色：可直接传线性 3/4 数值数组，也可传 sRGB 标记 {\"srgb\": [3,5,14]} / {\"srgb\": [0.5,0.5,0.5]}（自动按 sRGB→线性转换）或十六进制 \"#03050E\"/\"#03050E80\"。返回 old_value / new_value（解码后的 JSON 值）与序列化原文；color 成员另附新值的 sRGB 预览 srgb_value / srgb_hex。无实际变化时仍视为成功但不产生撤销记录。")]
     async! func editor_component_set_member(
         req: ComponentSetMemberRequest)=> result<Tool::Response, string>
     {
@@ -1574,6 +1574,15 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             Shared::serialized_member_to_json(mtype, new_ser));
         Shared::put(r, "old_serialized", old_serialized as dynamic);
         Shared::put(r, "new_serialized", new_ser as dynamic);
+        if (Shared::isColorMemberType(mtype))
+        {
+            match (Shared::serialized_color_to_linear(new_ser))
+            {
+                value((cr, cg, cb, ca))?
+                    Shared::putSrgbPreview(r, cr, cg, cb, ca);
+                none?;
+            }
+        }
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件成员值已写入并可立即读回");
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 的 {ctype->name}.{member_name}。",
@@ -1583,7 +1592,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     mcp_object! MemberAssignment
     {
         name: string: "成员名",
-        value: dynamic: "新值（JSON 值；规格同 editor_component_set_member 的 value）",
+        value: dynamic: "新值（JSON 值；规格同 editor_component_set_member 的 value，含 color 的 sRGB 标记与十六进制）",
     }
 
     mcp_object! ComponentSetMembersRequest
@@ -1594,7 +1603,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         members: array<MemberAssignment>: "要设置的成员数组；每项含 name 与 value",
     }
 
-    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：逐项转换并提交 ModifyComponentMember 可撤销动作——每个成员是一条独立撤销记录。任一成员类型转换/设置失败时停止并返回错误（此前已成功的成员保持生效）。返回每项成员的 old_value / new_value 列表。")]
+    decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：逐项转换并提交 ModifyComponentMember 可撤销动作——每个成员是一条独立撤销记录。任一成员类型转换/设置失败时停止并返回错误（此前已成功的成员保持生效）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。返回每项成员的 old_value / new_value 列表。")]
     async! func editor_component_set_members(
         req: ComponentSetMembersRequest)=> result<Tool::Response, string>
     {
@@ -1652,6 +1661,15 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 Shared::serialized_member_to_json(mtype, new_ser));
             Shared::put(item, "old_serialized", old_serialized as dynamic);
             Shared::put(item, "new_serialized", new_ser as dynamic);
+            if (Shared::isColorMemberType(mtype))
+            {
+                match (Shared::serialized_color_to_linear(new_ser))
+                {
+                    value((cr, cg, cb, ca))?
+                        Shared::putSrgbPreview(item, cr, cg, cb, ca);
+                    none?;
+                }
+            }
             results->add(item as dynamic);
         }
 

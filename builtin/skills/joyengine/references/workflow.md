@@ -129,12 +129,13 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | 整数（`int8`…`int64` / 枚举） | JSON 整数 |
 | 浮点（`float` / `real`） | JSON 数值 |
 | `string` / `uuid` / `file_resource` | JSON 字符串 |
-| `vec2` / `vec3` / `vec4` / `quat` / `color` / 扁平数组结构（如 `ivec2`、Range `shape` 等） | JSON 数值数组 |
+| `vec2` / `vec3` / `vec4` / `quat` / 扁平数组结构（如 `ivec2`、Range `shape` 等） | JSON 数值数组 |
+| `color` | 推荐 sRGB 标记对象 `{"srgb": [r,g,b]}` / `{"srgb": [r,g,b,a]}` 或十六进制字符串 `"#RRGGBB"` / `"#RRGGBBAA"`（自动转线性）；也可传 3/4 个**线性**数值数组（旧行为） |
 | 枚举 | 通常用整数；部分新工具用受控字符串（如动画 `loop`/`interp`、瓦片 `kind`/阴影模式），以工具描述为准 |
 
 - `editor_entity_get` 的成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按类型解码的 JSON），文本内容也会逐成员列出“成员名 (类型) = 序列化值”；`include_members=false` 可只看组件类型清单。个别自定义脚本类型（如 `Animation::Animator::animation_binding`）的 `value` 就是其序列化文本解析出的 JSON（例如 `[path, action]`）；**写之前先读一次看结构**。
 - 类型不符会返回明确错误；枚举成员若不确定合法值，读一次默认值/现有值对照，或查 `builtin/script/types.wo` / `editor_type_get`。
-- **颜色空间**：组件与 color uniform 中的颜色是**线性**值；编辑器取色器显示 sRGB。用 JSON 写颜色时按线性值填写（sRGB 0.5 ≈ 线性 0.214）。
+- **颜色空间**：组件与 color uniform 中的颜色按**线性**空间保存；编辑器取色器显示 sRGB。MCP 写颜色时**优先用 sRGB 标记**：`{"srgb": [3,5,14]}`（RGB 任一分量 >1 时按 0..255 解释，否则按 0..1 归一化；alpha 省略为 1、>1 时按 0..255）或 `"#03050E"` / `"#03050E80"`，工具自动转线性；也兼容直接传线性 `[r,g,b,(a)]`。手动转换公式（每通道）：`c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055)^2.4`；示例：rgb(3,5,14) → 线性 `[0.00091, 0.00152, 0.00439, 1]`，sRGB 0.5 ≈ 线性 0.214。`editor_entity_get` 的 color 成员与 shader color uniform 返回 `srgb_value`（0..1 RGBA）与 `srgb_hex` 预览；`editor_component_set_member(s)` 的 color 结果也附新值的 sRGB 预览。
 
 ### 变换与旋转
 
@@ -266,7 +267,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - 操作：
   - 模型：`editor_material_set_shape(handle, euid, path="@/model/hero.fbx")`；省略/空串清除并回到默认四边形。实体缺少 `Renderer::Shape` 时会先自动添加（额外一条撤销记录）。
   - 着色器：`editor_material_add_shader(handle, euid, "@/resource/shader/Unlit.shader", index?)`（要求实体已有 `Renderer::Shaders`，否则先 `editor_component_add`）、`editor_material_remove_shader(handle, euid, index? / clear=true)`、`editor_material_move_shader(handle, euid, from, to)`。
-  - uniform：`editor_material_set_uniform(handle, euid, shader_index, name, value)`——不能写 `JE_` 开头的引擎内部 uniform 或 texture 采样器（纹理用 `editor_material_set_texture(handle, euid, pass, path?)`，`path` 省略/空串解绑）。颜色用线性 RGB(A) 数值。
+  - uniform：`editor_material_set_uniform(handle, euid, shader_index, name, value)`——不能写 `JE_` 开头的引擎内部 uniform 或 texture 采样器（纹理用 `editor_material_set_texture(handle, euid, pass, path?)`，`path` 省略/空串解绑）。颜色用线性 RGB(A) 数值，或 sRGB 标记 `{"srgb": [...]}` / 十六进制（自动转线性）。
   - 自定义/修改 `.shader` 源文件后：`editor_shader_update(path="@/resource/shader/Foo.shader")` 重新加载并刷新世界/瓦片地图引用（省略 path 更新项目下全部 `.shader`）；失败原因在 `failed` 列表与日志中。
   - 新建着色器模板：`editor_resource_create(kind="shader", path="@/resource/shader/Foo.shader", template="Unlit.shader")`。
 - 注意 `SHARED(true)` 着色器按路径共享，修改 uniform 会影响所有使用者；`SHARED(false)` 每次加载独立实例。多 pass 共享同一网格与纹理通道，纹理通道号（pass）与着色器列表的绘制 pass 不是一回事。

@@ -781,10 +781,10 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
         path: string?: "地图文件路径；省略操作当前打开的瓦片地图编辑器",
         layer: int: "图层下标（从 0 起）",
         shader: string?: "着色器路径（@/ 或绝对路径）；省略保持当前着色器；传空串清除样式",
-        uniforms: dynamic?: "可选：要设置的用户 uniform 对象 {name: value}，类型按着色器声明校验",
+        uniforms: dynamic?: "可选：要设置的用户 uniform 对象 {name: value}，类型按着色器声明校验；color 支持线性数组、sRGB 标记 {\"srgb\": [3,5,14]} 或十六进制字符串（自动转线性）",
     }
 
-    decorator![Tool::register("editor_tilemap_layer_set_shader", "设置/清除图层样式着色器并可选设置用户 uniform 值：shader 省略保持当前着色器，空串清除样式（同时清掉 uniform）；uniforms 为对象 {uniform名: JSON值}，类型按着色器声明（int/int2..4/float/float2..4/color）校验，纹理采样器请用 editor_tilemap_layer_set_texture。不可撤销。返回更新后的图层信息。")]
+    decorator![Tool::register("editor_tilemap_layer_set_shader", "设置/清除图层样式着色器并可选设置用户 uniform 值：shader 省略保持当前着色器，空串清除样式（同时清掉 uniform）；uniforms 为对象 {uniform名: JSON值}，类型按着色器声明（int/int2..4/float/float2..4/color；color 可用线性数组或 sRGB 标记 {\"srgb\": [3,5,14]} / 十六进制）校验，纹理采样器请用 editor_tilemap_layer_set_texture。不可撤销。返回更新后的图层信息。")]
     async! func editor_tilemap_layer_set_shader(
         req: TilemapLayerSetShaderRequest)=> result<Tool::Response, string>
     {

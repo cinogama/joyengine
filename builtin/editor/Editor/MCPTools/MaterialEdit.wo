@@ -167,14 +167,11 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
             }
             color(_)?
             {
-                let nums = numbersOf(value);
-                if (nums->is_err) return result::err(nums->unwrap_err);
-                let a = nums->unwrap;
-                if (a->len == 4)
-                    return result::ok(shader::uniform_variable::color((a[0], a[1], a[2], a[3])));
-                if (a->len == 3)
-                    return result::ok(shader::uniform_variable::color((a[0], a[1], a[2], 1.0)));
-                return result::err(F"uniform 类型为 color，需要 3 或 4 个线性 RGBA 数值，收到 {a->len} 个");
+                let linear = Shared::color_json_to_linear(value);
+                if (linear->is_err)
+                    return result::err("uniform 类型为 color：" + linear->unwrap_err);
+                let (r, g, b, a) = linear->unwrap;
+                return result::ok(shader::uniform_variable::color((r, g, b, a)));
             }
             texture(_)?
                 return result::err("纹理采样器 uniform 请用 editor_material_set_texture 绑定纹理通道");
@@ -532,10 +529,10 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         euid: int: "实体调试 EUID",
         shader_index: int: "着色器下标（0 开始，见 editor_entity_get 的 material.shaders 顺序）",
         name: string: "uniform 名（不能是 JE_ 开头的引擎内部 uniform，也不能是 texture 采样器）",
-        value: dynamic: "新值（JSON 值）：int 用整数；int2/3/4 用整数数组；float 用数值；float2/3/4 用数值数组；color 用 3 或 4 个线性 RGB(A) 数值数组",
+        value: dynamic: "新值（JSON 值）：int 用整数；int2/3/4 用整数数组；float 用数值；float2/3/4 用数值数组；color 用 3 或 4 个线性 RGB(A) 数值数组，或用 sRGB 标记 {\"srgb\": [3,5,14]}（RGB 分量任一 >1 按 0..255、否则 0..1，alpha 省略为 1）或十六进制 \"#03050E\"/\"#03050E80\"；不能写 JE_ 内部或 texture 采样器 uniform",
     }
 
-    decorator![Tool::register("editor_material_set_uniform", "设置实体某个着色器内用户可写 uniform 的值（ModifyShaderUniform 可撤销动作）。禁止写入 JE_ 开头的引擎内部 uniform 与 texture 采样器 uniform（纹理采样通道请用 editor_material_set_texture）。value 会按该 uniform 当前类型校验并转换（int/int2/3/4、float/float2/3/4、color）。返回 uniform 名与下标。")]
+    decorator![Tool::register("editor_material_set_uniform", "设置实体某个着色器内用户可写 uniform 的值（ModifyShaderUniform 可撤销动作）。禁止写入 JE_ 开头的引擎内部 uniform 与 texture 采样器 uniform（纹理采样通道请用 editor_material_set_texture）。value 会按该 uniform 当前类型校验并转换（int/int2/3/4、float/float2/3/4、color）；color 可传线性 RGB(A) 数组，或 sRGB 标记 {\"srgb\": [3,5,14]} / {\"srgb\": [0.5,0.5,0.5]}（自动转线性）或十六进制 \"#03050E\"。返回 uniform 名与下标。")]
     async! func editor_material_set_uniform(
         req: MaterialSetUniformRequest)=> result<Tool::Response, string>
     {
@@ -593,6 +590,12 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "shader_index", req.shader_index as dynamic);
         Shared::put(r, "name", uname as dynamic);
+        match (new_value)
+        {
+            color((cr, cg, cb, ca))?
+                Shared::putSrgbPreview(r, cr, cg, cb, ca);
+            _?;
+        }
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
         return_ok! Tool::Response::success(
             F"已设置实体 #{req.euid} 着色器 {req.shader_index} 的 uniform {uname}。",

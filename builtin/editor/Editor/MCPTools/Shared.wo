@@ -237,6 +237,203 @@ namespace JEEditor::Editor::MCPTools::Shared
         return result::err("只支持 JSON 的 bool / int / real / string / array 值");
     }
 
+    // ---- 颜色空间 ----
+
+    // 组件成员/uniform 类型是否为线性 color（脚本名 color）
+    pub func isColorMemberType(mtype: typeinfo)=> bool
+    {
+        let tn = mtype->script_name->or(mtype->name);
+        return tn == "color";
+    }
+
+    func colorDynReal(v: dynamic)=> option<real>
+    {
+        if (v is int)
+            return option::value((v as int) as real);
+        if (v is real)
+            return option::value(v as real);
+        return option::none;
+    }
+
+    func colorComponentsFromJsonArray(v: dynamic)=> result<array<real>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err("需要 3 或 4 个数值组成的数组");
+            value(arr)?
+            {
+                if (arr->len != 3 && arr->len != 4)
+                    return result::err(F"需要 3 或 4 个分量，收到 {arr->len} 个");
+                let out = []mut: vec<real>;
+                for (let item : arr)
+                {
+                    match (colorDynReal(item))
+                    {
+                        value(x)? out->add(x);
+                        none? return result::err("分量必须是数值");
+                    }
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    // 解析颜色 JSON 值为线性 RGBA：
+    //  - 数值数组 [r,g,b] / [r,g,b,a]：直接作为线性分量（alpha 缺省 1）
+    //  - 对象 {"srgb": [...]}：sRGB 输入并转换到线性；RGB 任一分量大于 1
+    //    时按 0..255 解释（否则按 0..1），alpha 省略为 1、大于 1 时按
+    //    0..255 解释
+    //  - 字符串 "#RRGGBB" / "#RRGGBBAA"：sRGB 十六进制
+    pub func color_json_to_linear(v: dynamic)
+        => result<(real, real, real, real), string>
+    {
+        if (v is string)
+        {
+            let text = (v as string)->trim;
+            if (text->len < 2 || text[0] != '#')
+                return result::err("color 字符串只支持 #RRGGBB 或 #RRGGBBAA 十六进制形式");
+            let hex = text->sub(1);
+            if (hex->len != 6 && hex->len != 8)
+                return result::err("color 十六进制须为 #RRGGBB 或 #RRGGBBAA");
+            let comps = []mut: vec<real>;
+            for (let mut i = 0; i < hex->len; i += 2)
+            {
+                let hi = hex[i];
+                let lo = hex[i + 1];
+                if (!char::is_hex(hi) || !char::is_hex(lo))
+                    return result::err("color 十六进制包含非十六进制字符");
+                comps->add(
+                    ((char::hex_int(hi) * 16 + char::hex_int(lo)) as real) / 255.0);
+            }
+            let a = comps->len == 4 ? comps[3] | 1.0;
+            let linear = color::from_srgb(
+                (comps[0], comps[1], comps[2], a) as vec4)->to_linear;
+            return result::ok((linear.0, linear.1, linear.2, linear.3));
+        }
+
+        match (v->trycast:<dict<dynamic, dynamic>>())
+        {
+            value(marker)?
+            {
+                match (marker->get("srgb" as dynamic))
+                {
+                    none?
+                        return result::err(
+                            "不支持的 color 对象标记；sRGB 颜色请用 srgb 标记对象或 #RRGGBB/#RRGGBBAA 字符串");
+                    value(raw_comps)?
+                    {
+                        let parsed = colorComponentsFromJsonArray(raw_comps);
+                        if (parsed->is_err)
+                            return result::err("srgb 标记：" + parsed->unwrap_err);
+                        let vals = parsed->unwrap;
+                        let r_in = vals[0];
+                        let g_in = vals[1];
+                        let b_in = vals[2];
+                        let alpha_in = vals->len == 4 ? vals[3] | 1.0;
+                        if (r_in < 0. || g_in < 0. || b_in < 0. || alpha_in < 0.)
+                            return result::err("sRGB 分量不能为负数");
+                        let byte_scale = r_in > 1. || g_in > 1. || b_in > 1.;
+                        let mut r = r_in;
+                        let mut g = g_in;
+                        let mut b = b_in;
+                        let mut a = alpha_in;
+                        if (byte_scale)
+                        {
+                            if (r_in > 255. || g_in > 255. || b_in > 255.)
+                                return result::err("sRGB 8 位分量须在 0..255 之间");
+                            r = r_in / 255.;
+                            g = g_in / 255.;
+                            b = b_in / 255.;
+                        }
+                        if (a > 1.)
+                        {
+                            if (a > 255.)
+                                return result::err("sRGB alpha 须在 0..1 或 0..255 之间");
+                            a /= 255.;
+                        }
+                        let linear = color::from_srgb((r, g, b, a) as vec4)->to_linear;
+                        return result::ok((linear.0, linear.1, linear.2, linear.3));
+                    }
+                }
+            }
+            none?;
+        }
+
+        let parsed = colorComponentsFromJsonArray(v);
+        if (parsed->is_err)
+            return result::err(
+                "color 需要 3/4 个线性数值数组，或 sRGB 标记对象/十六进制字符串："
+                + parsed->unwrap_err);
+        let arr = parsed->unwrap;
+        let a = arr->len == 4 ? arr[3] | 1.0;
+        return result::ok((arr[0], arr[1], arr[2], a));
+    }
+
+    pub func color_json_to_serialized(v: dynamic)=> result<string, string>
+    {
+        let linear = color_json_to_linear(v);
+        if (linear->is_err)
+            return result::err(linear->unwrap_err);
+        let (r, g, b, a) = linear->unwrap;
+        return result::ok(vec4_to_serialized((r, g, b, a) as vec4));
+    }
+
+    // 线性 RGBA → 归一化 sRGB RGBA
+    pub func linear_color_to_srgb(r: real, g: real, b: real, a: real)
+        => (real, real, real, real)
+    {
+        let srgb = ((r, g, b, a) as color)->to_srgb;
+        return (srgb.0, srgb.1, srgb.2, srgb.3);
+    }
+
+    func colorByteHex(v: real)=> string
+    {
+        let mut n = 0;
+        if (v >= 1.)
+            n = 255;
+        else if (v > 0.)
+            n = (v * 255.0 + 0.5) as int;
+        let text = int::to_hex(n);
+        if (text->len < 2)
+            return "0" + text;
+        return text;
+    }
+
+    // 线性 RGBA → "#RRGGBB"（alpha < 1 时为 "#RRGGBBAA"）的 sRGB 十六进制
+    pub func linear_color_to_srgb_hex(r: real, g: real, b: real, a: real)=> string
+    {
+        let srgb = linear_color_to_srgb(r, g, b, a);
+        let mut text = "#" + colorByteHex(srgb.0)
+            + colorByteHex(srgb.1) + colorByteHex(srgb.2);
+        if (srgb.3 < 0.999)
+            text += colorByteHex(srgb.3);
+        return text;
+    }
+
+    // 在结构化结果里写入 sRGB 预览：srgb_value（0..1 归一化 RGBA）与 srgb_hex
+    pub func putSrgbPreview(
+        target: map<dynamic, dynamic>,
+        r: real, g: real, b: real, a: real)=> void
+    {
+        let srgb = linear_color_to_srgb(r, g, b, a);
+        put(target, "srgb_value",
+            vec4_json((srgb.0, srgb.1, srgb.2, srgb.3) as vec4));
+        put(target, "srgb_hex", linear_color_to_srgb_hex(r, g, b, a) as dynamic);
+    }
+
+    // 组件成员序列化文本（线性 color）→ 线性 RGBA
+    pub func serialized_color_to_linear(serialized: string)
+        => option<(real, real, real, real)>
+    {
+        let decoded = serialized_to_json(serialized);
+        let parsed = colorComponentsFromJsonArray(decoded);
+        if (parsed->is_err)
+            return option::none;
+        let arr = parsed->unwrap;
+        let a = arr->len == 4 ? arr[3] | 1.0;
+        return option::value((arr[0], arr[1], arr[2], a));
+    }
+
     // ---- 资源类型校验 ----
 
     // 模型文件扩展名（与材质面板的模型文件过滤一致）
@@ -716,8 +913,15 @@ namespace JEEditor::Editor::MCPTools::Shared
                 return result::err(F"该成员类型是 {tn}，需要一个 JSON 字符串");
             return result::ok(v as string);
         }
+        if (tn == "color")
+        {
+            let conv = color_json_to_serialized(v);
+            if (conv->is_err)
+                return result::err(conv->unwrap_err);
+            return result::ok(conv->unwrap);
+        }
         if (tn == "vec2" || tn == "ivec2" || tn == "vec3" || tn == "vec4"
-            || tn == "quat" || tn == "color")
+            || tn == "quat")
         {
             let expected = (tn == "vec3") ? 3
                 | (tn == "vec2" || tn == "ivec2") ? 2

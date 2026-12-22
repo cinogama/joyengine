@@ -72,7 +72,7 @@
 | 签名 | 说明 |
 | --- | --- |
 | `editor_entity_list(world, include_internal?=false, name_filter?, component_filter?, offset?=0, limit?=200)` | 按 EUID 升序列出实体：`euid`、`name`、`parent_euid`、`is_root`、`child_euids`、`components`、`prefab`、`hidden`；默认过滤 `Editor::Invisible`（`include_internal=true` 一并列出并包含 `Editor::*` 组件）；`component_filter` 为组件全名；`limit` 1~1000 |
-| `editor_entity_get(world, euid, include_internal?=false, include_members?=true)` | 实体详情：父子 EUID/名称、`prefab`、`components[]`（`type` 与 `members[]`：`name`/`type`/`serialized`/`value`；文本同样逐成员列出“成员名 (类型) = 序列化值”，`include_members=false` 只列组件类型且结构化 `members` 为 null）、`transform`（`position`、`rotation` 四元数、`rotation_euler_deg` yaw/pitch/roll、`scale`）、`material`（`shape` 路径/内置顶点、`shaders[]` 含 `name`/`type`/`value`/`internal`/`sampler_pass`、`textures[]` pass 与 path） |
+| `editor_entity_get(world, euid, include_internal?=false, include_members?=true)` | 实体详情：父子 EUID/名称、`prefab`、`components[]`（`type` 与 `members[]`：`name`/`type`/`serialized`/`value`；color 成员额外附 `srgb_value`（0..1 归一化 RGBA）与 `srgb_hex` 预览；文本同样逐成员列出“成员名 (类型) = 序列化值”并附颜色 sRGB 预览，`include_members=false` 只列组件类型且结构化 `members` 为 null）、`transform`（`position`、`rotation` 四元数、`rotation_euler_deg` yaw/pitch/roll、`scale`）、`material`（`shape` 路径/内置顶点、`shaders[]` 含 `name`/`type`/`value`/`internal`/`sampler_pass`（color uniform 附 `srgb_value`/`srgb_hex`）、`textures[]` pass 与 path） |
 | `editor_entity_create(world, name?, components?, component_values?, shaders?, textures?, shape?, position?)` | 创建实体（可撤销 CreateEntity，自动补 `Editor::EntityId` 并选中）：`components` 为组件全名列表（不能重复、未知/非组件/`Editor::*` 报错）；`component_values` 为组件成员初值对象 `{组件全名: {成员名: JSON 值}}`（列出的组件自动添加，值转换规则同 `editor_component_set_member`，如 `Renderer::Rendqueue.rend_queue`）；`shaders` 为 `.shader` 路径列表（自动补 `Renderer::Shaders`）；`textures` 为 `{通道号: 图片路径}` 或路径数组（自动补 `Renderer::Textures2D`）；`shape` 为模型路径（自动补 `Renderer::Shape`）；至少需要一个组件；`position` 世界坐标 `[x,y,z]`（缺省在调试摄像机前方）。返回新 EUID（结构化含 `euid`/`name`/`world`） |
 | `editor_entities_create_batch(world, entities: array<{name?, components?, component_values?, shaders?, textures?, shape?, position?}>)` | 批量声明式创建实体（单个可撤销 CreateEntitiesBatch，一次撤销/重做整批）：每项规则同 `editor_entity_create`；先整体校验全部规格（任一失败不创建任何实体）；返回按输入顺序排列的 `euids` 与逐项 `entities`（`index`/`euid`/`name`）及 `count` |
 | `editor_entity_create_preset(world, preset, position?)` | 按内置实体预设创建（可撤销）：`preset` 传 `menu_label`（或唯一 `entity_name`）；套用预设组件与默认着色器；返回新 EUID |
@@ -89,8 +89,8 @@
 | `editor_component_add(world, euid, component)` | 添加组件（可撤销 AddComponent，等待生效）；已拥有/未知/非组件/`Editor::*` 报错 |
 | `editor_component_add_preset(world, euid, preset, group?)` | 按常用组件组合整组添加尚缺组件（AddComponentBatch 一步可撤销，已有跳过）；组合名/分组见 `editor_entity_presets_list` |
 | `editor_component_remove(world, euid, component)` | 移除组件（可撤销；不允许 `Editor::*`；若组件是最后一个可见组件则报错，应销毁实体） |
-| `editor_component_set_member(world, euid, component, member, value: dynamic)` | 设置单个成员值（可撤销 ModifyComponentMember，等待落实）：先按成员类型转换 JSON 值（见 [workflow.md](workflow.md#动态成员值-value-dynamic)）；返回 `old_value`/`new_value` 与序列化原文；无变化仍成功但不产生撤销记录 |
-| `editor_component_set_members(world, euid, component, members: array<{name, value}>)` | 批量设置同一组件成员：每个成员一条独立撤销记录；某项失败即停止并返回错误（此前成功项保持生效） |
+| `editor_component_set_member(world, euid, component, member, value: dynamic)` | 设置单个成员值（可撤销 ModifyComponentMember，等待落实）：先按成员类型转换 JSON 值（见 [workflow.md](workflow.md#动态成员值-value-dynamic)）；`color` 成员支持线性 3/4 数值数组、sRGB 标记 `{"srgb": [3,5,14]}`（RGB >1 按 0..255、否则 0..1；alpha 省略 1）或十六进制 `"#03050E"`，自动转线性，返回结果附新值 sRGB 预览 `srgb_value`/`srgb_hex`；返回 `old_value`/`new_value` 与序列化原文；无变化仍成功但不产生撤销记录 |
+| `editor_component_set_members(world, euid, component, members: array<{name, value}>)` | 批量设置同一组件成员：每个成员一条独立撤销记录；`color` 成员同样支持 sRGB 标记/十六进制并附 `srgb_value`/`srgb_hex` 预览；某项失败即停止并返回错误（此前成功项保持生效） |
 | `editor_collider_autofit(world, euid, circle_fit?="circumscribed")` | 按 `LocalScale` × 模型包围盒自动适配 2D 碰撞体尺寸（可撤销）：Box 设 `size=(w,h)`；Circle 设 `radius`（`circumscribed`/`max_half`/`min_half`）；Capsule 设 `radius=min(w,h)/2`、`height=max(w,h)`；要求实体有 `Transform::LocalScale`，Mesh 不支持。返回 `extent` 与修改列表 |
 
 ## 材质
@@ -101,7 +101,7 @@
 | `editor_material_add_shader(world, euid, path, index?)` | 添加着色器 pass（可撤销 ModifyEntityShaders）：校验 `.shader` 且可加载，插入 `index`（缺省末尾）；要求实体已有 `Renderer::Shaders`；返回路径列表 |
 | `editor_material_remove_shader(world, euid, index?, clear?=false)` | 移除单个 pass（`index`）或 `clear=true` 清空全部；缺少 `Renderer::Shaders`/越界报错；返回剩余数量与路径列表 |
 | `editor_material_move_shader(world, euid, from, to)` | 调整着色器顺序（可撤销）；`from`/`to` 越界报错 |
-| `editor_material_set_uniform(world, euid, shader_index, name, value: dynamic)` | 设置用户可写 uniform（可撤销 ModifyShaderUniform）：禁止 `JE_` 前缀与 texture 采样器；按 uniform 类型校验（int/int2..4、float/float2..4、color 为 3 或 4 个线性分量） |
+| `editor_material_set_uniform(world, euid, shader_index, name, value: dynamic)` | 设置用户可写 uniform（可撤销 ModifyShaderUniform）：禁止 `JE_` 前缀与 texture 采样器；按 uniform 类型校验（int/int2..4、float/float2..4、color 支持线性 3/4 分量、sRGB 标记 `{"srgb": [...]}` 或十六进制字符串，自动转线性；color 返回 `srgb_value`/`srgb_hex` 预览） |
 | `editor_material_set_texture(world, euid, pass, path?)` | 绑定/解绑 `Renderer::Textures2D` 纹理通道（可撤销 ModifyEntityTexture）：`path` 为图片时加载后绑定；省略/空串解绑；缺少 `Renderer::Textures2D` 报错 |
 
 ## 预制体
