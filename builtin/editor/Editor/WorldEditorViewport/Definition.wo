@@ -55,6 +55,10 @@ namespace JEEditor::Editor
         
         internal m_runtime_systems: vec<typeinfo>,
         internal m_saving_path: option<path_t>,
+        // 供编辑器工具使用的会话句柄缓存（运行期/未保存世界；保存路径在
+        // 运行期可能不唯一，因此这些视口一律使用 session:<n> 标识具体实例）。
+        // 视口重建（重命名/另存）时由 reopenWith 保留。
+        internal m_session_handle: mut string,
         
         // Project 单例保存的编辑器状态（调试摄像机位姿 / 视口编辑模式）。
         // 视口创建时注入，待调试摄像机在 run 首帧可解析后应用一次。
@@ -876,6 +880,17 @@ namespace JEEditor::Editor
             if (self.m_saving_path->is_none)
                 return WindowsAttribute::UNSAVED_DOCUMENT;
             return WindowsAttribute::NONE;
+        }
+
+        // 编辑器工具用会话句柄缓存（session:<n>）：运行期世界与未保存世界
+        // 的唯一标识，不能使用可能重复的保存路径。
+        pub func getSessionHandle(self: WorldEditorViewport)=> string
+        {
+            return self.m_session_handle;
+        }
+        pub func setSessionHandle(self: WorldEditorViewport, handle: string)=> void
+        {
+            self.m_session_handle = handle;
         }
     }
 }

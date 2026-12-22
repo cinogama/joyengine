@@ -290,100 +290,117 @@ namespace JEEditor::Editor::MCPTools::Shared
 
     // ---- 忙碌守卫 ----
 
-    // 世界被冻结（含恢复过渡）或处于调试运行（含停止过渡）时返回原因；
-    // 写操作工具在入口检查，返回原因作为工具执行失败（isError）。
-    pub func busyReason()=> option<string>
+    // 仅世界冻结/恢复流程期间拒绝（允许调试运行中的资源写入与脚本/着色器/模块热更新）
+    pub func freezeReason()=> option<string>
     {
         if (WorldEditorViewport::isWorldsFrozen())
             return option::value("当前世界处于冻结/恢复流程中（会触发冻结重建的写操作已拒绝），暂时无法编辑，请稍后再试");
-        if (DebugRun::isDebugRunActive())
-            return option::value("当前正处于调试运行中，已拒绝可能触发编辑/热更新/冻结重建的写操作，请先停止调试运行");
         return option::none;
+    }
+
+    // 世界被冻结（含恢复过渡）、或调试运行停止过渡中返回原因；
+    // 直接编辑世界/实体/组件/材质/预设体的工具在入口检查。
+    // 调试运行中（running）允许直接编辑运行期临时视口（session:<n> 句柄）。
+    pub func busyReason()=> option<string>
+    {
+        match (freezeReason())
+        {
+            value(reason)? return option::value(reason);
+            none?;
+        }
+        if (DebugRun::isDebugRunActive() && !DebugRun::isDebugRunning())
+            return option::value("当前正处于调试运行停止过渡中，世界正在关闭/重建，暂时无法编辑，请稍后再试");
+        return option::none;
+    }
+
+    // 调试运行中的热更新/资源写入操作：写入结构化 warning 字段，供文本追加“注意：…”
+    pub func warnIfDebugRun(r: map<dynamic, dynamic>, detail: string)=> void
+    {
+        if (DebugRun::isDebugRunActive())
+            Shared::put(r, "warning",
+                ("当前处于调试运行中：" + detail) as dynamic);
     }
 
     // ---- 世界句柄 ----
 
     let mut s_session_world_serial = 0;
-    let s_world_by_handle = map::create:<string, world>(0);
-    let s_handle_by_world = map::create:<world, string>(0);
 
-    func pruneWorldHandles()
+    func resolveWorldByPath(path: path_t, handle: string)=> result<WorldEditorViewport, string>
     {
-        let dead_handles = []mut: vec<string>;
-        for (let (handle, w) : s_world_by_handle)
+        let path_str = path->to_string;
+        let matches = []mut: vec<WorldEditorViewport>;
+        for (let vp : WorldEditorViewport::getAllViewports())
         {
-            if (WorldEditorViewport::findWorldEditorViewport(w)->is_none)
-                dead_handles->add(handle);
-        }
-        for (let handle : dead_handles)
-        {
-            match (s_world_by_handle->get(handle))
+            match (vp->getSavingPath)
             {
-                value(w)?
-                {
-                    do s_handle_by_world->remove(w);
-                    do s_world_by_handle->remove(handle);
-                }
+                value(opened_path)?
+                    if (opened_path->to_string == path_str)
+                        matches->add(vp);
                 none?;
             }
         }
+        if (matches->empty)
+            return result::err(
+                F"找不到世界句柄 \"{handle}\"：世界可能已关闭，可用 editor_world_list 查看当前打开的世界");
+        if (matches->len > 1)
+            return result::err(
+                F"世界路径 \"{handle}\" 对应多个已打开世界实例（路径在运行期不再唯一），请使用 editor_world_list 返回的 session:<n> 句柄");
+        return result::ok(matches[0]);
     }
 
-    // 世界句柄：已保存世界为 @/ 运行时路径；未保存世界分配会话句柄 session:<n>。
-    // 会话句柄在本次编辑器会话内保持稳定（世界关闭即失效）。
+    // 世界句柄：
+    // - 编辑态（未在调试运行）且非运行期临时视口的已保存世界：@/ 运行时路径；
+    // - 运行期世界（调试运行中/临时视口）与未保存世界：每个视口实例分配唯一会话句柄
+    //   session:<n>（同一路径在运行期可能打开多个世界实例，不能再用路径标识）。
+    // 会话句柄缓存于视口对象并随重命名/另存重建迁移，世界关闭即失效。
     pub func worldHandle(vp: WorldEditorViewport)=> string
     {
-        match (vp->getSavingPath)
+        if (!vp.m_is_runtime_editing && !DebugRun::isDebugRunActive())
         {
-            value(path)? return runtimeResourcePath(path);
-            none?;
+            match (vp->getSavingPath)
+            {
+                value(path)? return runtimeResourcePath(path);
+                none?;
+            }
         }
-        pruneWorldHandles();
-        let w = vp->getWorld;
-        match (s_handle_by_world->get(w))
-        {
-            value(handle)? return handle;
-            none?;
-        }
+        let cached = vp->getSessionHandle();
+        if (cached->len > 0)
+            return cached;
         s_session_world_serial += 1;
         let handle = F"session:{s_session_world_serial}";
-        s_world_by_handle->set(handle, w);
-        s_handle_by_world->set(w, handle);
+        vp->setSessionHandle(handle);
         return handle;
-    }
-
-    pub func findWorldByHandle(handle: string)=> option<WorldEditorViewport>
-    {
-        let trimmed = handle->trim;
-        if (trimmed->len == 0)
-            return option::none;
-
-        if (trimmed->begin_with("@/") || trimmed->begin_with("!/"))
-        {
-            let path = ResourcePath::toLocalResourcePath(trimmed);
-            return WorldEditorViewport::findWorldEditorViewportByPath(path);
-        }
-
-        pruneWorldHandles();
-        match (s_world_by_handle->get(trimmed))
-        {
-            value(w)? return WorldEditorViewport::findWorldEditorViewport(w);
-            none?;
-        }
-
-        // 容错：直接传入项目内路径或绝对路径
-        let local_path = ResourcePath::toLocalResourcePath(trimmed);
-        return WorldEditorViewport::findWorldEditorViewportByPath(local_path);
     }
 
     pub func resolveWorld(handle: string)=> result<WorldEditorViewport, string>
     {
-        match (findWorldByHandle(handle))
+        let trimmed = handle->trim;
+        if (trimmed->len == 0)
+            return result::err("世界句柄不能为空");
+
+        // 路径句柄（编辑态已保存世界）
+        if (trimmed->begin_with("@/") || trimmed->begin_with("!/"))
         {
-            value(vp)? return result::ok(vp);
-            none?
-                return result::err(
-                    F"找不到世界句柄 \"{handle}\"：世界可能已关闭，可用 editor_world_list 查看当前打开的世界");
+            let path = ResourcePath::toLocalResourcePath(trimmed);
+            return resolveWorldByPath(path, trimmed);
+        }
+
+        // 会话句柄（运行期世界/临时视口/未保存世界）：按视口缓存唯一匹配
+        for (let vp : WorldEditorViewport::getAllViewports())
+            if (vp->getSessionHandle() == trimmed)
+                return result::ok(vp);
+
+        // 容错：直接传入项目内路径或绝对路径（同样按唯一的保存路径匹配）
+        let local_path = ResourcePath::toLocalResourcePath(trimmed);
+        return resolveWorldByPath(local_path, trimmed);
+    }
+
+    pub func findWorldByHandle(handle: string)=> option<WorldEditorViewport>
+    {
+        match (resolveWorld(handle))
+        {
+            ok(vp)? return option::value(vp);
+            err(_)? return option::none;
         }
     }
 

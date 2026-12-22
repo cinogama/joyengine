@@ -218,6 +218,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_name = name,
             m_runtime_systems = []mut,
             m_saving_path = path,
+            m_session_handle = mut "",
             
             m_pending_editor_state = mut editor_state,
             m_lock_mouse_on_look = mut false,

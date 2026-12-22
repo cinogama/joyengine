@@ -292,6 +292,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             value(_)?
             {
                 new_viewport.m_action_history = self.m_action_history;
+                new_viewport.m_session_handle = self.m_session_handle;
                 self.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
                 return option::value(new_viewport);
             }

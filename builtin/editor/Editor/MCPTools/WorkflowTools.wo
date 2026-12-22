@@ -516,7 +516,7 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
     async! func editor_workflow_create(
         req: WorkflowCreateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -572,7 +572,7 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
     async! func editor_workflow_save(
         req: WorkflowSaveRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -661,7 +661,7 @@ namespace JEEditor::Editor::MCPTools::WorkflowTools
     async! func editor_workflow_graph_edit(
         req: WorkflowGraphEditRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;

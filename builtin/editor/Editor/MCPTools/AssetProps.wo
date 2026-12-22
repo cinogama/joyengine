@@ -134,7 +134,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     async! func editor_texture_properties_set(
         req: TexturePropertiesSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -377,7 +377,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     async! func editor_audio_properties_set(
         req: AudioPropertiesSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -508,7 +508,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     decorator![Tool::register("editor_audio_buses_set", "设置一条或多条音频总线的增益（0~1）并立即调用引擎总线增益接口生效。先校验全部键名与范围，再逐项应用；save=true 时同时把当前全部总线增益立即写入项目 .temp/audio_bus_settings.toml。返回更新后的全部总线列表。")]
     async! func editor_audio_buses_set(req: AudioBusesSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -564,7 +564,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
     async! func editor_audio_buses_reset(
         req: AudioBusesResetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;

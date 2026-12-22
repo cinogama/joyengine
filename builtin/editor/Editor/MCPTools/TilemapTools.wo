@@ -200,7 +200,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_create(
         req: TilemapCreateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -309,7 +309,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_save(
         req: TilemapSaveRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -346,7 +346,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_save_as(
         req: TilemapSaveAsRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -403,7 +403,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_resize(
         req: TilemapResizeRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -455,7 +455,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_add(
         req: TilemapLayerAddRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -533,7 +533,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_remove(
         req: TilemapLayerIndexRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -581,7 +581,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_move(
         req: TilemapLayerMoveRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -641,7 +641,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_set(
         req: TilemapLayerSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -788,7 +788,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_set_shader(
         req: TilemapLayerSetShaderRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -905,7 +905,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_layer_set_texture(
         req: TilemapLayerSetTextureRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -971,7 +971,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_tileset_ref_add(
         req: TilemapTilesetRefAddRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1017,7 +1017,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_tileset_ref_remove(
         req: TilemapTilesetRefRemoveRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1165,7 +1165,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_set_cell(
         req: TilemapSetCellRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1230,7 +1230,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_draw_rect(
         req: TilemapDrawRectRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1294,7 +1294,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_flood_fill(
         req: TilemapFloodFillRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1403,7 +1403,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_stamp(
         req: TilemapStampRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1576,7 +1576,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_set_cell_property(
         req: TilemapSetCellPropertyRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1639,7 +1639,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_clear_cell_property(
         req: TilemapClearCellPropertyRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1714,7 +1714,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_undo(
         req: TilemapUndoRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1739,7 +1739,7 @@ namespace JEEditor::Editor::MCPTools::TilemapTools
     async! func editor_tilemap_redo(
         req: TilemapUndoRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;

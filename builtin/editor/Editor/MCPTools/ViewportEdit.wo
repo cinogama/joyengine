@@ -164,7 +164,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_select(
         req: ViewportSelectRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -219,7 +219,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_gizmo_set(
         req: ViewportGizmoSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -314,7 +314,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_camera_set(
         req: ViewportCameraSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -560,7 +560,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     async! func editor_viewport_ui_view_set(
         req: ViewportUIViewSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;

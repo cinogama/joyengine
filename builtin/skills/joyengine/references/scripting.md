@@ -16,7 +16,7 @@ JoyEngine 的游戏逻辑以 Woolang 脚本（`.wo`）为主。本文件讲与�
 
 - 项目脚本通过 `import je;`、`import je::ecs;`、`import je::towoo;` 等 `je` 系列模块访问引擎能力；`import pkg::std;` 等使用随引擎提供的 Woolang 包（项目不需要 baozi）。
 - 编辑器打开项目时扫描并注册全部 ToWoo 脚本；顺序是 **组件 → 刷新 towoo 声明（`je::towoo::update_api()`）→ 系统**。手工注册时必须遵守这个顺序。
-- 修改 ToWoo 脚本后编辑器每隔数秒检查修改时间并重编译发生变化的脚本；组件结构改动后引用它的系统若没一起改不会被自动重编译，**用 `editor_towoo_recompile` 强制全重编译**。`editor_resource_create(kind="towoo_component"|"towoo_system")` 生成的模板会自动注册编译；冻结/恢复过渡或调试运行期间会拒绝资源创建/覆盖与热更新（先 `editor_debug_run_stop`）。
+- 修改 ToWoo 脚本后编辑器每隔数秒检查修改时间并重编译发生变化的脚本；组件结构改动后引用它的系统若没一起改不会被自动重编译，**用 `editor_towoo_recompile` 强制全重编译**。`editor_resource_create(kind="towoo_component"|"towoo_system")` 生成的模板会自动注册编译；冻结/恢复过渡期间拒绝，调试运行中允许注册/热更新并以 `warning` 提示（组件数据保留，系统实例与 `Context` 重建）。
 - `je::towoo::update_component(name, path)` / `je::towoo::update_system(name, path)` 返回 `option<typeinfo>`；`je::towoo::update_api()` 重新生成脚本侧的 `je::towoo::types` / `je::towoo::components`（虚拟文件系统，不落盘）。
 - 入口脚本（先于项目类型注册执行）**不要 import `je::towoo` 或 `je::towoo::components`**（后者导入阶段就会按名字查找全部组件类型，此时项目类型还未注册）。入口只需要 `import je;` 并使用 `je::towoo::update_api/update_component/update_system`。
 
@@ -143,6 +143,7 @@ LATE_UPDATE!
 - 同一系统内同一阶段的多个 `system!`/`work!` 按声明顺序串行执行；**每个系统实例拥有独立 VM 与 Context**。脚本全局变量被同一系统类型的所有实例共享（不同世界并行执行），而且脚本热重载后未重载的模块/上下文可能残留上一次运行的值；**实例状态必须放 `Context` 并只用 `context` 读写，不要用全局变量代替**。
 - **实体获取方式**：ToWoo 系统应使用 `system!` 的组件切片筛选场景中的实体（实体由 `editor_entity_create*`/场景/预设体创建）；**不要**在系统脚本里用 `create_selector`/手动遍历手动获取实体（`create_selector` 是编辑器内部高级用法），也不要在 `create` 中创建或查询实体：热重载或调试恢复会先重建系统、实体和系统在同一帧重建，而实体结构变更要到下一帧才进入可见集合，`create` 执行时看不到刚恢复的实体（用 `system!` 在后续 `UPDATE!`/`PRE_UPDATE!` 中按切片处理）。
 - 脚本中的结构变更（增删实体/组件/系统）在下一帧生效；组件成员值 `->set`/修改立即生效。`create`/`on_enable` 不要依赖刚创建的实体或组件已可见。
+- **调试运行中的热更新**：允许在调试运行中修改/重编译 ToWoo、着色器、模块与类型脚本；重载时世界的实体与组件数据会保存保留，但系统实例与 `Context` 会按新脚本重建。因此系统应保持无状态/弱状态，重要游戏状态放组件，不要把跨热更新的复杂状态放在系统内部或全局变量里（否则热更新行为会很复杂）。热更新工具在调试运行中会在结果里返回 `warning` 提示。
 - 修改 `Context` 字段需要该字段声明为 `mut`（如 `m_frame_count: mut int`），并使用 `context.field = ...`。
 - `je::deltatime()` / `je::smooth_deltatime()` 只能在脚本系统的更新函数里调用，在 `create`/`on_enable`/REPL 中调用会 panic。
 - 工作函数（或 `on_enable`/`on_disable`）里一旦 panic，该实例的 VM 被关闭，**此后不再执行任何更新**（实例仍留在世界中）；在 REPL/日志里排查。
@@ -270,7 +271,7 @@ namespace MyModule::MyType
 1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::impl::get_runtime_path()` 取。
 2. ToWoo 脚本（`.je4component.wo` / `.je4system.wo`）：
    - 等几秒自动检测**只重编译变化的脚本**；不同时改系统时组件结构变化可能留下旧系统 → **用 `editor_towoo_recompile()` 强制全重编译**；
-   - `editor_towoo_recompile()` 强制全重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）；忙碌（冻结/恢复过渡或调试运行）时拒绝，调试运行先 `editor_debug_run_stop()`；
+   - `editor_towoo_recompile()` 强制全重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）；冻结/恢复过渡期间拒绝，调试运行中允许热更新并返回 warning 提示；
    - 检查 `editor_compile_error_query()`（编译失败摘要，`detail=true` 展开原始输出）/ `editor_log_query()`（普通运行日志）/ `editor_panic_query`；
    - `editor_towoo_list()` / `editor_type_list()` 确认注册名；
    - 未保存世界的 `session:<n>` 句柄会因冻结重建变化，重新 `editor_world_list`。

@@ -330,12 +330,10 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         config: string?: "构建配置：debug（缺省，编译后热重载进编辑器）| release（仅编译，供导出使用，不热重载）",
     }
 
-    decorator![Tool::register_with_access("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后通过冻结队列把产物安装到 .runtime 并热重载模块进编辑器，随后恢复世界；已有冻结任务时排队等待。release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。调试运行期间拒绝。", Tool::WorldAccess::FREEZE)]
+    decorator![Tool::register_with_access("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后通过冻结队列把产物安装到 .runtime 并热重载模块进编辑器，随后恢复世界；已有冻结任务时排队等待。release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。冻结/恢复过渡期间拒绝；调试运行中允许热重载并提示。", Tool::WorldAccess::FREEZE)]
     async! func editor_module_build(
         req: ModuleBuildRequest)=> result<Tool::Response, string>
     {
-        if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
 
@@ -364,7 +362,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         let allow_reload = config_text == "debug";
         if (!allow_reload)
         {
-            match (Shared::busyReason())
+            match (Shared::freezeReason())
             {
                 value(reason)? throw! reason;
                 none?;
@@ -395,6 +393,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         else
             Shared::putEffect(r, Shared::EFFECT_APPLIED,
                 F"模块已构建（{config_text} 配置，未热重载）");
+        if (outcome.m_reloaded)
+            Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
 
         let text = outcome.m_reloaded
             ? F"已构建并热重载模块 {module_name}（{config_text}）。"
@@ -415,8 +415,6 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
     async! func editor_module_create(
         req: ModuleCreateRequest)=> result<Tool::Response, string>
     {
-        if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
 
@@ -428,7 +426,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         }
         if (!build_module)
         {
-            match (Shared::busyReason())
+            match (Shared::freezeReason())
             {
                 value(reason)? throw! reason;
                 none?;
@@ -507,6 +505,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             outcome.m_reloaded
                 ? "模块已创建并构建热重载（触发冻结重建，未保存世界句柄可能变化）"
                 | "模块已创建并构建（未热重载）");
+        if (outcome.m_reloaded)
+            Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
         return_ok! Tool::Response::success(
             F"已创建并构建模块 {module_name}：{Shared::runtimeResourcePath(module_path)}。",
             option::value(r as dynamic));
@@ -534,8 +534,6 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
     async! func editor_module_type_create(
         req: ModuleTypeCreateRequest)=> result<Tool::Response, string>
     {
-        if (DebugRun::isDebugRunActive())
-            throw! "当前正处于调试运行中，暂时无法构建或热重载模块，请先停止调试运行";
         if (!Project::isLoaded())
             throw! "项目尚未打开";
 
@@ -547,7 +545,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         }
         if (!build_module)
         {
-            match (Shared::busyReason())
+            match (Shared::freezeReason())
             {
                 value(reason)? throw! reason;
                 none?;
@@ -647,6 +645,8 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             outcome.m_reloaded
                 ? "类型源文件已创建并构建热重载（触发冻结重建，未保存世界句柄可能变化）"
                 | "类型源文件已创建并构建（未热重载）");
+        if (outcome.m_reloaded)
+            Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
         return_ok! Tool::Response::success(
             F"已创建并构建 {kind} {type_name}（模块 {module_name}）。",
             option::value(r as dynamic));

@@ -31,28 +31,27 @@ namespace JEEditor::McpServer::Tool
         }
     }
 
-    // 给模型看的文本：若结构化结果带 effect_note（写操作生效时机），自动在文本末尾追加一行
-    func textWithEffect(text: string, structured: option<dynamic>)=> string
+    func structuredString(structured: option<dynamic>, key: string)=> option<string>
     {
         match (structured)
         {
-            none? return text;
+            none? return option::none;
             value(data)?
             {
                 match (data->trycast:<dict<dynamic, dynamic>>())
                 {
-                    none? return text;
+                    none? return option::none;
                     value(m)?
                     {
-                        match (m->get("effect_note" as dynamic))
+                        match (m->get(key as dynamic))
                         {
-                            none? return text;
+                            none? return option::none;
                             value(note_d)?
                             {
                                 match (note_d->trycast:<string>())
                                 {
-                                    value(note_s)? return text + "\n生效时机：" + note_s;
-                                    none? return text;
+                                    value(note_s)? return option::value(note_s);
+                                    none? return option::none;
                                 }
                             }
                         }
@@ -60,6 +59,23 @@ namespace JEEditor::McpServer::Tool
                 }
             }
         }
+    }
+
+    // 给模型看的文本：自动追加结构化结果里的 effect_note（生效时机）与 warning（调试运行热更新提示）
+    func textWithEffect(text: string, structured: option<dynamic>)=> string
+    {
+        let mut out = text;
+        match (structuredString(structured, "effect_note"))
+        {
+            value(note_s)? out += "\n生效时机：" + note_s;
+            none?;
+        }
+        match (structuredString(structured, "warning"))
+        {
+            value(warn_s)? out += "\n注意：" + warn_s;
+            none?;
+        }
+        return out;
     }
 
     // 工具响应：给模型看的文本 + 结构化数据（可选）+ 图片内容块（可选）；failed 对应 MCP 的 isError

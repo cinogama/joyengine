@@ -538,7 +538,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_create(
         req: AnimationActionCreateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -590,7 +590,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_delete(
         req: AnimationActionDeleteRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -622,7 +622,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_rename(
         req: AnimationActionRenameRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -656,7 +656,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_update(
         req: AnimationActionUpdateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -719,7 +719,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_duplicate(
         req: AnimationActionDuplicateRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -752,7 +752,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_import(
         req: AnimationActionImportRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -793,7 +793,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_action_export(
         req: AnimationActionExportRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -836,7 +836,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_add_component(
         req: AnimationTrackAddComponentRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -898,7 +898,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_add_uniform(
         req: AnimationTrackAddUniformRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -958,7 +958,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_remove(
         req: AnimationTrackRefRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -997,7 +997,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_track_set_additive(
         req: AnimationTrackSetAdditiveRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1043,7 +1043,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_add(
         req: AnimationKeyAddRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1099,7 +1099,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_add_all(
         req: AnimationKeyAddAllRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1145,7 +1145,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_set(
         req: AnimationKeySetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1243,7 +1243,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_key_delete(
         req: AnimationKeyDeleteRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1366,7 +1366,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_keys_paste(
         req: AnimationKeysPasteRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1407,7 +1407,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_spritesheet_generate(
         req: AnimationSpriteSheetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1455,7 +1455,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_event_add(
         req: AnimationEventAddRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1497,7 +1497,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_event_set(
         req: AnimationEventSetRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1538,7 +1538,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_event_delete(
         req: AnimationEventRefRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1576,7 +1576,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_save(
         req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1602,7 +1602,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_undo(
         req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;
@@ -1624,7 +1624,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
     async! func editor_animation_redo(
         req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
     {
-        match (Shared::busyReason())
+        match (Shared::freezeReason())
         {
             value(reason)? throw! reason;
             none?;

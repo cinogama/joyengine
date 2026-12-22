@@ -6,7 +6,7 @@
 
 - `world`：世界句柄（`editor_world_list` 的 `handle`，`@/路径` 或 `session:<n>`）。`euid`：调试 EUID 整数。
 - 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。
-- 写工具入口检查忙碌守卫（冻结/恢复过渡、调试运行期间拒绝，含 `editor_resource_*` 资源写/ToWoo 注册、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具；调试运行中先 `editor_debug_run_stop`）；结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
+- 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具入口检查 `Shared::busyReason()`（冻结/恢复过渡、调试运行期间拒绝）；资源/文档写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**；涉及热更新/重建的结果带 `warning` 字段并在文本追加“注意：…”（组件数据保留，系统实例与 Context 重建）。结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
 - 写操作成功结果的 `structuredContent` 带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发/已触发冻结重建）与 `effect_note`，文本末尾同样追加“生效时机：…”；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。
 - “路径/文档编辑器”类工具（动画、瓦片地图、图集）的 `path?` 省略时操作当前打开的窗口文档；给出 `path` 会打开/切换到该文件（另一文件有未保存修改时返回错误）。
 - 所有工具均运行在编辑器主线程上；读取类不弹窗，写入类不弹模态框，失败原因通过 `isError` 返回。
@@ -129,7 +129,7 @@
 | `editor_towoo_recompile()` | 冻结世界 → 后台线程强制重编译全部 ToWoo 组件与系统 → 解冻重建世界/视口；编译失败报错，错误信息附带本次编译期间最近的编译错误摘要（完整摘要用 `editor_compile_error_query`）；未保存世界句柄会变化 |
 | `editor_towoo_vfs_generate()` | 重新生成 `.temp/vfs` 临时文件树（把已注册虚拟文件落盘的内部低层调试工具） |
 | `editor_module_list()` | 项目原生模块：合并声明与已装载列表，每项 `name`、`path`、`exists`、`declared`、`loaded`、`dylib`（`.runtime` 下最新构建产物，未构建为 null） |
-| `editor_module_build(module, config?="debug")` | 后台线程 CMake 构建（不阻塞 UI、不弹窗）：`config=debug` 成功后冻结→安装到 `.runtime`→热重载模块→解冻重建世界（未保存世界句柄可能变化）；`release` 仅编译不装载。返回 `module`/`path`/`config`/`reloaded`/`dylib` 与日志末尾（`log`、`log_count`）；失败返回含最近日志的错误。冻结/调试运行期间拒绝 |
+| `editor_module_build(module, config?="debug")` | 后台线程 CMake 构建（不阻塞 UI、不弹窗）：`config=debug` 成功后冻结→安装到 `.runtime`→热重载模块→解冻重建世界（未保存世界句柄可能变化）；`release` 仅编译不装载。返回 `module`/`path`/`config`/`reloaded`/`dylib` 与日志末尾（`log`、`log_count`）；失败返回含最近日志的错误。冻结/恢复过渡期间拒绝；调试运行中允许热重载并返回 warning 提示 |
 | `editor_module_create(name, directory?, build?=true)` | 新建 `<name>.je4module` 目录并生成模板（`main.cpp`、`.gitignore`、`systems/`、`components/`、`sources/`）；`name` 须合法 C++ 标识符；`directory` 缺省项目根；默认立即 DEBUG 构建并热重载（`build=false` 只写文件） |
 | `editor_module_type_create(module, kind, name, members?, build?=true)` | 向模块添加类型源文件：`kind=component` 生成 `components/<name>.hpp`（`members`: `{name, type_name, default?}`）；`kind=system` 生成 `systems/<name>.hpp` 与 `.cpp`；默认立即 DEBUG 构建热重载（`build=false` 只写文件） |
 

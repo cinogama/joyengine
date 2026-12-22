@@ -52,7 +52,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - 工具在主线程上执行。需要等待编辑器落实动作的工具会逐帧让出（`yield!`），等待期间编辑器照常运行；但两次让出之间的同步代码会占住这一帧。**工具调用没有超时、没有取消、没有进度通知**；客户端断开也不会中止已入队的调用。
 - **串行调用相互依赖的写操作**。不要并行修改同一世界/同一文档；工具 table 中的等待保证前一个调用返回时动作已落实，基于它的下一次读取/写入才是可靠的。
 - 工具描述（`tools/list` 返回的 `description` 与 `inputSchema`）是判断参数约束和“是否可撤销”的最终依据；本 Skill 的 [tools.md](tools.md) 是精简速查。
-- 写操作成功结果在 `structuredContent` 里带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发或已触发冻结重建）与 `effect_note`，文本末尾也会追加“生效时机：…”；`freeze_rebuild` 操作后未保存世界的 `session:<n>` 句柄可能变化，重新 `editor_world_list`。需要等待实体/组件结构生效的工具（实体创建/销毁、组件增删、挂接等）已在返回前等待落实，仍可用 `editor_entity_get` 立即读回。
+- 写操作成功结果在 `structuredContent` 里带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发或已触发冻结重建）与 `effect_note`，文本末尾也会追加“生效时机：…”；`freeze_rebuild` 操作后未保存世界的 `session:<n>` 句柄可能变化，重新 `editor_world_list`。调试运行中执行热更新/重建类操作时结果另带 `warning`（文本追加“注意：…”）：组件数据会保存保留，但系统实例与 `Context` 重建，系统需保持无状态/弱状态。需要等待实体/组件结构生效的工具（实体创建/销毁、组件增删、挂接等）已在返回前等待落实，仍可用 `editor_entity_get` 立即读回。
 
 ## 3. 状态、忙碌与句柄生命周期
 
@@ -69,7 +69,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `busy` | `worlds_frozen || debug_run_active` |
 | `editable` | `project_ready && !busy` |
 
-- 写工具在入口检查忙碌守卫：世界冻结/恢复流程中或调试运行（含停止过渡）中会直接返回 `isError`（如“当前世界处于冻结/恢复流程中…”“当前正处于调试运行中…”）。资源写操作（含 `editor_resource_create` 注册/热更新 ToWoo 脚本）、着色器/类型重编译、动画/瓦片/图集/Workflow/属性/模块写工具同样被拒绝；**先重新 `editor_status_get` 确认，不要盲目重试**；冻结过渡会在几帧内结束，调试运行则要先 `editor_debug_run_stop`。
+- 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具在入口检查忙碌守卫：世界冻结/恢复流程中或调试运行（含停止过渡）中会直接返回 `isError`（如“当前世界处于冻结/恢复流程中…”“当前正处于调试运行中…”）。资源写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）仅在冻结/恢复过渡期间拒绝，**调试运行中允许**（涉及热更新/重建会返回 `warning` 提示）。不要盲目重试：先重新 `editor_status_get` 确认；冻结过渡会在几帧内结束，需要直接编辑场景时先 `editor_debug_run_stop`。
 - 只读工具在忙碌时一般仍可用，但只读数据可能处于过渡态（如世界即将重建）。
 
 ### 对象标识
@@ -177,7 +177,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | --- | --- |
 | 找不到世界句柄 / 世界可能已关闭 | `editor_world_list` 重新取 handle；确认没有保存/另存/重载/停止调试运行导致变化 |
 | 实体不存在 / EUID 无效 | `editor_entity_list(world)` 重新查 EUID（可加 `name_filter`/`component_filter`）；确认 `include_internal` 是否需要 |
-| 当前世界处于冻结/恢复流程中 / 当前正处于调试运行中 | `editor_status_get`；冻结过渡稍后重查；调试运行先 `editor_debug_run_stop` |
+| 当前世界处于冻结/恢复流程中 / 当前正处于调试运行中（直接编辑世界/实体等被拒） | `editor_status_get`；冻结过渡稍后重查；要直接改场景先 `editor_debug_run_stop`；调试运行中资源写入与脚本/着色器/模块热更新允许（结果带 warning） |
 | 世界有未保存修改，关闭被拒 | 先 `editor_world_save` 或 `editor_world_save_as`，或确认可丢弃后 `editor_world_close(..., discard=true)` |
 | 目标文件已存在 | 换路径，或明确需要覆盖时传 `overwrite=true`（不可撤销操作谨慎） |
 | 路径不在项目目录内 | 用 `@/` 相对路径或确保路径位于 `project_root` 下 |
