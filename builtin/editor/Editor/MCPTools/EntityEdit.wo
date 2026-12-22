@@ -576,6 +576,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
     // ---- 实体创建 ----
 
+    // 批量创建的结果文本最多逐个列出的实体数（超出部分截断并注明总数）
+    let BATCH_TEXT_LIMIT = 100;
+
     mcp_object! EntityCreateRequest
     {
         world: string: "世界句柄",
@@ -693,7 +696,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         }
     }
 
-    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加；color 支持 sRGB 标记/十六进制）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities。")]
+    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加；color 支持 sRGB 标记/十六进制）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities；文本同样按输入顺序逐个列出“序号. #EUID 名称”（超过 100 个时只列前 100 个并注明总数）。")]
     async! func editor_entities_create_batch(
         req: EntitiesCreateBatchRequest)=> result<Tool::Response, string>
     {
@@ -772,9 +775,20 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::put(r, "entities", entity_items as dynamic);
         attachUiWarnings(r, vp, w, euids);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "批量实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
-        return_ok! Tool::Response::success(
-            F"已批量创建 {euids->len} 个实体（EUID 列表见结构化结果 euids）。",
-            option::value(r as dynamic));
+
+        // EUID 是后续操作的定位依据，必须出现在模型可见的文本里（不能只放
+        // 结构化结果）；按输入顺序逐个列出，数量过多时截断并注明总数
+        let shown = euids->len > BATCH_TEXT_LIMIT
+            ? BATCH_TEXT_LIMIT | euids->len;
+        let mut text = F"已批量创建 {euids->len} 个实体（EUID 按输入顺序）：";
+        for (let mut i = 0; i < shown; i += 1)
+        {
+            let name = prepared[i].0;
+            text += F"\n{i + 1}. #{euids[i]} {name->len > 0 ? name | "<匿名实体>"}";
+        }
+        if (shown < euids->len)
+            text += F"\n……仅列出前 {shown} 个，共 {euids->len} 个，完整列表见结构化结果 euids / entities";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
     mcp_object! EntityCreatePresetRequest

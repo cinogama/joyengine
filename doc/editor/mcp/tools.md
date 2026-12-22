@@ -32,7 +32,7 @@
 | `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?`、`idempotent?` | 增删/移动世界系统；`group` 取 `always`（常驻系统：编辑器内即启用，调试/导出继续）或 `play`（启动系统：仅开始调试运行/导出游戏启动时装载）；两组互斥：`add` 对已在另一组的系统返回错误（改用 `move`），`remove` 省略 `group` 时按所属分组自动判断；返回 `changed` 与 `already_present`/`already_absent`/`already_in_group`，`idempotent=true` 时重复操作幂等成功 |
 | `editor_entity_presets_list` | — | 实体快速创建预设与常用组件组合清单 |
 | `editor_entity_create` | `world`、`name?`、`components?`、`component_values?`、`shaders?`、`textures?`、`shape?`、`position?` | 新建实体（CreateEntity 可撤销）：支持组件成员初值、着色器、纹理通道与模型，相关组件自动补齐 |
-| `editor_entities_create_batch` | `world`、`entities`（每项同 `editor_entity_create`） | 批量声明式创建实体（单个可撤销 CreateEntitiesBatch，整批撤销/重做；先整体校验）；返回 `euids` 列表与逐项信息 |
+| `editor_entities_create_batch` | `world`、`entities`（每项同 `editor_entity_create`） | 批量声明式创建实体（单个可撤销 CreateEntitiesBatch，整批撤销/重做；先整体校验）；返回 `euids` 列表与逐项信息，文本按输入顺序逐个列出 EUID（超过 100 个时截断并注明总数） |
 | `editor_entity_create_preset` | `world`、`preset`、`position?` | 按预设创建实体 |
 | `editor_entity_instantiate_prefab` | `world`、`path`、`position?` | 从 `.je4entity` 实例化预设体 |
 | `editor_entity_destroy` / `rename` | `world`、`euid`、`name?` | 销毁 / 重命名实体 |
