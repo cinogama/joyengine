@@ -1,6 +1,6 @@
 # MCP 工具速查
 
-编辑器 MCP 服务共 163 个工具：3 个 `woolang_repl_*` + 160 个 `editor_*`。工具表在启动时固定（`tools.listChanged=false`），**参数类型、约束与完整描述以 `tools/list` 返回的 `inputSchema` 与工具描述为准**；本文按领域汇总签名与关键语义（`?` 表示可选参数）。
+编辑器 MCP 服务共 167 个工具：3 个 `woolang_repl_*` + 164 个 `editor_*`。工具表在启动时固定（`tools.listChanged=false`），**参数类型、约束与完整描述以 `tools/list` 返回的 `inputSchema` 与工具描述为准**；本文按领域汇总签名与关键语义（`?` 表示可选参数）。
 
 通用约定：
 
@@ -8,7 +8,7 @@
 - 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。
 - **世界系统两组**：`always` = 常驻系统（编辑器中未开始调试运行也立即启用，调试运行/导出继续工作；渲染管线、`Translation`、粒子、`Tilemap` 等基础系统放这里）；`play` = 启动系统（仅点击开始调试运行/导出游戏启动时才装载，编辑器编辑态不运行；`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑放这里）。系统管理工具有 `group` 参数时必须按语义选择（缺省 `always`）。
 - 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具入口检查 `Shared::busyReason()`（冻结/恢复过渡与调试运行停止过渡期间拒绝；**调试运行中允许直接编辑运行期临时世界**，使用唯一 `session:<n>` 句柄，停止调试运行后运行期改动丢弃）；资源/文档写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_register`、`editor_towoo_rescan`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**；涉及热更新/重建的结果带 `warning` 字段并在文本追加“注意：…”（组件数据保留，系统实例与 Context 重建）。结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
-- 写操作成功结果的 `structuredContent` 带 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发/已触发冻结重建）与 `effect_note`，文本末尾同样追加“生效时机：…”；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。
+- 写操作成功结果的 `structuredContent` 带定位字段（实体/组件/材质/预设体/视口工具含 `euid`/`child_euid`、`world` 等，批量创建含 `euids`）与 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 将触发/已触发冻结重建）及 `effect_note`，文本末尾同样追加“生效时机：…”，应从 `structuredContent` 读取结果而不是从中文文本解析；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。
 - “路径/文档编辑器”类工具（动画、瓦片地图、图集）的 `path?` 省略时操作当前打开的窗口文档；给出 `path` 会打开/切换到该文件（另一文件有未保存修改时返回错误）。
 - 所有工具均运行在编辑器主线程上；读取类不弹窗，写入类不弹模态框，失败原因通过 `isError` 返回。
 
@@ -73,10 +73,12 @@
 | --- | --- |
 | `editor_entity_list(world, include_internal?=false, name_filter?, component_filter?, offset?=0, limit?=200)` | 按 EUID 升序列出实体：`euid`、`name`、`parent_euid`、`is_root`、`child_euids`、`components`、`prefab`、`hidden`；默认过滤 `Editor::Invisible`（`include_internal=true` 一并列出并包含 `Editor::*` 组件）；`component_filter` 为组件全名；`limit` 1~1000 |
 | `editor_entity_get(world, euid, include_internal?=false, include_members?=true)` | 实体详情：父子 EUID/名称、`prefab`、`components[]`（`type` 与 `members[]`：`name`/`type`/`serialized`/`value`；文本同样逐成员列出“成员名 (类型) = 序列化值”，`include_members=false` 只列组件类型且结构化 `members` 为 null）、`transform`（`position`、`rotation` 四元数、`rotation_euler_deg` yaw/pitch/roll、`scale`）、`material`（`shape` 路径/内置顶点、`shaders[]` 含 `name`/`type`/`value`/`internal`/`sampler_pass`、`textures[]` pass 与 path） |
-| `editor_entity_create(world, name?, components: array<string>, position?)` | 创建实体（可撤销，自动补 `Editor::EntityId` 并选中）：`components` 为组件全名列表（不能为空、不能重复、不能是未知/非组件/`Editor::*`）；`position` 世界坐标 `[x,y,z]`（缺省在调试摄像机前方）。返回新 EUID |
+| `editor_entity_create(world, name?, components?, component_values?, shaders?, textures?, shape?, position?)` | 创建实体（可撤销 CreateEntity，自动补 `Editor::EntityId` 并选中）：`components` 为组件全名列表（不能重复、未知/非组件/`Editor::*` 报错）；`component_values` 为组件成员初值对象 `{组件全名: {成员名: JSON 值}}`（列出的组件自动添加，值转换规则同 `editor_component_set_member`，如 `Renderer::Rendqueue.rend_queue`）；`shaders` 为 `.shader` 路径列表（自动补 `Renderer::Shaders`）；`textures` 为 `{通道号: 图片路径}` 或路径数组（自动补 `Renderer::Textures2D`）；`shape` 为模型路径（自动补 `Renderer::Shape`）；至少需要一个组件；`position` 世界坐标 `[x,y,z]`（缺省在调试摄像机前方）。返回新 EUID（结构化含 `euid`/`name`/`world`） |
+| `editor_entities_create_batch(world, entities: array<{name?, components?, component_values?, shaders?, textures?, shape?, position?}>)` | 批量声明式创建实体（单个可撤销 CreateEntitiesBatch，一次撤销/重做整批）：每项规则同 `editor_entity_create`；先整体校验全部规格（任一失败不创建任何实体）；返回按输入顺序排列的 `euids` 与逐项 `entities`（`index`/`euid`/`name`）及 `count` |
 | `editor_entity_create_preset(world, preset, position?)` | 按内置实体预设创建（可撤销）：`preset` 传 `menu_label`（或唯一 `entity_name`）；套用预设组件与默认着色器；返回新 EUID |
 | `editor_entity_instantiate_prefab(world, path, position?)` | 从 `.je4entity` 创建实体实例（可撤销）：展开变体链并建立 prefab 关联；返回新 EUID 与路径 |
 | `editor_entity_destroy(world, euid)` | 销毁实体（可撤销 DestroyEntity，等待生效） |
+| `editor_entity_clear(world)` | 清空世界全部非编辑器内部实体（保留 `Editor::Invisible` 隐藏实体如调试摄像机与世界系统配置；可撤销 ClearWorldEntities，可经 `editor_world_undo` 恢复）；返回 `cleared` 数量 |
 | `editor_entity_rename(world, euid, name)` | 重命名实体（可撤销，等待落实） |
 | `editor_entity_copy(world, euid)` | 把实体完整序列化快照复制到编辑器共享剪贴板（不产生撤销记录、不改世界；保留预设体差异与关联） |
 | `editor_entity_paste(world, position?)` | 粘贴共享剪贴板快照（可撤销 CreateEntity；保持预设体派生关系）；空剪贴板报错；返回新 EUID |

@@ -1,0 +1,90 @@
+import pkg::std;
+
+import pkg::interface;
+import pkg::worst;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import IAction;
+import CreateEntity;
+
+namespace JEEditor::Editor::Action
+{
+    // 一次创建多个实体的复合动作：内部复用 CreateEntity 动作（内容、
+    // 生成点与首次落实时的 EUID 回填都由 CreateEntity 负责），在历史中
+    // 只占一条记录，undo/redo 一次整批生效。创建顺序与输入一致，结果
+    // 为按输入顺序排列的 EUID 数组。
+    // 中途失败（实际校验通过后极少见）时保留已创建实体与进度，由
+    // Practice 下一帧重试时从失败项继续，避免重复创建；undo 后重置进度。
+    pub type CreateEntitiesBatch: pub struct{
+        m_entities: array<CreateEntity>,
+        m_resume_index: mut int,
+        m_created_euids: mut vec<int>,
+    }
+    {
+        pub func create(entities: array<CreateEntity>)=> CreateEntitiesBatch
+            where require!(CreateEntitiesBatch: IAction);
+        {
+            let created = []mut: vec<int>;
+            return CreateEntitiesBatch{
+                m_entities = entities,
+                m_resume_index = mut 0,
+                m_created_euids = mut created,
+            };
+        }
+
+        pub func redo(self: CreateEntitiesBatch, w: WorldEditorViewport)=> ActionResult
+        {
+            let total = self.m_entities->len;
+            while (self.m_resume_index < total)
+            {
+                let i = self.m_resume_index;
+                match (self.m_entities[i]->redo(w))
+                {
+                    ok(value)?
+                    {
+                        match (value->trycast:<int>())
+                        {
+                            value(euid)?
+                            {
+                                self.m_created_euids->add(euid);
+                                self.m_resume_index = i + 1;
+                            }
+                            none?
+                                return fail("批量创建实体返回了无效的 EUID");
+                        }
+                    }
+                    // 保留 m_resume_index 与已创建实体，下一帧从该项重试
+                    err(reason)? return fail(reason);
+                }
+            }
+
+            let euids = []mut: vec<dynamic>;
+            for (let euid : self.m_created_euids)
+                euids->add(euid as dynamic);
+            return succeed_with(euids->to_array as dynamic);
+        }
+
+        pub func undo(self: CreateEntitiesBatch, w: WorldEditorViewport)=> ActionResult
+        {
+            let total = self.m_entities->len;
+            for (let mut k = total; k > 0; k -= 1)
+            {
+                match (self.m_entities[k - 1]->undo(w))
+                {
+                    ok(_)?;
+                    err(reason)? return fail(reason);
+                }
+            }
+            let empty = []mut: vec<int>;
+            self.m_created_euids = empty;
+            self.m_resume_index = 0;
+            return succeed_with(total as dynamic);
+        }
+
+        pub func describe(self: CreateEntitiesBatch)=> string
+        {
+            return F"批量创建 {self.m_entities->len} 个实体";
+        }
+    }
+}

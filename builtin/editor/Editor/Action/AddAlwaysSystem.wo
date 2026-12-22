@@ -30,7 +30,7 @@ namespace JEEditor::Editor::Action
     }
     {
         // 记录当前世界状态；按 euid 排序保证还原时实体重建顺序稳定
-        func try_create(w: world)=> FullWorldContent
+        pub func try_create(w: world)=> FullWorldContent
         {
             let entities_content = []mut: vec<mut (entity::impl::euid_t, Toml)>;
             for (let e : w->impl::get_all_entities())
@@ -59,6 +59,12 @@ namespace JEEditor::Editor::Action
                 self.m_entities_content->add(entity_content);
         }
         
+        // 快照中的实体数量
+        pub func count(self: FullWorldContent)=> int
+        {
+            return self.m_entities_content->len;
+        }
+
         // 销毁世界中所有非编辑器内部实体，并按快照重建（沿用原 euid，
         // 保持引用 euid 的撤销历史与视口选中状态有效）
         pub func restore_to(self: FullWorldContent, w: world)=> void

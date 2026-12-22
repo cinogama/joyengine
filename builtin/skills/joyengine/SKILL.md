@@ -48,7 +48,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | 查看世界/相机/选中/gizmo | `editor_world_list`、`editor_world_get`、`editor_viewport_select`、`editor_viewport_camera_set`、`editor_viewport_gizmo_set` |
 | 新建/打开/保存/关闭世界 | `editor_world_create`、`editor_world_open`、`editor_world_save` / `_save_as` / `_save_all`、`editor_world_close`、`editor_world_rename` |
 | 世界系统管理 | `editor_world_system_add` / `_remove` / `_move`（`group`: `always` 常驻系统——编辑器中立即启用，调试运行/导出继续工作；`play` 启动系统——仅点击开始调试运行/导出游戏启动时才装载） |
-| 实体与层级 | `editor_entity_create`、`_create_preset`、`_instantiate_prefab`、`_destroy`、`_rename`、`_copy`、`_paste`、`_attach`、`_detach`、`_set_transform`、`_duplicate` |
+| 实体与层级 | `editor_entity_create`（可带组件成员初值/着色器/纹理/模型）、`editor_entities_create_batch`（批量声明式创建，单次调用返回 EUID 列表）、`_create_preset`、`_instantiate_prefab`、`_destroy`、`editor_entity_clear`（清空世界实体，保留系统配置与内部隐藏实体）、`_rename`、`_copy`、`_paste`、`_attach`、`_detach`、`_set_transform`、`_duplicate` |
 | 组件与成员值 | `editor_component_add`、`_add_preset`、`_remove`、`_set_member`、`_set_members`；先用 `editor_type_get` 确认成员名与类型 |
 | 材质（模型/着色器/uniform/纹理） | `editor_material_set_shape`、`_add_shader`、`_remove_shader`、`_move_shader`、`_set_uniform`、`_set_texture` |
 | 预制体 `.je4entity` | `editor_prefab_save`、`_update`、`_update_data`、`_unlink`、`_get`、`editor_entity_instantiate_prefab` |
@@ -83,7 +83,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 ## 常见陷阱
 
 - **句柄/ EUID 过期**：保存未保存世界后句柄从 `session:<n>` 变为 `@/` 路径；`world_save_as` 也会换句柄；`editor_types_reload`、`editor_towoo_recompile`、debug 模块构建会冻结并重建世界，未保存世界的 `session:<n>` 句柄变化；`editor_debug_run_stop` 重建世界；资源重命名/移动已打开的 `.je4world` 会重定向句柄。完成后一律重新 `editor_world_list`。`editor_world_rename` 不改句柄。
-- **忙碌守卫与热更新**：直接编辑世界/实体/组件/材质/预设体/世界系统的工具在冻结/恢复过渡与调试运行停止过渡期间返回 `isError: true`；**调试运行中允许直接编辑运行期临时世界**（运行期世界一律使用 `session:<n>` 句柄，同一路径可打开多个实例；`editor_world_create/open` 在调试运行中创建的也是运行期临时世界；保存/另存/重命名运行期临时视口仍拒绝，停止调试运行后运行期改动丢弃）。资源写入与热更新工具（`editor_resource_create`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_register`、`editor_towoo_rescan`、`editor_towoo_recompile`、模块构建/创建、动画/瓦片/图集/Workflow/属性/视口写工具）在冻结/恢复过渡期间拒绝，调试运行中允许；涉及热更新/重建时结果带 `warning` 字段并在文本追加“注意：…”，提示组件数据会保留但系统实例与 `Context` 会重建。写操作成功结果的 `structuredContent` 带 `effect`（`applied` / `next_frame` / `freeze_rebuild`）与 `effect_note`，文本末尾也会追加“生效时机：…”，据此判断是否需要重新查询或注意未保存世界句柄变化。
+- **忙碌守卫与热更新**：直接编辑世界/实体/组件/材质/预设体/世界系统的工具在冻结/恢复过渡与调试运行停止过渡期间返回 `isError: true`；**调试运行中允许直接编辑运行期临时世界**（运行期世界一律使用 `session:<n>` 句柄，同一路径可打开多个实例；`editor_world_create/open` 在调试运行中创建的也是运行期临时世界；保存/另存/重命名运行期临时视口仍拒绝，停止调试运行后运行期改动丢弃）。资源写入与热更新工具（`editor_resource_create`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_register`、`editor_towoo_rescan`、`editor_towoo_recompile`、模块构建/创建、动画/瓦片/图集/Workflow/属性/视口写工具）在冻结/恢复过渡期间拒绝，调试运行中允许；涉及热更新/重建时结果带 `warning` 字段并在文本追加“注意：…”，提示组件数据会保留但系统实例与 `Context` 会重建。写操作成功结果的 `structuredContent` 带定位字段（实体/组件/材质/预设体/视口工具含 `euid`/`child_euid`、`world`，批量创建含 `euids`）与 `effect`（`applied` / `next_frame` / `freeze_rebuild`）及 `effect_note`，文本末尾也会追加“生效时机：…”，据此判断是否需要重新查询或注意未保存世界句柄变化；不要从中文文本正则抠 EUID。
 - **工具失败层次**：协议错误（JSON-RPC 错误，如缺少参数/类型不符）与工具执行失败（结果 `isError: true`，带中文原因）不同。失败先读原因，不盲目重放。
 - **撤销边界**：世界/实体/组件/材质/预设体关联/世界系统/撤销重做走 Practice 可撤销动作，可用 `editor_world_undo` / `editor_world_redo`。资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预制体文件本体写入、ToWoo 脚本编译、音频总线设置、动画/瓦片的结构性修改（图层、尺寸、逐格属性、图集编辑；动画仅动作级操作不可撤销）**不可撤销**；工具描述为准。
 - **`editor_resource_create` 只生成模板，`overwrite=true` 会清空已有 ToWoo 脚本**：`towoo_component` / `towoo_system` / `shader` / `physics_config` 等只复制模板；编辑其内容需用文件工具或 REPL 写盘。**文件工具直接写好 `.je4component.wo` / `.je4system.wo` 后不会被自动发现**：用 `editor_towoo_register(path)` 注册单个文件（不修改文件内容；未注册则注册，同路径已注册则重新编译），或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（先组件后系统）；也可 `editor_resource_create(..., register_only=true)` 仅注册已有脚本。**不要**用 `editor_resource_create(..., overwrite=true)` 来注册已有脚本——它会把脚本清空成空白模板。`editor_towoo_recompile()` 只重编译已注册脚本，不会发现新文件；脚本改完后可用它强制全重编译（或等自动检测，但结构调整后必须强制）。`editor_towoo_list()` 返回每个已注册项的 `kind`、`status`（`ok`/`failed`/`stale`/`pending`）、`last_compile_time_ms`（Unix 毫秒）；编译错误用 `editor_compile_error_query` 查看摘要。
@@ -102,7 +102,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 ## 参考文档
 
 - [references/workflow.md](references/workflow.md)：完整的 MCP 工作流、协议与连接、状态/句柄规则、错误处理与常见任务配方。**先读这一份。**
-- [references/tools.md](references/tools.md)：163 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
+- [references/tools.md](references/tools.md)：167 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
 - [references/repl.md](references/repl.md)：REPL 会话语义、常用 `je` API 与代码片段、通过 REPL 读写状态/文件的方法。
 - [references/scripting.md](references/scripting.md)：ToWoo 组件/系统脚本、`component!`/`system!`/`work!`、类型扩展脚本、编译/热更流程。
 - [references/assets-project.md](references/assets-project.md)：项目目录、资源格式/缓存、模块、导出与编辑器行为/限制。

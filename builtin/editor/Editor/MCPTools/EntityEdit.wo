@@ -39,6 +39,8 @@ import builtin::editor::Editor::Action::RemoveRendererShaders;
 import builtin::editor::Editor::Action::RemoveRendererTextures;
 import builtin::editor::Editor::Action::RemoveRendererShape;
 import builtin::editor::Editor::Action::ModifyComponentMember;
+import builtin::editor::Editor::Action::CreateEntitiesBatch;
+import builtin::editor::Editor::Action::ClearWorldEntities;
 import builtin::gaming::Saving::Entity;
 import builtin::editor::Editor::Saving::Entity;
 
@@ -48,6 +50,7 @@ using std;
 using fsys;
 using toml;
 using je;
+using je::graphic;
 using je::towoo;
 using JEEditor::McpServer;
 using JEEditor::Editor::ResourcePath;
@@ -90,6 +93,37 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             }
             none? return result::ok(vp->getSpawnPosInFrontOfCamera());
         }
+    }
+
+    // 声明式内容是否已通过 component_values 显式给出 LocalPosition.pos
+    func hasExplicitLocalPosition(content: Toml)=> bool
+    {
+        match (content->get("components"))
+        {
+            value(components)?
+            {
+                match (components->get("Transform::LocalPosition"))
+                {
+                    value(lp)? return lp->contains("pos");
+                    none?;
+                }
+            }
+            none?;
+        }
+        return false;
+    }
+
+    // 声明式创建的生成点：调用方给出 position 时优先；否则内容里已显式
+    // 设置 LocalPosition.pos 时保持内容值（不送到摄像机前方）；都没有则
+    // 沿用默认的调试摄像机前方生成点。
+    func resolveDeclarativeSpawnPos(
+        vp: WorldEditorViewport,
+        pos_opt: option<array<real>>,
+        content: Toml)=> result<option<vec3>, string>
+    {
+        if (pos_opt->is_none && hasExplicitLocalPosition(content))
+            return result::ok(option::none: option<vec3>);
+        return resolveSpawnPos(vp, pos_opt);
     }
 
     // 读取组件成员当前序列化值并发布 ModifyComponentMember 可撤销动作，
@@ -169,17 +203,325 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         return result::err(F"rotation 需要 3 个欧拉角或 4 个四元数分量，收到 {arr->len} 个");
     }
 
+    // ---- 声明式实体内容构建 ----
+
+    func parseTexturePass(k: dynamic)=> result<int, string>
+    {
+        if (k is int)
+        {
+            let pass = k as int;
+            if (pass < 0)
+                return result::err(F"纹理通道号不能为负数，收到 {pass}");
+            return result::ok(pass);
+        }
+        if (k is string)
+        {
+            let text = (k as string)->trim;
+            if (text->len == 0)
+                return result::err("纹理通道号不能为空");
+            for (let mut i = 0; i < text->len; i += 1)
+                if (!char::is_number(text[i]))
+                    return result::err("纹理通道号必须是整数，收到 " + text);
+            return result::ok(text as int);
+        }
+        return result::err("纹理通道号必须是整数");
+    }
+
+    func loadShaderForCreate(w: world, path_input: string)=> result<string, string>
+    {
+        let trimmed = path_input->trim;
+        if (trimmed->len == 0)
+            return result::err("着色器路径不能为空");
+        let local_path = Shared::resolveResourcePath(trimmed);
+        if (string::lower(extension(local_path)) != ".shader")
+            return result::err(F"不是着色器文件（.shader）：{trimmed}");
+        if (!isfile(local_path))
+            return result::err(F"着色器文件不存在：{trimmed}");
+        let runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+        if (shader::load(option::value(w->get_universe), runtime_path)->is_none)
+            return result::err(F"无法加载着色器：{runtime_path}");
+        return result::ok(runtime_path);
+    }
+
+    func loadTextureForCreate(w: world, path_input: string)=> result<string, string>
+    {
+        let trimmed = path_input->trim;
+        if (trimmed->len == 0)
+            return result::err("图片路径不能为空");
+        let local_path = Shared::resolveResourcePath(trimmed);
+        let ext = string::lower(extension(local_path));
+        if (!Shared::isImageFileExt(ext))
+            return result::err(F"不是图片文件扩展名（{ext}）：{trimmed}");
+        if (!isfile(local_path))
+            return result::err(F"图片文件不存在：{trimmed}");
+        let runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+        if (texture2d::load(option::value(w->get_universe), runtime_path)->is_none)
+            return result::err(F"无法加载纹理：{runtime_path}");
+        return result::ok(runtime_path);
+    }
+
+    func loadShapeForCreate(w: world, path_input: string)=> result<string, string>
+    {
+        let trimmed = path_input->trim;
+        let local_path = Shared::resolveResourcePath(trimmed);
+        let ext = string::lower(extension(local_path));
+        if (!Shared::isModelFileExt(ext))
+            return result::err(F"不是模型文件扩展名（{ext}）：{trimmed}");
+        if (!isfile(local_path))
+            return result::err(F"模型文件不存在：{trimmed}");
+        let runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+        if (vertex::load(option::value(w->get_universe), runtime_path)->is_none)
+            return result::err(F"无法加载模型：{runtime_path}");
+        return result::ok(runtime_path);
+    }
+
+    func ensureEntityComponent(components_dat: Toml, cname: string)=> result<void, string>
+    {
+        let typed = requireComponentType(cname, true);
+        if (typed->is_err)
+            return result::err(typed->unwrap_err);
+        let ctype = typed->unwrap;
+        if (!components_dat->contains(ctype->name))
+            components_dat->set(ctype->name, new_table());
+        return_ok!;
+    }
+
+    // 把声明式字段（components / component_values / shaders / textures /
+    // shape / name）转换为 Saving::Entity::restore 可消费的实体内容表，
+    // 并完成类型、成员、路径与资源可加载性的整体校验。what 用于错误前缀。
+    func buildDeclarativeEntityContent(
+        w: world,
+        name_opt: option<string>,
+        components_opt: option<array<string>>,
+        component_values_opt: option<dynamic>,
+        shaders_opt: option<array<string>>,
+        textures_opt: option<dynamic>,
+        shape_opt: option<string>,
+        what: string)=> result<Toml, string>
+    {
+        let components_dat = new_table();
+
+        match (components_opt)
+        {
+            value(components)?
+            {
+                for (let cname : components)
+                {
+                    let typed = requireComponentType(cname, true);
+                    if (typed->is_err)
+                        return result::err(what + ": " + typed->unwrap_err);
+                    let ctype = typed->unwrap;
+                    if (components_dat->contains(ctype->name))
+                        return result::err(F"{what}: 组件 {ctype->name} 在 components 中重复");
+                    components_dat->set(ctype->name, new_table());
+                }
+            }
+            none?;
+        }
+
+        match (component_values_opt)
+        {
+            value(cv)?
+            {
+                match (cv->trycast:<dict<dynamic, dynamic>>())
+                {
+                    value(values_map)?
+                    {
+                        for (let (cname_key, members_val) : values_map)
+                        {
+                            let cname = cname_key as string;
+                            let typed = requireComponentType(cname, true);
+                            if (typed->is_err)
+                                return result::err(what + ": " + typed->unwrap_err);
+                            let ctype = typed->unwrap;
+                            if (!components_dat->contains(ctype->name))
+                                components_dat->set(ctype->name, new_table());
+                            let members_table = components_dat->get(ctype->name)->unwrap();
+
+                            match (members_val->trycast:<dict<dynamic, dynamic>>())
+                            {
+                                value(members_map)?
+                                {
+                                    let member_types = map::create:<string, typeinfo>(0);
+                                    for (let (mname, mtype) : ctype->get_members_info)
+                                        member_types->set(mname, mtype);
+
+                                    for (let (mname_key, mval) : members_map)
+                                    {
+                                        let mname = mname_key as string;
+                                        match (member_types->get(mname))
+                                        {
+                                            none?
+                                                return result::err(
+                                                    F"{what}: 组件 {ctype->name} 没有成员 {mname}");
+                                            value(mtype)?
+                                            {
+                                                let conv = Shared::json_to_serialized_for_type(mtype, mval);
+                                                if (conv->is_err)
+                                                    return result::err(
+                                                        F"{what}: 设置 {ctype->name}.{mname} 失败：{conv->unwrap_err}");
+                                                members_table->set(mname, conv->unwrap);
+                                            }
+                                        }
+                                    }
+                                }
+                                none?
+                                    return result::err(
+                                        F"{what}: 组件 {ctype->name} 的初值必须是 JSON 对象（成员名: 值）");
+                            }
+                        }
+                    }
+                    none?
+                        return result::err(what + ": component_values 必须是 JSON 对象 {组件全名: {成员名: 值}}");
+                }
+            }
+            none?;
+        }
+
+        let shaders_dat = new_array();
+        let mut shader_count = 0;
+        match (shaders_opt)
+        {
+            value(shaders)?
+            {
+                for (let path_input : shaders)
+                {
+                    let loaded = loadShaderForCreate(w, path_input);
+                    if (loaded->is_err)
+                        return result::err(what + ": " + loaded->unwrap_err);
+                    let sdat = new_table();
+                    sdat->set("path", loaded->unwrap);
+                    shaders_dat->push(sdat);
+                    shader_count += 1;
+                }
+            }
+            none?;
+        }
+        if (shader_count > 0)
+        {
+            let ensured = ensureEntityComponent(components_dat, "Renderer::Shaders");
+            if (ensured->is_err)
+                return result::err(what + ": " + ensured->unwrap_err);
+        }
+
+        let textures_dat = new_table();
+        let mut texture_count = 0;
+        match (textures_opt)
+        {
+            value(tex_val)?
+            {
+                match (tex_val->trycast:<dict<dynamic, dynamic>>())
+                {
+                    value(tex_map)?
+                    {
+                        for (let (pass_key, path_val) : tex_map)
+                        {
+                            let pass_res = parseTexturePass(pass_key);
+                            if (pass_res->is_err)
+                                return result::err(what + ": " + pass_res->unwrap_err);
+                            let pass = pass_res->unwrap;
+                            if (!(path_val is string))
+                                return result::err(F"{what}: 纹理通道 {pass} 的路径必须是字符串");
+                            let loaded = loadTextureForCreate(w, path_val as string);
+                            if (loaded->is_err)
+                                return result::err(F"{what}: 纹理通道 {pass}: {loaded->unwrap_err}");
+                            textures_dat->set(F"{pass}", loaded->unwrap);
+                            texture_count += 1;
+                        }
+                    }
+                    none?
+                    {
+                        match (tex_val->trycast:<array<dynamic>>())
+                        {
+                            value(tex_arr)?
+                            {
+                                for (let mut i = 0; i < tex_arr->len; i += 1)
+                                {
+                                    let item = tex_arr[i];
+                                    if (!(item is string))
+                                        return result::err(
+                                            F"{what}: textures 数组第 {i} 项必须是图片路径字符串");
+                                    let loaded = loadTextureForCreate(w, item as string);
+                                    if (loaded->is_err)
+                                        return result::err(F"{what}: 纹理通道 {i}: {loaded->unwrap_err}");
+                                    textures_dat->set(F"{i}", loaded->unwrap);
+                                    texture_count += 1;
+                                }
+                            }
+                            none?
+                                return result::err(
+                                    what + ": textures 必须是对象 {通道号: 图片路径} 或图片路径字符串数组");
+                        }
+                    }
+                }
+            }
+            none?;
+        }
+        if (texture_count > 0)
+        {
+            let ensured = ensureEntityComponent(components_dat, "Renderer::Textures2D");
+            if (ensured->is_err)
+                return result::err(what + ": " + ensured->unwrap_err);
+        }
+
+        let mut shape_path = option::none: option<string>;
+        match (shape_opt)
+        {
+            value(shape_input)?
+            {
+                let trimmed = shape_input->trim;
+                if (trimmed->len > 0)
+                {
+                    let loaded = loadShapeForCreate(w, trimmed);
+                    if (loaded->is_err)
+                        return result::err(what + ": " + loaded->unwrap_err);
+                    shape_path = option::value(loaded->unwrap);
+                    let ensured = ensureEntityComponent(components_dat, "Renderer::Shape");
+                    if (ensured->is_err)
+                        return result::err(what + ": " + ensured->unwrap_err);
+                }
+            }
+            none?;
+        }
+
+        if (components_dat->len == 0)
+            return result::err(
+                what + ": 至少需要一个组件（在 components、component_values、shaders、textures 或 shape 中给出）");
+
+        let entity_dat = new_table();
+        match (name_opt)
+        {
+            value(n)? entity_dat->set("name", n);
+            none?;
+        }
+        entity_dat->set("components", components_dat);
+        if (shader_count > 0)
+            entity_dat->set("shaders", shaders_dat);
+        if (texture_count > 0)
+            entity_dat->set("textures", textures_dat);
+        match (shape_path)
+        {
+            value(p)? entity_dat->set("shape", p);
+            none?;
+        }
+        return result::ok(entity_dat);
+    }
+
     // ---- 实体创建 ----
 
     mcp_object! EntityCreateRequest
     {
         world: string: "世界句柄",
         name: string?: "实体名称；缺省为空",
-        components: array<string>: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件），不能为空",
-        position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方",
+        components: array<string>?: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件；重复/未知/非组件会报错）；与 component_values 至少给出一个",
+        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加（无需在 components 重复列出），值转换规则同 editor_component_set_member（枚举用整数、向量用数值数组等）",
+        shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
+        textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定，@/ 开头或绝对路径）；自动补 Renderer::Textures2D 组件",
+        shape: string?: "模型文件路径（.obj/.fbx 等，@/ 开头或绝对路径）；设置时自动补 Renderer::Shape 组件",
+        position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方（覆盖 LocalPosition.pos 初值）",
     }
 
-    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。需要给出组件类型全名列表 components（按 ECS 默认值构造，重复或未知/非组件/Editor::* 类型会报错）；可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
+    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。可声明式给出组件类型列表 components 与组件成员初值 component_values（列出的组件自动添加）、着色器列表 shaders、纹理通道 textures（对象或路径数组）与模型 shape，相关组件会自动补齐；至少需要一个组件。可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
     async! func editor_entity_create(req: EntityCreateRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -192,35 +534,19 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
 
-        if (req.components->empty)
-            throw! "components 不能为空";
+        let built = buildDeclarativeEntityContent(
+            vp->getWorld, req.name, req.components, req.component_values,
+            req.shaders, req.textures, req.shape, "实体");
+        if (built->is_err)
+            throw! built->unwrap_err;
 
-        let components_dat = new_table();
-        for (let cname : req.components)
-        {
-            let typed = requireComponentType(cname, true);
-            if (typed->is_err)
-                throw! typed->unwrap_err;
-            let ctype = typed->unwrap;
-            if (components_dat->contains(ctype->name))
-                throw! F"组件 {ctype->name} 在 components 中重复";
-            components_dat->set(ctype->name, new_table());
-        }
-
-        let entity_dat = new_table();
-        match (req.name)
-        {
-            value(n)? entity_dat->set("name", n);
-            none?;
-        }
-        entity_dat->set("components", components_dat);
-
-        let spawn = resolveSpawnPos(vp, req.position);
+        let spawn = resolveDeclarativeSpawnPos(
+            vp, req.position, built->unwrap);
         if (spawn->is_err)
             throw! spawn->unwrap_err;
 
         let action = CreateEntity::try_create_with_content_at(
-            entity_dat, spawn->unwrap);
+            built->unwrap, spawn->unwrap);
         let created = await! applyCreateAction(vp, action);
         if (created->is_err)
             throw! created->unwrap_err;
@@ -239,6 +565,144 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已创建实体 #{euid}（{display_name->len > 0 ? display_name | "<匿名实体>"}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! BatchEntitySpec
+    {
+        name: string?: "实体名称；缺省为空",
+        components: array<string>?: "组件类型全名列表（仅组件类型，不允许 Editor::* 内部组件）；与 component_values 至少给出一个",
+        component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加，值转换规则同 editor_component_set_member",
+        shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
+        textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定）；自动补 Renderer::Textures2D 组件",
+        shape: string?: "模型文件路径（.obj/.fbx 等）；设置时自动补 Renderer::Shape 组件",
+        position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方",
+    }
+
+    mcp_object! EntitiesCreateBatchRequest
+    {
+        world: string: "世界句柄",
+        entities: array<BatchEntitySpec>: "要创建的实体规格数组（不能为空）；每项字段与规则同 editor_entity_create",
+    }
+
+    func parseBatchEuidList(v: dynamic)=> result<array<int>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(arr)?
+            {
+                let out = []mut: vec<int>;
+                for (let item : arr)
+                {
+                    if (!(item is int))
+                        return result::err("批量创建结果包含非整数 EUID");
+                    out->add(item as int);
+                }
+                return result::ok(out->to_array);
+            }
+            none? return result::err("批量创建结果不是 EUID 数组");
+        }
+    }
+
+    async! func waitEuidListPresent(w: world, euids: array<int>, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            let mut all_present = true;
+            for (let euid : euids)
+            {
+                if (Shared::findEntityByEuid(w, euid)->is_none)
+                {
+                    all_present = false;
+                    break;
+                }
+            }
+            if (all_present)
+                return;
+            yield!;
+        }
+    }
+
+    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities。")]
+    async! func editor_entities_create_batch(
+        req: EntitiesCreateBatchRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        if (req.entities->empty)
+            throw! "entities 不能为空";
+
+        let prepared = []mut: vec<(string, Toml, option<vec3>)>;
+        let mut index = 0;
+        for (let spec : req.entities)
+        {
+            let what = F"entities[{index}]";
+            let built = buildDeclarativeEntityContent(
+                w, spec.name, spec.components, spec.component_values,
+                spec.shaders, spec.textures, spec.shape, what);
+            if (built->is_err)
+                throw! built->unwrap_err;
+            let spawn = resolveDeclarativeSpawnPos(
+                vp, spec.position, built->unwrap);
+            if (spawn->is_err)
+                throw! F"{what}: {spawn->unwrap_err}";
+
+            let mut display_name = "";
+            match (spec.name)
+            {
+                value(n)? display_name = n;
+                none?;
+            }
+            prepared->add((display_name, built->unwrap, spawn->unwrap));
+            index += 1;
+        }
+
+        let actions = []mut: vec<CreateEntity>;
+        for (let (_, content, spawn) : prepared)
+            actions->add(CreateEntity::try_create_with_content_at(content, spawn));
+
+        let ticket = vp->doActionTracked(
+            CreateEntitiesBatch::create(actions->to_array));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+        let euid_res = parseBatchEuidList(outcome->unwrap);
+        if (euid_res->is_err)
+            throw! euid_res->unwrap_err;
+        let euids = euid_res->unwrap;
+
+        await! waitEuidListPresent(w, euids, 10);
+
+        let euid_items = []mut: vec<dynamic>;
+        let entity_items = []mut: vec<dynamic>;
+        for (let mut i = 0; i < euids->len; i += 1)
+        {
+            let euid = euids[i];
+            euid_items->add(euid as dynamic);
+            let item = Shared::object();
+            Shared::put(item, "index", i as dynamic);
+            Shared::put(item, "euid", euid as dynamic);
+            Shared::put(item, "name", prepared[i].0 as dynamic);
+            entity_items->add(item as dynamic);
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "count", euids->len as dynamic);
+        Shared::put(r, "euids", euid_items as dynamic);
+        Shared::put(r, "entities", entity_items as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "批量实体创建已等待落实并生效（引擎结构性变更在下一帧应用）");
+        return_ok! Tool::Response::success(
+            F"已批量创建 {euids->len} 个实体（EUID 列表见结构化结果 euids）。",
             option::value(r as dynamic));
     }
 
@@ -383,10 +847,79 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "destroyed", true as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体销毁已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
             F"已销毁实体 #{req.euid}。",
+            option::value(r as dynamic));
+    }
+
+    func countClearableEntities(w: world)=> int
+    {
+        let mut count = 0;
+        for (let e : w->impl::get_all_entities)
+        {
+            if (!Shared::isHiddenEntity(e))
+                count += 1;
+        }
+        return count;
+    }
+
+    async! func waitClearableEntitiesGone(w: world, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (countClearableEntities(w) == 0)
+                return;
+            yield!;
+        }
+    }
+
+    mcp_object! EntityClearRequest
+    {
+        world: string: "世界句柄",
+    }
+
+    decorator![Tool::register("editor_entity_clear", "清空指定世界中的全部非编辑器内部实体（保留调试摄像机等 Editor::Invisible 隐藏实体与世界系统配置；可撤销 ClearWorldEntities 动作，可经 editor_world_undo 恢复）。等待清空生效；返回被清空的数量 cleared。")]
+    async! func editor_entity_clear(req: EntityClearRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+
+        let target_count = countClearableEntities(w);
+        if (target_count == 0)
+        {
+            let r = Shared::object();
+            Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+            Shared::put(r, "cleared", 0 as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界中没有可清空的实体");
+            return_ok! Tool::Response::success(
+                "世界中没有可清空的实体。", option::value(r as dynamic));
+        }
+
+        let ticket = vp->doActionTracked(
+            ClearWorldEntities::create(w));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        await! waitClearableEntitiesGone(w, 15);
+
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "cleared", target_count as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "世界实体已清空并等待落实（引擎结构性变更在下一帧应用）");
+        return_ok! Tool::Response::success(
+            F"已清空世界中的 {target_count} 个实体（保留系统配置与内部隐藏实体）。",
             option::value(r as dynamic));
     }
 
@@ -429,6 +962,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "old_name", old_name as dynamic);
         Shared::put(r, "name", req.name as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体名称已写入并可立即读回");
@@ -451,6 +985,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "copied", true as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "实体快照已复制到编辑器剪贴板");
         return_ok! Tool::Response::success(
@@ -547,6 +1082,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             await! Shared::waitComponentPresent(w, req.parent_euid, anchor_may->unwrap, true, 20);
 
         let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "child_euid", req.child_euid as dynamic);
         Shared::put(r, "parent_euid", req.parent_euid as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "挂接组件变更已等待落实并生效（引擎结构性变更在下一帧应用）");
@@ -589,6 +1125,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "detached", true as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "解除挂接组件变更已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
@@ -742,6 +1279,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "space", space as dynamic);
         Shared::put(r, "applied", applied as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "变换成员值已写入并可立即读回");
@@ -796,6 +1334,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
@@ -873,6 +1412,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "preset", req.preset as dynamic);
         Shared::put(r, "added", added_names as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件添加已等待落实并生效（引擎结构性变更在下一帧应用）");
@@ -960,6 +1500,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件移除已等待落实并生效（引擎结构性变更在下一帧应用）");
         return_ok! Tool::Response::success(
@@ -1024,6 +1565,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
         Shared::put(r, "member", member_name as dynamic);
         Shared::put(r, "old_value",
@@ -1115,6 +1657,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "component", ctype->name as dynamic);
         Shared::put(r, "results", results as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "组件成员值已逐个写入并可立即读回");
@@ -1407,6 +1950,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "collider", collider as dynamic);
         Shared::put(r, "extent",
             Shared::vec2_json((ext_w, ext_h) as vec2));

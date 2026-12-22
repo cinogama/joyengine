@@ -237,6 +237,29 @@ namespace JEEditor::Editor::MCPTools::Shared
         return result::err("只支持 JSON 的 bool / int / real / string / array 值");
     }
 
+    // ---- 资源类型校验 ----
+
+    // 模型文件扩展名（与材质面板的模型文件过滤一致）
+    pub func isModelFileExt(ext: string)=> bool
+    {
+        let e = ext->lower;
+        return e == ".obj" || e == ".fbx" || e == ".gltf" || e == ".glb"
+            || e == ".dae" || e == ".3ds" || e == ".stl" || e == ".ply"
+            || e == ".blend" || e == ".x" || e == ".ms3d" || e == ".lwo"
+            || e == ".md2" || e == ".md3" || e == ".md5mesh" || e == ".bvh"
+            || e == ".ac" || e == ".ase";
+    }
+
+    // 图片文件扩展名（与材质面板的图片文件过滤一致）
+    pub func isImageFileExt(ext: string)=> bool
+    {
+        let e = ext->lower;
+        return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp"
+            || e == ".tga" || e == ".tif" || e == ".tiff" || e == ".gif"
+            || e == ".webp" || e == ".hdr" || e == ".exr" || e == ".dds"
+            || e == ".ico" || e == ".pvr" || e == ".ktx" || e == ".psd";
+    }
+
     // ---- 路径 ----
 
     // 解析资源路径输入：空 / @ / @/ 为项目根，@/ 相对项目根，!/ 相对宿主数据目录，

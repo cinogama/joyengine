@@ -57,23 +57,6 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         }
     }
 
-    func isModelExt(ext: string)=> bool
-    {
-        return ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb"
-            || ext == ".dae" || ext == ".3ds" || ext == ".stl" || ext == ".ply"
-            || ext == ".blend" || ext == ".x" || ext == ".ms3d" || ext == ".lwo"
-            || ext == ".md2" || ext == ".md3" || ext == ".md5mesh" || ext == ".bvh"
-            || ext == ".ac" || ext == ".ase";
-    }
-
-    func isImageExt(ext: string)=> bool
-    {
-        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp"
-            || ext == ".tga" || ext == ".tif" || ext == ".tiff" || ext == ".gif"
-            || ext == ".webp" || ext == ".hdr" || ext == ".exr" || ext == ".dds"
-            || ext == ".ico" || ext == ".pvr" || ext == ".ktx" || ext == ".psd";
-    }
-
     func numbersOf(v: dynamic)=> result<array<real>, string>
     {
         match (v->trycast:<array<dynamic>>())
@@ -236,7 +219,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
                     want_clear = false;
                     let trimmed = p->trim;
                     let ext = string::lower(extension(normalize(trimmed)));
-                    if (!isModelExt(ext))
+                    if (!Shared::isModelFileExt(ext))
                         throw! F"不是模型文件扩展名（{ext}）：{trimmed}";
                     local_path = Shared::resolveResourcePath(trimmed);
                     if (!isfile(local_path))
@@ -291,6 +274,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         if (want_clear)
             Shared::put_null(r, "path");
         else
@@ -380,6 +364,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         }
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "index", at as dynamic);
         Shared::put(r, "shader_count", new_shaders->len as dynamic);
         Shared::put(r, "shaders", paths as dynamic);
@@ -461,6 +446,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         }
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "shader_count", new_shaders->len as dynamic);
         Shared::put(r, "shaders", paths as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
@@ -512,6 +498,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         {
             let r = Shared::object();
             Shared::put(r, "euid", req.euid as dynamic);
+            Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
             Shared::put(r, "shader_count", old_shaders->len as dynamic);
             Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
             return_ok! Tool::Response::success(
@@ -528,6 +515,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "from", req.from as dynamic);
         Shared::put(r, "to", req.to as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
@@ -602,6 +590,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "shader_index", req.shader_index as dynamic);
         Shared::put(r, "name", uname as dynamic);
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
@@ -650,7 +639,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
                     let trimmed = p->trim;
                     let local_path = Shared::resolveResourcePath(trimmed);
                     let ext = string::lower(extension(local_path));
-                    if (!isImageExt(ext))
+                    if (!Shared::isImageFileExt(ext))
                         throw! F"不是图片文件扩展名（{ext}）：{trimmed}";
                     if (!isfile(local_path))
                         throw! F"图片文件不存在：{trimmed}";
@@ -685,6 +674,7 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
 
         let r = Shared::object();
         Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
         Shared::put(r, "pass", req.pass as dynamic);
         if (unbind)
             Shared::put_null(r, "path");
