@@ -1,6 +1,8 @@
 import pkg::std;
 import pkg::decorator;
 import pkg::async;
+import pkg::try;
+import pkg::worst;
 
 import je::impl;
 import je::gui;
@@ -19,15 +21,64 @@ namespace JEEditor::Editor::MCPTools::Log
     // je::impl::getlogs(钩子) 是“排空式”接口：每次调用只返回该钩子自上次调用以来新增的日志。
     // 这里持有一个独立的日志钩子（与日志浏览器、状态栏的钩子互不干扰），
     // 每帧排空并追加进缓冲，超出上限时只保留最近的 MAX_LOGS 条。
+    //
+    // 脚本/着色器编译失败日志会从普通日志流中分离出来，单独存进编译失败事件缓冲：
+    // 单次编译失败往往是一个包含几十行源码片段的长消息，混在普通日志里会淹没结果。
+    // 两条流共用同一个单调递增的日志序号 seq。
     // 须由编辑器入口调用 start 开启；此后查询与排空都只在主线程进行。
     let mut s_hook = 0h;
     let mut s_running = false;
-    let mut s_logs = []mut: vec<(impl::loglevel, string)>;
 
-    // 缓冲上限：只保留最近的 MAX_LOGS 条
+    // 普通日志缓冲上限：只保留最近的 MAX_LOGS 条
     let MAX_LOGS = 10000;
     // 未指定条数时返回的最近条数
     let DEFAULT_COUNT = 100;
+    // 编译失败事件缓冲上限：只保留最近的 MAX_COMPILE_EVENTS 个事件
+    let MAX_COMPILE_EVENTS = 200;
+    // 未指定条数时返回的最近编译失败事件数
+    let DEFAULT_COMPILE_COUNT = 10;
+    // 普通日志单条默认最大字符数与可调范围
+    let DEFAULT_MESSAGE_CHARS = 2000;
+    let MIN_MESSAGE_CHARS = 100;
+    let MAX_MESSAGE_CHARS = 100000;
+    // 编译失败详情默认最大字符数与可调范围
+    let DEFAULT_COMPILE_DETAIL_CHARS = 8000;
+    let MIN_COMPILE_DETAIL_CHARS = 200;
+    let MAX_COMPILE_DETAIL_CHARS = 100000;
+    // 编译错误摘要默认展示首末各几条
+    let SUMMARY_HEAD = 3;
+    let SUMMARY_TAIL = 3;
+
+    type LogEntry: struct {
+        m_seq: int,
+        m_level: impl::loglevel,
+        m_message: string,
+        m_time_ms: int,
+        m_time_text: string,
+    };
+
+    type CompileErrorItem: struct {
+        m_file: string,
+        m_line: int,
+        m_column: int,
+        m_severity: string,
+        m_message: string,
+    };
+
+    type CompileEvent: struct {
+        m_seq: int,
+        m_level: impl::loglevel,
+        m_time_ms: int,
+        m_time_text: string,
+        m_kind: string,
+        m_target: string,
+        m_raw: string,
+        m_errors: vec<CompileErrorItem>,
+    };
+
+    let mut s_logs = []mut: vec<LogEntry>;
+    let mut s_compiles = []mut: vec<CompileEvent>;
+    let mut s_next_seq = 0;
 
     pub func start()
     {
@@ -54,15 +105,35 @@ namespace JEEditor::Editor::MCPTools::Log
         s_hook = 0h;
     }
 
-    // 主线程：排空钩子里的新增日志并追加进缓冲，超限时只保留最近的 MAX_LOGS 条
+    // 主线程：排空钩子里的新增日志，普通日志与编译失败日志分流入缓冲，超限时裁剪
     func drain()=> void
     {
-        for (let entry : impl::getlogs(s_hook))
-            s_logs->add(entry);
+        for (let (lvl, msg) : impl::getlogs(s_hook))
+        {
+            s_next_seq += 1;
+            let seq = s_next_seq;
+            let (time_ms, time_text, _) = parseLogTimestamp(msg);
+
+            match (parseCompileEvent(seq, lvl, msg, time_ms, time_text))
+            {
+                value(event)? s_compiles->add(event);
+                none? s_logs->add(LogEntry{
+                    m_seq = seq,
+                    m_level = lvl,
+                    m_message = msg,
+                    m_time_ms = time_ms,
+                    m_time_text = time_text,
+                });
+            }
+        }
 
         let cur = s_logs->len;
         if (cur > MAX_LOGS)
             s_logs->copy_from(s_logs->sub(cur - MAX_LOGS));
+
+        let compile_cur = s_compiles->len;
+        if (compile_cur > MAX_COMPILE_EVENTS)
+            s_compiles->copy_from(s_compiles->sub(compile_cur - MAX_COMPILE_EVENTS));
     }
 
     func levelName(lvl: impl::loglevel)=> string
@@ -78,15 +149,558 @@ namespace JEEditor::Editor::MCPTools::Log
         return "FATAL";
     }
 
-    // 字段描述里的数字须与上面的 MAX_LOGS / DEFAULT_COUNT 一致
-    mcp_object! LogQueryRequest
+    // ---- 时间与文本辅助 ----
+
+    func parseDecimal(text: string)=> option<int>
     {
-        count: int?: "最多返回的日志条数（取最近的记录，过滤后计数）；缺省 100，范围 1 ~ 10000",
-        level: string?: "只保留指定等级的日志：NORMAL、INFO、WARNING、ERROR 或 FATAL（不区分大小写）；省略不按等级过滤",
-        contains: string?: "只保留消息中包含该文本（不区分大小写）的日志；省略不做文本过滤",
+        if (text->len == 0)
+            return option::none;
+        let mut result = 0;
+        for (let ch : text->chars)
+        {
+            if (!ch->is_number)
+                return option::none;
+            result = result * 10 + (ch->to_string as int);
+        }
+        return option::value(result);
     }
 
-    decorator![Tool::register_with_access("editor_log_query", F"查询 JoyECS 编辑器当前的引擎日志：返回最近的日志，按时间先后排列（最早在前）。每条包含等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 时间戳前缀），涵盖引擎与 Woolang 脚本（log、loginfo、logwarn、logerr 等）的全部输出。只保留最近 {MAX_LOGS} 条；可用 level 按等级过滤、contains 按文本子串过滤，count 指定最多返回其中最近的多少条（过滤后计数）。", Tool::WorldAccess::NONE)]
+    // 解析 HH:MM:SS 或 HH:MM:SS.mmm（也可带外围 []，允许 HH:MM）为当日毫秒数
+    func parseClockMs(text: string)=> option<int>
+    {
+        let mut s = text->trim;
+        if (s->len >= 2 && s[0] == '[' && s[s->len - 1] == ']')
+            s = s->sub_len(1, s->len - 2);
+        if (s->len == 0)
+            return option::none;
+
+        let mut c1 = 0;
+        match (s->find(":"))
+        {
+            value(pos)? c1 = pos;
+            none? return option::none;
+        }
+        if (c1 <= 0 || c1 + 1 >= s->len)
+            return option::none;
+        let h_text = s->sub_len(0, c1);
+        let after_h = s->sub_len(c1 + 1, s->len - c1 - 1);
+        let mut c2 = 0;
+        match (after_h->find(":"))
+        {
+            value(pos)? c2 = pos;
+            none?
+            {
+                // 只给了 HH:MM
+                let m_text = after_h->trim;
+                let h_opt = parseDecimal(h_text->trim);
+                let m_opt = parseDecimal(m_text);
+                if (h_opt->is_none || m_opt->is_none)
+                    return option::none;
+                let h = h_opt->unwrap;
+                let m = m_opt->unwrap;
+                if (h < 0 || h > 23 || m < 0 || m > 59)
+                    return option::none;
+                return option::value(h * 3600000 + m * 60000);
+            }
+        }
+        if (c2 <= 0 || c2 + 1 >= after_h->len)
+            return option::none;
+
+        let m_text = after_h->sub_len(0, c2);
+        let sec_part = after_h->sub_len(c2 + 1, after_h->len - c2 - 1);
+
+        let mut sec_text = sec_part;
+        let mut frac_ms = 0;
+        match (sec_part->find("."))
+        {
+            value(dot)?
+            {
+                sec_text = sec_part->sub_len(0, dot);
+                let frac_text = sec_part->sub_len(dot + 1, sec_part->len - dot - 1);
+                if (frac_text->len == 0 || frac_text->len > 3)
+                    return option::none;
+                let frac_opt = parseDecimal(frac_text);
+                if (frac_opt->is_none)
+                    return option::none;
+                frac_ms = frac_opt->unwrap;
+                if (frac_text->len == 1)
+                    frac_ms *= 100;
+                else if (frac_text->len == 2)
+                    frac_ms *= 10;
+            }
+            none?;
+        }
+
+        let h_opt = parseDecimal(h_text);
+        let m_opt = parseDecimal(m_text);
+        let s_opt = parseDecimal(sec_text);
+        if (h_opt->is_none || m_opt->is_none || s_opt->is_none)
+            return option::none;
+        let h = h_opt->unwrap;
+        let m = m_opt->unwrap;
+        let sec = s_opt->unwrap;
+        if (h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 59)
+            return option::none;
+        return option::value(h * 3600000 + m * 60000 + sec * 1000 + frac_ms);
+    }
+
+    // 拆出引擎日志自带的 [HH:MM:SS.mmm] 前缀：返回 (毫秒数, 时间文本, 正文)
+    func parseLogTimestamp(msg: string)=> (int, string, string)
+    {
+        if (msg->len > 3 && msg[0] == '[')
+        {
+            match (msg->find("]"))
+            {
+                value(close)?
+                {
+                    if (close > 1)
+                    {
+                        let time_text = msg->sub_len(1, close - 1);
+                        match (parseClockMs(time_text))
+                        {
+                            value(ms)?
+                            {
+                                let mut body_start = close + 1;
+                                if (body_start < msg->len && msg[body_start] == ' ')
+                                    body_start += 1;
+                                let body = body_start < msg->len
+                                    ? msg->sub(body_start)
+                                    | "";
+                                return (ms, time_text, body);
+                            }
+                            none?;
+                        }
+                    }
+                }
+                none?;
+            }
+        }
+        return (-1, "", msg);
+    }
+
+    func stripAnsi(text: string)=> string
+    {
+        if (text->find("\x1b")->is_none)
+            return text;
+        let out = []mut: vec<char>;
+        let chars = text->chars;
+        let mut i = 0;
+        while (i < chars->len)
+        {
+            let ch = chars[i];
+            if (ch == '\x1b')
+            {
+                i += 1;
+                while (i < chars->len && !chars[i]->is_alpha)
+                    i += 1;
+                if (i < chars->len)
+                    i += 1;
+                continue;
+            }
+            out->add(ch);
+            i += 1;
+        }
+        return out->str;
+    }
+
+    func firstNonEmptyLine(text: string)=> string
+    {
+        let mut pos = 0;
+        while (pos < text->len)
+        {
+            let mut line_end = text->len;
+            match (text->find_from("\n", pos))
+            {
+                value(nl)? line_end = nl;
+                none?;
+            }
+            let line = text->sub_len(pos, line_end - pos)->trim;
+            if (line->len > 0)
+                return line;
+            pos = line_end + 1;
+        }
+        return "";
+    }
+
+    func lineAt(text: string, start: int)=> (string, int)
+    {
+        if (start >= text->len)
+            return ("", text->len);
+        let mut line_end = text->len;
+        match (text->find_from("\n", start))
+        {
+            value(nl)? line_end = nl;
+            none?;
+        }
+        return (text->sub_len(start, line_end - start), line_end + 1);
+    }
+
+    // ---- 编译失败解析 ----
+
+    func extractQuotedAfter(text: string, prefix: string)=> option<string>
+    {
+        if (!text->begin_with(prefix))
+            return option::none;
+        let rest = text->sub(prefix->len);
+        match (rest->find("'"))
+        {
+            value(end)? return option::value(rest->sub_len(0, end));
+            none? return option::none;
+        }
+    }
+
+    // 识别已知的编译失败日志头，返回 (kind, target)
+    func detectCompileHeader(body: string)=> option<(string, string)>
+    {
+        if (body->begin_with("Failed to register: '"))
+        {
+            let rest = body->sub("Failed to register: '"->len);
+            match (rest->find("' failed to compile:"))
+            {
+                value(pos)?
+                    return option::value((
+                        "towoo_script",
+                        rest->sub_len(0, pos)));
+                none?;
+            }
+        }
+        if (body->begin_with("Fail to load shader: "))
+        {
+            let rest = body->sub("Fail to load shader: "->len);
+            let mut line = rest;
+            match (rest->find("\n"))
+            {
+                value(pos)? line = rest->sub_len(0, pos);
+                none?;
+            }
+            let mut target = line->trim;
+            if (target->len > 0 && target[target->len - 1] == '.')
+                target = target->sub_len(0, target->len - 1);
+            return option::value(("shader", target));
+        }
+        match (extractQuotedAfter(body, "Fail to load shader '"))
+        {
+            value(target)? return option::value(("shader", target));
+            none?;
+        }
+        if (body->begin_with("更新类型序列化器失败："))
+            return option::value(("editor_types", "resource/editor/types.wo"));
+        if (body->begin_with("更新类型编辑器失败："))
+            return option::value(("editor_editor", "resource/editor/editor.wo"));
+        if (body->begin_with("Failed to compile internal script:"))
+            return option::value(("internal_script", "internal script"));
+        match (extractQuotedAfter(body, "Unable to parse Physics2D scene config '"))
+        {
+            value(target)? return option::value(("physics_config", target));
+            none?;
+        }
+        match (extractQuotedAfter(body, "Failed to load & create woolang source '"))
+        {
+            value(target)? return option::value(("script", target));
+            none?;
+        }
+        return option::none;
+    }
+
+    func parseLocation(text: string)=> option<(int, int)>
+    {
+        match (text->find(","))
+        {
+            value(pos)?
+            {
+                let row_text = text->sub_len(0, pos)->trim;
+                let col_text = text->sub_len(pos + 1, text->len - pos - 1)->trim;
+                let row_opt = parseDecimal(row_text);
+                let col_opt = parseDecimal(col_text);
+                if (row_opt->is_none || col_opt->is_none)
+                    return option::none;
+                return option::value((row_opt->unwrap, col_opt->unwrap));
+            }
+            none? return option::none;
+        }
+    }
+
+    // 从去掉 ANSI 颜色的编译输出中解析 error/infom 条目：
+    //   In file: '<path>'
+    //   error (row,col) <message>
+    //   1     | <源码>
+    //         | ~~~\
+    func parseCompileErrors(clean_body: string)=> vec<CompileErrorItem>
+    {
+        let errors = []mut: vec<CompileErrorItem>;
+        let mut current_file = "";
+        let mut pos = 0;
+        while (pos < clean_body->len)
+        {
+            let mut raw_line = "";
+            let next_pos = lineAt(clean_body, pos);
+            raw_line = next_pos.0;
+            pos = next_pos.1;
+
+            let trimmed = raw_line->trim;
+            if (trimmed->len == 0)
+                continue;
+
+            if (trimmed->begin_with("In file: '"))
+            {
+                let rest = trimmed->sub("In file: '"->len);
+                match (rest->find("'"))
+                {
+                    value(quote_end)? current_file = rest->sub_len(0, quote_end);
+                    none?;
+                }
+                continue;
+            }
+
+            let mut severity = "";
+            let mut after_prefix = "";
+            let mut prefix_len = 0;
+            if (trimmed->begin_with("error ("))
+            {
+                severity = "error";
+                prefix_len = "error ("->len;
+                after_prefix = trimmed->sub(prefix_len);
+            }
+            else if (trimmed->begin_with("infom ("))
+            {
+                severity = "infom";
+                prefix_len = "infom ("->len;
+                after_prefix = trimmed->sub(prefix_len);
+            }
+            else
+                continue;
+
+            let mut close_rel = 0;
+            match (after_prefix->find(")"))
+            {
+                value(pos2)? close_rel = pos2;
+                none? continue;
+            }
+            let loc_text = after_prefix->sub_len(0, close_rel);
+            match (parseLocation(loc_text))
+            {
+                value(loc)?
+                {
+                    let mut msg = "";
+                    if (close_rel + 1 < after_prefix->len)
+                        msg = after_prefix->sub(close_rel + 1)->trim;
+                    if (msg->len > 1000)
+                        msg = msg->sub_len(0, 1000) + "…";
+                    errors->add(CompileErrorItem{
+                        m_file = current_file,
+                        m_line = loc.0,
+                        m_column = loc.1,
+                        m_severity = severity,
+                        m_message = msg,
+                    });
+                }
+                none?;
+            }
+        }
+        return errors;
+    }
+
+    func parseCompileEvent(seq: int, lvl: impl::loglevel, msg: string,
+        time_ms: int, time_text: string)=> option<CompileEvent>
+    {
+        let (_, _, raw_body) = parseLogTimestamp(msg);
+        let clean_body = stripAnsi(raw_body);
+
+        match (detectCompileHeader(clean_body))
+        {
+            none? return option::none;
+            value(header)?
+            {
+                let kind = header.0;
+                let target = header.1;
+                let errors = parseCompileErrors(clean_body);
+
+                let mut final_kind = kind;
+                if (final_kind == "towoo_script")
+                {
+                    for (let item : errors)
+                    {
+                        let lower_file = item.m_file->lower;
+                        if (lower_file->end_with(".je4component.wo"))
+                        {
+                            final_kind = "towoo_component";
+                            break;
+                        }
+                        else if (lower_file->end_with(".je4system.wo"))
+                        {
+                            final_kind = "towoo_system";
+                            break;
+                        }
+                    }
+                }
+
+                if (errors->empty)
+                {
+                    // 非标准编译器输出（例如打开文件失败、运行时装载失败等）也保留一条摘要条目
+                    let mut fallback = "";
+                    match (clean_body->find("\n"))
+                    {
+                        value(nl)?
+                        {
+                            if (nl + 1 < clean_body->len)
+                                fallback = firstNonEmptyLine(clean_body->sub(nl + 1));
+                        }
+                        none?;
+                    }
+                    if (fallback->len == 0)
+                        fallback = firstNonEmptyLine(clean_body);
+                    if (fallback->len == 0)
+                        fallback = "编译失败";
+                    if (fallback->len > 1000)
+                        fallback = fallback->sub_len(0, 1000) + "…";
+
+                    let mut file_hint = "";
+                    if (target->find("/")->is_value || target->find("\\")->is_value
+                        || target->end_with(".wo") || target->end_with(".shader"))
+                        file_hint = target;
+                    errors->add(CompileErrorItem{
+                        m_file = file_hint,
+                        m_line = 0,
+                        m_column = 0,
+                        m_severity = "error",
+                        m_message = fallback,
+                    });
+                }
+
+                return option::value(CompileEvent{
+                    m_seq = seq,
+                    m_level = lvl,
+                    m_time_ms = time_ms,
+                    m_time_text = time_text,
+                    m_kind = final_kind,
+                    m_target = target,
+                    m_raw = stripAnsi(msg),
+                    m_errors = errors,
+                });
+            }
+        }
+    }
+
+    // 供 editor_towoo_recompile 失败信息复用：把单条编译失败日志折成紧凑摘要
+    pub func compileSummaryFromMessage(msg: string)=> option<string>
+    {
+        let (time_ms, time_text, _) = parseLogTimestamp(msg);
+        match (parseCompileEvent(0, impl::loglevel::ERROR, msg, time_ms, time_text))
+        {
+            none? return option::none;
+            value(ev)?
+            {
+                let mut out = F"{ev.m_kind} {ev.m_target}：{ev.m_errors->len} 个错误";
+                let mut shown = 0;
+                for (let item : ev.m_errors)
+                {
+                    if (shown >= 4)
+                        break;
+                    out += "\n  - ";
+                    if (item.m_file->len > 0)
+                        out += F"{item.m_file}:{item.m_line}:{item.m_column}: ";
+                    out += item.m_message;
+                    shown += 1;
+                }
+                if (ev.m_errors->len > shown)
+                    out += F"\n  ……（共 {ev.m_errors->len} 个错误，完整内容用 editor_compile_error_query 查看）";
+                return option::value(out);
+            }
+        }
+    }
+
+    // ---- 时间过滤辅助 ----
+
+    func timeReached(entry_ms: int, since_ms: int, reference_ms: int,
+        has_late_entry: bool)=> bool
+    {
+        if (entry_ms < 0)
+            return false;
+        if (since_ms <= reference_ms)
+            return entry_ms >= since_ms;
+        if (!has_late_entry)
+            return false;
+        // since 晚于缓冲内最新时间且缓冲里确实有晚于 since 的旧日记录：
+        // 按跨午夜处理（昨天 since 之后或今天 reference 之前）
+        return entry_ms >= since_ms || entry_ms <= reference_ms;
+    }
+
+    func latestLogTimeMs()=> int
+    {
+        if (s_logs->empty)
+            return -1;
+        for (let mut i = s_logs->len; i > 0; i -= 1)
+        {
+            let entry = s_logs[i - 1];
+            if (entry.m_time_ms >= 0)
+                return entry.m_time_ms;
+        }
+        return -1;
+    }
+
+    func hasLateLogEntry(since_ms: int)=> bool
+    {
+        for (let entry : s_logs)
+            if (entry.m_time_ms >= since_ms)
+                return true;
+        return false;
+    }
+
+    func latestCompileTimeMs()=> int
+    {
+        if (s_compiles->empty)
+            return -1;
+        for (let mut i = s_compiles->len; i > 0; i -= 1)
+        {
+            let event = s_compiles[i - 1];
+            if (event.m_time_ms >= 0)
+                return event.m_time_ms;
+        }
+        return -1;
+    }
+
+    func hasLateCompileEntry(since_ms: int)=> bool
+    {
+        for (let event : s_compiles)
+            if (event.m_time_ms >= since_ms)
+                return true;
+        return false;
+    }
+
+    // ---- 文本截断辅助 ----
+
+    func truncateLogMessage(text: string, max_chars: int)=> (string, bool, int)
+    {
+        if (text->len <= max_chars)
+            return (text, false, text->len);
+        let suffix = F"\n…（已截断，原文共 {text->len} 字符；可调大 max_message_length 查看完整内容）";
+        return (text->sub_len(0, max_chars) + suffix, true, text->len);
+    }
+
+    func truncateDetailText(text: string, max_chars: int)=> (string, bool, int)
+    {
+        if (text->len <= max_chars)
+            return (text, false, text->len);
+        let suffix = F"\n…（已截断，原文共 {text->len} 字符；可调大 max_chars 查看完整内容）";
+        return (text->sub_len(0, max_chars) + suffix, true, text->len);
+    }
+
+    // ---- 普通日志查询 ----
+
+    // 字段描述里的数字须与上面的常量一致
+    mcp_object! LogQueryRequest
+    {
+        count: int?: "最多返回的日志条数（缺省 100，范围 1 ~ 10000）；配合 tail 决定取最新还是最早的 count 条",
+        level: string?: "只保留指定等级的日志：NORMAL、INFO、WARNING、ERROR 或 FATAL（不区分大小写）；省略不按等级过滤",
+        contains: string?: "只保留消息中包含该文本（不区分大小写）的日志；省略不做文本过滤",
+        after_seq: int?: "只返回序号大于该值的新日志（用于增量轮询）；可把响应里的 latest_seq 作为下一次的 after_seq",
+        since_time: string?: "只保留日志自带时间戳不早于该时刻的记录：HH:MM:SS 或 HH:MM:SS.mmm（本地时间，可带 []）；省略不按时间过滤",
+        tail: bool?: "true（缺省）从最近的日志里取 count 条；false 从最早的日志里取 count 条",
+        latest_first: bool?: "true（缺省）最新日志在前；false 最早在前",
+        max_message_length: int?: "单条消息最多保留的字符数（缺省 2000，范围 100 ~ 100000）；超出会截断并在条目中标记 truncated=true、full_length=原长度",
+    }
+
+    decorator![Tool::register_with_access("editor_log_query", F"查询 JoyECS 编辑器当前的普通引擎日志（不含脚本/着色器编译错误，编译失败请用 editor_compile_error_query 查看）：默认最新在前。每条包含日志序号 seq、解析出的时间 time（HH:MM:SS.mmm）、等级 level（NORMAL、INFO、WARNING、ERROR、FATAL）与消息 message（自带 [时:分:秒.毫秒] 前缀）。只保留最近 {MAX_LOGS} 条；可用 level 按等级过滤、contains 按文本子串过滤、since_time 只取该时刻之后、after_seq 只取序号大于该值的新日志（增量轮询，可用响应的 latest_seq 续拉）、count 指定最多返回条数（缺省 100，1 ~ {MAX_LOGS}）、tail 决定取最新或最早的 count 条（缺省 true 取最新）、latest_first 控制返回顺序（缺省 true 最新在前）。单条消息默认截断到 {DEFAULT_MESSAGE_CHARS} 字符（truncated/full_length 标记），可用 max_message_length 调整。", Tool::WorldAccess::NONE)]
     async! func editor_log_query(req: LogQueryRequest)=> result<Tool::Response, string>
     {
         // 工具与每帧排空的协程先后不定，先排空一次，取到此刻为止的全部日志
@@ -102,6 +716,47 @@ namespace JEEditor::Editor::MCPTools::Log
                 if (wanted < 1 || wanted > MAX_LOGS)
                     throw! F"count 须在 1 ~ {MAX_LOGS} 之间，收到 {wanted}";
                 count = wanted;
+            }
+        }
+
+        let mut min_seq = 0;
+        match (req.after_seq)
+        {
+            none?;
+            value(cursor)?
+            {
+                if (cursor < 0)
+                    throw! F"after_seq 不能为负数，收到 {cursor}";
+                min_seq = cursor;
+            }
+        }
+
+        let mut since_ms = -1;
+        match (req.since_time)
+        {
+            none?;
+            value(t)?
+            {
+                match (parseClockMs(t))
+                {
+                    value(ms)? since_ms = ms;
+                    none? throw! F"since_time 须为 HH:MM:SS 或 HH:MM:SS.mmm 形式的本地时间，收到 {t}";
+                }
+            }
+        }
+
+        let tail = req.tail->or(true);
+        let latest_first = req.latest_first->or(true);
+
+        let mut max_message_chars = DEFAULT_MESSAGE_CHARS;
+        match (req.max_message_length)
+        {
+            none?;
+            value(wanted)?
+            {
+                if (wanted < MIN_MESSAGE_CHARS || wanted > MAX_MESSAGE_CHARS)
+                    throw! F"max_message_length 须在 {MIN_MESSAGE_CHARS} ~ {MAX_MESSAGE_CHARS} 之间，收到 {wanted}";
+                max_message_chars = wanted;
             }
         }
 
@@ -125,41 +780,405 @@ namespace JEEditor::Editor::MCPTools::Log
             none?;
         }
 
-        // 过滤后取最近 count 条（缓冲不足时有多少给多少）
-        let filtered = []mut: vec<(impl::loglevel, string)>;
-        for (let (lvl, msg) : s_logs)
+        let reference_ms = latestLogTimeMs();
+        let has_late = since_ms > reference_ms && hasLateLogEntry(since_ms);
+
+        // 普通日志答复里顺带提示范围内是否另有编译失败事件（不展开内容）
+        let compile_ref_ms = latestCompileTimeMs();
+        let compile_has_late = since_ms > compile_ref_ms && hasLateCompileEntry(since_ms);
+        let mut compile_events_in_range = 0;
+        for (let event : s_compiles)
         {
-            let name = levelName(lvl);
+            if (event.m_seq <= min_seq)
+                continue;
+            if (since_ms >= 0 && !timeReached(event.m_time_ms, since_ms, compile_ref_ms, compile_has_late))
+                continue;
+            compile_events_in_range += 1;
+        }
+
+        // 过滤后按 tail 选择 count 条
+        let filtered = []mut: vec<LogEntry>;
+        for (let entry : s_logs)
+        {
+            if (entry.m_seq <= min_seq)
+                continue;
+            let name = levelName(entry.m_level);
             if (level_filter->len > 0 && name != level_filter)
                 continue;
-            if (needle->len > 0 && msg->lower->find(needle)->is_none)
+            if (needle->len > 0 && entry.m_message->lower->find(needle)->is_none)
                 continue;
-            filtered->add((lvl, msg));
+            if (since_ms >= 0 && !timeReached(entry.m_time_ms, since_ms, reference_ms, has_late))
+                continue;
+            filtered->add(entry);
         }
-        let mut first = filtered->len - count;
-        if (first < 0)
-            first = 0;
-        let logs = filtered->sub(first)->to_array;
+
+        let total = filtered->len;
+        let mut begin = 0;
+        let mut end = total;
+        if (tail)
+        {
+            begin = total - count;
+            if (begin < 0)
+                begin = 0;
+        }
+        else
+        {
+            end = count;
+            if (end > total)
+                end = total;
+        }
+        let selected = []mut: vec<LogEntry>;
+        for (let mut i = begin; i < end; i += 1)
+            selected->add(filtered[i]);
+
         let r = {}mut: map<dynamic, dynamic>;
         let items = []mut: vec<dynamic>;
-
         let mut text = "当前没有符合条件的日志记录。";
-        if (!logs->empty)
-        {
-            text = F"最近 {logs->len} 条日志（最早在前）：";
-            for (let (lvl, msg) : logs)
-            {
-                let name = levelName(lvl);
-                let item = {}mut: map<dynamic, dynamic>;
-                item->set("level" as dynamic, name as dynamic);
-                item->set("message" as dynamic, msg as dynamic);
-                items->add(item as dynamic);
+        let mut truncated_messages = 0;
+        let mut shown = 0;
 
-                text += "\n" + F"[{name}] {msg}";
+        if (!selected->empty)
+        {
+            let order_text = latest_first ? "最新在前" | "最早在前";
+            text = F"最近 {selected->len} 条日志（{order_text}；共匹配 {total} 条，返回 {selected->len} 条）：";
+            if (total > selected->len)
+                text += "（还有更多匹配记录未返回，可用 count/tail/after_seq 缩小范围）";
+
+            if (latest_first)
+            {
+                for (let mut i = selected->len; i > 0; i -= 1)
+                {
+                    let entry = selected[i - 1];
+                    let name = levelName(entry.m_level);
+                    let (shown_msg, truncated, full_len) =
+                        truncateLogMessage(entry.m_message, max_message_chars);
+                    let item = {}mut: map<dynamic, dynamic>;
+                    item->set("seq" as dynamic, entry.m_seq as dynamic);
+                    item->set("level" as dynamic, name as dynamic);
+                    if (entry.m_time_text->len > 0)
+                        item->set("time" as dynamic, entry.m_time_text as dynamic);
+                    else
+                        item->set("time" as dynamic, nil as dynamic);
+                    item->set("message" as dynamic, shown_msg as dynamic);
+                    item->set("truncated" as dynamic, truncated as dynamic);
+                    item->set("full_length" as dynamic, full_len as dynamic);
+                    items->add(item as dynamic);
+
+                    text += F"\n[#{entry.m_seq}] [{name}] {shown_msg}";
+                    if (truncated)
+                        truncated_messages += 1;
+                    shown += 1;
+                }
+            }
+            else
+            {
+                for (let entry : selected)
+                {
+                    let name = levelName(entry.m_level);
+                    let (shown_msg, truncated, full_len) =
+                        truncateLogMessage(entry.m_message, max_message_chars);
+                    let item = {}mut: map<dynamic, dynamic>;
+                    item->set("seq" as dynamic, entry.m_seq as dynamic);
+                    item->set("level" as dynamic, name as dynamic);
+                    if (entry.m_time_text->len > 0)
+                        item->set("time" as dynamic, entry.m_time_text as dynamic);
+                    else
+                        item->set("time" as dynamic, nil as dynamic);
+                    item->set("message" as dynamic, shown_msg as dynamic);
+                    item->set("truncated" as dynamic, truncated as dynamic);
+                    item->set("full_length" as dynamic, full_len as dynamic);
+                    items->add(item as dynamic);
+
+                    text += F"\n[#{entry.m_seq}] [{name}] {shown_msg}";
+                    if (truncated)
+                        truncated_messages += 1;
+                    shown += 1;
+                }
             }
         }
-        r->set("count" as dynamic, logs->len as dynamic);
+
+        r->set("count" as dynamic, shown as dynamic);
+        r->set("total_matched" as dynamic, total as dynamic);
+        r->set("has_more" as dynamic, (total > shown) as dynamic);
+        r->set("latest_seq" as dynamic, s_next_seq as dynamic);
+        if (!s_logs->empty)
+            r->set("oldest_buffered_seq" as dynamic, s_logs[0].m_seq as dynamic);
+        else
+            r->set("oldest_buffered_seq" as dynamic, nil as dynamic);
+        r->set("truncated_messages" as dynamic, truncated_messages as dynamic);
+        r->set("compile_events_in_range" as dynamic, compile_events_in_range as dynamic);
         r->set("logs" as dynamic, items as dynamic);
+
+        if (compile_events_in_range > 0)
+            text += F"\n（另有 {compile_events_in_range} 条脚本/着色器编译失败事件未包含在本日志流中，请用 editor_compile_error_query 查看摘要）";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- 编译失败事件查询 ----
+
+    mcp_object! CompileErrorQueryRequest
+    {
+        count: int?: "最多返回的编译失败事件数（缺省 10，范围 1 ~ 200，取最近的事件）",
+        after_seq: int?: "只返回序号大于该值的新编译失败事件（用于增量轮询）；可把响应里的 latest_seq 作为下一次的 after_seq",
+        since_time: string?: "只保留日志自带时间戳不早于该时刻的事件：HH:MM:SS 或 HH:MM:SS.mmm（本地时间，可带 []）",
+        detail: bool?: "false（缺省）每个事件只返回摘要：文件、行号、消息与前 3 条/后 3 条错误；true 返回全部错误条目并附带完整原始编译输出 raw（受 max_chars 限制）",
+        max_chars: int?: "detail=true 时单个事件原始输出最多保留的字符数（缺省 8000，范围 200 ~ 100000）；超出截断并标 raw_truncated/raw_length",
+        latest_first: bool?: "true（缺省）最新事件在前；false 最早在前",
+    }
+
+    func compileEventFiles(event: CompileEvent)=> array<string>
+    {
+        let files = []mut: vec<string>;
+        for (let item : event.m_errors)
+        {
+            if (item.m_file->len == 0)
+                continue;
+            if (files->find(item.m_file)->is_none)
+                files->add(item.m_file);
+        }
+        return files->to_array;
+    }
+
+    func compileItemLine(item: CompileErrorItem)=> string
+    {
+        let mut line = "  - ";
+        if (item.m_file->len > 0)
+            line += F"{item.m_file}:{item.m_line}:{item.m_column}: ";
+        line += item.m_message;
+        return line;
+    }
+
+    func compileItemJson(item: CompileErrorItem)=> dynamic
+    {
+        let obj = {}mut: map<dynamic, dynamic>;
+        if (item.m_file->len > 0)
+            obj->set("file" as dynamic, item.m_file as dynamic);
+        else
+            obj->set("file" as dynamic, nil as dynamic);
+        obj->set("line" as dynamic, item.m_line as dynamic);
+        obj->set("column" as dynamic, item.m_column as dynamic);
+        obj->set("severity" as dynamic, item.m_severity as dynamic);
+        obj->set("message" as dynamic, item.m_message as dynamic);
+        return obj as dynamic;
+    }
+
+    func buildCompileEventOutput(event: CompileEvent, detail: bool, max_chars: int)
+        => (dynamic, string)
+    {
+        let files = compileEventFiles(event);
+        let err_count = event.m_errors->len;
+        let level = levelName(event.m_level);
+
+        let entry_items = []mut: vec<dynamic>;
+        let mut event_text = F"\n[#{event.m_seq}] [{level}] ";
+        if (event.m_time_text->len > 0)
+            event_text += event.m_time_text + " ";
+        event_text += F"{event.m_kind} {event.m_target}：{err_count} 个错误";
+
+        if (!files->empty)
+        {
+            let mut file_text = "  文件：";
+            let mut first = true;
+            for (let file : files)
+            {
+                if (!first)
+                    file_text += ", ";
+                file_text += file;
+                first = false;
+            }
+            event_text += "\n" + file_text;
+        }
+
+        let mut omitted = 0;
+        if (detail || err_count <= SUMMARY_HEAD + SUMMARY_TAIL)
+        {
+            for (let item : event.m_errors)
+            {
+                entry_items->add(compileItemJson(item));
+                event_text += "\n" + compileItemLine(item);
+            }
+        }
+        else
+        {
+            omitted = err_count - SUMMARY_HEAD - SUMMARY_TAIL;
+            for (let mut i = 0; i < SUMMARY_HEAD; i += 1)
+            {
+                let item = event.m_errors[i];
+                entry_items->add(compileItemJson(item));
+                event_text += "\n" + compileItemLine(item);
+            }
+            event_text += F"\n  ……（省略 {omitted} 条错误；detail=true 查看全部与完整输出）";
+            for (let mut i = err_count - SUMMARY_TAIL; i < err_count; i += 1)
+            {
+                let item = event.m_errors[i];
+                entry_items->add(compileItemJson(item));
+                event_text += "\n" + compileItemLine(item);
+            }
+        }
+
+        let ev_obj = {}mut: map<dynamic, dynamic>;
+        ev_obj->set("seq" as dynamic, event.m_seq as dynamic);
+        if (event.m_time_text->len > 0)
+            ev_obj->set("time" as dynamic, event.m_time_text as dynamic);
+        else
+            ev_obj->set("time" as dynamic, nil as dynamic);
+        ev_obj->set("level" as dynamic, level as dynamic);
+        ev_obj->set("kind" as dynamic, event.m_kind as dynamic);
+        if (event.m_target->len > 0)
+            ev_obj->set("target" as dynamic, event.m_target as dynamic);
+        else
+            ev_obj->set("target" as dynamic, nil as dynamic);
+
+        let files_json = []mut: vec<dynamic>;
+        for (let file : files)
+            files_json->add(file as dynamic);
+        ev_obj->set("files" as dynamic, files_json->to_array as dynamic);
+        ev_obj->set("error_count" as dynamic, err_count as dynamic);
+        ev_obj->set("entries" as dynamic, entry_items->to_array as dynamic);
+        ev_obj->set("entries_truncated" as dynamic, (omitted > 0) as dynamic);
+        ev_obj->set("entries_omitted" as dynamic, omitted as dynamic);
+
+        if (detail)
+        {
+            let (raw_shown, raw_truncated, raw_length) =
+                truncateDetailText(event.m_raw, max_chars);
+            ev_obj->set("raw" as dynamic, raw_shown as dynamic);
+            ev_obj->set("raw_truncated" as dynamic, raw_truncated as dynamic);
+            ev_obj->set("raw_length" as dynamic, raw_length as dynamic);
+            event_text += "\n  ---- 完整输出 ----\n" + raw_shown;
+        }
+
+        return (ev_obj as dynamic, event_text);
+    }
+
+    decorator![Tool::register_with_access("editor_compile_error_query", F"查询 JoyECS 编辑器捕获的脚本/着色器编译失败事件（普通引擎日志请用 editor_log_query）：按事件返回摘要，包含 seq、time、level、kind（towoo_component/towoo_system/towoo_script/shader/editor_types/editor_editor/internal_script/physics_config/script）、target、files（涉及的源文件）、error_count 与错误条目 entries（每条含 file、line、column、severity、message）。缺省 detail=false 只列出每个事件前 {SUMMARY_HEAD} 条与后 {SUMMARY_TAIL} 条错误（entries_truncated/entries_omitted 标明省略数），避免长编译输出刷满上下文；detail=true 时返回全部错误条目并附带完整原始输出 raw（按 max_chars 截断，raw_truncated/raw_length 标记）。可用 count（缺省 {DEFAULT_COMPILE_COUNT}，1 ~ {MAX_COMPILE_EVENTS}）、after_seq、since_time 过滤或增量拉取，latest_first 控制顺序（缺省最新在前）。保留最近 {MAX_COMPILE_EVENTS} 个事件。", Tool::WorldAccess::NONE)]
+    async! func editor_compile_error_query(
+        req: CompileErrorQueryRequest)=> result<Tool::Response, string>
+    {
+        drain();
+
+        let mut count = DEFAULT_COMPILE_COUNT;
+        match (req.count)
+        {
+            none?;
+            value(wanted)?
+            {
+                if (wanted < 1 || wanted > MAX_COMPILE_EVENTS)
+                    throw! F"count 须在 1 ~ {MAX_COMPILE_EVENTS} 之间，收到 {wanted}";
+                count = wanted;
+            }
+        }
+
+        let mut min_seq = 0;
+        match (req.after_seq)
+        {
+            none?;
+            value(cursor)?
+            {
+                if (cursor < 0)
+                    throw! F"after_seq 不能为负数，收到 {cursor}";
+                min_seq = cursor;
+            }
+        }
+
+        let mut since_ms = -1;
+        match (req.since_time)
+        {
+            none?;
+            value(t)?
+            {
+                match (parseClockMs(t))
+                {
+                    value(ms)? since_ms = ms;
+                    none? throw! F"since_time 须为 HH:MM:SS 或 HH:MM:SS.mmm 形式的本地时间，收到 {t}";
+                }
+            }
+        }
+
+        let detail = req.detail->or(false);
+        let latest_first = req.latest_first->or(true);
+
+        let mut max_chars = DEFAULT_COMPILE_DETAIL_CHARS;
+        match (req.max_chars)
+        {
+            none?;
+            value(wanted)?
+            {
+                if (wanted < MIN_COMPILE_DETAIL_CHARS || wanted > MAX_COMPILE_DETAIL_CHARS)
+                    throw! F"max_chars 须在 {MIN_COMPILE_DETAIL_CHARS} ~ {MAX_COMPILE_DETAIL_CHARS} 之间，收到 {wanted}";
+                max_chars = wanted;
+            }
+        }
+
+        let reference_ms = latestCompileTimeMs();
+        let has_late = since_ms > reference_ms && hasLateCompileEntry(since_ms);
+
+        let filtered = []mut: vec<CompileEvent>;
+        for (let event : s_compiles)
+        {
+            if (event.m_seq <= min_seq)
+                continue;
+            if (since_ms >= 0 && !timeReached(event.m_time_ms, since_ms, reference_ms, has_late))
+                continue;
+            filtered->add(event);
+        }
+
+        let total = filtered->len;
+        let mut begin = total - count;
+        if (begin < 0)
+            begin = 0;
+        let selected = []mut: vec<CompileEvent>;
+        for (let mut i = begin; i < total; i += 1)
+            selected->add(filtered[i]);
+
+        let r = {}mut: map<dynamic, dynamic>;
+        let events = []mut: vec<dynamic>;
+        let mut text = "当前没有符合条件的编译失败事件。";
+        let mut shown_events = 0;
+
+        if (!selected->empty)
+        {
+            let order_text = latest_first ? "最新在前" | "最早在前";
+            text = F"最近 {selected->len} 条编译失败事件（{order_text}；共匹配 {total} 条，返回 {selected->len} 条）：";
+            if (total > selected->len)
+                text += "（还有更多事件未返回，可用 count/after_seq 缩小范围）";
+
+            if (latest_first)
+            {
+                for (let mut i = selected->len; i > 0; i -= 1)
+                {
+                    let event = selected[i - 1];
+                    let (ev_obj, event_text) =
+                        buildCompileEventOutput(event, detail, max_chars);
+                    events->add(ev_obj);
+                    text += event_text;
+                    shown_events += 1;
+                }
+            }
+            else
+            {
+                for (let mut i = 0; i < selected->len; i += 1)
+                {
+                    let event = selected[i];
+                    let (ev_obj, event_text) =
+                        buildCompileEventOutput(event, detail, max_chars);
+                    events->add(ev_obj);
+                    text += event_text;
+                    shown_events += 1;
+                }
+            }
+        }
+
+        r->set("count" as dynamic, shown_events as dynamic);
+        r->set("total_matched" as dynamic, total as dynamic);
+        r->set("has_more" as dynamic, (total > shown_events) as dynamic);
+        r->set("latest_seq" as dynamic, s_next_seq as dynamic);
+        if (!s_compiles->empty)
+            r->set("oldest_buffered_seq" as dynamic, s_compiles[0].m_seq as dynamic);
+        else
+            r->set("oldest_buffered_seq" as dynamic, nil as dynamic);
+        r->set("events" as dynamic, events as dynamic);
 
         return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }

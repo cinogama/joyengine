@@ -26,6 +26,7 @@ import builtin::editor::Singleton;
 import builtin::editor::Singleton::Universe;
 
 import Shared;
+import Log;
 
 using std;
 using fsys;
@@ -40,6 +41,7 @@ using JEEditor::Editor::ShaderUpdater;
 using JEEditor::Editor::DebugRun;
 using JEEditor::Editor::WorldEditorViewport;
 using JEEditor::Singleton;
+using JEEditor::Editor::MCPTools::Log;
 
 namespace JEEditor::Editor::MCPTools::ProjectTools
 {
@@ -227,7 +229,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register_with_access("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（详情在引擎日志）。", Tool::WorldAccess::FREEZE)]
+    decorator![Tool::register_with_access("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（编译错误摘要用 editor_compile_error_query 查看）。", Tool::WorldAccess::FREEZE)]
     async! func editor_types_reload(
         req: TypesReloadRequest)=> result<Tool::Response, string>
     {
@@ -241,7 +243,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         });
 
         if (!ok->get)
-            throw! "更新编辑器类型脚本失败，详情请查看引擎日志（可用 editor_log_query）";
+            throw! "更新编辑器类型脚本失败，编译错误详情请用 editor_compile_error_query 查看";
 
         let r = Shared::object();
         Shared::put(r, "reloaded", true as dynamic);
@@ -296,7 +298,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     {
     }
 
-    decorator![Tool::register_with_access("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的 ERROR/FATAL 日志摘要（完整日志可用 editor_log_query 查看）。冻结期间未保存世界的会话句柄会变化。", Tool::WorldAccess::FREEZE)]
+    decorator![Tool::register_with_access("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的编译错误摘要（完整摘要可用 editor_compile_error_query 查看）。冻结期间未保存世界的会话句柄会变化。", Tool::WorldAccess::FREEZE)]
     async! func editor_towoo_recompile(
         req: TowooRecompileRequest)=> result<Tool::Response, string>
     {
@@ -329,17 +331,23 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
                     continue;
                 if (shown >= 6)
                 {
-                    detail += "\n……（更多错误请用 editor_log_query 查看）";
+                    detail += "\n……（更多编译错误请用 editor_compile_error_query 查看）";
                     break;
                 }
                 if (detail->len > 0)
                     detail += "\n";
-                detail += msg;
+                match (Log::compileSummaryFromMessage(msg))
+                {
+                    value(summary)? detail += summary;
+                    none? detail += msg->len > 800
+                        ? msg->sub_len(0, 800) + "…"
+                        | msg;
+                }
                 shown += 1;
             }
             if (detail->len > 0)
                 throw! F"部分 ToWoo 组件/系统编译失败：\n{detail}";
-            throw! "部分 ToWoo 组件/系统编译失败，详情请查看引擎日志（可用 editor_log_query）";
+            throw! "部分 ToWoo 组件/系统编译失败，编译错误详情请用 editor_compile_error_query 查看";
         }
 
         let r = Shared::object();

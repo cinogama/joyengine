@@ -36,7 +36,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
    - `woolang_repl_*`：任意 `je` API 调用、批量或未工具化的操作、测试脚本片段（见 [references/repl.md](references/repl.md)）。REPL 代码在编辑器主线程同步执行、权限等同编辑器，能读写文件；用完调用 `woolang_repl_close`。编辑器世界/实体/资源状态仍用 `editor_*` 工具读写——不要试图在 REPL 里 `import builtin::editor::...`（会得到独立的模块实例）。
 5. **写后验证**：
    - 读回：`editor_world_get` / `editor_entity_get` / `editor_world_history_get` / 对应文档的 `editor_*_get`。
-   - 日志与异常：`editor_log_query`（可选 `level`、`contains`、`count`）、`editor_panic_query`。
+   - 日志与异常：`editor_log_query`（普通日志，可调 `level`、`contains`、`after_seq`、`since_time`、`tail`、`latest_first`、`max_message_length`；响应含 `seq`/`latest_seq`）、`editor_compile_error_query`（脚本/着色器编译失败摘要，`detail=true` 展开完整输出）、`editor_panic_query`。
    - 视觉：`editor_viewport_camera_set` 调机位，再 `editor_viewport_screenshot`（默认返回 PNG 图片块与保存路径；`include_image=false` 只保存文件）。2D 场景可设 `is_2d=true`，2D 光照场景设 `light_2d=true`。
    - 运行：`editor_debug_run_start` → 用日志/状态/窗口观察 → `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
 6. **收尾**：需要保留的世界用 `editor_world_save` / `editor_world_save_all`；关闭有未保存修改的世界必须显式 `discard=true`；REPL 会话用完关闭。
@@ -60,7 +60,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | 瓦片地图 / 图集 | `editor_tilemap_*`、`editor_tileset_*`（图层、绘制笔划、逐格属性、瓦片元数据/变体/自动图块） |
 | Workflow 集 | `editor_resource_create_workflow`、`editor_workflow_list` / `_get` / `_create` / `_save` / `_graph_edit` |
 | 调试运行 | `editor_debug_run_start` / `_stop` / `_status` / `_set_ui_visible` |
-| 日志 / Panic / 诊断 | `editor_log_query`、`editor_panic_query`、`editor_diagnostics_get` |
+| 日志 / 编译错误 / Panic / 诊断 | `editor_log_query`、`editor_compile_error_query`、`editor_panic_query`、`editor_diagnostics_get` |
 | 视口截图 / 窗口几何 | `editor_viewport_screenshot`、`editor_window_list`、`editor_window_set_geometry` |
 | 任意引擎 API / 批量操作 | `woolang_repl_open` → `woolang_repl_eval` → `woolang_repl_close`；见 [references/repl.md](references/repl.md) |
 
@@ -86,7 +86,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **忙碌守卫**：写工具在冻结/恢复过渡与调试运行（含停止过渡）期间返回 `isError: true`；不要把它当参数错误或反复重试，先 `editor_status_get` 并等待/停止调试运行。
 - **工具失败层次**：协议错误（JSON-RPC 错误，如缺少参数/类型不符）与工具执行失败（结果 `isError: true`，带中文原因）不同。失败先读原因，不盲目重放。
 - **撤销边界**：世界/实体/组件/材质/预设体关联/世界系统/撤销重做走 Practice 可撤销动作，可用 `editor_world_undo` / `editor_world_redo`。资源文件读写、`.je4texture`/`.je4audio` 属性写盘、预制体文件本体写入、ToWoo 脚本编译、音频总线设置、动画/瓦片的结构性修改（图层、尺寸、逐格属性、图集编辑；动画仅动作级操作不可撤销）**不可撤销**；工具描述为准。
-- **`editor_resource_create` 只生成模板**：`towoo_component` / `towoo_system` / `shader` / `physics_config` 等只复制模板；编辑其内容需用文件工具或 REPL 写盘，ToWoo 脚本改完后 `editor_towoo_recompile`（或等编辑器自动检测，但结构调整后必须强制全重编译），脚本编译错误会在 `editor_log_query` 里。
+- **`editor_resource_create` 只生成模板**：`towoo_component` / `towoo_system` / `shader` / `physics_config` 等只复制模板；编辑其内容需用文件工具或 REPL 写盘，ToWoo 脚本改完后 `editor_towoo_recompile`（或等编辑器自动检测，但结构调整后必须强制全重编译），脚本编译错误用 `editor_compile_error_query` 查看摘要。
 - **REPL 求值**：分号结尾的语句只执行不回显；要取值，单独提交一个结尾不带分号的表达式；语句后直接跟表达式会判为 `incomplete` 且整段不执行；表达式后接语句是编译错误。`println` 输出不回到模型。死循环/重计算会冻结编辑器。
 - **颜色空间**：组件中的颜色按线性空间保存（`Renderer::Color`、着色器 color uniform 等）；编辑器取色器显示 sRGB。用 JSON 写颜色成员或 color uniform 时按线性值填写。
 - **不要手改缓存**：`.je4cache`、`resource/editor/types.wo`/`editor.wo` 的加载由编辑器管理；改完这两份类型扩展脚本后调 `editor_types_reload`（会冻结世界、重建视口，未保存世界句柄变化）。
@@ -101,7 +101,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 ## 参考文档
 
 - [references/workflow.md](references/workflow.md)：完整的 MCP 工作流、协议与连接、状态/句柄规则、错误处理与常见任务配方。**先读这一份。**
-- [references/tools.md](references/tools.md)：161 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
+- [references/tools.md](references/tools.md)：163 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
 - [references/repl.md](references/repl.md)：REPL 会话语义、常用 `je` API 与代码片段、通过 REPL 读写状态/文件的方法。
 - [references/scripting.md](references/scripting.md)：ToWoo 组件/系统脚本、`component!`/`system!`/`work!`、类型扩展脚本、编译/热更流程。
 - [references/assets-project.md](references/assets-project.md)：项目目录、资源格式/缓存、模块、导出与编辑器行为/限制。

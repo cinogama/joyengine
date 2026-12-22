@@ -158,7 +158,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 ## 6. 验证循环
 
 1. **读回**：`editor_entity_get` / `editor_world_get` / `editor_world_history_get` / 对应 `editor_animation_get`、`editor_tilemap_get`、`editor_tileset_get`。
-2. **日志**：`editor_log_query` 返回最近日志（最早在前），每条含 `level`（`NORMAL`/`INFO`/`WARNING`/`ERROR`/`FATAL`）与 `message`。可按 `level`（如 `"ERROR"`）、`contains`（不区分大小写子串）、`count`（缺省 100，范围 1~10000）过滤。脚本编译错误、资源加载失败、CMake 构建失败日志都走这里。
+2. **日志**：`editor_log_query` 返回最近的普通引擎日志（默认最新在前），每条含 `seq`、`time`、`level`（`NORMAL`/`INFO`/`WARNING`/`ERROR`/`FATAL`）与 `message`。可用 `level`（如 `"ERROR"`）、`contains`（不区分大小写子串）、`after_seq`（增量轮询，配合响应 `latest_seq`）、`since_time`（`HH:MM:SS[.mmm]`）、`tail`（false 从最早取）、`latest_first`（false 改最早在前）、`count`（缺省 100，范围 1~10000）与 `max_message_length`（单条截断，缺省 2000）。**脚本/着色器编译失败不在普通日志流里**，用 `editor_compile_error_query` 按事件查看摘要（`files`、`error_count`、`entries` 的 `file`/`line`/`column`/`message` 首末各 3 条）；`detail=true` 返回全部错误条目与完整原始输出 `raw`（`max_chars` 截断）。资源加载失败、CMake 构建失败等仍看 `editor_log_query`。
 3. **Panic**：`editor_panic_query` 返回正在展示的 Panic 窗口（`panics` 中每条有 `reason`、`function`、`file`、`line`、`code`、`trace`）。脚本 panic 后记得检查；用户关闭窗口后不再返回。
 4. **视觉**：
    - `editor_viewport_camera_set(world, position=..., rotation=..., is_2d=..., light_2d=..., orthographic_scale=..., perspective_fov=...)` 调整世界视口的调试摄像机；`is_2d=true` 时切正交并归零旋转/解除鼠标锁定。
@@ -186,7 +186,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `woolang_repl_eval`: `status=compile_error` | 读 `message`（编译器报错），修正后重提交；注意导入与语句拼写 |
 | `status=incomplete` | 代码既不是以分号结尾的语句，也不是完整表达式；把要取值的表达式**单独**提交一次，不要接在语句后面 |
 | `status=runtime_error` | 代码 panic；查 `editor_panic_query` 与 `editor_log_query`，换新会话/修正代码；注意 REPL 死循环会冻结编辑器 |
-| 编译错误、ToWoo 重编译失败、资源加载失败 | `editor_towoo_recompile` 失败时错误信息会附带最近几条编译错误摘要；完整详情用 `editor_log_query(level="ERROR")`；修脚本后重试 `editor_towoo_recompile` / `editor_shader_update`；代码文件本身需用文件工具或 REPL 写盘 |
+| 编译错误、ToWoo 重编译失败、资源加载失败 | `editor_towoo_recompile` 失败时错误信息会附带本次编译错误摘要；完整摘要与原始输出用 `editor_compile_error_query`（`detail=true`）；普通运行日志用 `editor_log_query`；修脚本后重试 `editor_towoo_recompile` / `editor_shader_update`；代码文件本身需用文件工具或 REPL 写盘 |
 | `Editor::*` 内部组件被拒绝（添加/移除/设置） | 内部组件不允许通过结构化工具写；这是预期行为 |
 | 工具执行失败但原因不明 | 先 `editor_status_get` + `editor_log_query` 读回状态，再对照 `tools/list` 参数说明，不要盲目重放写操作 |
 | 客户端看不到 `editor_*` 工具 | MCP 未连接：确认客户端 MCP 配置指向 `http://127.0.0.1:23365/mcp` 且编辑器已启动打开项目 |
@@ -211,7 +211,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - `editor_resource_create(kind="towoo_component", path="@/scripts/Player.je4component.wo")`
    - `editor_resource_create(kind="towoo_system", path="@/scripts/PlayerSystem.je4system.wo")`
 2. 用文件工具或 REPL 写脚本内容（例见 [scripting.md](scripting.md)）：组件文件名为组件名、系统文件名为系统名；组件成员用 `component! { speed: float, }`（无裸 `int`）。
-3. `editor_towoo_recompile()` 强制全部重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）。也可等编辑器数秒自动检测，但组件结构改变后请强制重编译。失败时错误信息附带最近几条编译错误摘要；完整日志用 `editor_log_query(level="ERROR")`，运行期 panic 用 `editor_panic_query`。
+3. `editor_towoo_recompile()` 强制全部重编译（会冻结世界并重建视口；未保存世界会话句柄可能变化）。也可等编辑器数秒自动检测，但组件结构改变后请强制重编译。失败时错误信息附带本次编译错误摘要；完整摘要与原始输出用 `editor_compile_error_query(detail=true)`，普通运行日志用 `editor_log_query`，运行期 panic 用 `editor_panic_query`。
 4. `editor_towoo_list()` 确认 `components` / `systems` 出现新名称；`editor_type_list(kind="component", name_filter="Player")` 确认类型注册。
 5. 给实体加组件：`editor_component_add(handle, euid, "Player")`；或按组件组合加：`editor_component_add_preset(...)`。
 6. 加系统到世界：`editor_world_system_add(handle, "PlayerSystem", group="world")`（编辑时立即执行）或 `group="runtime"`（仅调试运行与导出执行）。
@@ -276,7 +276,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### I. 控制台 / 日志 / 截图与窗口的典型组合
 
-- 出问题时：`editor_status_get` → `editor_log_query(level="ERROR", count=50)` → `editor_panic_query` → 必要时 `editor_diagnostics_get`（引擎/平台/项目版本与诊断文本）。
+- 出问题时：`editor_status_get` → 普通日志 `editor_log_query(count=50, latest_first=true)` → 编译失败 `editor_compile_error_query()` → `editor_panic_query` → 必要时 `editor_diagnostics_get`（引擎/平台/项目版本与诊断文本）。
 - 界面/窗口布局调试：`editor_window_list()` 找浮动可调整窗口 → `editor_window_set_geometry(title, position?, size?)` → 再 `editor_window_list()` 确认实际几何（ImGui 约束会裁剪；docked/模态/AutoSize 只能读取不能设置）。
 - 截图对比：调 `editor_viewport_camera_set` 的 `position` / `rotation`（或 `is_2d` / `orthographic_scale`）→ `editor_viewport_screenshot(handle, output="@/.temp/screenshots/check.png")`；若只需保存文件不返回图片块，传 `include_image=false`。
 
@@ -297,5 +297,5 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 ### L. 编辑器类型扩展脚本
 
 - 项目自带 `resource/editor/types.wo`（类型序列化）与 `resource/editor/editor.wo`（检视面板编辑控件），新建项目时从 `!/builtin/script/` 拷贝。
-- 修改这两个文件后调用 `editor_types_reload()`（冻结世界 → 重编译装载脚本 → 解冻重建视口；未保存世界会话句柄变化）。失败看 `editor_log_query`。
+- 修改这两个文件后调用 `editor_types_reload()`（冻结世界 → 重编译装载脚本 → 解冻重建视口；未保存世界会话句柄变化）。失败看 `editor_compile_error_query()`。
 - 只有需要在编辑器里正确序列化/展示的自定义 C++ 类型才需要改它们；普通 ToWoo 组件成员会由 `dynamic_parser` 自动处理。

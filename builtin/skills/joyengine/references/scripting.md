@@ -261,20 +261,20 @@ namespace MyModule::MyType
 ```
 
 - 参考现成例子：`builtin/script/types.wo` 中的 `Animation::Animator::animation_binding`（`[path, action]` 字符串二元组）与 `editor.wo` 中各类枚举/向量/文件选择控件。
-- 修改后调用 `editor_types_reload()` 重编译装载（冻结世界、重建视口；未保存世界句柄变化）；脚本有错项目可能无法重新载入，先在 REPL/草稿中小心验证并看 `editor_log_query`。
+- 修改后调用 `editor_types_reload()` 重编译装载（冻结世界、重建视口；未保存世界句柄变化）；脚本有错项目可能无法重新载入，先在 REPL/草稿中小心验证并用 `editor_compile_error_query` 看编译错误摘要。
 
 ## 6. 修改脚本文件并生效的流程
 
 1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::impl::get_runtime_path()` 取。
 2. ToWoo 脚本（`.je4component.wo` / `.je4system.wo`）：
    - 等几秒自动检测**只重编译变化的脚本**；不同时改系统时组件结构变化可能留下旧系统 → **用 `editor_towoo_recompile()` 强制全重编译**；
-   - 检查 `editor_log_query(level="ERROR")` / `editor_panic_query`；
+   - 检查 `editor_compile_error_query()`（编译失败摘要，`detail=true` 展开原始输出）/ `editor_log_query()`（普通运行日志）/ `editor_panic_query`；
    - `editor_towoo_list()` / `editor_type_list()` 确认注册名；
    - 未保存世界的 `session:<n>` 句柄会因冻结重建变化，重新 `editor_world_list`。
 3. `.shader`：`editor_shader_update(path="@/resource/shader/Foo.shader")`，失败项在返回的 `failed` 与日志里。
 4. `resource/editor/types.wo` / `editor.wo`：`editor_types_reload()`。
 5. 物理配置 `.je4physics.wo`：由 `Physics2D::Scene::physics_config` 指向的文件提供；修改后重新进入调试运行（或重新加载项目）验证。运行期间只有 `physics_config` 路径变化才会自动重新加载脚本。
-6. 门禁：所有脚本改动后至少跑一次 `editor_status_get` → `editor_log_query(level="ERROR")` → 必要时调试运行验证。
+6. 门禁：所有脚本改动后至少跑一次 `editor_status_get` → `editor_compile_error_query()` / `editor_log_query()` → 必要时调试运行验证。
 
 ## 7. Woolang 语法要点（对引擎脚本尤其相关）
 

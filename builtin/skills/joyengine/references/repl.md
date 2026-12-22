@@ -105,7 +105,7 @@ eval: func write_text(p: fsys::path_t, content: string)=> bool { match (filestre
 eval: write_text(path, text)  -> value: "true"
 ```
 
-- 写完后调用 `editor_towoo_recompile()`（或 `.shader` 用 `editor_shader_update`），并用 `editor_log_query(level="ERROR")`、`editor_towoo_list()`、`editor_type_list()` 验证。
+- 写完后调用 `editor_towoo_recompile()`（或 `.shader` 用 `editor_shader_update`），并用 `editor_compile_error_query()`（编译错误摘要，`detail=true` 展开完整输出）、`editor_log_query()`（普通日志）、`editor_towoo_list()`、`editor_type_list()` 验证。
 - 若 `fsys::mkdir` 返回“已存在”的错误可忽略；目录已存在时继续即可。
 - 写文件同样可以用 `editor_resource_create` 生成模板后只修改模板内容；或者客户端本身有文件系统工具时优先用文件工具编辑。
 - `filestream::write` 的签名是 `write(data, offset, size)`，`data` 需为 `buffer`（`let b = text as buffer;`）。

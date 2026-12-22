@@ -1,6 +1,6 @@
 # MCP 工具速查
 
-编辑器 MCP 服务共 161 个工具：3 个 `woolang_repl_*` + 158 个 `editor_*`。工具表在启动时固定（`tools.listChanged=false`），**参数类型、约束与完整描述以 `tools/list` 返回的 `inputSchema` 与工具描述为准**；本文按领域汇总签名与关键语义（`?` 表示可选参数）。
+编辑器 MCP 服务共 163 个工具：3 个 `woolang_repl_*` + 160 个 `editor_*`。工具表在启动时固定（`tools.listChanged=false`），**参数类型、约束与完整描述以 `tools/list` 返回的 `inputSchema` 与工具描述为准**；本文按领域汇总签名与关键语义（`?` 表示可选参数）。
 
 通用约定：
 
@@ -25,7 +25,8 @@
 | 签名 | 说明 |
 | --- | --- |
 | `editor_status_get()` | 编辑器整体状态：`project_ready`、`worlds_frozen`、`worlds_frozen_engaged`、`worlds_freeze_transitioning`、`debug_run_active`、`debug_run_running`、`debug_run_ui_visible`、`immersive`、`window_count`、`world_count`、`runtime_editing_world_count`、`focused_world`、`busy`、`editable`。写操作前先查 |
-| `editor_log_query(count?=100, level?, contains?)` | 查询最近引擎日志（最早在前），每条含 `level`（NORMAL/INFO/WARNING/ERROR/FATAL）与 `message`；`count` 1~10000；`level` 不区分大小写；`contains` 子串过滤不区分大小写。保留最近 10000 条 |
+| `editor_log_query(count?=100, level?, contains?, after_seq?, since_time?, tail?=true, latest_first?=true, max_message_length?=2000)` | 查询最近普通引擎日志（默认最新在前，不含编译失败），每条含 `seq`、`time`（`HH:MM:SS.mmm`）、`level`（NORMAL/INFO/WARNING/ERROR/FATAL）、`message`、`truncated`、`full_length`。`count` 1~10000；`level` 不区分大小写；`contains` 子串过滤不区分大小写；`after_seq`（配合响应 `latest_seq` 增量拉取）；`since_time`（`HH:MM:SS` 或 `HH:MM:SS.mmm`）；`tail=false` 取最早 count 条；`latest_first=false` 改最早在前；单条消息超过 `max_message_length` 截断（100~100000）。响应含 `total_matched`/`has_more`/`latest_seq`/`oldest_buffered_seq`/`truncated_messages`/`compile_events_in_range`（范围内另有编译失败事件时文本也提示改用 `editor_compile_error_query`）。保留最近 10000 条 |
+| `editor_compile_error_query(count?=10, after_seq?, since_time?, detail?=false, max_chars?=8000, latest_first?=true)` | 查询脚本/着色器编译失败事件（单独事件流）：`kind`（towoo_component/towoo_system/towoo_script/shader/editor_types/editor_editor/internal_script/physics_config/script）、`target`、`files`、`error_count`、`entries[]`（`file`/`line`/`column`/`severity`/`message`）；默认只列前 3 条 + 后 3 条（`entries_truncated`/`entries_omitted`）；`detail=true` 返回全部条目与完整原始输出 `raw`（`max_chars` 200~100000 截断，标 `raw_truncated`/`raw_length`）。`count` 1~200，保留最近 200 个事件；支持 `after_seq`/`since_time`/`latest_first` |
 | `editor_panic_query()` | 查询当前展示中的 Panic 窗口：`panics[]`（`reason`、`function`、`file`、`line`、`code`、`trace`）与 `count` |
 | `editor_diagnostics_get()` | 结构化诊断：引擎版本/commit/构建信息、Woolang/WooRT 版本、平台/架构/位宽/构建类型、项目根、已打开世界列表（名称/路径/句柄）、项目声明模块表；附文本摘要（不含剪贴板） |
 | `editor_type_list(kind?="all", name_filter?)` | 列出已注册类型（`kind`: `component`/`system`/`all`；`name_filter` 不区分大小写子串）。每条：`name`、`id`、`kind`、`script_name`、`editor_internal` |
@@ -122,9 +123,9 @@
 | `editor_resource_open(path)` | 用编辑器对应窗口打开资源（不调外部程序）：`.je4world` → 世界视口（返回 `handle`）；`.je4animation` → 动画编辑器；`.je4tilemap` → 瓦片地图编辑器；`.je4tileset` → 瓦片图集编辑器；图片（png/jpg/jpeg/bmp/tga）→ 图片属性窗口；`.wav` → 音频属性窗口；`*.je4workflows` 目录 → Workflow 编辑器。解析失败或当前编辑器有未保存修改时报错 |
 | `editor_resource_create_workflow(path, eval_nodes?, flow_nodes?, types?)` | 创建 Workflow 集目录 `*.je4workflows`（`.gitattributes`、`editor.wo`、`runtime.wo`、`nodes.wo`、`nodes/types/.gitkeepme`）；可选在 `nodes/` 生成 Eval/Flow 节点声明、在 `nodes/types/` 生成类型声明并写入 `nodes.wo` 导入清单；名称为合法标识符且不得重复 |
 | `editor_shader_update(path?)` | 使共享着色器缓存失效并重新加载；刷新所有世界实体与瓦片地图图层的同路径实例（保留用户 uniform）。`path` 单个 `.shader`（`@/`/绝对），省略递归更新项目全部 `.shader`。失败收集在 `failed`，成功在 `updated`；不弹窗 |
-| `editor_types_reload()` | 冻结世界 → 重新编译装载 `resource/editor/types.wo` 与 `editor.wo` → 解冻重建世界/视口。未保存世界会话句柄会变化。失败报错（详情看日志） |
+| `editor_types_reload()` | 冻结世界 → 重新编译装载 `resource/editor/types.wo` 与 `editor.wo` → 解冻重建世界/视口。未保存世界会话句柄会变化。失败报错（编译错误摘要用 `editor_compile_error_query` 查看） |
 | `editor_towoo_list()` | 列出项目已注册 ToWoo 组件/系统：`components[]`/`systems[]`（`name`、`path`） |
-| `editor_towoo_recompile()` | 冻结世界 → 后台线程强制重编译全部 ToWoo 组件与系统 → 解冻重建世界/视口；编译失败报错，错误信息附带本次编译期间最近几条 ERROR/FATAL 日志摘要（完整详情看 `editor_log_query`）；未保存世界句柄会变化 |
+| `editor_towoo_recompile()` | 冻结世界 → 后台线程强制重编译全部 ToWoo 组件与系统 → 解冻重建世界/视口；编译失败报错，错误信息附带本次编译期间最近的编译错误摘要（完整摘要用 `editor_compile_error_query`）；未保存世界句柄会变化 |
 | `editor_towoo_vfs_generate()` | 重新生成 `.temp/vfs` 临时文件树（把已注册虚拟文件落盘的内部低层调试工具） |
 | `editor_module_list()` | 项目原生模块：合并声明与已装载列表，每项 `name`、`path`、`exists`、`declared`、`loaded`、`dylib`（`.runtime` 下最新构建产物，未构建为 null） |
 | `editor_module_build(module, config?="debug")` | 后台线程 CMake 构建（不阻塞 UI、不弹窗）：`config=debug` 成功后冻结→安装到 `.runtime`→热重载模块→解冻重建世界（未保存世界句柄可能变化）；`release` 仅编译不装载。返回 `module`/`path`/`config`/`reloaded`/`dylib` 与日志末尾（`log`、`log_count`）；失败返回含最近日志的错误。冻结/调试运行期间拒绝 |

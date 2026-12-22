@@ -7,7 +7,8 @@
 | 工具 | 作用 |
 | --- | --- |
 | `woolang_repl_open` / `woolang_repl_eval` / `woolang_repl_close` | Woolang REPL 会话 |
-| `editor_log_query` | 查询最近的引擎日志 |
+| `editor_log_query` | 查询最近的普通引擎日志（序号/时间/最新在前/增量/截断） |
+| `editor_compile_error_query` | 查询脚本/着色器编译失败事件（摘要 + 按需展开完整输出） |
 | `editor_panic_query` | 查询正在展示的 Panic 窗口 |
 | `editor_status_get` | 编辑器整体状态（项目就绪、冻结/调试运行、窗口/世界计数、忙碌守卫） |
 | `editor_type_list` / `editor_type_get` | 查询注册的组件/系统类型及其成员 |
@@ -78,7 +79,7 @@
 - [x] **P0** `editor_type_get` — 已实现：返回 kind/id/script_name/editor_internal、成员名、成员类型（name、script_name、type_id）。
 - [x] **P1** `editor_diagnostics_get` — 已实现（结构化 JSON + 文本，不含剪贴板操作）。
 - [x] **P1** `editor_entity_presets_list` — 已实现：分组返回实体预设（menu_label、entity_name、components、default_shader）与常用组件组合（name、components）。
-- [x] **P1** 增强 `editor_log_query` — 已实现 `level` 等级过滤、`contains` 文本过滤，缓冲扩到 10000 条（增量游标未实现）。
+- [x] **P1** 增强 `editor_log_query` — 已实现 `level`/`contains` 过滤、缓冲 10000 条、全局日志序号 `seq`、`after_seq`/`since_time` 增量过滤、`tail`/`latest_first`（默认最新在前）、单条消息截断（`max_message_length`）；并新增 `editor_compile_error_query` 将脚本/着色器编译失败分离为独立事件流（文件/行号/消息摘要 + `detail=true` 展开原始输出）。
 - [ ] 已有 `editor_panic_query` 保留；REPL 工具的 `println` 输出回传是框架缺口，暂不列工具。
 
 ### 2.2 项目与资源（文件浏览器能力）
@@ -291,6 +292,7 @@
 
 - `woolang_repl_open` / `woolang_repl_eval` / `woolang_repl_close` — 万能逃生口
 - `editor_log_query`
+- `editor_compile_error_query`
 - `editor_panic_query`
 
 不建议 MCP 化（保持 REPL/GUI 即可）：
