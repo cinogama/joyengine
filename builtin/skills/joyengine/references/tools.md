@@ -39,7 +39,7 @@
 | 签名 | 说明 |
 | --- | --- |
 | `editor_world_list()` | 所有打开世界：`handle`（`@/路径` 或 `session:<n>`）、`name`、`path`、`dirty`、`focused`、`runtime_editing`、`entity_count`（不含 `Editor::Invisible`）、`system_count`、`runtime_system_count`、`can_undo` / `can_redo`、`selected_euid` |
-| `editor_world_get(world)` | 单世界完整状态：名称/路径/dirty/撤销状态、`systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`selected_euid`、`editor`：`camera`（`position`、`rotation`、`rotation_euler_deg`、`is_2d`、`light_2d`、`orthographic_scale`、`perspective_fov`）、`gizmo`（`mode`: translate/rotate/scale、`space`: local/global、`layer`: all/transform/collider/light2d/particle/audio）、`lock_mouse` |
+| `editor_world_get(world)` | 单世界完整状态：名称/路径/dirty/撤销状态、`systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`selected_euid`、`editor`：`camera`（`position`、`rotation`、`rotation_euler_deg`、`is_2d`、`light_2d`、`orthographic_scale`、`perspective_fov`）、`gizmo`（`mode`: translate/rotate/scale、`space`: local/global、`layer`: all/transform/collider/light2d/particle/audio）、`lock_mouse`；`key_entities[]`（`euid`、`name`、`hidden`、`roles`: camera/ui/render/light2d/tilemap/particle、`components`，按 EUID 升序最多 80 个，超限时 `key_entities_truncated`/`key_entity_count`）。文本也列出系统清单、调试相机状态与关键实体概要 |
 | `editor_world_create()` | 新建空白世界视口：默认立即启用 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`、`Particle::ParticleSystem`；调试运行系统含 `Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`；重建编辑器调试摄像机。返回 `handle` 与基本信息。冻结/调试运行期间拒绝 |
 | `editor_world_open(path)` | 打开 `.je4world` 文件并创建编辑视口（`@/` 可省略后缀，或绝对路径）。已打开/读取失败/冻结/调试运行期间返回错误，不弹窗。返回 `handle` |
 | `editor_world_save(world, path?)` | 保存到原路径（清 dirty）；未保存世界必须给 `path`（终会重建视口并返回新句柄，目标已存在则拒绝；目标父目录不存在时自动创建）。写盘失败返回错误。已保存世界传不同 `path` 报错。调试运行/冻结/运行期临时视口拒绝 |
@@ -70,7 +70,7 @@
 | 签名 | 说明 |
 | --- | --- |
 | `editor_entity_list(world, include_internal?=false, name_filter?, component_filter?, offset?=0, limit?=200)` | 按 EUID 升序列出实体：`euid`、`name`、`parent_euid`、`is_root`、`child_euids`、`components`、`prefab`、`hidden`；默认过滤 `Editor::Invisible`（`include_internal=true` 一并列出并包含 `Editor::*` 组件）；`component_filter` 为组件全名；`limit` 1~1000 |
-| `editor_entity_get(world, euid, include_internal?=false)` | 实体详情：父子 EUID/名称、`prefab`、`components[]`（`type` 与 `members[]`：`name`/`type`/`serialized`/`value`）、`transform`（`position`、`rotation` 四元数、`rotation_euler_deg` yaw/pitch/roll、`scale`）、`material`（`shape` 路径/内置顶点、`shaders[]` 含 `name`/`type`/`value`/`internal`/`sampler_pass`、`textures[]` pass 与 path） |
+| `editor_entity_get(world, euid, include_internal?=false, include_members?=true)` | 实体详情：父子 EUID/名称、`prefab`、`components[]`（`type` 与 `members[]`：`name`/`type`/`serialized`/`value`；文本同样逐成员列出“成员名 (类型) = 序列化值”，`include_members=false` 只列组件类型且结构化 `members` 为 null）、`transform`（`position`、`rotation` 四元数、`rotation_euler_deg` yaw/pitch/roll、`scale`）、`material`（`shape` 路径/内置顶点、`shaders[]` 含 `name`/`type`/`value`/`internal`/`sampler_pass`、`textures[]` pass 与 path） |
 | `editor_entity_create(world, name?, components: array<string>, position?)` | 创建实体（可撤销，自动补 `Editor::EntityId` 并选中）：`components` 为组件全名列表（不能为空、不能重复、不能是未知/非组件/`Editor::*`）；`position` 世界坐标 `[x,y,z]`（缺省在调试摄像机前方）。返回新 EUID |
 | `editor_entity_create_preset(world, preset, position?)` | 按内置实体预设创建（可撤销）：`preset` 传 `menu_label`（或唯一 `entity_name`）；套用预设组件与默认着色器；返回新 EUID |
 | `editor_entity_instantiate_prefab(world, path, position?)` | 从 `.je4entity` 创建实体实例（可撤销）：展开变体链并建立 prefab 关联；返回新 EUID 与路径 |

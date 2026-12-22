@@ -29,6 +29,9 @@ using JEEditor::McpServer;
 
 namespace JEEditor::Editor::MCPTools::World
 {
+    // editor_world_get 关键实体概要最多列出的实体数
+    let KEY_ENTITY_LIMIT = 80;
+
     func gizmoModeName(vp: WorldEditorViewport)=> string
     {
         if (vp.m_gizmo_mode == WorldEditorViewport::GizmoMode::TRANSLATE)
@@ -62,14 +65,16 @@ namespace JEEditor::Editor::MCPTools::World
 
     // 调试摄像机状态：位置/旋转（四元数 + 欧拉角）、2D 投影、2D 光照、
     // 正交 scale / 透视 FOV。视口没有调试摄像机时返回 null。
+    func debugCameraEntity(vp: WorldEditorViewport)=> option<entity>
+    {
+        for (let e : vp.m_debug_camera_selector)
+            return option::value(e);
+        return option::none;
+    }
+
     func cameraStateJson(vp: WorldEditorViewport)=> dynamic
     {
-        let mut found = option::none: option<entity>;
-        for (let e : vp.m_debug_camera_selector)
-        {
-            found = option::value(e);
-            break;
-        }
+        let found = debugCameraEntity(vp);
         if (found->is_none)
             return nil as dynamic;
         let camera = found->unwrap;
@@ -142,28 +147,132 @@ namespace JEEditor::Editor::MCPTools::World
         return count;
     }
 
-    func systemNames(w: world)=> dynamic
+    func systemNames(w: world)=> array<string>
     {
         let names = []mut: vec<string>;
         for (let t : w->impl::get_all_systems)
             names->add(t->name);
-        let sorted = std::sort(names->to_array, \a, b = a < b;);
-        let items = []mut: vec<dynamic>;
-        for (let name : sorted)
-            items->add(name as dynamic);
-        return items as dynamic;
+        return std::sort(names->to_array, \a, b = a < b;);
     }
 
-    func runtimeSystemNames(vp: WorldEditorViewport)=> dynamic
+    func runtimeSystemNames(vp: WorldEditorViewport)=> array<string>
     {
         let names = []mut: vec<string>;
         for (let t : vp->getRuntimeSystems)
             names->add(t->name);
-        let sorted = std::sort(names->to_array, \a, b = a < b;);
-        let items = []mut: vec<dynamic>;
-        for (let name : sorted)
-            items->add(name as dynamic);
-        return items as dynamic;
+        return std::sort(names->to_array, \a, b = a < b;);
+    }
+
+    func stringsJson(items: array<string>)=> dynamic
+    {
+        let out = []mut: vec<dynamic>;
+        for (let item : items)
+            out->add(item as dynamic);
+        return out as dynamic;
+    }
+
+    func joinNames(items: array<string>)=> string
+    {
+        if (items->empty)
+            return "（无）";
+        let mut out = "";
+        for (let mut i = 0; i < items->len; i += 1)
+        {
+            if (i > 0)
+                out += ", ";
+            out += items[i];
+        }
+        return out;
+    }
+
+    // 世界概要用的实体角色分类：按组件名归类渲染/UI/相机等关键实体
+    func entityRoles(component_names: array<string>)=> array<string>
+    {
+        let mut has_camera = false;
+        let mut has_ui = false;
+        let mut has_render = false;
+        let mut has_light2d = false;
+        let mut has_tilemap = false;
+        let mut has_particle = false;
+        for (let name : component_names)
+        {
+            if (name->begin_with("Camera::"))
+                has_camera = true;
+            else if (name->begin_with("UserInterface::"))
+                has_ui = true;
+            else if (name->begin_with("Renderer::"))
+                has_render = true;
+            else if (name->begin_with("Light2D::"))
+                has_light2d = true;
+            else if (name->begin_with("Tilemap::"))
+                has_tilemap = true;
+            else if (name->begin_with("Particle::"))
+                has_particle = true;
+        }
+        let roles = []mut: vec<string>;
+        if (has_camera)
+            roles->add("camera");
+        if (has_ui)
+            roles->add("ui");
+        if (has_render)
+            roles->add("render");
+        if (has_light2d)
+            roles->add("light2d");
+        if (has_tilemap)
+            roles->add("tilemap");
+        if (has_particle)
+            roles->add("particle");
+        return roles->to_array;
+    }
+
+    func cameraStateText(vp: WorldEditorViewport)=> string
+    {
+        match (debugCameraEntity(vp))
+        {
+            none? return "无调试相机";
+            value(camera)?
+            {
+                let mut text = "调试相机：position=";
+                match (camera->towoo::get_component:<Transform::LocalPosition>())
+                {
+                    value(lp)?
+                    {
+                        let p = lp.pos->get;
+                        text += F"[{p[0]}, {p[1]}, {p[2]}]";
+                    }
+                    none? text += "null";
+                }
+                match (camera->towoo::get_component:<Transform::LocalRotation>())
+                {
+                    value(lr)?
+                    {
+                        let q = lr.rot->get;
+                        let e = q->euler_angle;
+                        text += F"，rotation_euler_deg=[{e[0]}, {e[1]}, {e[2]}]";
+                    }
+                    none? text += "，rotation_euler_deg=null";
+                }
+                let is_2d =
+                    camera->towoo::get_component:<Camera::OrthoProjection>->is_value;
+                let light_2d =
+                    camera->get_component(Light2D::CameraPostPass::meta::typeinfo)->is_value
+                    && camera->get_component(Renderer::Shaders::meta::typeinfo)->is_value;
+                text += F"，is_2d={is_2d ? "true" | "false"}，light_2d={light_2d ? "true" | "false"}";
+                match (camera->towoo::get_component:<Camera::OrthoProjection>())
+                {
+                    value(ortho)?
+                        text += F"，orthographic_scale={ortho.scale->get}";
+                    none? text += "，orthographic_scale=null";
+                }
+                match (camera->towoo::get_component:<Camera::PerspectiveProjection>())
+                {
+                    value(persp)?
+                        text += F"，perspective_fov={persp.angle->get}";
+                    none? text += "，perspective_fov=null";
+                }
+                return text;
+            }
+        }
     }
 
     func worldStateJson(vp: WorldEditorViewport, focused: bool)=> dynamic
@@ -253,13 +362,16 @@ namespace JEEditor::Editor::MCPTools::World
         world: string: "世界句柄（editor_world_list 返回的 handle）",
     }
 
-    decorator![Tool::register("editor_world_get", "获取指定世界的完整状态：名称、保存路径、未保存修改、撤销/重做状态、立即启用的系统列表 systems、调试运行/导出时才启用的系统列表 runtime_systems、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。")]
+    decorator![Tool::register("editor_world_get", "获取指定世界的完整状态：名称、保存路径、未保存修改、撤销/重做状态、立即启用的系统列表 systems、调试运行/导出时才启用的系统列表 runtime_systems、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。另返回关键渲染/UI 实体概要 key_entities（含 EUID、name、hidden、roles（camera/ui/render/light2d/tilemap/particle）与组件类型名列表 components，按 EUID 升序，最多 80 个；超出时 key_entities_truncated=true，总匹配数见 key_entity_count）。文本内容同样列出系统清单、调试相机状态与关键实体概要。")]
     async! func editor_world_get(req: WorldGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);
         if (resolved->is_err)
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
+        let w = vp->getWorld;
+        let systems = systemNames(w);
+        let runtime_systems = runtimeSystemNames(vp);
 
         let r = Shared::object();
         Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
@@ -275,8 +387,8 @@ namespace JEEditor::Editor::MCPTools::World
         Shared::put(r, "runtime_editing", vp.m_is_runtime_editing as dynamic);
         Shared::put(r, "can_undo", vp->canUndo as dynamic);
         Shared::put(r, "can_redo", vp->canRedo as dynamic);
-        Shared::put(r, "systems", systemNames(vp->getWorld));
-        Shared::put(r, "runtime_systems", runtimeSystemNames(vp));
+        Shared::put(r, "systems", stringsJson(systems));
+        Shared::put(r, "runtime_systems", stringsJson(runtime_systems));
         Shared::put(r, "selected_euid", selectedEuidJson(vp));
 
         let editor = Shared::object();
@@ -289,6 +401,63 @@ namespace JEEditor::Editor::MCPTools::World
         Shared::put(editor, "lock_mouse", vp.m_lock_mouse_on_look as dynamic);
         Shared::put(r, "editor", editor as dynamic);
 
+        // 关键渲染/UI/相机等实体概要（按 EUID 升序，限制条数避免刷屏）
+        let key_candidates = []mut: vec<(int, entity, array<string>)>;
+        for (let e : w->impl::get_all_entities)
+        {
+            let euid_may = Shared::euidNumber(e);
+            if (euid_may->is_none)
+                continue;
+            let comp_names = Shared::entityComponentNames(e, false);
+            if (entityRoles(comp_names)->empty)
+                continue;
+            key_candidates->add((euid_may->unwrap, e, comp_names));
+        }
+        let sorted_keys = std::sort(key_candidates->to_array,
+            \(le, _, _), (re, _, _) = le < re;);
+        let key_total = sorted_keys->len;
+        let key_items = []mut: vec<dynamic>;
+        let mut key_text = "";
+        let mut key_shown = 0;
+
+        for (let (euid, e, comp_names) : sorted_keys)
+        {
+            if (key_shown >= KEY_ENTITY_LIMIT)
+                break;
+
+            let roles = entityRoles(comp_names);
+            let roles_json = []mut: vec<dynamic>;
+            let mut role_text = "";
+            for (let mut ri = 0; ri < roles->len; ri += 1)
+            {
+                if (ri > 0)
+                    role_text += ", ";
+                role_text += roles[ri];
+                roles_json->add(roles[ri] as dynamic);
+            }
+
+            let hidden = Shared::isHiddenEntity(e);
+            let ke = Shared::object();
+            Shared::put(ke, "euid", euid as dynamic);
+            Shared::put(ke, "name", e->impl::name as dynamic);
+            Shared::put(ke, "hidden", hidden as dynamic);
+            Shared::put(ke, "roles", roles_json->to_array as dynamic);
+            Shared::put(ke, "components", comp_names as dynamic);
+            key_items->add(ke as dynamic);
+
+            let mut ename = e->impl::name;
+            if (ename->len == 0)
+                ename = "<匿名实体>";
+            key_text += F"\n- #{euid} {ename} [{role_text}]";
+            if (hidden)
+                key_text += "（hidden）";
+            key_text += "：" + joinNames(comp_names);
+            key_shown += 1;
+        }
+        Shared::put(r, "key_entity_count", key_total as dynamic);
+        Shared::put(r, "key_entities_truncated", (key_total > key_shown) as dynamic);
+        Shared::put(r, "key_entities", key_items as dynamic);
+
         let mut text = F"世界 {vp->getName}（句柄 {Shared::worldHandle(vp)}）";
         match (vp->getSavingPath)
         {
@@ -298,12 +467,23 @@ namespace JEEditor::Editor::MCPTools::World
         }
         if (vp.m_action_history->isDirty)
             text += " [有未保存修改]";
+        text += F"\n立即启用系统（{systems->len}）：{joinNames(systems)}";
+        text += F"\n调试运行系统（{runtime_systems->len}）：{joinNames(runtime_systems)}";
+        text += "\n" + cameraStateText(vp);
         text += F"\ngizmo：{gizmoModeName(vp)} / {gizmoSpaceName(vp)} / {gizmoLayerName(vp)}，锁定鼠标：{vp.m_lock_mouse_on_look ? "是" | "否"}";
         match (vp->getSelectedEntityId)
         {
             value(euid)? text += F"\n选中实体 EUID：{euid as handle as int}";
             none? text += "\n未选中实体";
         }
+        if (key_shown > 0)
+        {
+            text += F"\n关键渲染/UI 实体（共 {key_total} 个）：{key_text}";
+            if (key_total > key_shown)
+                text += F"\n……（仅显示前 {key_shown} 个，其余请用 editor_entity_list / editor_entity_get 查看）";
+        }
+        else
+            text += "\n关键渲染/UI 实体：无";
 
         return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }

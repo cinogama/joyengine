@@ -118,7 +118,7 @@
 ### 2.4 世界管理与编辑器状态
 
 - [x] **P0** `editor_world_list` — 已实现：handle（@/ 路径或未保存世界会话句柄 session:<n>）、name、path、dirty、focused、runtime_editing、entity_count（不含 Editor::Invisible）、system_count、runtime_system_count、can_undo / can_redo、selected_euid。
-- [x] **P0** `editor_world_get` — 已实现：世界基本信息与 undo 状态、systems / runtime_systems、selected_euid、editor.camera（position/rotation/rotation_euler_deg/is_2d/light_2d/orthographic_scale/perspective_fov）、editor.gizmo（mode/space/layer）、lock_mouse。
+- [x] **P0** `editor_world_get` — 已实现：世界基本信息与 undo 状态、systems / runtime_systems、selected_euid、editor.camera（position/rotation/rotation_euler_deg/is_2d/light_2d/orthographic_scale/perspective_fov）、editor.gizmo（mode/space/layer）、lock_mouse、key_entities（关键渲染/UI/相机实体概要，roles/components，最多 80 个）；文本同步列出系统、调试相机与关键实体。
 - [x] **P1** `editor_world_create` — 已实现（`tryCreateNewWorldToEdit` + 等待视口注册）。
 - [x] **P1** `editor_world_open` — 已实现（`tryOpenWorldEditorViewportFromFile`）。
 - [x] **P1** `editor_world_save` — 已实现（`saveWorldToResult` / 未保存世界走 `saveWorldAsToResult` 并返回新句柄）。
@@ -144,7 +144,7 @@
 ### 2.6 实体与层级
 
 - [x] **P0** `editor_entity_list` — 已实现：euid、name、parent_euid、is_root、child_euids、components（默认排除 Editor::*）、prefab、hidden；默认过滤 Editor::Invisible，支持 include_internal / name_filter / component_filter / offset / limit 分页。无 EUID 的内部实体不列出。
-- [x] **P0** `editor_entity_get` — 已实现：EUID/名称/隐藏/父名称与 EUID/子 EUID/预设体路径、组件列表（每成员 name/type/serialized/value，按类型解码）、局部/世界变换（位置/四元数/欧拉角/缩放）、材质摘要（shape 路径或内置顶点、shaders 路径与 uniform（含 JE_ 内部标记、texture 的 sampler_pass）、textures pass 与路径）；无法序列化的成员返回 null。
+- [x] **P0** `editor_entity_get` — 已实现：EUID/名称/隐藏/父名称与 EUID/子 EUID/预设体路径、组件列表（每成员 name/type/serialized/value，按类型解码；文本逐成员列出序列化值，可用 include_members=false 精简）、局部/世界变换（位置/四元数/欧拉角/缩放）、材质摘要（shape 路径或内置顶点、shaders 路径与 uniform（含 JE_ 内部标记、texture 的 sampler_pass）、textures pass 与路径）；无法序列化的成员返回 null。
 - [x] **P1** `editor_entity_create` — 已实现（省略 position 时生成在该世界调试摄像机前方）。
 - [x] **P1** `editor_entity_create_preset` — 已实现（按 menu_label 或唯一 entity_name；预设查询在 `MCPTools::Presets`）。
 - [x] **P1** `editor_entity_instantiate_prefab` — 已实现。

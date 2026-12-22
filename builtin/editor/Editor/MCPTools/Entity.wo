@@ -260,10 +260,19 @@ namespace JEEditor::Editor::MCPTools::Entity
         return m as dynamic;
     }
 
-    func componentJson(e: entity, ctype: typeinfo)=> dynamic
+    func componentEntry(e: entity, ctype: typeinfo, include_members: bool)
+        => (dynamic, string)
     {
         let comp = Shared::object();
         Shared::put(comp, "type", ctype->name as dynamic);
+        let mut comp_text = "- " + ctype->name;
+
+        if (!include_members)
+        {
+            Shared::put_null(comp, "members");
+            return (comp as dynamic, comp_text);
+        }
+
         let members = []mut: vec<dynamic>;
 
         match (e->get_component(ctype))
@@ -274,11 +283,18 @@ namespace JEEditor::Editor::MCPTools::Entity
                 {
                     let m = Shared::object();
                     Shared::put(m, "name", mname as dynamic);
+
+                    let mut member_type_name = mtype->name;
                     match (mtype->script_name)
                     {
-                        value(sn)? Shared::put(m, "type", sn as dynamic);
+                        value(sn)?
+                        {
+                            Shared::put(m, "type", sn as dynamic);
+                            member_type_name = sn;
+                        }
                         none? Shared::put(m, "type", mtype->name as dynamic);
                     }
+
                     match (unsafe::dynamic_parser::save(mtype, mhandle))
                     {
                         value(serialized)?
@@ -286,11 +302,13 @@ namespace JEEditor::Editor::MCPTools::Entity
                             Shared::put(m, "serialized", serialized as dynamic);
                             Shared::put(m, "value",
                                 Shared::serialized_member_to_json(mtype, serialized));
+                            comp_text += F"\n  - {mname} ({member_type_name}) = {serialized}";
                         }
                         none?
                         {
                             Shared::put_null(m, "serialized");
                             Shared::put_null(m, "value");
+                            comp_text += F"\n  - {mname} ({member_type_name}) = null（无法序列化）";
                         }
                     }
                     members->add(m as dynamic);
@@ -300,7 +318,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         }
 
         Shared::put(comp, "members", members as dynamic);
-        return comp as dynamic;
+        return (comp as dynamic, comp_text);
     }
 
     func transformsJson(e: entity)=> dynamic
@@ -551,9 +569,10 @@ namespace JEEditor::Editor::MCPTools::Entity
         world: string: "世界句柄（editor_world_list 返回的 handle）",
         euid: int: "实体调试 EUID（editor_entity_list 返回的 euid）",
         include_internal: bool?: "是否在 components 中包含 Editor::* 内部组件，以及父子关系包含内部实体；缺省 false",
+        include_members: bool?: "是否展开每个组件的成员名、类型与序列化值（缺省 true）；false 只返回组件类型清单（文本只列组件名，结构化 members 为 null）",
     }
 
-    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value）、局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
+    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；文本内容也会逐成员列出“成员名 (类型) = 序列化值”，可用 include_members=false 只看组件类型清单）、局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
     async! func editor_entity_get(req: EntityGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);
@@ -573,6 +592,7 @@ namespace JEEditor::Editor::MCPTools::Entity
             value(v)? include_internal = v;
             none?;
         }
+        let include_members = req.include_members->or(true);
 
         let anchor_to_euid = buildAnchorToEuid(w, include_internal);
 
@@ -629,23 +649,31 @@ namespace JEEditor::Editor::MCPTools::Entity
         }
 
         // 组件列表：按类型名排序
-        let comp_entries = []mut: vec<(string, dynamic)>;
+        let comp_entries = []mut: vec<(string, dynamic, string)>;
         for (let ctype : e->impl::get_components_types)
         {
             if (!include_internal && ctype->name->begin_with("Editor::"))
                 continue;
-            comp_entries->add((ctype->name, componentJson(e, ctype)));
+            let (cjson, ctext) = componentEntry(e, ctype, include_members);
+            comp_entries->add((ctype->name, cjson, ctext));
         }
         let sorted_comps = std::sort(comp_entries->to_array,
-            \(lname, _), (rname, _) = lname < rname;);
+            \(lname, _, _), (rname, _, _) = lname < rname;);
         let comp_items = []mut: vec<dynamic>;
         let mut comp_text = "";
-        for (let (cname, cjson) : sorted_comps)
+        let mut comp_names_text = "";
+        for (let (cname, cjson, ctext) : sorted_comps)
         {
             comp_items->add(cjson);
-            if (comp_text->len > 0)
-                comp_text += "、";
-            comp_text += cname;
+            if (comp_names_text->len > 0)
+                comp_names_text += "、";
+            comp_names_text += cname;
+            if (include_members)
+            {
+                if (comp_text->len > 0)
+                    comp_text += "\n";
+                comp_text += ctext;
+            }
         }
         Shared::put(item, "components", comp_items as dynamic);
         Shared::put(item, "transform", transformsJson(e));
@@ -655,8 +683,13 @@ namespace JEEditor::Editor::MCPTools::Entity
         if (display_name->len == 0)
             display_name = "<匿名实体>";
         let mut text = F"实体 #{req.euid} {display_name}";
-        if (comp_text->len > 0)
-            text += F"\n组件：{comp_text}";
+        if (!sorted_comps->empty)
+        {
+            if (include_members)
+                text += F"\n组件 {sorted_comps->len} 个：\n{comp_text}";
+            else
+                text += F"\n组件：{comp_names_text}";
+        }
         else
             text += "\n没有可显示的组件。";
         match (parent_euid)

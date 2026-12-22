@@ -20,9 +20,9 @@
 | `editor_project_get` | — | 项目路径映射、editor 脚本是否存在、声明/已装载模块、ToWoo 清单 |
 | `editor_resource_list` | `path?`、`include_hidden?` | 列出目录条目：资产种类、大小、隐藏标记、伴生文件 |
 | `editor_world_list` | — | 所有已打开世界的句柄、路径、dirty/undo、实体/系统计数、聚焦 |
-| `editor_world_get` | `world` | 单世界完整状态：系统、选中 EUID、相机、gizmo、锁定鼠标 |
+| `editor_world_get` | `world` | 单世界完整状态：系统、选中 EUID、相机、gizmo、锁定鼠标；附关键渲染/UI 实体概要 |
 | `editor_entity_list` | `world`、`include_internal?`、`name_filter?`、`component_filter?`、`offset?`、`limit?` | 列出实体：EUID、名称、父子关系、组件名、预设体、隐藏标记 |
-| `editor_entity_get` | `world`、`euid`、`include_internal?` | 实体详情：组件成员序列化值/JSON 值、局部/世界变换、材质摘要 |
+| `editor_entity_get` | `world`、`euid`、`include_internal?`、`include_members?` | 实体详情：组件成员序列化值/JSON 值（文本也逐成员列出）、局部/世界变换、材质摘要 |
 | `editor_world_create` | — | 新建空白世界（默认系统/摄像机），返回句柄 |
 | `editor_world_open` | `path` | 从 `.je4world` 打开世界 |
 | `editor_world_save` / `editor_world_save_as` / `editor_world_save_all` | `world`、`path?`、`overwrite?` | 保存、另存为、保存全部（无弹窗） |

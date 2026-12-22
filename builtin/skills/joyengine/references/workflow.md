@@ -99,7 +99,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### 未保存修改（dirty）与保存
 
-- `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `systems`（立即启用）与 `runtime_systems`（调试运行/导出启用）。
+- `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `systems`（立即启用）、`runtime_systems`（调试运行/导出启用）、`editor.camera`/`gizmo` 与关键渲染/UI/相机实体概要 `key_entities`（文本同样列出系统、调试相机与实体概要）。
 - 保存：
   - 已保存世界：`editor_world_save(world)`；传不同 `path` 会报错（另存请用 `editor_world_save_as`）。
   - 未保存世界：`editor_world_save(world, path="@/xxx.je4world")`；目标已存在会拒绝（用 `save_as` + `overwrite=true` 或换路径）。
@@ -130,7 +130,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `vec2` / `vec3` / `vec4` / `quat` / `color` / 扁平数组结构（如 `ivec2`、Range `shape` 等） | JSON 数值数组 |
 | 枚举 | 通常用整数；部分新工具用受控字符串（如动画 `loop`/`interp`、瓦片 `kind`/阴影模式），以工具描述为准 |
 
-- `editor_entity_get` 的成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按类型解码的 JSON）。个别自定义脚本类型（如 `Animation::Animator::animation_binding`）的 `value` 就是其序列化文本解析出的 JSON（例如 `[path, action]`）；**写之前先读一次看结构**。
+- `editor_entity_get` 的成员同时返回 `serialized`（`dynamic_parser` 序列化原文）与 `value`（按类型解码的 JSON），文本内容也会逐成员列出“成员名 (类型) = 序列化值”；`include_members=false` 可只看组件类型清单。个别自定义脚本类型（如 `Animation::Animator::animation_binding`）的 `value` 就是其序列化文本解析出的 JSON（例如 `[path, action]`）；**写之前先读一次看结构**。
 - 类型不符会返回明确错误；枚举成员若不确定合法值，读一次默认值/现有值对照，或查 `builtin/script/types.wo` / `editor_type_get`。
 - **颜色空间**：组件与 color uniform 中的颜色是**线性**值；编辑器取色器显示 sRGB。用 JSON 写颜色时按线性值填写（sRGB 0.5 ≈ 线性 0.214）。
 
