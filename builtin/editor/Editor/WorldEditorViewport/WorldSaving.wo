@@ -58,12 +58,39 @@ namespace JEEditor::Editor::WorldEditorViewport
         return self.m_play_systems->to_array();
     }
 
-    // 系统是否已通过 add_system 加入世界（常驻系统：编辑器编辑态即运行，
-    // 开始调试运行/导出时继续工作）；以类型名比较，避免类型热重载后
+    // 系统是否已通过 add_system 加入世界。编辑态下世界里的系统就是常驻
+    // 系统；调试运行期间启动系统也已加入世界，判定分组须用
+    // getAlwaysSystems / hasAlwaysSystem。以类型名比较，避免类型热重载后
     // typeinfo 句柄不一致。
-    pub func hasAlwaysSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
+    pub func hasWorldSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
         for (let added : self.m_world_instance->impl::get_all_systems)
+        {
+            if (added->name == systype->name)
+                return true;
+        }
+        return false;
+    }
+
+    // 常驻系统 = 世界中的系统 − 启动系统列表。编辑态下两组不相交；调试
+    // 运行期间启动系统也已 add_system 进世界，须按启动系统列表排除，
+    // 否则每个启动系统都会被同时判为常驻。
+    pub func getAlwaysSystems(self: WorldEditorViewport)=> array<typeinfo>
+    {
+        let always = []mut: vec<typeinfo>;
+        for (let added : self.m_world_instance->impl::get_all_systems)
+        {
+            if (!self->hasPlaySystem(added))
+                always->add(added);
+        }
+        return always->to_array;
+    }
+
+    // 系统是否属于常驻系统分组（编辑器编辑态即运行，开始调试运行/导出时
+    // 继续工作）；以类型名比较，避免类型热重载后 typeinfo 句柄不一致。
+    pub func hasAlwaysSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
+    {
+        for (let added : self->getAlwaysSystems)
         {
             if (added->name == systype->name)
                 return true;

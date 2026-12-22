@@ -147,10 +147,12 @@ namespace JEEditor::Editor::MCPTools::World
         return count;
     }
 
-    func alwaysSystemNames(w: world)=> array<string>
+    // 常驻系统 = 世界中的系统 − 启动系统列表（见 getAlwaysSystems）；调试
+    // 运行期间启动系统也已加入世界，不能直接取世界的系统列表
+    func alwaysSystemNames(vp: WorldEditorViewport)=> array<string>
     {
         let names = []mut: vec<string>;
-        for (let t : w->impl::get_all_systems)
+        for (let t : vp->getAlwaysSystems)
             names->add(t->name);
         return std::sort(names->to_array, \a, b = a < b;);
     }
@@ -277,7 +279,6 @@ namespace JEEditor::Editor::MCPTools::World
 
     func worldStateJson(vp: WorldEditorViewport, focused: bool)=> dynamic
     {
-        let w = vp->getWorld;
         let item = Shared::object();
         Shared::put(item, "handle", Shared::worldHandle(vp) as dynamic);
         Shared::put(item, "name", vp->getName as dynamic);
@@ -293,7 +294,7 @@ namespace JEEditor::Editor::MCPTools::World
         Shared::put(item, "runtime_editing", vp.m_is_runtime_editing as dynamic);
         Shared::put(item, "entity_count", countEntities(vp) as dynamic);
         Shared::put(item, "always_system_count",
-            w->impl::get_all_systems->len as dynamic);
+            vp->getAlwaysSystems->len as dynamic);
         Shared::put(item, "play_system_count",
             vp->getPlaySystems->len as dynamic);
         Shared::put(item, "can_undo", vp->canUndo as dynamic);
@@ -370,7 +371,7 @@ namespace JEEditor::Editor::MCPTools::World
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
         let w = vp->getWorld;
-        let always_systems = alwaysSystemNames(w);
+        let always_systems = alwaysSystemNames(vp);
         let play_systems = playSystemNames(vp);
 
         let r = Shared::object();

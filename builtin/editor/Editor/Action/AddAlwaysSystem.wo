@@ -112,7 +112,12 @@ namespace JEEditor::Editor::Action
             };
         }
         
-        // 系统已存在于世界中时视为成功（幂等），避免撤销/重做交错时重复添加
+        // 以“系统是否已在世界中”判定幂等（hasWorldSystem），而非分组归属：
+        // 本动作只管 add_system。系统已在世界中时视为成功（幂等），避免
+        // 撤销/重做交错时重复添加；此时仍记下当前世界状态，undo（移除系统
+        // 并还原世界）才与本次 redo 相对应——否则 undo 会按空快照还原，
+        // 把世界的可见实体全部销毁。调试运行期间把启动系统转为常驻
+        // （SwitchSystemGroup）即走到这里：系统本就在世界里运行。
         pub func redo(self: AddAlwaysSystem, w: WorldEditorViewport)=> ActionResult
         {
             match (typeinfo::load(self.m_system_type_name))
@@ -120,8 +125,11 @@ namespace JEEditor::Editor::Action
                 none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
-                    if (w->hasAlwaysSystem(systype))
+                    if (w->hasWorldSystem(systype))
+                    {
+                        do self.m_world_content->refresh_from(w->getWorld);
                         return succeed();
+                    }
                         
                     let world_instance = w->getWorld;
                     
@@ -144,9 +152,9 @@ namespace JEEditor::Editor::Action
                 none? return fail(F"无法加载系统类型 {self.m_system_type_name}");
                 value(systype)?
                 {
-                    if (!w->hasAlwaysSystem(systype))
+                    if (!w->hasWorldSystem(systype))
                         return succeed();
-                        
+
                     do w->getWorld->remove_system(systype);
                     
                     // 还原快照，撤销该系统运行期间对实体组件造成的修改

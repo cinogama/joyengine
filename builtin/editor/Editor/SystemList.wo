@@ -412,7 +412,7 @@ namespace JEEditor::Editor
         {
             showSystemGroup(
                 wctx,
-                wctx->getWorld->impl::get_all_systems,
+                wctx->getAlwaysSystems(),
                 "always",
                 true,
                 "常驻系统",

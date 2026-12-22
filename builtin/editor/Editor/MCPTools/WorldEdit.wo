@@ -53,19 +53,16 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         return r;
     }
 
+    // 两组系统互斥：常驻系统 = 世界中的系统 − 启动系统列表（调试运行期间
+    // 启动系统也已加入世界，见 WorldEditorViewport::getAlwaysSystems）
     func systemNameArray(vp: WorldEditorViewport, play: bool)=> dynamic
     {
+        let systems = play
+            ? vp->getPlaySystems
+            | vp->getAlwaysSystems;
         let names = []mut: vec<string>;
-        if (play)
-        {
-            for (let t : vp->getPlaySystems)
-                names->add(t->name);
-        }
-        else
-        {
-            for (let t : vp->getWorld->impl::get_all_systems)
-                names->add(t->name);
-        }
+        for (let t : systems)
+            names->add(t->name);
         let sorted = std::sort(names->to_array, \a, b = a < b;);
         let items = []mut: vec<dynamic>;
         for (let name : sorted)
@@ -543,7 +540,7 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         idempotent: bool?: "幂等模式：系统已在目标分组时不报错，直接返回 changed=false 与当前列表；缺省 false（已在分组中返回错误）",
     }
 
-    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）。group 取 always（缺省，常驻系统：编辑器中立即加入世界并运行，开始调试运行/导出时继续工作；渲染管线、Translation 等基础系统放这里）或 play（启动系统：只加入启动系统列表，仅点击开始调试运行或导出游戏启动时才 add_system，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）。类型不存在或不是系统类型返回错误；已在对应分组中时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_present=true）。返回 changed 与更新后的 always_systems（常驻系统）/ play_systems（启动系统）列表。")]
+    decorator![Tool::register("editor_world_system_add", "向世界添加一个系统（可撤销动作）。group 取 always（缺省，常驻系统：编辑器中立即加入世界并运行，开始调试运行/导出时继续工作；渲染管线、Translation 等基础系统放这里）或 play（启动系统：只加入启动系统列表，仅点击开始调试运行或导出游戏启动时才 add_system，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）。两组互斥：系统已在另一分组时返回错误，改用 editor_world_system_move 在两组间移动。类型不存在或不是系统类型返回错误；已在目标分组中时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_present=true）。返回 changed 与更新后的 always_systems（常驻系统）/ play_systems（启动系统）列表。")]
     async! func editor_world_system_add(req: WorldSystemAddRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -568,6 +565,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
 
         if (group == "always")
         {
+            // 两组互斥：已在另一分组的系统须经 editor_world_system_move 移动
+            if (vp->hasPlaySystem(systype))
+                throw! F"系统 {systype->name} 在启动系统列表中；要改为常驻系统请用 editor_world_system_move（group=always）";
             if (vp->hasAlwaysSystem(systype))
             {
                 if (!idempotent)
@@ -585,6 +585,9 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
         }
         else
         {
+            // 两组互斥：已在另一分组的系统须经 editor_world_system_move 移动
+            if (vp->hasAlwaysSystem(systype))
+                throw! F"系统 {systype->name} 已是常驻系统；要改为启动系统请用 editor_world_system_move（group=play）";
             if (vp->hasPlaySystem(systype))
             {
                 if (!idempotent)
@@ -623,11 +626,11 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
     {
         world: string: "世界句柄",
         system: string: "系统类型全名",
-        group: string?: "系统分组：always（常驻系统）或 play（启动系统）；缺省时自动判断（同时存在于两组时须显式指定）",
+        group: string?: "系统分组：always（常驻系统）或 play（启动系统）；缺省时按系统所属分组自动判断（两组互斥，每个系统只属于其中一组）",
         idempotent: bool?: "幂等模式：系统不在目标分组（或根本不在世界）时不报错，直接返回 changed=false、already_absent=true；缺省 false",
     }
 
-    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=always 移除常驻系统，group=play 移除启动系统列表条目；group 缺省时自动判断，若系统同时存在于两组须显式指定。系统不在对应分组时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_absent=true）。返回 changed 与更新后的 always_systems / play_systems 列表。")]
+    decorator![Tool::register("editor_world_system_remove", "从世界移除一个系统（可撤销动作）：group=always 移除常驻系统，group=play 移除启动系统列表条目；group 缺省时按系统所属分组自动判断（常驻系统 = 世界中的系统去掉启动系统列表，两组互斥）。系统不在对应分组时缺省返回错误，传 idempotent=true 则幂等成功（changed=false、already_absent=true）。返回 changed 与更新后的 always_systems / play_systems 列表。")]
     async! func editor_world_system_remove(req: WorldSystemRemoveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -657,11 +660,10 @@ namespace JEEditor::Editor::MCPTools::WorldEdit
             }
             none?
             {
+                // 两组互斥（常驻系统 = 世界中的系统 − 启动系统列表），每个
+                // 系统至多属于一组，按所属分组自动判断
                 let in_always = vp->hasAlwaysSystem(systype);
-                let in_play = vp->hasPlaySystem(systype);
-                if (in_always && in_play)
-                    throw! F"系统 {systype->name} 同时在 always 与 play 两组中，请显式指定 group";
-                if (!in_always && !in_play)
+                if (!in_always && !vp->hasPlaySystem(systype))
                 {
                     if (!idempotent)
                         throw! F"系统 {systype->name} 不在世界中（可传 idempotent=true 幂等成功）";

@@ -1110,13 +1110,14 @@ namespace JEEditor::Editor::WorldEditorViewport
         self->doAction(CreateEntity::try_create_with_content_at(
             dat, spawn_pos));
 
-        // 确保世界挂有瓦片地图系统（幂等；挂系统同样可撤销）
+        // 确保世界挂有瓦片地图系统（幂等；挂系统同样可撤销）。这里关心
+        // 的是系统此刻是否在世界里运行，而不是它的分组归属。
         match (typeinfo::load("Tilemap::TilemapSystem"))
         {
             none?;
             value(sys_type)?
             {
-                if (!self->hasAlwaysSystem(sys_type))
+                if (!self->hasWorldSystem(sys_type))
                     self->doAction(AddAlwaysSystem::create(sys_type));
             }
         }
