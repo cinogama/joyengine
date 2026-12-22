@@ -86,23 +86,29 @@ namespace JEEditor::Editor::MCPTools::Shared
 
     // ---- dynamic_parser 序列化文本 ↔ JSON 值 ----
 
-    func isIntegerLiteral(s: string)=> bool
+    // 十进制整数字符串 → int：可带正负号，其余须全为数字，否则返回 none。
+    // 不要对数字串直接 `as int`：Woolang 对带前导零的数字串按八进制 / 老式 C
+    // 语义解析（"09" 得 0、"010" 得 8）。
+    pub func parseDecimal(text: string)=> option<int>
     {
-        if (s->len == 0)
-            return false;
         let mut begin = 0;
-        if (s[0] == '-' || s[0] == '+')
+        let mut negative = false;
+        if (text->len > 0 && (text[0] == '-' || text[0] == '+'))
         {
-            if (s->len == 1)
-                return false;
+            negative = text[0] == '-';
             begin = 1;
         }
-        for (let mut i = begin; i < s->len; i += 1)
+        if (begin >= text->len)
+            return option::none;
+        let mut result = 0;
+        for (let mut i = begin; i < text->len; i += 1)
         {
-            if (!char::is_number(s[i]))
-                return false;
+            let c = text[i];
+            if (!char::is_number(c))
+                return option::none;
+            result = result * 10 + (c->to_string as int);
         }
-        return true;
+        return option::value(negative ? -result | result);
     }
 
     func isRealLiteral(s: string)=> bool
@@ -166,8 +172,11 @@ namespace JEEditor::Editor::MCPTools::Shared
             return true as dynamic;
         if (s == "false")
             return false as dynamic;
-        if (isIntegerLiteral(s))
-            return (s as int) as dynamic;
+        match (parseDecimal(s))
+        {
+            value(n)? return n as dynamic;
+            none?;
+        }
         if (isRealLiteral(s))
             return (s as real) as dynamic;
         if (s->len >= 2 && s[0] == '[' && s[s->len - 1] == ']')

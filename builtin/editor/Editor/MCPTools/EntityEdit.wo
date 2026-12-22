@@ -280,10 +280,16 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             let text = (k as string)->trim;
             if (text->len == 0)
                 return result::err("纹理通道号不能为空");
-            for (let mut i = 0; i < text->len; i += 1)
-                if (!char::is_number(text[i]))
-                    return result::err("纹理通道号必须是整数，收到 " + text);
-            return result::ok(text as int);
+            match (Shared::parseDecimal(text))
+            {
+                none? return result::err("纹理通道号必须是整数，收到 " + text);
+                value(pass)?
+                {
+                    if (pass < 0)
+                        return result::err(F"纹理通道号不能为负数，收到 {pass}");
+                    return result::ok(pass);
+                }
+            }
         }
         return result::err("纹理通道号必须是整数");
     }

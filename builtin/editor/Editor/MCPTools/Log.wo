@@ -10,6 +10,8 @@ import je::gui;
 import builtin::editor::McpServer::Tool;
 import builtin::editor::McpServer::Type;
 
+import Shared;
+
 using std;
 using je;
 using JEEditor::McpServer;
@@ -151,20 +153,6 @@ namespace JEEditor::Editor::MCPTools::Log
 
     // ---- 时间与文本辅助 ----
 
-    func parseDecimal(text: string)=> option<int>
-    {
-        if (text->len == 0)
-            return option::none;
-        let mut result = 0;
-        for (let ch : text->chars)
-        {
-            if (!ch->is_number)
-                return option::none;
-            result = result * 10 + (ch->to_string as int);
-        }
-        return option::value(result);
-    }
-
     // 解析 HH:MM:SS 或 HH:MM:SS.mmm（也可带外围 []，允许 HH:MM）为当日毫秒数
     func parseClockMs(text: string)=> option<int>
     {
@@ -192,8 +180,8 @@ namespace JEEditor::Editor::MCPTools::Log
             {
                 // 只给了 HH:MM
                 let m_text = after_h->trim;
-                let h_opt = parseDecimal(h_text->trim);
-                let m_opt = parseDecimal(m_text);
+                let h_opt = Shared::parseDecimal(h_text->trim);
+                let m_opt = Shared::parseDecimal(m_text);
                 if (h_opt->is_none || m_opt->is_none)
                     return option::none;
                 let h = h_opt->unwrap;
@@ -219,7 +207,7 @@ namespace JEEditor::Editor::MCPTools::Log
                 let frac_text = sec_part->sub_len(dot + 1, sec_part->len - dot - 1);
                 if (frac_text->len == 0 || frac_text->len > 3)
                     return option::none;
-                let frac_opt = parseDecimal(frac_text);
+                let frac_opt = Shared::parseDecimal(frac_text);
                 if (frac_opt->is_none)
                     return option::none;
                 frac_ms = frac_opt->unwrap;
@@ -231,9 +219,9 @@ namespace JEEditor::Editor::MCPTools::Log
             none?;
         }
 
-        let h_opt = parseDecimal(h_text);
-        let m_opt = parseDecimal(m_text);
-        let s_opt = parseDecimal(sec_text);
+        let h_opt = Shared::parseDecimal(h_text);
+        let m_opt = Shared::parseDecimal(m_text);
+        let s_opt = Shared::parseDecimal(sec_text);
         if (h_opt->is_none || m_opt->is_none || s_opt->is_none)
             return option::none;
         let h = h_opt->unwrap;
@@ -410,8 +398,8 @@ namespace JEEditor::Editor::MCPTools::Log
             {
                 let row_text = text->sub_len(0, pos)->trim;
                 let col_text = text->sub_len(pos + 1, text->len - pos - 1)->trim;
-                let row_opt = parseDecimal(row_text);
-                let col_opt = parseDecimal(col_text);
+                let row_opt = Shared::parseDecimal(row_text);
+                let col_opt = Shared::parseDecimal(col_text);
                 if (row_opt->is_none || col_opt->is_none)
                     return option::none;
                 return option::value((row_opt->unwrap, col_opt->unwrap));
