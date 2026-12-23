@@ -84,6 +84,11 @@ func main()
     JEEditor::Editor::LogStatebar::start();
     defer JEEditor::Editor::LogStatebar::shutdown();
 
+    // 世界视口意外关闭检查（前置任务）。须先于 MCP 服务注册：前置任务按
+    // 注册顺序在每帧所有窗口之前执行，世界消亡后的那一帧要先回收死世界
+    // 的视口，MCP 工具（随其主线程任务推进）读到的才是清理后的编辑器状态
+    JEEditor::Editor::WorldEditorViewport::registerClosingCheckJob();
+
     // 开启本地 MCP 服务（AI 支持）
     JEEditor::McpServer::Service::start();
     // 收集引擎日志，供 MCP 的日志查询工具使用
@@ -118,9 +123,6 @@ func main()
     JEEditor::GUI::Statebar::start();
     // 开启窗口主协程
     JEEditor::GUI::Windows::start();
-
-    // 此处注册一些确保在其他窗口之前执行的操作
-    JEEditor::Editor::WorldEditorViewport::registerClosingCheckJob();
     
     // 打开项目创建/打开窗口（模态），
     // 用于选择工作目录并切换 cwd。

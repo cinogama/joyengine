@@ -1,6 +1,9 @@
 // 世界编辑器视口 —— 世界视口意外关闭检查 + 运行期临时编辑视口的补给。
 //
-// 前置任务每帧在所有窗口更新前运行：
+// 前置任务每帧在所有窗口更新前运行，且须先于 MCP 服务的主线程任务推进
+// 注册（main.wo 里先调用 registerClosingCheckJob 再 Service::start，前置
+// 任务按注册顺序执行）——世界消亡后的那一帧先回收死世界的视口，MCP 工具
+// 才不会读到已销毁的世界：
 //   ① 意外关闭检查：发现 m_world_instance 不在编辑器 universe 存活世界
 //      列表中的视口即将其程序化关闭（世界被移出列表的同一逻辑更新里
 //      即已销毁，句柄悬空，故先从 s_world_viewports 注销、使 onClose 不
@@ -141,7 +144,10 @@ namespace JEEditor::Editor::WorldEditorViewport
     // m_close != NORMALLY 识别为程序化关闭，不弹确认框、不记
     // dismissed）。回收是程序化关闭，世界不随窗口关闭（见 onClose），
     // 由停止运行流程统一关闭。“已忽略”记录与各世界的启动系统类型名随之
-    // 清空（下一轮运行开始时重新记录）。
+    // 清空（下一轮运行开始时重新记录）。最后聚焦的视口引用一并摘掉（与
+    // closeAllViewportWindows 同理）：运行期视口全部退役、其世界随即由
+    // 停止流程关闭，引用不能悬空到各窗口的 onClose 才清理；回到编辑态时
+    // 由 restoreAllWorldsFromDebugRun 按运行前快照重新指定聚焦视口。
     pub func closeAllRuntimeEditingViewports()=> void
     {
         for (let vp : getAllViewports())
@@ -152,6 +158,8 @@ namespace JEEditor::Editor::WorldEditorViewport
             vp.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
             unregisterViewport(vp);
         }
+        
+        s_last_focusd_world_view = option::none;
         
         requestCloseRuntimeEditingWindows();
         s_runtime_edit_dismissed->clear();
