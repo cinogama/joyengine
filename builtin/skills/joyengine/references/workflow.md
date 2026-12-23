@@ -100,7 +100,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### 未保存修改（dirty）与保存
 
-- `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `always_systems`（常驻系统：编辑器编辑态即启用，调试运行/导出继续工作）、`play_systems`（启动系统：仅点击开始调试运行或导出游戏启动时装载）、`editor.camera`/`gizmo` 与关键渲染/UI/相机实体概要 `key_entities`（文本同样列出常驻/启动系统、调试相机与实体概要）。
+- `editor_world_list` 返回每个世界的 `dirty`、`can_undo` / `can_redo`、`selected_euid`；`editor_world_get` 另外给出 `always_systems`（常驻系统：编辑器编辑态即启用，调试运行/导出继续工作）、`play_systems`（启动系统：仅点击开始调试运行或导出游戏启动时装载）、`editor.camera`/`gizmo`；缺省不遍历实体，需要关键渲染/UI/相机实体概要时传 `include_key_entities=true`（返回 `key_entities`）。
 - **系统分组不会自动判断，`editor_world_system_add/move` 必须按语义选 `group`**：`always`（常驻系统，缺省）用于编辑器中就要工作的基础系统（渲染管线、`Translation`、`Particle`、`Tilemap` 等）；`play`（启动系统）用于只在开始调试运行/导出游戏时装载的系统（`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑等）。不确定时先看 `editor_world_get` 现有 `always_systems` 与 `play_systems`；把渲染/变换系统放进 `play` 会导致编辑器与调试时看不到渲染结果。重复 add/remove/move 可传 `idempotent=true` 幂等成功：目标状态已满足时不报错，返回 `changed=false` 与 `already_present` / `already_absent` / `already_in_group`；缺省 `false` 时重复操作报错（错误信息会提示可传 `idempotent=true`）。
 - 保存：
   - 已保存世界：`editor_world_save(world)`；传不同 `path` 会报错（另存请用 `editor_world_save_as`）。
@@ -311,7 +311,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### M. UI / HUD 场景
 
-1. 创建/确认 UI 世界：`editor_world_create()`；UI 单独世界时移除 Unlit 管线（`editor_world_system_remove(handle, "Graphic::UnlitGraphicPipelineSystem", group="always")`），加入 UI 管线 `editor_world_system_add(handle, "Graphic::UserInterfaceGraphicPipelineSystem", group="always")`；确认 `Translation::TranslationUpdatingSystem` 在常驻系统（`editor_world_get(handle).ui.ui_pipeline_active/translation_system_active` 为 true）。相机：`editor_entity_create_preset(handle, "基本UI摄像机")`（正交投影 + `Renderer::Rendqueue`，预设把 `rend_queue` 默认设为 100；与游戏画面同窗叠加可调大）。
+1. 创建/确认 UI 世界：`editor_world_create()`；UI 单独世界时移除 Unlit 管线（`editor_world_system_remove(handle, "Graphic::UnlitGraphicPipelineSystem", group="always")`），加入 UI 管线 `editor_world_system_add(handle, "Graphic::UserInterfaceGraphicPipelineSystem", group="always")`；确认 `Translation::TranslationUpdatingSystem` 在常驻系统（`editor_world_get(handle, include_ui=true).ui.ui_pipeline_active/translation_system_active` 为 true）。相机：`editor_entity_create_preset(handle, "基本UI摄像机")`（正交投影 + `Renderer::Rendqueue`，预设把 `rend_queue` 默认设为 100；与游戏画面同窗叠加可调大）。
 2. 创建 UI 元素/文本（可用 `editor_entities_create_batch` 一次建多个）：
 
 ```json
@@ -339,4 +339,4 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - `unit_kind` 同时决定 `offset_ratio` 与 `size_ratio` 的单位一（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）。
    - **文本字号 = 元素解析后的 `size.y`**（`WIDTH_UNIT` 时取 `size.x`），不是多行文本框高度；多行文本保持单行高度的 `size.y` 并用 `wrap="WORD"` 在 `size.x` 内折行（`wrap="NONE"` 不折行）。`UserInterface::Text` 还必须设置 `font`（「基本UI文本」预设默认提供字体），否则不渲染。
 3. 读回/调布局：`editor_entity_get(handle, euid)` 的 `ui_layout` 给出可读枚举名、`resolved`（显示像素矩形 `center/size/pivot_offset/rotation_deg/rect_unrotated`）、`unit_px`、`offset_ratio_px`/`size_ratio_px`、`text.font_px` 与 `warnings`；默认按视口 framebuffer 尺寸解析，也可传 `display_size=[1280,720]` 按目标分辨率换算。
-4. 验证：`editor_viewport_screenshot(handle)`（注意视口 framebuffer 稳定需等 30 帧左右；UI 文本在调试运行最大化窗口更可靠），`editor_world_get(handle).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。
+4. 验证：`editor_viewport_screenshot(handle)`（注意视口 framebuffer 稳定需等 30 帧左右；UI 文本在调试运行最大化窗口更可靠），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。

@@ -814,9 +814,10 @@ namespace JEEditor::Editor::MCPTools::Shared
         return warnings->to_array;
     }
 
-    // 世界 UI 诊断信息（editor_world_get 用）
-    pub func uiWorldDiagnosticsJson(vp: WorldEditorViewport)
-        => map<dynamic, dynamic>
+    // 世界 UI 诊断信息与配置警告（editor_world_get 用）。警告既写进结构化对象，
+    // 也要写进文本，随对象一并返回，调用方不必为取文本再扫描一遍世界
+    pub func uiWorldDiagnostics(vp: WorldEditorViewport)
+        => (map<dynamic, dynamic>, array<string>)
     {
         let w = vp->getWorld;
         let warnings = uiWorldWarnings(vp);
@@ -858,7 +859,7 @@ namespace JEEditor::Editor::MCPTools::Shared
         put(diag, "ui_element_count", ui_element_count as dynamic);
         put(diag, "cameras", cameras->to_array as dynamic);
         put(diag, "warnings", warnings as dynamic);
-        return diag;
+        return (diag, warnings);
     }
 
     // 警告列表 → 文本（分号分隔，空列表返回空串）

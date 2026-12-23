@@ -303,6 +303,85 @@ namespace JEEditor::Editor::MCPTools::World
         return item as dynamic;
     }
 
+    // 关键渲染/UI/相机等实体概要（editor_world_get 传 include_key_entities 时）：
+    // 结构化字段写入 r，返回文本段。按 EUID 升序，限制条数避免刷屏
+    func keyEntitiesSection(r: map<dynamic, dynamic>, w: world)=> string
+    {
+        let key_candidates = []mut: vec<(int, entity, array<string>)>;
+        for (let e : w->impl::get_all_entities)
+        {
+            let euid_may = Shared::euidNumber(e);
+            if (euid_may->is_none)
+                continue;
+            let comp_names = Shared::entityComponentNames(e, false);
+            if (entityRoles(comp_names)->empty)
+                continue;
+            key_candidates->add((euid_may->unwrap, e, comp_names));
+        }
+        let sorted_keys = std::sort(key_candidates->to_array,
+            \(le, _, _), (re, _, _) = le < re;);
+        let key_total = sorted_keys->len;
+        let key_items = []mut: vec<dynamic>;
+        let mut key_text = "";
+        let mut key_shown = 0;
+
+        for (let (euid, e, comp_names) : sorted_keys)
+        {
+            if (key_shown >= KEY_ENTITY_LIMIT)
+                break;
+
+            let roles = entityRoles(comp_names);
+            let roles_json = []mut: vec<dynamic>;
+            let mut role_text = "";
+            for (let mut ri = 0; ri < roles->len; ri += 1)
+            {
+                if (ri > 0)
+                    role_text += ", ";
+                role_text += roles[ri];
+                roles_json->add(roles[ri] as dynamic);
+            }
+
+            let hidden = Shared::isHiddenEntity(e);
+            let ke = Shared::object();
+            Shared::put(ke, "euid", euid as dynamic);
+            Shared::put(ke, "name", e->impl::name as dynamic);
+            Shared::put(ke, "hidden", hidden as dynamic);
+            Shared::put(ke, "roles", roles_json->to_array as dynamic);
+            Shared::put(ke, "components", comp_names as dynamic);
+            key_items->add(ke as dynamic);
+
+            let mut ename = e->impl::name;
+            if (ename->len == 0)
+                ename = "<匿名实体>";
+            key_text += F"\n- #{euid} {ename} [{role_text}]";
+            if (hidden)
+                key_text += "（hidden）";
+            key_text += "：" + joinNames(comp_names);
+            key_shown += 1;
+        }
+        Shared::put(r, "key_entity_count", key_total as dynamic);
+        Shared::put(r, "key_entities_truncated", (key_total > key_shown) as dynamic);
+        Shared::put(r, "key_entities", key_items as dynamic);
+
+        if (key_shown <= 0)
+            return "关键渲染/UI 实体：无";
+        let mut text = F"关键渲染/UI 实体（共 {key_total} 个）：{key_text}";
+        if (key_total > key_shown)
+            text += F"\n……（仅显示前 {key_shown} 个，其余请用 editor_entity_list / editor_entity_get 查看）";
+        return text;
+    }
+
+    // UI 配置诊断（editor_world_get 传 include_ui 时）：结构化字段 ui 写入 r，
+    // 返回文本段
+    func uiSection(r: map<dynamic, dynamic>, vp: WorldEditorViewport)=> string
+    {
+        let (ui_json, ui_warnings) = Shared::uiWorldDiagnostics(vp);
+        Shared::put(r, "ui", ui_json as dynamic);
+        if (ui_warnings->empty)
+            return "UI 配置提示：无";
+        return "UI 配置提示：\n- " + Shared::joinWarnings(ui_warnings);
+    }
+
     mcp_object! WorldListRequest
     {
     }
@@ -361,9 +440,11 @@ namespace JEEditor::Editor::MCPTools::World
     mcp_object! WorldGetRequest
     {
         world: string: "世界句柄（editor_world_list 返回的 handle）",
+        include_key_entities: bool?: "是否附带关键渲染/UI 实体概要 key_entities（摄像机/UI/渲染/2D 光照/瓦片地图/粒子实体的 EUID、名称、角色与组件类型名，最多 80 个）；缺省 false，不扫描实体",
+        include_ui: bool?: "是否附带 UI 配置诊断 ui（UI 管线与 Translation 系统是否启用、UI 元素数、摄像机清单与配置警告）；缺省 false，不扫描实体",
     }
 
-    decorator![Tool::register("editor_world_get", "获取指定世界的完整状态：名称、保存路径、未保存修改、撤销/重做状态、两类系统列表——常驻系统 always_systems（编辑器中未开始调试运行也立即启用，开始调试运行/导出时继续工作；渲染管线、Translation、粒子等基础系统放这里）与启动系统 play_systems（仅点击开始调试运行或导出游戏启动时才装载，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。另返回关键渲染/UI 实体概要 key_entities（含 EUID、name、hidden、roles（camera/ui/render/light2d/tilemap/particle）与组件类型名列表 components，按 EUID 升序，最多 80 个；超出时 key_entities_truncated=true，总匹配数见 key_entity_count）。ui 为 UI 配置诊断：ui_pipeline_active、ui_pipeline_in_play_systems、translation_system_active、ui_element_count、cameras[]（euid/name/hidden/has_rendqueue/rend_queue）与 warnings[]（缺少 UI 管线/Translation 系统/非内部 UI 摄像机/相机缺 Renderer::Rendqueue 等提示）。文本内容同样列出常驻/启动系统清单、调试相机状态、关键实体概要与 UI 配置提示。")]
+    decorator![Tool::register("editor_world_get", "获取指定世界的状态：名称、保存路径、未保存修改、撤销/重做状态、两类系统列表——常驻系统 always_systems（编辑器中未开始调试运行也立即启用，开始调试运行/导出时继续工作；渲染管线、Translation、粒子等基础系统放这里）与启动系统 play_systems（仅点击开始调试运行或导出游戏启动时才装载，编辑器编辑态不运行；动画、音频更新、玩法逻辑等放这里）、当前选中实体 EUID selected_euid（可为 null），以及视口编辑器状态 editor：调试相机 camera（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位的 yaw/pitch/roll）、is_2d、light_2d、orthographic_scale、perspective_fov；没有调试相机时为 null）、gizmo（mode: translate/rotate/scale，space: local/global，layer: all/transform/collider/light2d/particle/audio）与 lock_mouse。文本内容同样列出常驻/启动系统清单、调试相机状态与选中实体。以下两部分都要遍历世界全部实体，缺省不返回，按需开启：include_key_entities=true 时附关键渲染/UI 实体概要 key_entities（含 EUID、name、hidden、roles（camera/ui/render/light2d/tilemap/particle）与组件类型名列表 components，按 EUID 升序，最多 80 个；超出时 key_entities_truncated=true，总匹配数见 key_entity_count）；include_ui=true 时附 UI 配置诊断 ui：ui_pipeline_active、ui_pipeline_in_play_systems、translation_system_active、ui_element_count、cameras[]（euid/name/hidden/has_rendqueue/rend_queue）与 warnings[]（缺少 UI 管线/Translation 系统/非内部 UI 摄像机/相机缺 Renderer::Rendqueue 等提示）。开启后文本同样列出关键实体概要与 UI 配置提示。")]
     async! func editor_world_get(req: WorldGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);
@@ -371,6 +452,8 @@ namespace JEEditor::Editor::MCPTools::World
             throw! resolved->unwrap_err;
         let vp = resolved->unwrap;
         let w = vp->getWorld;
+        let include_key_entities = req.include_key_entities->or(false);
+        let include_ui = req.include_ui->or(false);
         let always_systems = alwaysSystemNames(vp);
         let play_systems = playSystemNames(vp);
 
@@ -402,65 +485,6 @@ namespace JEEditor::Editor::MCPTools::World
         Shared::put(editor, "lock_mouse", vp.m_lock_mouse_on_look as dynamic);
         Shared::put(r, "editor", editor as dynamic);
 
-        // 关键渲染/UI/相机等实体概要（按 EUID 升序，限制条数避免刷屏）
-        let key_candidates = []mut: vec<(int, entity, array<string>)>;
-        for (let e : w->impl::get_all_entities)
-        {
-            let euid_may = Shared::euidNumber(e);
-            if (euid_may->is_none)
-                continue;
-            let comp_names = Shared::entityComponentNames(e, false);
-            if (entityRoles(comp_names)->empty)
-                continue;
-            key_candidates->add((euid_may->unwrap, e, comp_names));
-        }
-        let sorted_keys = std::sort(key_candidates->to_array,
-            \(le, _, _), (re, _, _) = le < re;);
-        let key_total = sorted_keys->len;
-        let key_items = []mut: vec<dynamic>;
-        let mut key_text = "";
-        let mut key_shown = 0;
-
-        for (let (euid, e, comp_names) : sorted_keys)
-        {
-            if (key_shown >= KEY_ENTITY_LIMIT)
-                break;
-
-            let roles = entityRoles(comp_names);
-            let roles_json = []mut: vec<dynamic>;
-            let mut role_text = "";
-            for (let mut ri = 0; ri < roles->len; ri += 1)
-            {
-                if (ri > 0)
-                    role_text += ", ";
-                role_text += roles[ri];
-                roles_json->add(roles[ri] as dynamic);
-            }
-
-            let hidden = Shared::isHiddenEntity(e);
-            let ke = Shared::object();
-            Shared::put(ke, "euid", euid as dynamic);
-            Shared::put(ke, "name", e->impl::name as dynamic);
-            Shared::put(ke, "hidden", hidden as dynamic);
-            Shared::put(ke, "roles", roles_json->to_array as dynamic);
-            Shared::put(ke, "components", comp_names as dynamic);
-            key_items->add(ke as dynamic);
-
-            let mut ename = e->impl::name;
-            if (ename->len == 0)
-                ename = "<匿名实体>";
-            key_text += F"\n- #{euid} {ename} [{role_text}]";
-            if (hidden)
-                key_text += "（hidden）";
-            key_text += "：" + joinNames(comp_names);
-            key_shown += 1;
-        }
-        Shared::put(r, "key_entity_count", key_total as dynamic);
-        Shared::put(r, "key_entities_truncated", (key_total > key_shown) as dynamic);
-        Shared::put(r, "key_entities", key_items as dynamic);
-        Shared::put(r, "ui", Shared::uiWorldDiagnosticsJson(vp) as dynamic);
-        let ui_warnings = Shared::uiWorldWarnings(vp);
-
         let mut text = F"世界 {vp->getName}（句柄 {Shared::worldHandle(vp)}）";
         match (vp->getSavingPath)
         {
@@ -479,16 +503,17 @@ namespace JEEditor::Editor::MCPTools::World
             value(euid)? text += F"\n选中实体 EUID：{euid as handle as int}";
             none? text += "\n未选中实体";
         }
-        if (key_shown > 0)
+        // 两段概要都要遍历世界全部实体，只在显式请求时计算
+        if (include_key_entities)
         {
-            text += F"\n关键渲染/UI 实体（共 {key_total} 个）：{key_text}";
-            if (key_total > key_shown)
-                text += F"\n……（仅显示前 {key_shown} 个，其余请用 editor_entity_list / editor_entity_get 查看）";
+            let key_text = keyEntitiesSection(r, w);
+            text += "\n" + key_text;
         }
-        else
-            text += "\n关键渲染/UI 实体：无";
-        if (!ui_warnings->empty)
-            text += "\nUI 配置提示：\n- " + Shared::joinWarnings(ui_warnings);
+        if (include_ui)
+        {
+            let ui_text = uiSection(r, vp);
+            text += "\n" + ui_text;
+        }
 
         return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }

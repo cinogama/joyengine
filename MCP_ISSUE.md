@@ -42,7 +42,7 @@
 | ISSUE-11 | P3 | 预设默认值按中文菜单标签匹配 | 未处理 |
 | ISSUE-12 | P3 | UI 专属逻辑进入 `Shared.wo`，静态说明文字进入返回载荷 | 未处理 |
 | ISSUE-13 | P3 | UI 配置检查结果写入引擎日志 | 未处理 |
-| ISSUE-14 | P3 | `editor_world_get` 输出膨胀且没有开关 | 未处理 |
+| ISSUE-14 | P3 | `editor_world_get` 输出膨胀且没有开关 | 已处理（2026-12-23；仅 `baozi check` 通过，未在引擎内实机验证） |
 | ISSUE-15 | P3 | 零散的可维护性问题 | 未处理 |
 | ISSUE-16 | P3 | VFS 重生成扩到了系统脚本路径 | 未处理 |
 
@@ -181,11 +181,20 @@
   - 问题：检查结果是场景配置建议，不是引擎告警。同一组世界级提示会随每次操作重复写入，污染日志流，也会混入 `editor_log_query` 的 WARNING 过滤结果。
   - 建议：只通过结果返回（`ui_warnings` 与 `warning`），不写引擎日志。
 
-- [ ] **ISSUE-14（P3）`editor_world_get` 输出膨胀且没有开关**
+- [x] **ISSUE-14（P3）`editor_world_get` 输出膨胀且没有开关**
   - 位置：`builtin/editor/Editor/MCPTools/World.wo:405`（`key_entities` 收集）及其后的 `ui` 诊断
   - 现象：无条件附带最多 80 个关键实体的完整组件名列表和 UI 诊断，文本与结构化内容各一份；请求参数只有 `world`。
   - 问题：这是高频读操作（取选中实体、相机状态等），每次调用都要付出这部分输出成本。对比之下，`editor_entity_get` 提供了 `include_members` 开关。
   - 建议：增加 `include_key_entities` / `include_ui` 之类的开关，或拆成单独的查询工具。
+  - 处理（2026-12-23）：
+    - 复核：问题成立。`WorldGetRequest` 只有 `world`；`key_entities` 与 `ui` 无条件附带，且各自都要遍历一遍世界全部实体。另有一处审阅时未列出的重复：`uiWorldDiagnosticsJson` 内部已调用 `uiWorldWarnings`，`editor_world_get` 为生成文本又调用一次，同一次调用把世界多扫了一遍。
+    - 采用开关方案（与 `include_internal` / `include_members` / `include_hidden` / `include_image` 同一命名约定），不拆成新工具，避免工具表继续变长：`editor_world_get` 新增 `include_key_entities` / `include_ui`，两者缺省 `false`。缺省调用只返回世界与视口状态（句柄、名称、路径、dirty、撤销/重做、两组系统名、选中 EUID、调试相机、gizmo、锁鼠标），不遍历实体；关闭时结构化结果不含 `key_entities` / `key_entity_count` / `key_entities_truncated` / `ui`，文本也不带对应段落。
+    - 缺省取 `false`，没有沿用 `editor_entity_get` 的 `include_members` 缺省 `true`：本工具的高频用途是取选中实体与相机状态，缺省仍附带的话高频调用照旧付出这部分输出，问题没有解决。`include_members` 缺省 `true` 是因为展开成员正是 `editor_entity_get` 的目的，两者情形不同。
+    - 两段概要从工具函数体抽成 `keyEntitiesSection` / `uiSection`（`World.wo`）：结构化字段写入结果对象并返回文本段，只在对应开关开启时调用。开启后的输出与此前一致，只有一处文本变化：`include_ui=true` 且没有配置提示时明确输出“UI 配置提示：无”（此前没有提示时不输出该行）。
+    - `Shared::uiWorldDiagnosticsJson` 改名 `uiWorldDiagnostics`，同时返回结构化对象与警告列表，`editor_world_get` 不再为文本第二次调用 `uiWorldWarnings`。它只有这一个调用方。
+    - 行为变化：只传 `world` 的调用不再得到 `key_entities` 与 `ui`，需要时显式传开关。工具描述、`doc/editor/mcp/tools.md` 与 skill 文档（`references/tools.md`、`engine-render.md`、`workflow.md` 的 UI 配方、`SKILL.md`）已同步。
+    - 未改：`keyEntitiesSection` 里的 `vec<(int, entity, array<string>)>` 位置元组属 ISSUE-15；`uiWorldDiagnostics` 内部仍先调 `uiWorldWarnings` 再自己遍历一遍（开启 `include_ui` 时共两遍，此前三遍），合并成单次扫描更适合随 ISSUE-12 拆分 UI 逻辑时处理。
+    - 验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
 
 - [ ] **ISSUE-15（P3）零散的可维护性问题**
   - 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
