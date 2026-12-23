@@ -47,12 +47,13 @@ namespace JEEditor::Editor::WorldEditorViewport
         typeinfo::load("Translation::TranslationUpdatingSystem")->unwrap;
     let DEFAULT_GRAPHIC_SYSTEM_TYPE =
         typeinfo::load("Graphic::UnlitGraphicPipelineSystem")->unwrap;
-    let ANIMATION_SYSTEM_TYPE = 
-        typeinfo::load("Animation::AnimatorSystem")->unwrap;
     let PARTICLE_SYSTEM_TYPE =
         typeinfo::load("Particle::ParticleSystem")->unwrap;
-    let AUDIO_SYSTEM_TYPE =
-        typeinfo::load("Audio::AudioUpdatingSystem")->unwrap;
+    // 新建世界的默认启动系统：只在开始调试运行/导出时装载，编辑态不运行。
+    // 音频系统因此编辑态不常驻播放，需要试听时开始运行即可。
+    let DEFAULT_PLAY_SYSTEM_TYPES = [
+        typeinfo::load("Animation::AnimatorSystem")->unwrap,
+        typeinfo::load("Audio::AudioUpdatingSystem")->unwrap];
         
     // 确保世界中存在编辑器调试摄像机（带 Editor::Invisible 标记的透视摄像机），
     // 没有则创建默认的一个。调试摄像机是编辑器内部实体，不会随世界文件保存
@@ -169,12 +170,8 @@ namespace JEEditor::Editor::WorldEditorViewport
         // 默认启动系统；同一世界名可打开多个实例，由 session:<n> 区分。
         if (debug_running)
         {
-            let play_systems = []mut: vec<typeinfo>;
-            play_systems->add(ANIMATION_SYSTEM_TYPE);
-            play_systems->add(AUDIO_SYSTEM_TYPE);
-
             match (createRuntimeEditingViewportForWorld(
-                    new_world, "New world", play_systems->to_array))
+                    new_world, "New world", DEFAULT_PLAY_SYSTEM_TYPES))
             {
                 none?
                 {
@@ -198,20 +195,13 @@ namespace JEEditor::Editor::WorldEditorViewport
                 new_world,
                 i == 0 ? "New world" | F"New world {i + 1}",
                 option::none,
-                [],
+                DEFAULT_PLAY_SYSTEM_TYPES,
                 option::none);
 
             match (launchViewport(world_viewport))
             {
                 none?;
-                value(_)?
-                {
-                    world_viewport->addPlaySystem(ANIMATION_SYSTEM_TYPE);
-                    // 音频系统只在调试运行/导出时启用：编辑态不常驻播放，
-                    // 需要试听时开始运行即可
-                    world_viewport->addPlaySystem(AUDIO_SYSTEM_TYPE);
-                    return_ok! world_viewport;
-                }
+                value(_)? return_ok! world_viewport;
             }
         }
         return result::err("新建世界失败：无法创建世界视口");

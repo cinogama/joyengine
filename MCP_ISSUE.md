@@ -201,7 +201,8 @@
   - [ ] 位置元组当记录：`EntityEdit.wo` 中的 `vec<(int, string, typeinfo, string)>`（批量设置成员的待写入项）与 `vec<(string, Toml, option<vec3>)>`（批量创建的预备项）、`World.wo:405` 的 `vec<(int, entity, array<string>)>`。写成小结构体更易读。
   - [x] `ToWooCollectionTemplate.wo` 中 `info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp())` 重复 8 处（`:98`、`:104`、`:133`、`:139`、`:164`、`:170`、`:195`、`:200`），应收成一个“记录编译结果”的小函数。
     - 处理（2026-12-23）：`ToWooItemInfo` 增加 `recordCompileResult(compile_ok)`，一次写入 `m_compile_ok` 与完成时刻；`append` / `update` / `updateAll` / `updateAllUpdated` 里的 8 处改为调用它。行为不变。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
-  - [ ] `WorldOpen.wo:172` 的调试运行分支重复写了默认启动系统列表（`:175`–`:176` 与 `:211`–`:214`）。
+  - [x] `WorldOpen.wo:172` 的调试运行分支重复写了默认启动系统列表（`:175`–`:176` 与 `:211`–`:214`）。
+    - 处理（2026-12-23）：`WorldOpen.wo` 用一个 `DEFAULT_PLAY_SYSTEM_TYPES` 列出新建世界的默认启动系统（`Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`）。调试运行分支直接把它传给 `createRuntimeEditingViewportForWorld`；编辑态分支改为在 `create` 时传入同一列表，不再启动视口后逐个 `addPlaySystem`（`create` 本来就是把传入的列表存进视口，最终状态相同，与从文件打开世界的路径一致）。只在这两处使用的 `ANIMATION_SYSTEM_TYPE` / `AUDIO_SYSTEM_TYPE` 常量随之删除。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
   - [ ] `putEffect` 的说明文本出现嵌套括号且语义矛盾，例如“已生效（实体创建已等待落实并生效（引擎结构性变更在下一帧应用））”。
 
 - [ ] **ISSUE-16（P3）VFS 重生成扩到了系统脚本路径**
