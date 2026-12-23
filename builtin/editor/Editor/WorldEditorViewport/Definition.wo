@@ -41,6 +41,12 @@ namespace JEEditor::Editor
 
         internal m_world_instance: mut world,
 
+        // 所属世界是否已被观察到列入 universe 的世界列表：启动时若已在列表
+        // 即置位，否则由意外关闭检查在其列入后置位。刚创建的世界要到下一次
+        // 逻辑更新才进入列表，在此之前 get_all_worlds 看不到它，不能据此
+        // 判定世界已消亡
+        internal m_world_listed: mut bool,
+
         // 运行期临时编辑视口标记：调试运行期间由 ClosingWorldChecker 为
         // 无视口的世界创建（见 createRuntimeEditingViewport），停止运行时
         // 统一关闭回收。此类视口使用独立的编辑历史（创建时全新，不迁移
@@ -660,6 +666,11 @@ namespace JEEditor::Editor
             CLOSE_BUT_KEEP_WORLD,       // 关闭窗口但保留 world（重命名/另存后重开）
         }
         
+        // 世界视口注册表：每个存活视口自窗口启动（launchViewport）起即在册，
+        // 直到退役（置 m_close：统一回收 / 意外关闭清扫）或窗口关闭时经
+        // unregisterViewport 按身份注销——在册 ⟺ 窗口存活且尚未退役。按世界
+        // 找视口、批量回收 / 清扫 / 采集的路径都以它为准，不要绕过
+        // launchViewport / unregisterViewport 直接增删。
         internal let s_world_viewports = {}mut: map<world, WorldEditorViewport>;
         internal let mut s_last_focusd_world_view = option::none: option<WorldEditorViewport>;
 

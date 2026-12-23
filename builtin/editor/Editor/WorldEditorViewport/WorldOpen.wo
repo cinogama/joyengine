@@ -19,7 +19,6 @@ import pkg::try;
 import pkg::iterator;
 import pkg::toml;
 
-import builtin::editor::GUI::Windows;
 import builtin::editor::GUI::Forms::MsgBox;
 
 import builtin::editor::Editor::Saving::World;
@@ -40,7 +39,6 @@ using fsys;
 using iterator;
 
 using JEEditor::GUI;
-using JEEditor::GUI::Windows;
 using JEEditor::GUI::Forms;
 
 namespace JEEditor::Editor::WorldEditorViewport
@@ -129,7 +127,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             option::none);
         vp.m_is_runtime_editing = true;
 
-        match (Windows::show(vp))
+        match (launchViewport(vp))
         {
             none?
             {
@@ -203,7 +201,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 [],
                 option::none);
 
-            match (Windows::show(world_viewport))
+            match (launchViewport(world_viewport))
             {
                 none?;
                 value(_)?
@@ -309,7 +307,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     w, name, option::value(path), play_systems->to_array(),
                     editor_state);
 
-                match (Windows::show(viewport))
+                match (launchViewport(viewport))
                 {
                     none?
                     {

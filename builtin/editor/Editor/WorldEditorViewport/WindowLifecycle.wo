@@ -1,7 +1,7 @@
 // 世界编辑器视口 —— 窗口生命周期、注册表与主循环。
-// create 构造（IWindows 接口实现）、关闭前确认流程、每帧 run 的
-// 更新编排（含预设体文件的拖放创建实例），以及按 world/标题/保存
-// 路径反查视口的注册表。
+// create 构造（IWindows 接口实现）、launchViewport 启动并登记、
+// 关闭前确认流程、每帧 run 的更新编排（含预设体文件的拖放创建实例），
+// 以及按 world/标题/保存路径反查视口的注册表。
 
 import pkg::std;
 
@@ -235,6 +235,8 @@ namespace JEEditor::Editor::WorldEditorViewport
 
             m_world_instance = mut w,
 
+            m_world_listed = mut false,
+
             m_is_runtime_editing = mut false,
 
             m_name = name,
@@ -446,13 +448,68 @@ namespace JEEditor::Editor::WorldEditorViewport
         return false;
     }
     
-    pub func onCreate(self: WorldEditorViewport)=> void
+    // 从注册表注销视口：仅当该世界名下的条目确属它本人时才移除，并同步
+    // Project 的已打开世界记账（登记时 worldOpen，注销时 worldClose——
+    // 记账与注册表条目同生同灭）。调用方须同时让视口退役（置 m_close）
+    // 或其窗口已关闭：不在注册表里而 m_close 仍为 NORMALLY 的视口窗口
+    // 会继续运行 run，却不受任何统一回收 / 意外关闭清扫的约束。
+    internal func unregisterViewport(viewport: WorldEditorViewport)=> void
     {
-        s_world_viewports->set(self.m_world_instance, self);
-        
-        // 如果是从文件加载的 world，通知 Project 世界文件已经打开
-        do self.m_saving_path->> \p = Project::worldOpen(p);;
-        
+        match (s_world_viewports->get(viewport.m_world_instance))
+        {
+            none?;
+            value(registered)?
+                if (std::is_same(registered, viewport))
+                {
+                    do s_world_viewports->remove(viewport.m_world_instance);
+
+                    // 如果是从文件加载的 world，通知 Project 世界文件已经关闭
+                    do viewport.m_saving_path->> \p = Project::worldClose(p);;
+                }
+        }
+    }
+
+    // 启动视口窗口并把它登记进注册表。登记与窗口启动同步完成，不推迟到
+    // 窗口协程首帧：窗口协程要到之后的窗口泵才开始运行，其间按注册表工作
+    // 的路径（运行期视口补给、统一关闭、已保存上下文采集）会看不到它——
+    // 补给循环会为同一个世界再建一个视口，后来者的登记覆盖前者，前者成为
+    // 不在注册表里的孤儿窗口，任何统一回收 / 清扫都够不到它。该世界名下
+    // 若已有视口（沿用世界实例重建视口；或刚消亡世界的句柄被新世界复用、
+    // 旧视口尚未注销），先让旧视口退役：CLOSE_BUT_KEEP_WORLD 不触碰世界，
+    // 其窗口在之后的 run 中自行关闭。
+    internal func launchViewport(viewport: WorldEditorViewport)=> option<IWindows>
+    {
+        match (Windows::show(viewport))
+        {
+            none?
+                return option::none;
+            value(iw)?
+            {
+                match (s_world_viewports->get(viewport.m_world_instance))
+                {
+                    none?;
+                    value(existing)?
+                    {
+                        // 已自行请求关闭的旧视口保持原请求
+                        if (existing.m_close == CloseRequest::NORMALLY)
+                            existing.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
+                        unregisterViewport(existing);
+                    }
+                }
+                s_world_viewports->set(viewport.m_world_instance, viewport);
+
+                // 世界若此刻已在 universe 的世界列表中（本逻辑帧之前创建），
+                // 之后不在列表即已消亡；刚创建的世界要到下一次逻辑更新才
+                // 列入，意外关闭检查在其列入之前不下结论
+                for (let listed : Singleton::Universe::getUniverse()->get_all_worlds())
+                    if (std::is_same(listed, viewport.m_world_instance))
+                        viewport.m_world_listed = true;
+
+                // 如果是从文件加载的 world，通知 Project 世界文件已经打开
+                do viewport.m_saving_path->> \p = Project::worldOpen(p);;
+                return option::value(iw);
+            }
+        }
     }
     pub func onDestroy(self: WorldEditorViewport)=> void
     {
@@ -478,33 +535,18 @@ namespace JEEditor::Editor::WorldEditorViewport
                     s_last_focusd_world_view = option::none;
         }
 
-        // 运行期临时视口：用户经确认框手动关闭时世界随视口一并关闭
-        //（视口关闭 = 世界关闭，与常规视口的所有权设计一致）；程序化
-        // 关闭不触碰世界——停止运行回收与冻结关闭均置
-        // CLOSE_BUT_KEEP_WORLD（世界由对应机制处置），世界已死亡被清扫
-        // 的已先行注销（isCurrentViewportAvailable 为假）。无保存路径，
-        // 不通知 Project
-        if (self.m_is_runtime_editing)
+        // 视口窗口只会以 CLOSE_AND_DESTROY_WORLD（用户确认关闭，或世界
+        // 意外消亡被 ClosingWorldChecker 清扫）或 CLOSE_BUT_KEEP_WORLD
+        //（世界交由其他机制处置：统一回收 / 沿用世界实例重建视口）关闭。
+        // 只有前者、且本视口仍是该世界名下的在册视口时，世界才随视口
+        // 关闭：统一回收与清扫都已先行注销视口（isCurrentViewportAvailable
+        // 为假），世界已消亡的被清扫视口因此不会对悬空句柄调用 close。
+        // 运行期临时视口无保存路径，注销时不涉及 Project 记账
+        if (self.m_close == CloseRequest::CLOSE_AND_DESTROY_WORLD
+            && self->isCurrentViewportAvailable)
         {
-            if (self.m_close == CloseRequest::CLOSE_AND_DESTROY_WORLD
-                && self->isCurrentViewportAvailable)
-            {
-                do s_world_viewports->remove(self.m_world_instance);
-                self.m_world_instance->close;
-            }
-            return;
-        }
-
-        if (self.m_close != CloseRequest::CLOSE_BUT_KEEP_WORLD)
-        {
-            if (self->isCurrentViewportAvailable)
-            {
-                do s_world_viewports->remove(self.m_world_instance);
-                self.m_world_instance->close;
-            }
-            
-            // 如果是从文件加载的 world，通知 Project 世界文件已经关闭
-            do self.m_saving_path->> \p = Project::worldClose(p);;
+            unregisterViewport(self);
+            self.m_world_instance->close;
         }
     }
     // 关闭前确认：仅当世界存在未保存的修改（以 doAction/撤销/重做为准，

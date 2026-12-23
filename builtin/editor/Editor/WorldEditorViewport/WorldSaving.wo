@@ -20,7 +20,6 @@ import pkg::interface;
 import pkg::toml;
 import pkg::try;
 
-import builtin::editor::GUI::Windows;
 import builtin::editor::GUI::Forms::MsgBox;
 import builtin::editor::GUI::Forms::InputBox;
 import builtin::editor::GUI::Forms::AskBox;
@@ -28,7 +27,6 @@ import builtin::editor::GUI::Statebar;
 
 import builtin::editor::Editor::Saving::World;
 import builtin::editor::Editor::Practice;
-import builtin::editor::Editor::Project;
 import builtin::editor::Editor::DebugRun;
 import builtin::editor::Editor::ResourcePath;
 
@@ -43,7 +41,6 @@ using je::gui;
 using fsys;
 
 using JEEditor::GUI;
-using JEEditor::GUI::Windows;
 using JEEditor::GUI::Forms;
 using JEEditor::GUI::Statebar;
 
@@ -284,8 +281,9 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     // 以新的名称/保存路径重建本视口（沿用当前世界实例与未保存的修改）。
-    // 重建成功时把编辑历史（m_action_history）迁移到新视口以保持撤销/重做连续，
-    // 再以 CLOSE_BUT_KEEP_WORLD 关闭旧视口；窗口创建失败时返回 false。
+    // 重建成功时把编辑历史（m_action_history）迁移到新视口以保持撤销/重做连续；
+    // 旧视口在登记新视口时退役（CLOSE_BUT_KEEP_WORLD，世界保持存活，窗口另行
+    // 关闭）；窗口创建失败时返回 none。
     internal func reopenWith(
         self: WorldEditorViewport,
         new_name: string,
@@ -306,22 +304,17 @@ namespace JEEditor::Editor::WorldEditorViewport
             self.m_world_instance, new_name, new_path, self->getPlaySystems(),
             option::value(self->dumpEditorStateToml()));
 
-        // 在尝试重新打开之前，暂时先从 Project 中移除这个窗口
-        do self.m_saving_path->> \p = Project::worldClose(p);;
-
-        match (Windows::show(new_viewport))
+        // 启动新视口：它与本视口沿用同一世界实例，登记时本视口随之退役
+        //（注销其注册表条目与 Project 记账，窗口另行关闭，世界保持存活）；
+        // 窗口启动失败则一切照旧
+        match (launchViewport(new_viewport))
         {
             none?
-            {
-                // 重命名失败了，重新加回来
-                do self.m_saving_path->> \p = Project::worldOpen(p);;
                 return option::none;
-            }
             value(_)?
             {
                 new_viewport.m_action_history = self.m_action_history;
                 new_viewport.m_session_handle = self.m_session_handle;
-                self.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
                 return option::value(new_viewport);
             }
         }

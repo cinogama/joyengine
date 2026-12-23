@@ -42,7 +42,6 @@ import builtin::editor::GUI::Windows;
 
 import builtin::editor::Editor::Saving::World;
 import builtin::editor::Editor::DebugRun;
-import builtin::editor::Editor::Project;
 
 import builtin::editor::Singleton;
 import builtin::editor::Singleton::Universe;
@@ -159,20 +158,19 @@ namespace JEEditor::Editor::WorldEditorViewport
     //  冻结 / 恢复
     // ==========================
 
-    // 关闭全部世界视口窗口（世界实例交由调用方处置）：先从注册表移除并
-    // 从 Project 的已打开世界记账移除（重建视口时 onCreate 会重新登记，
-    // 避免其 map insert 断言失败），再以 CLOSE_BUT_KEEP_WORLD 请求程序化
-    // 关闭。窗口须在非沉浸的一帧里泵到 run 才会真正关闭（调用方负责时序，
-    // 见 DebugRun::startDebugRun）。冻结路径随后销毁世界是安全的：置过
+    // 关闭全部世界视口窗口（世界实例交由调用方处置）：逐个退役
+    //（CLOSE_BUT_KEEP_WORLD）并注销——注册表条目与 Project 的已打开世界
+    // 记账一并移除，重建视口启动（launchViewport）时重新登记。窗口须在
+    // 非沉浸的一帧里泵到 run 才会真正关闭（调用方负责时序，见
+    // DebugRun::startDebugRun）。冻结路径随后销毁世界是安全的：置过
     // m_close 的窗口 run 直接短路不再渲染世界，onClose 在
     // CLOSE_BUT_KEEP_WORLD 下也不触碰世界。
     pub func closeAllViewportWindows()=> void
     {
         for (let vp : getAllViewports())
         {
-            do s_world_viewports->remove(vp.m_world_instance);
-            do vp.m_saving_path->> \p = Project::worldClose(p);;
             vp.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
+            unregisterViewport(vp);
         }
         s_last_focusd_world_view = option::none;
     }
@@ -489,7 +487,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                         play_systems->to_array,
                         option::value(editor.m_editor_state));
 
-                    match (Windows::show(vp))
+                    match (launchViewport(vp))
                     {
                         none?
                             logerr(F"重建世界视口失败：\"{name}\"");
