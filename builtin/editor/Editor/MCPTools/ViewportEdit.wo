@@ -6,6 +6,7 @@ import pkg::try;
 import pkg::fsys;
 import pkg::image;
 import pkg::base64;
+import pkg::buffer;
 
 import je;
 import je::ecs;
@@ -648,38 +649,32 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         return_ok! out_path;
     }
 
-    // 等待回读就绪：回读失败（图形上下文关闭或图形后端不支持）、
-    // 或超过 600 帧仍在等待时返回错误；what 用于组成错误文本（如“帧缓冲”“屏幕”）。
-    async! func awaitReadback(rb: graphic::readback, what: string)=> result<void, string>
+    // 等待并取出回读结果 (宽, 高, RGBA8 像素)：回读失败（图形上下文关闭或图形后端不支持）
+    // 或超过 600 帧仍未完成时返回错误；what 用于组成错误文本（如“帧缓冲”“屏幕”）。
+    async! func awaitReadback(rb: graphic::readback, what: string)=> result<(int, int, buffer), string>
     {
         let mut waited = 0;
-        while (rb->get_state() == readback::state::PENDING && waited < 600)
+        let mut outcome = rb->try_fetch();
+        while (outcome->is_err && outcome->unwrap_err == readback::state::PENDING && waited < 600)
         {
             yield!;
             waited += 1;
+            outcome = rb->try_fetch();
         }
-        if (!rb->is_ready())
+        if (outcome->is_err)
         {
-            let failed = rb->get_state() == readback::state::FAILED;
             let mut error_text = F"等待{what}回读超时（{waited} 帧）";
-            if (failed)
+            if (outcome->unwrap_err == readback::state::FAILED)
                 error_text = F"{what}回读失败（图形上下文关闭或图形后端不支持）";
             throw! error_text;
         }
-        return_ok!;
+        return_ok! outcome->unwrap;
     }
 
-    // 把回读像素编码为 PNG 保存到 out_path，返回 (宽, 高, PNG 文件字节数, 图片块用的 base64 文本)；
-    // include_image 为 false 时不做 base64 编码（第 4 项为空串）。
-    func saveReadbackPng(rb: graphic::readback, out_path: path_t, include_image: bool)=> result<(int, int, int, string), string>
+    // 把回读像素编码为 PNG 保存到 out_path，返回 (PNG 文件字节数, 图片块用的 base64 文本)；
+    // include_image 为 false 时不做 base64 编码（第 2 项为空串）。
+    func saveReadbackPng(width: int, height: int, pixels: buffer, out_path: path_t, include_image: bool)=> result<(int, string), string>
     {
-        let width = rb->width();
-        let height = rb->height();
-        let pixels_maybe = rb->pixels();
-        if (pixels_maybe->is_none)
-            throw! "读取回读像素失败";
-        let pixels = pixels_maybe->unwrap;
-
         let img_maybe = image::from_pixels(width, height, pixels);
         if (img_maybe->is_none)
             throw! F"无法使用回读像素创建图片（{width}x{height}）";
@@ -705,7 +700,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
                 throw! "PNG 编码失败";
             base64_text = base64::encode(png_maybe->unwrap);
         }
-        return_ok! (width, height, bytes, base64_text);
+        return_ok! (bytes, base64_text);
     }
 
     // 截图成功响应：文本 + 结构化元数据 r；include_image 为 true 时附带 PNG 图片块。
@@ -781,10 +776,11 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         let shot_res = await! awaitReadback(rb, "帧缓冲");
         if (shot_res->is_err)
             throw! shot_res->unwrap_err;
-        let saved_res = saveReadbackPng(rb, out_path, include_image);
+        let (width, height, pixels) = shot_res->unwrap;
+        let saved_res = saveReadbackPng(width, height, pixels, out_path, include_image);
         if (saved_res->is_err)
             throw! saved_res->unwrap_err;
-        let (width, height, bytes, base64_text) = saved_res->unwrap;
+        let (bytes, base64_text) = saved_res->unwrap;
 
         let runtime_path = Shared::runtimeResourcePath(out_path);
         let r = Shared::object();
@@ -822,10 +818,11 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         let shot_res = await! awaitReadback(rb, "屏幕");
         if (shot_res->is_err)
             throw! shot_res->unwrap_err;
-        let saved_res = saveReadbackPng(rb, out_path, include_image);
+        let (width, height, pixels) = shot_res->unwrap;
+        let saved_res = saveReadbackPng(width, height, pixels, out_path, include_image);
         if (saved_res->is_err)
             throw! saved_res->unwrap_err;
-        let (width, height, bytes, base64_text) = saved_res->unwrap;
+        let (bytes, base64_text) = saved_res->unwrap;
 
         let runtime_path = Shared::runtimeResourcePath(out_path);
         let r = Shared::object();

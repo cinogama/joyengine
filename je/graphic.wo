@@ -220,8 +220,8 @@ namespace je
             }
         }
         
-        // 帧缓冲区异步像素回读回执；由 framebuffer::readback_request 创建，
-        // 轮询状态，READY 后读取宽高与 RGBA8 像素（自底向上行序）。
+        // 帧缓冲区 / 屏幕异步像素回读回执；由 framebuffer::readback_request 或
+        // glcontext::screen_readback_request 创建。反复调用 try_fetch，直到结果不再是 err(PENDING)。
         pub type readback: pub gchandle
         {
             pub enum pub state
@@ -236,20 +236,10 @@ namespace je
                 return self as gchandle->close();
             }
 
-            extern("libjoyecs", "wojeapi_readback_state")
-                pub func get_state(self: readback)=> state;
-
-            extern("libjoyecs", "wojeapi_readback_is_ready")
-                pub func is_ready(self: readback)=> bool;
-
-            extern("libjoyecs", "wojeapi_readback_width")
-                pub func width(self: readback)=> int;
-
-            extern("libjoyecs", "wojeapi_readback_height")
-                pub func height(self: readback)=> int;
-
-            extern("libjoyecs", "wojeapi_readback_pixels")
-                pub func pixels(self: readback)=> option<buffer>;
+            // 取出回读结果：ok((宽, 高, RGBA8 像素)) 表示取到，err(PENDING) 表示尚未完成，
+            // err(FAILED) 表示回读失败。像素自底向上行序，是回执内像素的拷贝（close 之后仍可使用）。
+            extern("libjoyecs", "wojeapi_readback_try_fetch")
+                pub func try_fetch(self: readback)=> result<(int, int, buffer), state>;
         }
 
         pub type framebuffer: pub gchandle

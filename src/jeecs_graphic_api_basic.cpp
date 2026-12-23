@@ -2401,65 +2401,26 @@ je_gl_readback_t* je_graphic_screen_readback_request(je_gl_context_t* context)
     return readback;
 }
 
-je_gl_readback_state_t je_graphic_readback_state(
-    const je_gl_readback_t* readback)
-{
-    assert(readback != nullptr);
-    return readback->m_state.load(std::memory_order_acquire);
-}
-
-bool je_graphic_readback_is_ready(
-    const je_gl_readback_t* readback)
-{
-    assert(readback != nullptr);
-    return readback->m_state.load(std::memory_order_acquire)
-        == je_gl_readback_state_t::READY;
-}
-
-size_t je_graphic_readback_width(
-    const je_gl_readback_t* readback)
-{
-    assert(readback != nullptr);
-    if (readback->m_state.load(std::memory_order_acquire)
-        != je_gl_readback_state_t::READY)
-        return 0;
-    return readback->m_width;
-}
-
-size_t je_graphic_readback_height(
-    const je_gl_readback_t* readback)
-{
-    assert(readback != nullptr);
-    if (readback->m_state.load(std::memory_order_acquire)
-        != je_gl_readback_state_t::READY)
-        return 0;
-    return readback->m_height;
-}
-
-bool je_graphic_readback_pixels_read(
+je_gl_readback_state_t je_graphic_readback_try_fetch(
     const je_gl_readback_t* readback,
-    /* OPTIONAL: If *inout_length == 0 */ void* dst,
-    size_t* inout_length)
+    size_t* out_width,
+    size_t* out_height,
+    const uint8_t** out_pixels)
 {
     assert(readback != nullptr);
-    assert(inout_length != nullptr);
-    assert(dst != nullptr || *inout_length == 0);
+    assert(out_width != nullptr);
+    assert(out_height != nullptr);
+    assert(out_pixels != nullptr);
 
-    if (readback->m_state.load(std::memory_order_acquire)
-        != je_gl_readback_state_t::READY)
-        return false;
-
-    const size_t actual_length =
-        readback->m_width * readback->m_height * 4;
-    const size_t dst_capacity = *inout_length;
-    const size_t copy_length =
-        actual_length < dst_capacity ? actual_length : dst_capacity;
-
-    if (copy_length > 0)
-        memcpy(dst, readback->m_pixels.data(), copy_length);
-
-    *inout_length = actual_length;
-    return true;
+    // 像素由图形线程在置为 READY 之前写入，之后不再改动：就绪后可从任意线程读取
+    const auto state = readback->m_state.load(std::memory_order_acquire);
+    if (state == je_gl_readback_state_t::READY)
+    {
+        *out_width = readback->m_width;
+        *out_height = readback->m_height;
+        *out_pixels = readback->m_pixels.data();
+    }
+    return state;
 }
 
 void je_graphic_readback_close(je_gl_readback_t* readback)

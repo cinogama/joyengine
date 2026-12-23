@@ -1038,48 +1038,34 @@ WOORT_API woort_api wojeapi_screen_readback_request(void)
     return wo_ret_readback(je_graphic_screen_readback_request(context));
 }
 
-WOORT_API woort_api wojeapi_readback_state(void)
+WOORT_API woort_api wojeapi_readback_try_fetch(void)
 {
     auto* holder = (wo_readback_handle *)woort_gcpointer(0);
-    const auto state = je_graphic_readback_state(holder->m_readback);
-    return woort_ret_int((woort_Int)static_cast<int>(state));
-}
 
-WOORT_API woort_api wojeapi_readback_is_ready(void)
-{
-    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
-    return woort_ret_bool(je_graphic_readback_is_ready(holder->m_readback));
-}
+    size_t width = 0;
+    size_t height = 0;
+    const uint8_t* pixels = nullptr;
+    const auto state = je_graphic_readback_try_fetch(
+        holder->m_readback, &width, &height, &pixels);
+    if (state != je_gl_readback_state_t::READY)
+        return woort_ret_result_err_int((woort_Int)state);
 
-WOORT_API woort_api wojeapi_readback_width(void)
-{
-    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
-    return woort_ret_int(
-        (woort_Int)je_graphic_readback_width(holder->m_readback));
-}
+    woort_value s;
+    if (!woort_push_reserve(2, &s))
+        return woort_ret_panic("Stack overflow.");
 
-WOORT_API woort_api wojeapi_readback_height(void)
-{
-    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
-    return woort_ret_int(
-        (woort_Int)je_graphic_readback_height(holder->m_readback));
-}
+    const woort_value fetched = s + 0;
+    const woort_value elem = s + 1;
 
-WOORT_API woort_api wojeapi_readback_pixels(void)
-{
-    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
-    je_gl_readback_t* readback = holder->m_readback;
+    // 像素写入脚本侧缓冲（拷贝）：回执 close 之后脚本仍可使用
+    woort_set_struct(fetched, 3);
+    woort_struct_set_int(fetched, 0, (woort_Int)width);
+    woort_struct_set_int(fetched, 1, (woort_Int)height);
+    woort_set_buffer(elem, pixels, width * height * 4);
+    woort_struct_set(fetched, 2, elem);
 
-    size_t length = 0;
-    if (!je_graphic_readback_pixels_read(readback, nullptr, &length))
-        return woort_ret_option_none();
-
-    vector<uint8_t> pixels(length);
-    size_t capacity = length;
-    if (!je_graphic_readback_pixels_read(readback, pixels.data(), &capacity))
-        return woort_ret_option_none();
-
-    return woort_ret_option_buffer(pixels.data(), capacity);
+    // 载荷为元组：经 result_ok_value 包装进 result 返回
+    return woort_ret_result_ok_value(fetched);
 }
 
 /////////////////////////// RENDCHAIN API ///////////////////////////

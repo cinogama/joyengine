@@ -746,9 +746,9 @@ static_assert(
 
 /*
 je_gl_readback_state_t [枚举]
-帧缓冲异步像素回读回执的状态
-    * PENDING：回读请求尚未完成
-    * READY：像素数据已就绪，可以读取宽高与像素
+异步回读的结果状态，即 je_graphic_readback_try_fetch 的返回值
+    * PENDING：回读尚未完成，尚取不到结果
+    * READY：像素数据已就绪，je_graphic_readback_try_fetch 给出宽高与像素
     * FAILED：回读失败（例如图形上下文关闭或后端不支持）
 */
 enum class je_gl_readback_state_t : uint8_t
@@ -1257,7 +1257,7 @@ struct je_gl_graphic_api_t
         frame_render_end 之后、frame_present 之前调用（时机见 frame_present），此时 readback 的
         m_width / m_height 为 0，图形实现应当在这里确定后备缓冲区的尺寸写入 m_width / m_height、
         按尺寸分配 m_pixels，再发起回读；不支持屏幕回读的图形实现返回 FAILED。
-    * 两种来源的像素行序一致：第 0 行为画面底部（见 je_graphic_readback_pixels_read），
+    * 两种来源的像素行序一致：第 0 行为画面底部（见 je_graphic_readback_try_fetch），
         自顶向下存储的后备缓冲区需要在写入 m_pixels 时翻转行序。
     */
     je_gl_graphic_api_framebuffer_readback_begin_func_t framebuffer_readback_begin;
@@ -2027,11 +2027,7 @@ je_graphic_framebuf_readback_request [基本接口]
         未完成时关闭也是安全的
 请参见：
     je_graphic_screen_readback_request
-    je_graphic_readback_state
-    je_graphic_readback_is_ready
-    je_graphic_readback_width
-    je_graphic_readback_height
-    je_graphic_readback_pixels_read
+    je_graphic_readback_try_fetch
     je_graphic_readback_close
 */
 JE_API /* OPTIONAL: 帧缓冲区未初始化、附件不可回读或图形上下文正在关闭时返回 nullptr */
@@ -2047,68 +2043,38 @@ je_graphic_screen_readback_request [基本接口]
     * 被跳过的帧（窗口最小化等）没有可截取的画面，请求顺延到下一个被渲染的帧
     * context 必须是仍在运行的图形上下文；请求可从任意线程发起
     * 截取尺寸在截取时才确定（窗口尺寸可能在请求与截取之间变化）：回执就绪前
-        je_graphic_readback_width / je_graphic_readback_height 返回 0
+        je_graphic_readback_try_fetch 返回 PENDING，取不到宽高
     * 像素为 RGBA8，行序与帧缓冲区回读一致（第 0 行为画面底部）
     * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
         未完成时关闭也是安全的
     * none 图形实现不支持屏幕回读，回执最终会进入 FAILED 状态
 请参见：
     je_graphic_framebuf_readback_request
-    je_graphic_readback_state
-    je_graphic_readback_is_ready
-    je_graphic_readback_width
-    je_graphic_readback_height
-    je_graphic_readback_pixels_read
+    je_graphic_readback_try_fetch
     je_graphic_readback_close
 */
 JE_API /* OPTIONAL: 图形上下文正在关闭时返回 nullptr */
 je_gl_readback_t* je_graphic_screen_readback_request(je_gl_context_t* context);
 
 /*
-je_graphic_readback_state [基本接口]
-查询异步回读回执的当前状态（线程安全，可在任意线程调用）
-    * PENDING：尚未完成
-    * READY：像素数据已就绪
-    * FAILED：回读失败（例如图形上下文关闭或后端不支持）
-*/
-JE_API je_gl_readback_state_t je_graphic_readback_state(
-    const je_gl_readback_t* readback);
-
-/*
-je_graphic_readback_is_ready [基本接口]
-检查回执是否已就绪（等价于状态为 READY）
-*/
-JE_API bool je_graphic_readback_is_ready(
-    const je_gl_readback_t* readback);
-
-/*
-je_graphic_readback_width [基本接口]
-读取回执对应帧的宽度；回执未就绪或失败时返回 0
-*/
-JE_API size_t je_graphic_readback_width(
-    const je_gl_readback_t* readback);
-
-/*
-je_graphic_readback_height [基本接口]
-读取回执对应帧的高度；回执未就绪或失败时返回 0
-*/
-JE_API size_t je_graphic_readback_height(
-    const je_gl_readback_t* readback);
-
-/*
-je_graphic_readback_pixels_read [基本接口]
-从已就绪的回执读取 RGBA8 像素数据
-    * 像素数据按行紧密排列，共 width * height * 4 字节；第 0 行为引擎纹理约定
+je_graphic_readback_try_fetch [基本接口]
+尝试取出异步回读回执的结果，并用返回值报告回读处于哪种状态（线程安全，可在任意线程调用）
+    * 返回 PENDING：回读尚未完成，没有写入任何输出参数，稍后重试
+    * 返回 READY：取到结果，写入宽高与像素指针
+    * 返回 FAILED：回读失败（例如图形上下文关闭或后端不支持），没有写入任何输出参数
+    * 像素为 RGBA8，按行紧密排列，共 width * height * 4 字节；第 0 行为引擎纹理约定
         的 V=0 侧（自底向上行序），不包含对齐填充
-    * inout_length 传入 dst 的容量（字节），成功返回时被改写为像素数据的实际长度
-    * 容量不足时只复制前 inout_length 个字节，调用方可据此重新分配后再次读取
-    * dst == nullptr 时 inout_length 必须为 0，此时仅查询像素数据长度
-    * 回执未就绪或已失败时返回 false，不写入 dst 且不修改 inout_length
+    * out_pixels 指向回执内部持有的像素，不做拷贝：它只在 je_graphic_readback_close
+        之前有效，close 之后不得再访问；需要留过 close 使用时由调用方自行拷贝
+    * 结果可以重复取出：回执关闭前，每次返回 READY 时写入的内容相同
+请参见：
+    je_graphic_readback_close
 */
-JE_API bool je_graphic_readback_pixels_read(
+JE_API je_gl_readback_state_t je_graphic_readback_try_fetch(
     const je_gl_readback_t* readback,
-    /* OPTIONAL: If *inout_length == 0 */ void* dst,
-    size_t* inout_length);
+    size_t* out_width,
+    size_t* out_height,
+    const uint8_t** out_pixels);
 
 /*
 je_graphic_readback_close [基本接口]
@@ -2116,8 +2082,12 @@ je_graphic_readback_close [基本接口]
     * 每个请求返回的回执必须且只能调用一次本函数
     * 回读尚未完成时调用也是安全的：图形线程会继续完成或取消回读并回收内部资源，
         但调用方不得再访问该回执
+    * 回执由此失效：此前经 je_graphic_readback_try_fetch 取得的像素指针一并失效，
+        close 之后不得再访问或解引用
 请参见：
     je_graphic_framebuf_readback_request
+    je_graphic_screen_readback_request
+    je_graphic_readback_try_fetch
 */
 JE_API void je_graphic_readback_close(je_gl_readback_t* readback);
 
