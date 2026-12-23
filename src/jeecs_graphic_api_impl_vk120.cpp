@@ -4911,33 +4911,27 @@ namespace jeecs::graphic::api::vk120
             return true;
         }
 
+        // 帧渲染收尾：把 GUI 画到交换链图像上，surface 不支持 sRGB 时再编码到交换链图像。
+        // 命令缓冲区的提交与呈递由 present 钩子负责，引擎在两者之间把屏幕回读录进本帧命令缓冲。
         void late_update()
         {
-            if (!_vk_frame_recording)
+            if (!_vk_frame_recording || !_vk_frame_has_swapchain_image)
                 return;
 
-            if (_vk_frame_has_swapchain_image)
+            cmd_begin_frame_buffer(nullptr, 0, 0, 0, 0);
+            jegui_render_vk120(_vk_current_command_buffer);
+            end_render_pass();
+
+            // Surface has no sRGB format: the whole frame was rendered
+            // into the linear offscreen target; encode it onto the real
+            // swapchain image before presenting.
+            if (_vk_use_srgb_encode_pass)
             {
-                cmd_begin_frame_buffer(nullptr, 0, 0, 0, 0);
-                jegui_render_vk120(_vk_current_command_buffer);
-                end_render_pass();
-
-                // Surface has no sRGB format: the whole frame was rendered
-                // into the linear offscreen target; encode it onto the real
-                // swapchain image before presenting.
-                if (_vk_use_srgb_encode_pass)
-                {
-                    _vk_encoding_srgb_screen = true;
-                    jegui_commit_srgb_encode_pass(
-                        srgb_encode_screen_source());
-                    _vk_encoding_srgb_screen = false;
-                }
-
-                // 交换链图像呈递后失效：屏幕回读必须在本帧提交、呈递之前录进本帧命令缓冲
-                jeecs::graphic::capture_screen_readbacks();
+                _vk_encoding_srgb_screen = true;
+                jegui_commit_srgb_encode_pass(
+                    srgb_encode_screen_source());
+                _vk_encoding_srgb_screen = false;
             }
-
-            submit_frame();
         }
 
         /////////////////////////////////////////////////////
@@ -5836,9 +5830,17 @@ namespace jeecs::graphic::api::vk120
     je_gl_update_action_t render_end(
         je_graphic_impl_context_t ctx, je_gl_update_action_t)
     {
+        static_cast<jegl_vk120_context*>(ctx)->late_update();
+
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
+
+    je_gl_update_action_t present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+    {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
 
-        context->late_update();
+        context->submit_frame();
         context->present();
 
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -6756,7 +6758,7 @@ namespace jeecs::graphic::api::vk120
 
     void render_commit_end(je_graphic_impl_context_t)
     {
-        // 提交统一延迟到 frame_render_end -> late_update，以合并同一帧的所有 pass。
+        // 提交统一延迟到 frame_present -> submit_frame，以合并同一帧的所有 pass。
     }
 }
 
@@ -6772,6 +6774,7 @@ void je_graphic_using_vk120_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->frame_logic = logic_update;
     write_to_apis->frame_render_begin = render_begin;
     write_to_apis->frame_render_end = render_end;
+    write_to_apis->frame_present = present;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;
     write_to_apis->texture_2d_create_blob = texture_create_resource_blob<je_gl_texture_2d_t>;

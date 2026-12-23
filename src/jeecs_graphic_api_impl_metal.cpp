@@ -778,7 +778,8 @@ namespace jeecs::graphic::api::metal
 
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
         {
-            // 渲染工作结束，检查，结束当前编码器，提交命令缓冲区，然后切换到默认帧缓冲
+            // 渲染工作结束：切回默认帧缓冲绘制 GUI，然后结束当前编码器；
+            // 命令缓冲区的呈递与提交由 present 负责
             bind_framebuffer(ctx, nullptr, nullptr, nullptr);
 
             jegui_render_metal(
@@ -786,11 +787,19 @@ namespace jeecs::graphic::api::metal
                 metal_context->m_render_states.m_current_command_encoder);
 
             metal_context->m_render_states.m_current_command_encoder->endEncoding();
+        }
 
-            // drawable 呈递后失效：屏幕回读必须在 presentDrawable 之前，
-            // 由 capture_screen_readbacks 在本命令缓冲上追加 blit 编码器
-            jeecs::graphic::capture_screen_readbacks();
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
 
+    je_gl_update_action_t present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_metal_context* metal_context =
+            static_cast<jegl_metal_context*>(ctx);
+
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
             metal_context->m_render_states.m_current_command_buffer->presentDrawable(
                 metal_context->m_render_states.m_main_this_frame_drawable);
             metal_context->note_stream_ring_commit(
@@ -2753,6 +2762,7 @@ void je_graphic_using_metal_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->frame_logic = logic_update;
     write_to_apis->frame_render_begin = render_begin;
     write_to_apis->frame_render_end = render_end;
+    write_to_apis->frame_present = present;
 
     write_to_apis->shader_create_blob = create_shader_blob;
     write_to_apis->texture_2d_create_blob = create_texture_blob<je_gl_texture_2d_t>;

@@ -1599,6 +1599,51 @@ namespace jeecs::graphic
             _jegl_readback_release(readback);
         }
 
+        // 发起待处理的屏幕回读。只能在图形线程的 frame_render_end 之后、frame_present 之前调用
+        // （见 je_graphic_sync_update）：后备缓冲区呈递后失效，被跳过的帧没有可截取的画面。
+        void _jegl_capture_screen_readbacks(je_gl_context_t* thread)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+            vector<je_gl_readback_t*> screens;
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+
+                // 只取走屏幕回读（m_framebuffer 为空）；离屏回读留给帧末的 _jegl_process_readbacks
+                auto& pending = notifier->_m_pending_readbacks;
+                const auto first_screen = stable_partition(
+                    pending.begin(), pending.end(),
+                    [](const je_gl_readback_t* readback)
+                    {
+                        return readback->m_framebuffer != nullptr;
+                    });
+                screens.assign(first_screen, pending.end());
+                pending.erase(first_screen, pending.end());
+            }
+
+            if (screens.empty())
+                return;
+
+            // 屏幕后备缓冲区由图形实现持有：帧缓冲区为空的回读即屏幕回读
+            vector<je_gl_readback_t*> active;
+            active.reserve(screens.size());
+            for (auto* readback : screens)
+            {
+                const auto state = thread->m_apis->framebuffer_readback_begin(
+                    thread->m_graphic_impl_context, readback, nullptr, 0);
+                if (state == je_gl_readback_state_t::PENDING)
+                    active.push_back(readback);
+                else
+                    _jegl_readback_complete(readback, state);
+            }
+
+            if (!active.empty())
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                for (auto* readback : active)
+                    notifier->_m_active_readbacks.push_back(readback);
+            }
+        }
+
         void _jegl_process_readbacks(je_gl_context_t* thread)
         {
             auto* notifier = thread->_m_thread_notifier;
@@ -1634,7 +1679,7 @@ namespace jeecs::graphic
 
             // 新请求：确保帧缓冲与附件资源已初化后发起回读。
             // 屏幕回读（m_framebuffer 为空）不在此发起：后备缓冲区已随本帧呈递失效，
-            // 留在队列里，由下一次 frame_render_end 呈递前的 capture_screen_readbacks 截取。
+            // 留在队列里，由下一次呈递前的 _jegl_capture_screen_readbacks 截取。
             for (auto* readback : pending)
             {
                 if (readback->m_framebuffer == nullptr)
@@ -1703,52 +1748,6 @@ namespace jeecs::graphic
                 _jegl_readback_complete(
                     readback, je_gl_readback_state_t::FAILED);
             }
-        }
-    }
-
-    void capture_screen_readbacks(void)
-    {
-        auto* thread = _current_graphic_thread;
-        assert(thread != nullptr);
-
-        auto* notifier = thread->_m_thread_notifier;
-        vector<je_gl_readback_t*> screens;
-        {
-            lock_guard g1(notifier->_m_readbacks_mx);
-
-            // 只取走屏幕回读（m_framebuffer 为空）；离屏回读留给帧末的 _jegl_process_readbacks
-            auto& pending = notifier->_m_pending_readbacks;
-            const auto first_screen = stable_partition(
-                pending.begin(), pending.end(),
-                [](const je_gl_readback_t* readback)
-                {
-                    return readback->m_framebuffer != nullptr;
-                });
-            screens.assign(first_screen, pending.end());
-            pending.erase(first_screen, pending.end());
-        }
-
-        if (screens.empty())
-            return;
-
-        // 屏幕后备缓冲区由当前图形实现持有：帧缓冲区为空的回读即屏幕回读
-        vector<je_gl_readback_t*> active;
-        active.reserve(screens.size());
-        for (auto* readback : screens)
-        {
-            const auto state = thread->m_apis->framebuffer_readback_begin(
-                thread->m_graphic_impl_context, readback, nullptr, 0);
-            if (state == je_gl_readback_state_t::PENDING)
-                active.push_back(readback);
-            else
-                _jegl_readback_complete(readback, state);
-        }
-
-        if (!active.empty())
-        {
-            lock_guard g1(notifier->_m_readbacks_mx);
-            for (auto* readback : active)
-                notifier->_m_active_readbacks.push_back(readback);
         }
     }
 }
@@ -1846,7 +1845,7 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             notifier->m_graphic_terminated = true;
 
         // 释放 GUI 逻辑门：此后宇宙线程可以进入下一帧世界逻辑，
-        // 而渲染/呈现阶段（frame_render_begin / 帧渲染任务 / frame_render_end）
+        // 而渲染/呈现阶段（frame_render_begin / 帧渲染任务 / frame_render_end / frame_present）
         // 与其并行执行，不得再访问世界数据
         // （请求标志置位期间 m_update_request_serial 不变，此处读取即本帧序号）
         do
@@ -1876,6 +1875,18 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
 
         if (je_gl_update_action_t::JE_GL_UPDATE_STOP ==
             thread->m_apis->frame_render_end(
+                thread->m_graphic_impl_context, render_action))
+        {
+            notifier->m_graphic_terminated = true;
+        }
+
+        // 本帧画面已绘制完毕、尚未呈递：后备缓冲区只在此刻有效，
+        // 待处理的屏幕回读在此截取（被跳过的帧没有可截取的画面，请求顺延）
+        if (render_action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            _jegl_capture_screen_readbacks(thread);
+
+        if (je_gl_update_action_t::JE_GL_UPDATE_STOP ==
+            thread->m_apis->frame_present(
                 thread->m_graphic_impl_context, render_action))
         {
             notifier->m_graphic_terminated = true;

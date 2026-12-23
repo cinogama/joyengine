@@ -258,7 +258,9 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
                      （构建 GUI 绘制数据，可返回 SKIP / STOP）→ 释放 GUI 逻辑门
 图形线程（渲染阶段）  frame_render_begin（获取后备缓冲/交换链、开始命令录制）
                      → 帧任务 _frame_rend_impl（提交命令缓冲）
-                     → frame_render_end（绘制 GUI + 提交/呈现本帧，可返回 STOP）
+                     → frame_render_end（绘制 GUI，完成本帧绘制，可返回 STOP）
+                     → 屏幕回读（有待处理的屏幕回读时，经 framebuffer_readback_begin 截取）
+                     → frame_present（呈递本帧，可返回 STOP）
 ```
 
 逻辑帧此后立即进入下一帧世界逻辑，与图形线程的渲染阶段（含 Present/swap 等待）并行；GUI 逻辑阶段与世界逻辑严格串行。
@@ -276,9 +278,11 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 | 分组 | 成员 |
 | --- | --- |
 | 生命周期 | `interface_startup` / `interface_shutdown_before_resource_release` / `interface_shutdown` |
-| 帧 | `frame_logic` / `frame_render_begin` / `frame_render_end` |
+| 帧 | `frame_logic` / `frame_render_begin` / `frame_render_end` / `frame_present` |
 | 资源 | 着色器 / 纹理 / 顶点的 `*_create_blob` / `*_close_blob`；各类资源（含帧缓冲、uniform 缓冲）的 `*_init` / `*_close`；纹理区段上传 `texture_*_upload`；顶点/UBO 的本帧内容 `vertex_update` / `ubuffer_update` |
 | 渲染 | `pipeline_*`、`sampler_*`、`begin_pass` / `clear_color` / `clear_depth` / `end_pass`、`bind_*`、`draw` / `draw_indexed`、`commit_begin` / `commit_end` |
+
+`frame_render_end` 与 `frame_present` 之间的时隙属于中间层：后备缓冲区只在本帧绘制完毕、呈递之前有效，屏幕回读（`je_graphic_screen_readback_request`）就在这里由中间层经 `framebuffer_readback_begin` 截取，图形实现不掌握它的时机。这是[层间边界规则](#层间边界规则)中“调整虚表边界”的一个实例。
 
 资源在首次被使用时由图形线程惰性初始化（从创建期快照上传），引用计数归零后排队，由图形线程在适当时机关闭。创建之后的修改不再走 CPU 缓冲 + 懒上传：顶点/UBO 的更新随命令缓冲按帧落实，纹理区段上传是稀有的持久操作。图形线程上下文 `je_gl_context_t` 持有配置、虚表指针与后端实现上下文；窗口由 `jeecs_graphic_api_interface.hpp` 中的 `basic_interface` 抽象，桌面平台用 GLFW、Android 用 EGL 实现。
 

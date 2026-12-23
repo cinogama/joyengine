@@ -688,14 +688,19 @@ namespace jeecs::graphic::api::gl3
             jegui_commit_srgb_encode_pass(_gl_srgb_encode_source(context));
             context->m_encoding_srgb_screen = false;
         }
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
 
-        // 默认帧缓冲在交换后失效：屏幕回读必须在 swap 之前截取
-        jeecs::graphic::capture_screen_readbacks();
+    je_gl_update_action_t gl_present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
         // 将绘制命令异步地提交给GPU
         glFlush();
 
-        context->m_interface->swap_for_opengl();
+        static_cast<jegl_gl3_context*>(ctx)->m_interface->swap_for_opengl();
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
     void gl_pre_shutdown(
@@ -2660,6 +2665,7 @@ void je_graphic_using_opengl3_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->frame_logic = gl_logic_update;
     write_to_apis->frame_render_begin = gl_render_begin;
     write_to_apis->frame_render_end = gl_render_end;
+    write_to_apis->frame_present = gl_present;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;
     write_to_apis->texture_2d_create_blob = texture_create_resource_blob<je_gl_texture_2d_t>;

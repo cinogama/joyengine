@@ -51,12 +51,12 @@ namespace jeecs::graphic::api::none
         je_graphic_impl_context_t, je_gl_update_action_t action)
     {
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
-        {
             jegui_render_none();
 
-            // 没有后备缓冲区可截取：让待处理的屏幕回读立即以失败完成
-            jeecs::graphic::capture_screen_readbacks();
-        }
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
+    je_gl_update_action_t present(je_graphic_impl_context_t, je_gl_update_action_t)
+    {
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
 
@@ -291,6 +291,7 @@ void je_graphic_using_none_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->frame_logic = logic_update;
     write_to_apis->frame_render_begin = render_begin;
     write_to_apis->frame_render_end = render_end;
+    write_to_apis->frame_present = present;
 
     write_to_apis->shader_create_blob = create_shader_blob;
     write_to_apis->texture_2d_create_blob = create_texture_blob_2d;

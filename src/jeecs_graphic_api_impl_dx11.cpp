@@ -666,11 +666,16 @@ namespace jeecs::graphic::api::dx11
         context->m_current_target_framebuffer = nullptr;
 
         jegui_render_dx11();
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
 
-        // 后备缓冲区呈递后失效：屏幕回读必须在 Present 之前截取。
-        // 解绑渲染目标：多采样交换链 resolve 时，源与目标都不能处于绑定状态。
-        context->m_dx_context->OMSetRenderTargets(0, nullptr, nullptr);
-        jeecs::graphic::capture_screen_readbacks();
+    je_gl_update_action_t dx11_present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
         JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -1990,6 +1995,10 @@ namespace jeecs::graphic::api::dx11
         jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> resolved;
         JERCHECK(context->m_dx_device->CreateTexture2D(
             &resolve_desc, nullptr, resolved.GetAddressOf()));
+
+        // resolve 时源与目标都不能处于绑定状态；此后到 Present 之间不再绘制，
+        // 解绑渲染目标不影响本帧画面
+        context->m_dx_context->OMSetRenderTargets(0, nullptr, nullptr);
         context->m_dx_context->ResolveSubresource(
             resolved.Get(), 0, back_buffer.Get(), 0, back_buffer_desc.Format);
         return resolved;
@@ -2697,6 +2706,7 @@ void je_graphic_using_dx11_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->frame_logic = dx11_logic_update;
     write_to_apis->frame_render_begin = dx11_render_begin;
     write_to_apis->frame_render_end = dx11_render_end;
+    write_to_apis->frame_present = dx11_present;
 
     write_to_apis->shader_create_blob = dx11_shader_create_blob;
     write_to_apis->texture_2d_create_blob = dx11_texture_create_blob<je_gl_texture_2d_t>;
