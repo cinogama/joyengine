@@ -37,6 +37,14 @@ namespace JEEditor::Editor::Project
             m_update_time: mut option<unix1970_time_t>,
             m_compile_ok: mut bool,
             m_last_compile_time_ms: mut option<int>,
+        }
+        {
+            // 记录一次编译的结果：是否成功，以及完成时刻（Unix 毫秒）
+            func recordCompileResult(self: ToWooItemInfo, compile_ok: bool)=> void
+            {
+                self.m_compile_ok = compile_ok;
+                self.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+            }
         };
         
         pub union UpdateResult
@@ -94,14 +102,12 @@ namespace JEEditor::Editor::Project
                     {
                         value(t)?
                         {
-                            info.m_compile_ok = true;
-                            info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                            info->recordCompileResult(true);
                             return UpdateResult::Ok(t);
                         }
                         none?
                         {
-                            info.m_compile_ok = false;
-                            info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                            info->recordCompileResult(false);
                             return UpdateResult::CompileFailed;
                         }
                     }
@@ -129,14 +135,12 @@ namespace JEEditor::Editor::Project
                             {
                                 value(t)?
                                 {
-                                    sysinfo.m_compile_ok = true;
-                                    sysinfo.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                                    sysinfo->recordCompileResult(true);
                                     return UpdateResult::Ok(t);
                                 }
                                 none?
                                 {
-                                    sysinfo.m_compile_ok = false;
-                                    sysinfo.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                                    sysinfo->recordCompileResult(false);
                                     return UpdateResult::CompileFailed;
                                 }
                             }
@@ -160,14 +164,12 @@ namespace JEEditor::Editor::Project
                 {
                     none?
                     {
-                        info.m_compile_ok = false;
-                        info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                        info->recordCompileResult(false);
                         failed_scripts->add(info.m_path);
                     }
                     value(_)?
                     {
-                        info.m_compile_ok = true;
-                        info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                        info->recordCompileResult(true);
                     }
                 }
             }
@@ -191,13 +193,11 @@ namespace JEEditor::Editor::Project
                             {
                                 none?
                                 {
-                                    info.m_compile_ok = false;
-                                    info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                                    info->recordCompileResult(false);
                                 }
                                 value(_)?
                                 {
-                                    info.m_compile_ok = true;
-                                    info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp());
+                                    info->recordCompileResult(true);
                                 }
                             }
                         }

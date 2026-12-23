@@ -42,7 +42,7 @@
 | ISSUE-11 | P3 | 预设默认值按中文菜单标签匹配 | 未处理 |
 | ISSUE-12 | P3 | UI 专属逻辑进入 `Shared.wo`，静态说明文字进入返回载荷 | 未处理 |
 | ISSUE-13 | P3 | UI 配置检查结果写入引擎日志 | 未处理 |
-| ISSUE-14 | P3 | `editor_world_get` 输出膨胀且没有开关 | 已处理（2026-12-23；仅 `baozi check` 通过，未在引擎内实机验证） |
+| ISSUE-14 | P3 | `editor_world_get` 输出膨胀且没有开关 | 已处理（2026-12-23，666bd9e2；仅 `baozi check` 通过，未在引擎内实机验证） |
 | ISSUE-15 | P3 | 零散的可维护性问题 | 未处理 |
 | ISSUE-16 | P3 | VFS 重生成扩到了系统脚本路径 | 未处理 |
 
@@ -196,12 +196,13 @@
     - 未改：`keyEntitiesSection` 里的 `vec<(int, entity, array<string>)>` 位置元组属 ISSUE-15；`uiWorldDiagnostics` 内部仍先调 `uiWorldWarnings` 再自己遍历一遍（开启 `include_ui` 时共两遍，此前三遍），合并成单次扫描更适合随 ISSUE-12 拆分 UI 逻辑时处理。
     - 验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
 
-- [ ] **ISSUE-15（P3）零散的可维护性问题**
-  - 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
-  - 位置元组当记录：`EntityEdit.wo` 中的 `vec<(int, string, typeinfo, string)>`（批量设置成员的待写入项）与 `vec<(string, Toml, option<vec3>)>`（批量创建的预备项）、`World.wo:405` 的 `vec<(int, entity, array<string>)>`。写成小结构体更易读。
-  - `ToWooCollectionTemplate.wo` 中 `info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp())` 重复 8 处（`:98`、`:104`、`:133`、`:139`、`:164`、`:170`、`:195`、`:200`），应收成一个“记录编译结果”的小函数。
-  - `WorldOpen.wo:172` 的调试运行分支重复写了默认启动系统列表（`:175`–`:176` 与 `:211`–`:214`）。
-  - `putEffect` 的说明文本出现嵌套括号且语义矛盾，例如“已生效（实体创建已等待落实并生效（引擎结构性变更在下一帧应用））”。
+- [ ] **ISSUE-15（P3）零散的可维护性问题**（五个子项各自单独提交）
+  - [ ] 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
+  - [ ] 位置元组当记录：`EntityEdit.wo` 中的 `vec<(int, string, typeinfo, string)>`（批量设置成员的待写入项）与 `vec<(string, Toml, option<vec3>)>`（批量创建的预备项）、`World.wo:405` 的 `vec<(int, entity, array<string>)>`。写成小结构体更易读。
+  - [x] `ToWooCollectionTemplate.wo` 中 `info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp())` 重复 8 处（`:98`、`:104`、`:133`、`:139`、`:164`、`:170`、`:195`、`:200`），应收成一个“记录编译结果”的小函数。
+    - 处理（2026-12-23）：`ToWooItemInfo` 增加 `recordCompileResult(compile_ok)`，一次写入 `m_compile_ok` 与完成时刻；`append` / `update` / `updateAll` / `updateAllUpdated` 里的 8 处改为调用它。行为不变。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
+  - [ ] `WorldOpen.wo:172` 的调试运行分支重复写了默认启动系统列表（`:175`–`:176` 与 `:211`–`:214`）。
+  - [ ] `putEffect` 的说明文本出现嵌套括号且语义矛盾，例如“已生效（实体创建已等待落实并生效（引擎结构性变更在下一帧应用））”。
 
 - [ ] **ISSUE-16（P3）VFS 重生成扩到了系统脚本路径**
   - 位置：`builtin/editor/Editor/Project/ToWooCollection.wo:185`、`:196`（`tryAppendSystem`）、`:222`（`appendSystem`）、`:264`（`updateSystem`）
