@@ -47,6 +47,7 @@ import Editor::MCPTools::ProjectTools;
 import Editor::MCPTools::Entity;
 import Editor::MCPTools::ViewportEdit;
 import Editor::MCPTools::DebugRunTools;
+import Editor::MCPTools::GameInputTools;
 import Editor::MCPTools::ModuleTools;
 import Editor::MCPTools::AnimationTools;
 import Editor::MCPTools::TilemapTools;

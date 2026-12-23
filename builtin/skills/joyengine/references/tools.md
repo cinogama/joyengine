@@ -1,6 +1,6 @@
 # MCP 工具速查
 
-编辑器 MCP 服务共 167 个工具：3 个 `woolang_repl_*` + 164 个 `editor_*`。工具表在启动时固定（`tools.listChanged=false`），**参数类型、约束与完整描述以 `tools/list` 返回的 `inputSchema` 与工具描述为准**；本文按领域汇总签名与关键语义（`?` 表示可选参数）。
+编辑器 MCP 服务共 173 个工具：3 个 `woolang_repl_*` + 170 个 `editor_*`。工具表在启动时固定（`tools.listChanged=false`），**参数类型、约束与完整描述以 `tools/list` 返回的 `inputSchema` 与工具描述为准**；本文按领域汇总签名与关键语义（`?` 表示可选参数）。
 
 通用约定：
 
@@ -161,6 +161,18 @@
 | `editor_debug_run_set_ui_visible(visible)` | 调试运行期间切换编辑器常规 UI 显隐（`visible=false` 只留调试运行停止条；等价 `Shift+F6`）；仅运行中（非停止过渡）有效；返回更新状态 |
 
 调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；**可直接用编辑工具读写运行期临时世界**（实体/组件/材质/预设体/世界系统/撤销重做等，`session:<n>` 句柄；同一路径的多个世界实例各有唯一句柄），也可 `editor_world_create/open` 新建/打开更多运行期临时世界。停止调试运行后运行期改动全部丢弃；运行期临时视口不支持保存/另存/重命名。
+
+## 游戏输入交互（调试运行）
+
+在调试运行中用这些工具直接向引擎部署输入状态（写入 `je::input::*` 读取的值），不需要 OS 级鼠标/键盘模拟；不触发编辑器快捷键、不移动真实光标。只能在调试运行中（世界未冻结）调用写工具；开始时/停止调试运行时自动清理 MCP 部署的输入并关闭虚拟手柄。
+
+| 签名 | 说明 |
+| --- | --- |
+| `editor_game_input_get(group?=0)` | 只读查询当前输入：`debug_run_running`、`window_size`/`window_position`、`mouse`（`group`、`position` 窗口像素、`view_position` -1~1 y 向上、`wheel`、`buttons_down`）、`keys_down`（按键名，表顺序 A~Z、0~9、修饰键、方向键、F1~F16 等）、`gamepads[]`（`index`、`active`、`buttons_down`、`sticks` L/R/LT/RT）、`mcp_virtual_gamepad` |
+| `editor_game_input_key(key, action, hold_frames?=1, wait_frames?=0)` | 部署键盘：`action`: `down` 按下保持 / `up` 抬起 / `tap` 按下 `hold_frames` 帧后自动抬起。`key` 支持 A~Z、0~9、单字符（如 `a`、`1`、`,`）、`SPACE`（或 `_`/空格）、`UP/DOWN/LEFT/RIGHT`、`L_SHIFT/R_SHIFT/L_CTRL/R_CTRL/L_ALT/R_ALT`、`TAB/ENTER/ESC/BACKSPACE`、`NP_*`、`APOSTROPHE/COMMA/MINUS/PERIOD/SLASH/SEMICOLON/EQUAL/LEFT_BRACKET/BACKSLASH/RIGHT_BRACKET/GRAVE_ACCENT`、`F1~F16`、`CUSTOM_0~8`，别名 `ESCAPE/RETURN/SHIFT/CTRL/ALT`；不区分大小写。`wait_frames` 在动作后等待游戏帧 |
+| `editor_game_input_mouse(x?, y?, button?, action?, wheel_x?, wheel_y?, group?=0, hold_frames?=1, wait_frames?=0)` | 部署鼠标：可只移动（`x`+`y`，窗口客户区像素，左上原点，范围以 `editor_game_input_get` 的 `window_size` 为准；与屏幕截图尺寸不同时按比例换算）、只按键（`button`: `LEFT/MID/RIGHT/CUSTOM_0~8`，`action`: `down/up/tap/click`）、只滚轮（`wheel_x/wheel_y` 为在当前计数上的增量），可组合；同时移动+按键时先移动并等一帧再执行按键动作；`group` 0~15（桌面通常 0） |
+| `editor_game_input_gamepad(button?, action?, stick?, x?, y?, hold_frames?=1, wait_frames?=0)` | 通过 MCP 专用虚拟手柄（`MCP Virtual Gamepad`，首次使用创建，游戏可在 `input::gamepad::get_all()/last()` 看到）部署：`button`: `UP/DOWN/LEFT/RIGHT/A/B/X/Y/LB/RB/LS/RS/SELECT/START/GUIDE` + `action`（`down/up/tap`）；`stick`: `L/R/LT/RT` + `x/y`（`L/R` x/y -1~1，模长 >1 由引擎归一化；`LT/RT` 只用 x 表示 0~1，y 省略或为 0）。可同时给按键与摇杆，至少给一项 |
+| `editor_game_input_reset()` | 释放 MCP 部署且尚未抬起的键鼠/手柄按键、滚轮组归零、摇杆归零并关闭 MCP 虚拟手柄；不触碰非 MCP 部署的真实设备状态。任意时刻可调用（含调试运行停止后） |
 
 ## 动画编辑器
 

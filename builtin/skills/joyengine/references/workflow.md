@@ -174,7 +174,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - 视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`）。新建/打开世界或刚调整布局后立刻截图，拿到的是旧的初始小分辨率 framebuffer（如 440×134），画面被压扁/文字极小；等一小会儿（约 30+ 帧，0.5~1s）再截，或截图前先做一两次读回等待。
    - 2D 光照场景记得把 `light_2d=true` 再截图，否则看不到合成后的光照结果。
    - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观以调试运行后的 `editor_screen_screenshot` 为准（`editor_viewport_screenshot` 只截视口 framebuffer，不含调试运行画面）。
-5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `play_systems`（启动系统）加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行中可直接用编辑工具修改运行期临时世界**（`session:<n>` 句柄；实体/组件/材质/预设体/世界系统/撤销重做均可，资源与热更新允许并带 warning）；也可 `editor_world_create/open` 新建/打开运行期临时世界，同一路径可开多个实例（各自 session 句柄）。运行期临时视口不支持保存/另存/重命名；运行期改动在停止调试运行后全部丢弃，要保留的修改必须在开始前于编辑态修改并保存。
+5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `play_systems`（启动系统）加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行中可直接用编辑工具修改运行期临时世界**（`session:<n>` 句柄；实体/组件/材质/预设体/世界系统/撤销重做均可，资源与热更新允许并带 warning）；也可 `editor_world_create/open` 新建/打开运行期临时世界，同一路径可开多个实例（各自 session 句柄）。运行期临时视口不支持保存/另存/重命名；运行期改动在停止调试运行后全部丢弃，要保留的修改必须在开始前于编辑态修改并保存。需要与游戏交互时用 `editor_game_input_key` / `_mouse` / `_gamepad` 直接部署输入（见下文 N 节）。
    - 运行时状态可读可写：调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`、`path=null`）；实体/组件等工具都可用这些句柄读写运行时数据（如 `UserInterface::Text.content`、组件成员值），用来验证脚本逻辑或临场调整；同一路径存在多个世界时按会话句柄区分。
 6. **窗口布局**：`editor_window_list()` 列出已注册的编辑器窗口（`title`、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`、`min_size`、`max_size`）。`editor_window_set_geometry(title, position?, size?)` 只支持已渲染、浮动、非模态且允许移动/缩放的窗口；docked、模态、`AutoSize`/`NO_RESIZE`/`NO_MOVE`、沉浸模式未渲染窗口返回错误；只改用户数据目录里 `imgui.ini` 的运行时布局，不写项目资源。
 
@@ -225,7 +225,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 4. `editor_towoo_list()` 确认 `components` / `systems` 出现新名称，并检查 `kind`、`status`（`ok` / `failed` / `stale` / `pending`）与 `last_compile_time_ms`；`editor_type_list(kind="component", name_filter="Player")` 确认类型注册。若新增脚本未被发现，检查是否调用了 `editor_towoo_register` / `editor_towoo_rescan`（`editor_towoo_recompile` 不会扫描新文件）。
 5. 给实体加组件：`editor_component_add(handle, euid, "Player")`；或按组件组合加：`editor_component_add_preset(...)`。
 6. 加系统到世界：`editor_world_system_add(handle, "PlayerSystem", group="play")`（启动系统：仅点击开始调试运行/导出游戏启动时装载，编辑态不执行；若确实要编辑时立即执行则用 `group="always"` 常驻系统）。
-7. 调 `editor_debug_run_start()` 验证行为（先保存要保留的世界！），查 `editor_debug_run_status()` / `editor_log_query`；用 `editor_debug_run_stop()` 停止并恢复编辑态快照。
+7. 调 `editor_debug_run_start()` 验证行为（先保存要保留的世界！），需要交互时用 `editor_game_input_key` / `editor_game_input_mouse` / `editor_game_input_gamepad` 驱动游戏（可先用 `editor_game_input_get` 查窗口尺寸与当前输入）；查 `editor_debug_run_status()` / `editor_log_query` / `editor_screen_screenshot`；用 `editor_debug_run_stop()` 停止并恢复编辑态快照。
 
 ### C. 2D 物理场景
 
@@ -340,4 +340,15 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - `unit_kind` 同时决定 `offset_ratio` 与 `size_ratio` 的单位一（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）。
    - **文本字号 = 元素解析后的 `size.y`**（`WIDTH_UNIT` 时取 `size.x`），不是多行文本框高度；多行文本保持单行高度的 `size.y` 并用 `wrap="WORD"` 在 `size.x` 内折行（`wrap="NONE"` 不折行）。`UserInterface::Text` 还必须设置 `font`（「基本UI文本」预设默认提供字体），否则不渲染。
 3. 读回/调布局：`editor_entity_get(handle, euid)` 的 `ui_layout` 给出可读枚举名、`resolved`（显示像素矩形 `center/size/pivot_offset/rotation_deg/rect_unrotated`）、`unit_px`、`offset_ratio_px`/`size_ratio_px`、`text.font_px` 与 `warnings`；默认按视口 framebuffer 尺寸解析，也可传 `display_size=[1280,720]` 按目标分辨率换算。
-4. 验证：`editor_debug_run_start()` → `editor_screen_screenshot()` 看实际游戏画面（UI 文本按窗口分辨率排版，屏幕截图里最可靠）→ `editor_debug_run_stop()`；编辑态下可用 `editor_viewport_screenshot(handle)` 快速看布局（视口 framebuffer 稳定需等 30 帧左右，小视口里文字很小），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。
+4. 验证：`editor_debug_run_start()` → `editor_screen_screenshot()` 看实际游戏画面（UI 文本按窗口分辨率排版，屏幕截图里最可靠）；需要验证 UI 点击/输入时用 `editor_game_input_mouse` 按 `editor_game_input_get` 的 `window_size` 坐标点击、用 `editor_game_input_key` 输入按键（见下文“调试运行中的游戏输入交互”）→ `editor_debug_run_stop()`；编辑态下可用 `editor_viewport_screenshot(handle)` 快速看布局（视口 framebuffer 稳定需等 30 帧左右，小视口里文字很小），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。
+
+### N. 调试运行中的游戏输入交互
+
+不需要 OS 级鼠标/键盘模拟：编辑器 MCP 工具直接把输入部署进引擎观察到的输入状态，游戏逻辑经 `je::input::*` 读取；只影响读引擎输入的逻辑，不移动真实光标、不触发编辑器 ImGui 快捷键。
+
+1. `editor_debug_run_start()`；`editor_game_input_get()` 可查 `window_size`（窗口客户区尺寸，鼠标坐标以它为准；与屏幕截图尺寸不同时按比例换算）、鼠标当前坐标/滚轮/已按下按键与手柄列表。
+2. 鼠标：`editor_game_input_mouse(x=..., y=..., button="LEFT", action="tap")`（窗口客户区像素，左上原点；`tap`/`click` 按下 1 帧后抬起，可用 `hold_frames` 调长；`down` 需配对 `up` 或 `reset`；`wheel_y=-1` 为滚轮向下一格增量）。
+3. 键盘：`editor_game_input_key(key="D", action="down", wait_frames=60)` 按住前进约 60 帧再返回（仍保持按下，随后 `editor_game_input_key(key="D", action="up")`）；`action="tap"` 按一下即抬。
+4. 手柄：`editor_game_input_gamepad(button="A", action="tap")` 或 `editor_game_input_gamepad(stick="L", x=1.0, y=0.0)`；首次使用会创建 `MCP Virtual Gamepad` 虚拟手柄，游戏用 `input::gamepad::get_all()/last()` 读取。
+5. 每步之后可用 `editor_game_input_get()` 核对引擎输入状态，用 `editor_log_query`、`editor_entity_get`（运行期世界 `session:<n>`）或 `editor_screen_screenshot()` 验证游戏反应；`wait_frames` 让动作间推进若干游戏帧。
+6. 收尾：`editor_game_input_reset()` 释放仍按住的按键/鼠标键、重置滚轮与摇杆并关闭虚拟手柄；`editor_debug_run_stop()` 也会自动清理。调试运行中停止或重新开始会自动释放全部 MCP 部署的输入。

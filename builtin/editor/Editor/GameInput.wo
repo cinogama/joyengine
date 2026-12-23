@@ -1,0 +1,251 @@
+// 编辑器侧的游戏合成输入：通过 je::input::impl::*_deploy 直接写入引擎
+// 观察到的输入状态（不经过操作系统事件），供调试运行中的 MCP 工具驱动游戏。
+// 本模块记录由它按下且尚未抬起的键盘/鼠标/手柄状态；停止或重新开始调试
+// 运行、以及显式 reset 时统一释放，避免残留输入影响下一次运行。
+
+import pkg::std;
+
+import je;
+import je::input;
+import je::impl;
+
+using std;
+using je;
+
+namespace JEEditor::Editor::GameInput
+{
+    type HeldMouseButton: struct{
+        m_group: int,
+        m_code: mousecode,
+    };
+    type HeldGamepadStick: struct{
+        m_stick: joystickcode,
+    };
+
+    // 本模块部署过、尚未释放的状态
+    let mut s_held_keys = []mut: vec<keycode>;
+    let mut s_held_mouse_buttons = []mut: vec<HeldMouseButton>;
+    let mut s_touched_wheel_groups = []mut: vec<int>;
+    let mut s_held_gamepad_buttons = []mut: vec<gamepadcode>;
+    let mut s_touched_gamepad_sticks = []mut: vec<HeldGamepadStick>;
+    let mut s_virtual_gamepad = option::none: option<input::gamepad>;
+
+    // releaseAll 的返回摘要：释放/归零的条目数与是否关闭了虚拟手柄
+    pub type ReleaseReport: pub struct{
+        pub keys_released: int,
+        pub mouse_buttons_released: int,
+        pub wheel_groups_reset: int,
+        pub gamepad_buttons_released: int,
+        pub gamepad_sticks_reset: int,
+        pub virtual_gamepad_closed: bool,
+    };
+
+    func keyTracked(key: keycode)=> bool
+    {
+        for (let held : s_held_keys)
+            if (held == key)
+                return true;
+        return false;
+    }
+
+    pub func pressKey(key: keycode)=> void
+    {
+        if (!keyTracked(key))
+            s_held_keys->add(key);
+        je::input::impl::key_state_deploy(key, true);
+    }
+
+    pub func releaseKey(key: keycode)=> void
+    {
+        let mut index = s_held_keys->len;
+        while (index > 0)
+        {
+            index -= 1;
+            if (s_held_keys[index] == key)
+                do s_held_keys->remove(index);
+        }
+        je::input::impl::key_state_deploy(key, false);
+    }
+
+    func mouseButtonTracked(group: int, code: mousecode)=> bool
+    {
+        for (let held : s_held_mouse_buttons)
+            if (held.m_group == group && held.m_code == code)
+                return true;
+        return false;
+    }
+
+    pub func deployMousePos(group: int, x: int, y: int)=> void
+    {
+        je::input::impl::mouse_pos_deploy(group, x, y);
+    }
+
+    pub func deployMouseButton(group: int, code: mousecode, down: bool)=> void
+    {
+        if (down)
+        {
+            if (!mouseButtonTracked(group, code))
+                s_held_mouse_buttons->add(HeldMouseButton{
+                    m_group = group,
+                    m_code = code,
+                });
+        }
+        else
+        {
+            let mut index = s_held_mouse_buttons->len;
+            while (index > 0)
+            {
+                index -= 1;
+                let held = s_held_mouse_buttons[index];
+                if (held.m_group == group && held.m_code == code)
+                    do s_held_mouse_buttons->remove(index);
+            }
+        }
+        je::input::impl::mouse_state_deploy(group, code, down);
+    }
+
+    func wheelGroupTracked(group: int)=> bool
+    {
+        for (let held : s_touched_wheel_groups)
+            if (held == group)
+                return true;
+        return false;
+    }
+
+    // 滚轮按增量累加（与 GLFW 滚轮回调写 deploy 的语义一致），返回累加后的当前计数
+    pub func deployWheelDelta(group: int, dx: real, dy: real)=> (real, real)
+    {
+        let (old_x, old_y) = input::wheel(group);
+        let new_x = old_x + dx;
+        let new_y = old_y + dy;
+        je::input::impl::wheel_deploy(group, new_x, new_y);
+        if (!wheelGroupTracked(group))
+            s_touched_wheel_groups->add(group);
+        return (new_x, new_y);
+    }
+
+    pub func ensureVirtualGamepad()=> input::gamepad
+    {
+        match (s_virtual_gamepad)
+        {
+            value(pad)? return pad;
+            none?;
+        }
+        let pad = input::gamepad::create("MCP Virtual Gamepad");
+        s_virtual_gamepad = option::value(pad);
+        return pad;
+    }
+
+    pub func hasVirtualGamepad()=> bool
+    {
+        return s_virtual_gamepad->is_value;
+    }
+
+    pub func deployGamepadButton(code: gamepadcode, down: bool)=> bool
+    {
+        if (down)
+        {
+            let pad = ensureVirtualGamepad();
+            let mut tracked = false;
+            for (let held : s_held_gamepad_buttons)
+                if (held == code)
+                    tracked = true;
+            if (!tracked)
+                s_held_gamepad_buttons->add(code);
+            je::input::impl::gamepad_button_state_deploy(pad, code, true);
+            return pad->button(code);
+        }
+
+        // 抬起只作用于已存在的手柄：并发 reset/停止运行可能已关闭虚拟手柄，
+        // 此时清理记账即可，不能再新建一个手柄
+        let mut index = s_held_gamepad_buttons->len;
+        while (index > 0)
+        {
+            index -= 1;
+            if (s_held_gamepad_buttons[index] == code)
+                do s_held_gamepad_buttons->remove(index);
+        }
+        match (s_virtual_gamepad)
+        {
+            value(pad)?
+            {
+                je::input::impl::gamepad_button_state_deploy(pad, code, false);
+                return pad->button(code);
+            }
+            none? return false;
+        }
+    }
+
+    func gamepadStickTracked(stick: joystickcode)=> bool
+    {
+        for (let held : s_touched_gamepad_sticks)
+            if (held.m_stick == stick)
+                return true;
+        return false;
+    }
+
+    // 返回部署后引擎中实际保存的摇杆值（模长大于 1 时引擎已归一化）
+    pub func deployGamepadStick(stick: joystickcode, x: real, y: real)=>
+        (real, real)
+    {
+        let pad = ensureVirtualGamepad();
+        if (!gamepadStickTracked(stick))
+            s_touched_gamepad_sticks->add(HeldGamepadStick{
+                m_stick = stick,
+            });
+        je::input::impl::gamepad_stick_deploy(pad, stick, x, y);
+        return pad->axis(stick);
+    }
+
+    // 释放本模块部署过且尚未抬起的全部合成输入，把触达的滚轮计数归零并关闭
+    // MCP 专用虚拟手柄；不触碰非本模块部署的真实设备状态。可重复调用。
+    pub func releaseAll()=> ReleaseReport
+    {
+        let keys_released = s_held_keys->len;
+        for (let key : s_held_keys)
+            je::input::impl::key_state_deploy(key, false);
+        s_held_keys->clear();
+
+        let mouse_buttons_released = s_held_mouse_buttons->len;
+        for (let button : s_held_mouse_buttons)
+            je::input::impl::mouse_state_deploy(
+                button.m_group, button.m_code, false);
+        s_held_mouse_buttons->clear();
+
+        let wheel_groups_reset = s_touched_wheel_groups->len;
+        for (let group : s_touched_wheel_groups)
+            je::input::impl::wheel_deploy(group, 0., 0.);
+        s_touched_wheel_groups->clear();
+
+        let gamepad_buttons_released = s_held_gamepad_buttons->len;
+        let gamepad_sticks_reset = s_touched_gamepad_sticks->len;
+        let mut virtual_gamepad_closed = false;
+        match (s_virtual_gamepad)
+        {
+            value(pad)?
+            {
+                for (let button : s_held_gamepad_buttons)
+                    je::input::impl::gamepad_button_state_deploy(
+                        pad, button, false);
+                for (let stick : s_touched_gamepad_sticks)
+                    je::input::impl::gamepad_stick_deploy(
+                        pad, stick.m_stick, 0., 0.);
+                pad->close();
+                s_virtual_gamepad = option::none;
+                virtual_gamepad_closed = true;
+            }
+            none?;
+        }
+        s_held_gamepad_buttons->clear();
+        s_touched_gamepad_sticks->clear();
+
+        return ReleaseReport{
+            keys_released = keys_released,
+            mouse_buttons_released = mouse_buttons_released,
+            wheel_groups_reset = wheel_groups_reset,
+            gamepad_buttons_released = gamepad_buttons_released,
+            gamepad_sticks_reset = gamepad_sticks_reset,
+            virtual_gamepad_closed = virtual_gamepad_closed,
+        };
+    }
+}

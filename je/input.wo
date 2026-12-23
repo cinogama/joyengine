@@ -160,6 +160,13 @@ namespace je
                 
             extern("libjoyecs", "wojeapi_input_gamepad_last")
                 pub func last()=> option<gamepad>;
+
+            // 创建独立虚拟手柄（不走系统输入轮询，便于脚本/工具部署手柄状态）
+            extern("libjoyecs", "wojeapi_input_gamepad_create")
+                pub func create(name: string)=> gamepad;
+
+            extern("libjoyecs", "wojeapi_input_gamepad_close")
+                pub func close(self: gamepad)=> void;
         }
     }
 }

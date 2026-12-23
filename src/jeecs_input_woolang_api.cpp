@@ -222,6 +222,32 @@ WOORT_API woort_api wojeapi_input_gamepad_last(void)
     return woort_ret_option_none();
 }
 
+WOORT_API woort_api wojeapi_input_gamepad_create(void)
+{
+    const char* name = woort_string(0);
+    je_io_gamepad_handle_t handle = je_io_gamepad_create(
+        (name != nullptr && name[0] != '\0') ? name : nullptr, nullptr);
+
+    return woort_ret_gchandle(
+        new input::gamepad(handle),
+        WOORT_IGNORE,
+        [](void* p)
+        {
+            delete (input::gamepad*)p;
+        },
+        nullptr);
+}
+
+WOORT_API woort_api wojeapi_input_gamepad_close(void)
+{
+    input::gamepad* gamepad =
+        (input::gamepad*)woort_gcpointer(0);
+
+    je_io_gamepad_close(gamepad->handle());
+
+    return woort_ret_void();
+}
+
 WOORT_API woort_api wojeapi_input_window_size_update_request(void)
 {
     je_io_window_size_update_request((int)woort_int(0), (int)woort_int(1));

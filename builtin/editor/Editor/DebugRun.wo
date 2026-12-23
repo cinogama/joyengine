@@ -44,6 +44,7 @@ import builtin::editor::GUI::Menu;
 import builtin::editor::GUI::Statebar;
 
 import WorldEditorViewport;
+import GameInput;
 import builtin::editor::Editor::WorldEditorViewport::ClosingWorldChecker;
 
 import builtin::editor::Singleton::Universe;
@@ -119,6 +120,9 @@ namespace JEEditor::Editor::DebugRun
         if (Singleton::Universe::getUniverse()->get_all_worlds->len == 0)
             return false;
 
+        // 清掉上一次（或编辑器操作残留）的合成输入，避免游戏启动时读到按住状态
+        do GameInput::releaseAll();
+
         // ① 采集运行前所有世界的上下文（有视口的带编辑器上下文）
         WorldEditorViewport::saveAllWorldsForDebugRun();
 
@@ -181,6 +185,9 @@ namespace JEEditor::Editor::DebugRun
         // 正等待本停止过渡完成，此处照常停止，冻结随后采集停止后的结果
         if (WorldEditorViewport::isWorldsFrozenEngaged())
             return;
+
+        // 先释放 MCP 等部署的合成输入，游戏关闭过程不残留按住状态
+        do GameInput::releaseAll();
 
         s_transitioning = true;
         // 先落运行标志：等待恢复的协程据此自行中止

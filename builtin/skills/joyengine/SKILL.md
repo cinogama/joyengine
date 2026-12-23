@@ -38,7 +38,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
    - 读回：`editor_world_get` / `editor_entity_get` / `editor_world_history_get` / 对应文档的 `editor_*_get`。
    - 日志与异常：`editor_log_query`（普通日志，可调 `level`、`contains`、`after_seq`、`since_time`、`tail`、`latest_first`、`max_message_length`；响应含 `seq`/`latest_seq`）、`editor_compile_error_query`（脚本/着色器编译失败摘要，`detail=true` 展开完整输出）、`editor_panic_query`。
    - 视觉：`editor_viewport_camera_set` 调机位，再 `editor_viewport_screenshot`（默认返回 PNG 图片块与保存路径；`include_image=false` 只保存文件）。2D 场景可设 `is_2d=true`，2D 光照场景设 `light_2d=true`。要看调试运行的实际游戏画面（含游戏 UI）或编辑器界面本身，用 `editor_screen_screenshot`（截取窗口呈递的完整画面，同样默认返回图片块）。
-   - 运行：`editor_debug_run_start` → 用日志/状态观察，`editor_screen_screenshot` 截取游戏画面（也可用编辑工具直接修改运行期临时世界，句柄 `session:<n>`）→ `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
+   - 运行：`editor_debug_run_start` → 用 `editor_game_input_key` / `editor_game_input_mouse` / `editor_game_input_gamepad` 直接向游戏部署键鼠/手柄输入（无需 OS 级输入模拟；`editor_game_input_get` 查窗口尺寸与当前输入状态），用日志/状态与 `editor_screen_screenshot` 观察（也可用编辑工具直接修改运行期临时世界，句柄 `session:<n>`）→ `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
 6. **收尾**：需要保留的世界用 `editor_world_save` / `editor_world_save_all`；关闭有未保存修改的世界必须显式 `discard=true`；REPL 会话用完关闭。
 
 ## 典型任务 → 入口工具
@@ -60,6 +60,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | 瓦片地图 / 图集 | `editor_tilemap_*`、`editor_tileset_*`（图层、绘制笔划、逐格属性、瓦片元数据/变体/自动图块） |
 | Workflow 集 | `editor_resource_create_workflow`、`editor_workflow_list` / `_get` / `_create` / `_save` / `_graph_edit` |
 | 调试运行 | `editor_debug_run_start` / `_stop` / `_status` / `_set_ui_visible` |
+| 游戏输入交互（调试运行） | `editor_game_input_key`（`down`/`up`/`tap` + `hold_frames`/`wait_frames`）、`editor_game_input_mouse`（移动 `x,y` / 按键 `button`+`action` / 滚轮 `wheel_x,wheel_y`）、`editor_game_input_gamepad`（虚拟手柄按键/摇杆/扳机）、`editor_game_input_get`、`editor_game_input_reset` |
 | 日志 / 编译错误 / Panic / 诊断 | `editor_log_query`、`editor_compile_error_query`、`editor_panic_query`、`editor_diagnostics_get` |
 | 截图 / 窗口几何 | `editor_viewport_screenshot`（世界视口）、`editor_screen_screenshot`（窗口画面：调试运行的游戏画面或编辑器界面）、`editor_window_list`、`editor_window_set_geometry` |
 | 任意引擎 API / 批量操作 | `woolang_repl_open` → `woolang_repl_eval` → `woolang_repl_close`；见 [references/repl.md](references/repl.md) |
@@ -98,12 +99,13 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **UI 布局与文本**：`UserInterface::Element` 的 `anchor`/`pivot` 是位掩码（`LEFT=1 RIGHT=2 TOP=4 BOTTOM=8`，0=`CENTER`），MCP 可直接传/读可读名（`LEFT_TOP`、`RIGHT_BOTTOM` 等）；`offset` 在显示空间 x 向右、y 向上为正，`anchor=TOP` 时向下用负 y、`anchor=BOTTOM` 时向上用正 y；`unit_kind`（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）同时决定 `offset_ratio` 与 `size_ratio` 的单位一。**文本字号 = 元素解析后的高度**（`WIDTH_UNIT` 时取宽度），不是文本框高度——大 `size.y` 会放大整段文字；多行文本用 `wrap="WORD"`（或 `"NONE"`）在小字号高度下折行。`editor_entity_get` 的 `ui_layout` 提供解析后的像素矩形、单位一像素、`text.font_px` 与配置 `warnings`；`editor_world_get` 传 `include_ui=true` 时返回的 `ui` 含 UI 管线/摄像机诊断。UI 世界需要 `Graphic::UserInterfaceGraphicPipelineSystem` + `Translation::TranslationUpdatingSystem`，相机用预设「基本UI摄像机」（含 `Renderer::Rendqueue`，默认 `rend_queue=100`）；创建 UI 实体时的缺管线/缺相机/缺 Rendqueue/缺字体等警告见结构化 `warning` 与日志。
 - **挂接不继承缩放**：`editor_entity_attach` 只换算/继承位置与旋转，子实体仍使用自己的 `LocalScale`（父缩放不放大子实体，也不缩放子局部位置）。
 - **调试运行期间可编辑运行期世界**：`editor_world_list` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；可用实体/组件/材质/预设体/世界系统等编辑工具直接修改（同一路径的多个运行期世界用各自 `session:N` 句柄区分），也可新建/打开运行期临时世界。停止调试运行后运行期改动全部丢弃，需要保留请在编辑态修改保存；运行期临时视口不支持保存/另存/重命名。`editor_status_get` 在调试运行中 `editable=true`、`busy=false`。运行期世界状态（HUD 文本、组件值）仍可用 `editor_entity_get` 等读取验证。
+- **调试运行游戏交互**：用 `editor_game_input_key` / `editor_game_input_mouse` / `editor_game_input_gamepad` 直接向引擎部署输入（写入 `je::input::*` 读取的状态；不走 OS 事件，不影响真实光标/焦点/编辑器快捷键），不需要用 OS 级输入模拟。鼠标 `x,y` 是窗口客户区像素（左上原点，范围以 `editor_game_input_get` 的 `window_size` 为准，与屏幕截图尺寸不同时按比例换算）；`down` 会保持，需配对 `up` 或 `editor_game_input_reset`（开始/停止调试运行会自动清理）；`tap` 按下 1 帧后自动抬起，`wait_frames` 让游戏推进若干帧；鼠标移动+按键同一次给出时先移动并等一帧再按键。手柄使用 MCP 专用虚拟手柄（`MCP Virtual Gamepad`），游戏可在 `input::gamepad::get_all()`/`last()` 读取；`editor_game_input_get` 可查窗口尺寸、当前按键/鼠标/手柄状态。只影响通过 `je::input` 读输入的玩法逻辑，不会驱动不读引擎输入的第三方 UI。
 - **世界系统的两组分类（按“何时启用”选组）**：`always` = **常驻系统**（编辑器中未开始调试运行也立即启用；调试运行/导出时继续工作）——渲染管线、`Translation`、`Particle`、`Tilemap` 等编辑时就要看到效果的基础系统必须放这里；`play` = **启动系统**（仅点击开始调试运行时装载，导出游戏启动时也会装载；编辑器编辑态不运行）——动画、音频更新与自定义玩法逻辑放这里。`editor_world_get` 返回 `always_systems` / `play_systems`，`editor_world_list` 给 `always_system_count` / `play_system_count`；`editor_world_system_add/remove/move` 的 `group` 取 `always`（缺省）或 `play`。**不要搞反**：把编辑器里也要工作的基础系统放进 `play` 会导致编辑器与调试时没有渲染/变换结果；也不要把会改动场景的玩法系统随意放进 `always`（编辑态就会执行）。
 
 ## 参考文档
 
 - [references/workflow.md](references/workflow.md)：完整的 MCP 工作流、协议与连接、状态/句柄规则、错误处理与常见任务配方。**先读这一份。**
-- [references/tools.md](references/tools.md)：167 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
+- [references/tools.md](references/tools.md)：173 个 MCP 工具的参数签名与语义速查（按领域分组，含不可撤销标注）。
 - [references/repl.md](references/repl.md)：REPL 会话语义、常用 `je` API 与代码片段、通过 REPL 读写状态/文件的方法。
 - [references/scripting.md](references/scripting.md)：ToWoo 组件/系统脚本、`component!`/`system!`/`work!`、类型扩展脚本、编译/热更流程。
 - [references/assets-project.md](references/assets-project.md)：项目目录、资源格式/缓存、模块、导出与编辑器行为/限制。

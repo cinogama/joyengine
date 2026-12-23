@@ -126,6 +126,7 @@ extern "C" {
 - 运行中可能有临时的运行期编辑视口（`runtime_editing=true`），全部运行期世界一律使用唯一 `session:<n>` 句柄（同一路径可同时存在多个实例）；拥有独立编辑历史，停止时一并回收。
 - 调试运行中可直接用编辑工具修改运行期临时世界，也可用 `editor_world_create/open` 新建/打开更多运行期临时世界；运行期临时视口不支持保存/另存/重命名，`editor_world_save_all` 在调试运行中拒绝。停止调试运行后运行期改动全部丢弃，要保留的修改必须开始前于编辑态完成并保存。
 - 写工具仅在冻结/恢复过渡与调试运行停止过渡期间被忙碌守卫拒绝；运行期正常（running）可编辑。
+- 调试运行中可用 `editor_game_input_key` / `editor_game_input_mouse` / `editor_game_input_gamepad` 直接向引擎部署键鼠/手柄输入驱动游戏测试（`editor_game_input_get` 查窗口尺寸与当前输入状态、`editor_game_input_reset` 清理，见 [tools.md](tools.md#游戏输入交互调试运行)）；不走 OS 输入模拟，不触发编辑器快捷键。
 - `editor_debug_run_stop` 关闭运行期间所有世界/临时视口，用开始前的快照重建世界与视口并恢复编辑 UI。**运行期对世界/实体的所有改动全部丢弃**（除导出/文件类操作），编辑态恢复为开始运行前的快照。
 
 ### 冻结世界（重载类型/脚本/模块）

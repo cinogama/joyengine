@@ -189,7 +189,7 @@ LATE_UPDATE!
 
 - `input::keydown(keycode::A)` / `keycode::_`（空格）/ `keycode::UP` 等：返回**按住状态**（没有边沿事件，自己把上一帧状态存进 Context 比较）。
 - `input::mousedown(group, mousecode::LEFT)`、`input::mousepos(group)`、`input::mouseviewpos(group)`（−1~1，y 向上）、`input::wheel(group)`、`input::windowsize()` / `windowpos()`、`input::set_lock_mouse(true)`。
-- 手柄：`input::gamepad::last()`（`option`）、`pad->button(gamepadcode::A)`、`pad->axis(joystickcode::L)`、`input::gamepad::get_all()`。`Input::VirtualGamepad` 组件把键盘映射为手柄（方向键、Enter/Space、WASD 左摇杆默认映射）。
+- 手柄：`input::gamepad::last()`（`option`）、`pad->button(gamepadcode::A)`、`pad->axis(joystickcode::L)`、`input::gamepad::get_all()`；`input::gamepad::create(name)` 创建独立虚拟手柄、`pad->close()` 关闭。`Input::VirtualGamepad` 组件把键盘映射为手柄（方向键、Enter/Space、WASD 左摇杆默认映射）。
 
 ### 渲染资源（`import je::graphic;`）
 

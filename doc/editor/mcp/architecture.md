@@ -38,7 +38,7 @@ MCP 客户端（ZCode 等）                 编辑器进程
 | `MainQueue.wo` | 主线程任务队列（编辑器单例）：每帧推进其中的任务 |
 | `Shared.wo` | 跨线程共享的单格，以及等待回执的轮询 |
 
-编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`，Phase 2 的 `WorldEdit.wo`、`Presets.wo`、`EntityEdit.wo`、`MaterialEdit.wo`、`PrefabEdit.wo`、`ResourceEdit.wo`、`AssetProps.wo`、`ProjectTools.wo`，Phase 3 的 `ViewportEdit.wo`、`DebugRunTools.wo`、`ModuleTools.wo`、`AnimationTools.wo`、`TilemapCommon.wo`、`TilemapTools.wo`、`TilesetTools.wo`、`WorkflowTools.wo`），共用辅助（路径/世界句柄/EUID 解析、动作等待、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`（瓦片地图/图集共用的状态解析、属性/uniform 转换与 JSON 构造在 `TilemapCommon.wo`）；动画/瓦片编辑器的文档级操作分别放在 `Editor/Animation/DocumentApi.wo` 与 `Editor/TilemapEditor/DocumentApi.wo`；由 `main.wo` 导入即注册。
+编辑器侧的工具不在这个目录里：每个领域一个文件，放在 `builtin/editor/Editor/MCPTools/`（`Log.wo`、`Panic.wo`、`Status.wo`、`Types.wo`、`ProjectInfo.wo`、`Resource.wo`、`World.wo`、`Entity.wo`，Phase 2 的 `WorldEdit.wo`、`Presets.wo`、`EntityEdit.wo`、`MaterialEdit.wo`、`PrefabEdit.wo`、`ResourceEdit.wo`、`AssetProps.wo`、`ProjectTools.wo`，Phase 3 的 `ViewportEdit.wo`、`DebugRunTools.wo`、`GameInputTools.wo`、`ModuleTools.wo`、`AnimationTools.wo`、`TilemapCommon.wo`、`TilemapTools.wo`、`TilesetTools.wo`、`WorkflowTools.wo`），共用辅助（路径/世界句柄/EUID 解析、动作等待、JSON 与 `dynamic_parser` 序列化值解码、忙碌守卫）在 `Shared.wo`（瓦片地图/图集共用的状态解析、属性/uniform 转换与 JSON 构造在 `TilemapCommon.wo`）；动画/瓦片编辑器的文档级操作分别放在 `Editor/Animation/DocumentApi.wo` 与 `Editor/TilemapEditor/DocumentApi.wo`；游戏输入部署与合成输入记账在 `Editor/GameInput.wo`（`GameInputTools.wo` 与 `DebugRun.wo` 共用）；由 `main.wo` 导入即注册。
 
 ### 依赖分层
 
