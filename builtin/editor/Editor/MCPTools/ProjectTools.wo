@@ -253,7 +253,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         let r = Shared::object();
         Shared::put(r, "reloaded", true as dynamic);
-        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "已冻结世界并重建视口与编辑器类型脚本（未保存世界会话句柄会变化）");
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "编辑器类型脚本已重新装载，视口已重建（未保存世界会话句柄会变化）");
         Shared::warnIfDebugRun(r, "将触发脚本热更新/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
         return_ok! Tool::Response::success(
             "已重新装载编辑器类型脚本并恢复世界。",
@@ -494,7 +494,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         Shared::put(r, "previously_registered", previously_registered as dynamic);
         if (previously_registered)
             Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
-                "已冻结世界并重编译该 ToWoo 脚本，未保存世界会话句柄会变化");
+                "该 ToWoo 脚本已重编译，未保存世界会话句柄会变化");
         else
             Shared::putEffect(r, Shared::EFFECT_APPLIED, "ToWoo 脚本已注册并编译");
         let debug_run_note = previously_registered
@@ -677,7 +677,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         let r = Shared::object();
         Shared::put(r, "recompiled", true as dynamic);
-        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "已冻结世界并重建视口与 ToWoo 类型（未保存世界会话句柄会变化）");
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "全部 ToWoo 组件与系统已重编译，视口已重建（未保存世界会话句柄会变化）");
         Shared::warnIfDebugRun(r, "将触发脚本热更新/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
         return_ok! Tool::Response::success(
             "已重新编译全部 ToWoo 组件与系统并恢复世界。",

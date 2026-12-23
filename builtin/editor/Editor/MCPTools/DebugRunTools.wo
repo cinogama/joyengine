@@ -128,7 +128,7 @@ namespace JEEditor::Editor::MCPTools::DebugRunTools
         let r = Shared::object();
         Shared::put(r, "debug_run", statusJson());
         Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
-            "已用运行前快照重建世界并恢复编辑态（未保存世界句柄可能变化）");
+            "运行期世界已关闭，编辑态已按运行前快照恢复（未保存世界句柄可能变化）");
         return_ok! Tool::Response::success(
             statusText("已停止调试运行并恢复编辑现场"),
             option::value(r as dynamic));

@@ -211,7 +211,15 @@
     - 处理（2026-12-23）：`ToWooItemInfo` 增加 `recordCompileResult(compile_ok)`，一次写入 `m_compile_ok` 与完成时刻；`append` / `update` / `updateAll` / `updateAllUpdated` 里的 8 处改为调用它。行为不变。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
   - [x] `WorldOpen.wo:172` 的调试运行分支重复写了默认启动系统列表（`:175`–`:176` 与 `:211`–`:214`）。
     - 处理（2026-12-23）：`WorldOpen.wo` 用一个 `DEFAULT_PLAY_SYSTEM_TYPES` 列出新建世界的默认启动系统（`Animation::AnimatorSystem`、`Audio::AudioUpdatingSystem`）。调试运行分支直接把它传给 `createRuntimeEditingViewportForWorld`；编辑态分支改为在 `create` 时传入同一列表，不再启动视口后逐个 `addPlaySystem`（`create` 本来就是把传入的列表存进视口，最终状态相同，与从文件打开世界的路径一致）。只在这两处使用的 `ANIMATION_SYSTEM_TYPE` / `AUDIO_SYSTEM_TYPE` 常量随之删除。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
-  - [ ] `putEffect` 的说明文本出现嵌套括号且语义矛盾，例如“已生效（实体创建已等待落实并生效（引擎结构性变更在下一帧应用））”。
+  - [x] `putEffect` 的说明文本出现嵌套括号且语义矛盾，例如“已生效（实体创建已等待落实并生效（引擎结构性变更在下一帧应用））”。
+    - 处理（2026-12-23）：
+      - 复核：“语义矛盾”出在措辞，不在时机标记。写这句说明的 13 个调用点（实体创建、批量创建、预设创建、预设体实例化、复制、粘贴、销毁、清空、挂接、解除挂接、组件添加、组合添加、组件移除）在返回前都等到了变更可观察（`waitEntityPresent` / `waitEntityGone` / `waitComponentPresent` 等），`applied` 是真的；括号里那句是在解释“为什么要等”，读起来却像还没生效。
+      - `putEffect` 的 `effect_note` 改为“<时机>，<说明>”，不再给说明整体套括号。清单只举了一处，实际说明里带括号补充的有二十多种（如“材质组件已更新（画面下一帧呈现）”），套起来全部嵌套，所以在 `putEffect` 一处解决。
+      - 13 处矛盾的说明改为直接陈述返回时的状态（“实体已创建并进入世界”“组件已从实体移除”等）。
+      - 同类的另一处：`freeze_rebuild` 的时机标签原为“将触发/已触发冻结重建”。核对了全部 8 个调用点，都在重建完成之后才写（`submitFreezeJob` 等到世界解冻才返回，调试运行停止等待过渡完成），标签改为“世界已重建”；7 处说明里重复的“已冻结世界并重建…” / “触发冻结重建”随之删去，只留本次操作本身的结果。
+      - 行为变化只在 `effect_note` 与文本的“生效时机：”一行，`effect` 字段取值不变。`doc/editor/mcp/tools.md`、`development.md` 与 skill 文档（`references/tools.md`、`workflow.md`）已同步。
+      - 未改：`editor_world_undo` / `redo` 标的是 `next_frame`，它们返回前不等结构性变更落地，与实体工具（等到落地、标 `applied`）做法不同但各自属实。`warnIfDebugRun` 写的 `warning`（“将触发…热更新/冻结重建”）同样是事后写的却用“将触发”，属 ISSUE-08 的范围。
+      - 验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
 
 - [ ] **ISSUE-16（P3）VFS 重生成扩到了系统脚本路径**
   - 位置：`builtin/editor/Editor/Project/ToWooCollection.wo:185`、`:196`（`tryAppendSystem`）、`:222`（`appendSystem`）、`:264`（`updateSystem`）

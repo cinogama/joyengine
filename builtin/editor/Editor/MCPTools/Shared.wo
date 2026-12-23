@@ -1130,23 +1130,27 @@ namespace JEEditor::Editor::MCPTools::Shared
     // 工具结果里的生效时机标记：
     //   applied        已生效（返回时可直接读回确认）
     //   next_frame     下一帧生效（已提交的命令/结构性变更由引擎下一帧应用）
-    //   freeze_rebuild 将触发（或已触发）世界冻结/重建（未保存世界句柄可能变化）
+    //   freeze_rebuild 世界已重建（调用处都在冻结重建完成之后才写，未保存世界
+    //                  句柄可能变化）
     pub let EFFECT_APPLIED = "applied";
     pub let EFFECT_NEXT_FRAME = "next_frame";
     pub let EFFECT_FREEZE_REBUILD = "freeze_rebuild";
 
-    // 把生效时机写入结构化结果；Tool::Response::success 会据此在文本末尾追加“生效时机：…”
+    // 把生效时机写入结构化结果；Tool::Response::success 会据此在文本末尾追加“生效时机：…”。
+    // effect_note 写成“<时机>，<detail>”：detail 只陈述返回时已经成立的事实，
+    // 不解释引擎何时应用变更（那是时机标签的事），也不再整体套一层括号——
+    // detail 里常有括号补充说明，套起来会嵌套。
     pub func putEffect(r: map<dynamic, dynamic>, effect: string, detail: string)=> void
     {
-        let mut note = detail;
+        let mut timing = "";
         if (effect == EFFECT_APPLIED)
-            note = "已生效（" + detail + "）";
+            timing = "已生效，";
         else if (effect == EFFECT_NEXT_FRAME)
-            note = "下一帧生效（" + detail + "）";
+            timing = "下一帧生效，";
         else if (effect == EFFECT_FREEZE_REBUILD)
-            note = "将触发/已触发冻结重建（" + detail + "）";
+            timing = "世界已重建，";
         Shared::put(r, "effect", effect as dynamic);
-        Shared::put(r, "effect_note", note as dynamic);
+        Shared::put(r, "effect_note", (timing + detail) as dynamic);
     }
 
     // 空值检查：busyReason 有值时返回其作为工具失败原因

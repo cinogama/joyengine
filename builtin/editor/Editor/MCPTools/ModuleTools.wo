@@ -389,7 +389,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
         putLog(r, outcome.m_log);
         if (outcome.m_reloaded)
             Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
-                "模块已构建并热重载（触发冻结重建，未保存世界句柄可能变化）");
+                "模块已构建并热重载（未保存世界句柄可能变化）");
         else
             Shared::putEffect(r, Shared::EFFECT_APPLIED,
                 F"模块已构建（{config_text} 配置，未热重载）");
@@ -503,7 +503,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             outcome.m_reloaded ? Shared::EFFECT_FREEZE_REBUILD
                 | Shared::EFFECT_APPLIED,
             outcome.m_reloaded
-                ? "模块已创建并构建热重载（触发冻结重建，未保存世界句柄可能变化）"
+                ? "模块已创建并构建热重载（未保存世界句柄可能变化）"
                 | "模块已创建并构建（未热重载）");
         if (outcome.m_reloaded)
             Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
@@ -643,7 +643,7 @@ namespace JEEditor::Editor::MCPTools::ModuleTools
             outcome.m_reloaded ? Shared::EFFECT_FREEZE_REBUILD
                 | Shared::EFFECT_APPLIED,
             outcome.m_reloaded
-                ? "类型源文件已创建并构建热重载（触发冻结重建，未保存世界句柄可能变化）"
+                ? "类型源文件已创建并构建热重载（未保存世界句柄可能变化）"
                 | "类型源文件已创建并构建（未热重载）");
         if (outcome.m_reloaded)
             Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
