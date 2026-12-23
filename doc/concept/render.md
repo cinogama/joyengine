@@ -176,6 +176,42 @@ struct BlendSystem : public game_system
 
 > 本部分面向引擎维护者。三条内置管线位于 `src/jeecs_core_graphic_system.{hpp,cpp}`（公共基类）、`src/jeecs_core_graphic_unlit_system.cpp`、`src/jeecs_core_graphic_defer_light2d_system.cpp` 与 `src/jeecs_core_graphic_ui_system.cpp`；图形宿主与渲染分支见 `src/jeecs_graphic_host.cpp`，命令缓冲见 `src/jeecs_graphic_cmd.cpp`，图形线程与资源生命周期见 `src/jeecs_graphic_api_basic.cpp`，后端虚表、C API 与 C++ 封装见 `include/jeecs/graphic.hpp`。
 
+### 分层：管线、渲染 API、中间层与图形实现
+
+渲染相关的代码按职责分层，目的是最大程度地把**平台相关的部分**、**通用的部分**与**留给开发人员自定义的部分**拆开：
+
+```
+渲染管线（GraphicSystem）              游戏绘制的编排（开发人员可替换、可追加）
+  │  经渲染 API（v2）录制               各管线并行工作
+  ▼
+绘制命令列表 je_gl_command_buffer_t    可并行录制，只写 CPU 内存；在图形线程按分支优先级提交
+  │  提交时逐条分发给虚表
+  ▼
+图形中间层                             图形实现的代理：驱动帧流程、管理资源生命周期
+  │  je_gl_graphic_api_t               把不同图形库封装为统一的绘制接口
+  ▼
+图形实现（后端）                        平台相关：DX11 / OpenGL / Vulkan / Metal / none / 自定义
+```
+
+| 层 | 代码位置 | 负责 |
+| --- | --- | --- |
+| 渲染管线（GraphicSystem） | `src/jeecs_core_graphic_*_system.*`；自定义管线：Woolang 的 `render_branch` / `command_buffer`、C++ 的 `BasePipelineInterface` | 绘制编排：收集与排序待绘制内容，决定画什么、画到哪里 |
+| 渲染 API（Render API v2） | `src/jeecs_graphic_cmd.cpp`、`src/jeecs_graphic_host.cpp`，即 `je_graphic_cmd_*` / `je_graphic_branch_*` / `je_graphic_uhost_*` | 绘制命令列表的录制与提交接口 |
+| 图形中间层 | `src/jeecs_graphic_api_basic.cpp` | 图形线程与帧流程（`je_graphic_sync_update`）、资源生命周期；经虚表驱动图形实现 |
+| 图形实现（后端） | `src/jeecs_graphic_api_impl_*.cpp` 与对应的 ImGui 后端；自定义后端经 `je_graphic_host_api_set` 接入 | 填写 `je_gl_graphic_api_t`，把统一的绘制接口落到具体图形库 |
+
+渲染 API 与中间层是通用部分，不含任何图形库代码：其中的平台条件编译只用于在已编译的后端之间做选择。各层**只经接口、只向下调用**——管线只经渲染 API，中间层只经虚表，虚表只在命令提交与帧流程两处被调用。图形库实现不染指任何更上层的机制：一旦实现层开始调用流程代码，虚表的封装就失去了意义。界限分明是整个渲染设计的保证。
+
+### 层间边界规则
+
+新增渲染相关功能时，先判断它属于**流程**还是**实现**：流程决定一件事何时做、按什么顺序做；实现决定具体怎么做。
+
+1. **流程归中间层，实现归图形实现。** 一项机制要么整体是流程——写在中间层，由中间层的帧流程调用，图形实现至多在虚表上提供一个原语；要么整体是实现——完全写在图形实现里。不允许写在中间层、却由图形实现负责调用。
+2. **流程缺少时序点时，调整虚表边界。** 若某项机制必须落在图形实现某个钩子的中间（例如本帧绘制收尾之后、呈递之前），应把该钩子拆成两个，由中间层在两者之间执行这项机制。判断依据：图形实现在其中只贡献一个时间点，这个时间点就应当成为钩子的边界。
+3. **图形实现向上调用，仅限虚表契约中写明的服务。** 现有两类，都写在 `je_gl_graphic_api_t` 的钩子注释里：资源准备函数（`prepare_*_resource`，供 `framebuffer_init` 等钩子落实资源的惰性初始化），以及 GUI 两阶段协议的 `je_gui_backend_logic_update` / `je_gui_backend_render_update`（它们需要图形实现内部才有的平台 NewFrame 与绘制回调，Debug 构建会校验调用阶段，见 [GUI](gui.md)）。
+
+⚠️ 注意 反面形态：某项机制需要一个落在钩子内部的时序点，却没有调整虚表，而是让每个图形实现在钩子里回调中间层的函数。这等于把流程的时序点交给实现层保管——机制能否发生取决于各个后端是否记得回调，漏掉时不会报错，只是静默不生效；实现层与代理层也随之混在一起。
+
 ### 管线系统的类层次
 
 ```
