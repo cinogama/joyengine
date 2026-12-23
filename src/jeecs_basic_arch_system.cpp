@@ -10,6 +10,7 @@
 #include "jeecs/typing.hpp"
 #include "jeecs_basic_bootup.hpp"
 #include "jeecs_basic_debug.hpp"
+#include "jeecs_utils_spin.hpp"
 
 #include <list>
 #include <thread>
@@ -505,10 +506,10 @@ namespace jeecs::ecs
             // 失配，操作不生效），因此搬空的 chunk 不能直接 delete，否则旧句
             // 悬垂（UB）。后续分配新 chunk 时优先从池中复用。
             arch_chunk* _m_recycled_chunks;
-            shared_mutex _m_recycled_chunks_mx;
+            utils::spin_lock _m_recycled_chunks_mx;
 
             // 这个锁用于防止碎片整理的时候，有其他线程在操作chunk链表
-            shared_mutex _m_chunk_list_defragmentation_mx;
+            utils::shared_spin_lock _m_chunk_list_defragmentation_mx;
 
         public:
             struct entity
@@ -981,7 +982,7 @@ namespace jeecs::ecs
             World* _m_world;
             map<TypesSet, ArchType*> _m_arch_types_mapping;
 
-            mutable shared_mutex _m_arch_types_mapping_mx;
+            mutable utils::shared_spin_lock _m_arch_types_mapping_mx;
             atomic_flag _m_arch_modified;
 
         public:
@@ -1233,7 +1234,7 @@ namespace jeecs::ecs
                 _world_command_buffer() = default;
             };
 
-            shared_mutex _m_command_buffer_mx;
+            utils::shared_spin_lock _m_command_buffer_mx;
             shared_mutex _m_command_executer_guard_mx;
 
             using entity_command_buffer_map_t =
@@ -2814,7 +2815,8 @@ void je_ecs_universe_loop(je_game_universe_t* universe_instance)
 {
     condition_variable exit_cv;
     mutex exit_mx;
-    atomic_flag exit_flag = {};
+    atomic_flag exit_flag;
+
     exit_flag.test_and_set();
 
     const bool registered =

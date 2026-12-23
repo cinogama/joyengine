@@ -10,6 +10,7 @@
 #include "jeecs/typing.hpp"
 #include "jeecs_basic_debug.hpp"
 #include "jeecs_basic_type_mgr.hpp"
+#include "jeecs_utils_spin.hpp"
 
 #include <shared_mutex>
 #include <vector>
@@ -37,7 +38,7 @@ namespace jeecs::type
             using named_type_records = unordered_map<string, je_type_id_t>;
             using hash_type_records = unordered_map<je_type_hash_t, je_type_id_t>;
 
-            mutable shared_mutex _m_factory_mx;
+            mutable utils::shared_spin_lock _m_factory_mx;
 
             sequence_type_records _m_type_records;
             named_type_records _m_named_type_records;

@@ -7,6 +7,7 @@
 #include "jeecs/prefix.hpp"
 #include "jeecs/typing.hpp"
 #include "jeecs/version.hpp"
+#include "jeecs_utils_spin.hpp"
 
 #include "wo.h"
 
@@ -20,7 +21,7 @@ using namespace jeecs;
 
 struct _jewo_log_channel
 {
-    atomic_flag                         m_mx;
+    utils::spin_lock                    m_mx;
     je_log_regid_t                      m_fact_log_id;
     list<pair<je_log_level_t, string>>  m_buffer;
 };
@@ -119,19 +120,13 @@ WOORT_API woort_api wojeapi_crc64_string(void)
 WOORT_API woort_api wojeapi_register_log_callback(void)
 {
     auto* channel = new _jewo_log_channel();
-    channel->m_mx.clear();
 
     channel->m_fact_log_id = je_log_callback_register(
         [](je_log_level_t level, const char* msg, void* userdata)
         {
             auto* const channel = static_cast<_jewo_log_channel*>(userdata);
-            while (channel->m_mx.test_and_set());
-            do
-            {
-                channel->m_buffer.push_back({ level, msg });
-
-            } while (0);
-            channel->m_mx.clear();
+            lock_guard<utils::spin_lock> lock(channel->m_mx);
+            channel->m_buffer.push_back({ level, msg });
         },
         channel);
 
@@ -163,12 +158,10 @@ WOORT_API woort_api wojeapi_get_all_logs(void)
 
     list<pair<je_log_level_t, string>> logs;
 
-    while (channel->m_mx.test_and_set());
-    do
     {
+        lock_guard<utils::spin_lock> lock(channel->m_mx);
         logs.swap(channel->m_buffer);
-    } while (0);
-    channel->m_mx.clear();
+    }
 
     for (auto& [i, s] : logs)
     {

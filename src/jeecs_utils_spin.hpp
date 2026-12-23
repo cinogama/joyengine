@@ -13,8 +13,8 @@
 // 等待策略：
 //   * 只读等待：等锁期间只做 relaxed 读观察锁状态，不反复抢写缓存行
 //     （test-and-test-and-set）；
-//   * 退避：每次自旋发一次 CPU 提示指令（x64 为 pause，ARM64 为 yield；其余
-//     平台没有对应指令，直接让出时间片）；原地自旋超过 SPIN_COUNT_BEFORE_YIELD
+//   * 退避：先原地自旋，每次发一条 CPU 提示指令（x86 为 pause，ARM64 为
+//     yield；没有对应指令的平台只空转）；原地自旋超过 SPIN_COUNT_BEFORE_YIELD
 //     次仍未获得，则改为每次让出时间片，避免可用核心少于线程数时与持锁方
 //     互相饿死。
 //
@@ -38,28 +38,22 @@ namespace jeecs::utils
 {
     namespace detail
     {
-        // 自旋提示，结构同 woort 的 _spin_loop_hint：x64 为 pause，ARM64 为 yield；
-        // 其余平台（x86、ARM32、RISC-V、WebAssembly 等）没有对应指令，退化为让出时间片。
+        // 自旋提示：只发一条 CPU 提示指令，不让出时间片（何时让出由 spin_until 决定）。
+        // x86（含 32 位）为 pause，ARM64 为 yield；其余平台没有可移植的提示指令，为空操作。
         inline void spin_hint() noexcept
         {
 #if defined(_MSC_VER)
 #   if defined(_M_ARM64)
             __yield();
-#   elif defined(_M_X64)
+#   elif defined(_M_X64) || defined(_M_IX86)
             _mm_pause();
-#   else
-            std::this_thread::yield();
 #   endif
 #elif defined(__clang__) || defined(__GNUC__)
 #   if defined(__aarch64__)
             __asm__ __volatile__("yield");
-#   elif defined(__x86_64__)
+#   elif defined(__x86_64__) || defined(__i386__)
             __asm__ __volatile__("pause");
-#   else
-            std::this_thread::yield();
 #   endif
-#else
-            std::this_thread::yield();
 #endif
         }
 
