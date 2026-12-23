@@ -43,7 +43,7 @@
 | ISSUE-12 | P3 | UI 专属逻辑进入 `Shared.wo`，静态说明文字进入返回载荷 | 未处理 |
 | ISSUE-13 | P3 | UI 配置检查结果写入引擎日志 | 未处理 |
 | ISSUE-14 | P3 | `editor_world_get` 输出膨胀且没有开关 | 已处理（2026-12-23，666bd9e2；仅 `baozi check` 通过，未在引擎内实机验证） |
-| ISSUE-15 | P3 | 零散的可维护性问题 | 未处理 |
+| ISSUE-15 | P3 | 零散的可维护性问题 | 已处理（2026-12-23，01676045、47bad2db、457e227e、879561ab、c7f68105；仅 `baozi check` 通过，未在引擎内实机验证） |
 | ISSUE-16 | P3 | VFS 重生成扩到了系统脚本路径 | 未处理 |
 
 ## 一、正确性问题
@@ -196,7 +196,7 @@
     - 未改：`keyEntitiesSection` 里的 `vec<(int, entity, array<string>)>` 位置元组属 ISSUE-15；`uiWorldDiagnostics` 内部仍先调 `uiWorldWarnings` 再自己遍历一遍（开启 `include_ui` 时共两遍，此前三遍），合并成单次扫描更适合随 ISSUE-12 拆分 UI 逻辑时处理。
     - 验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
 
-- [ ] **ISSUE-15（P3）零散的可维护性问题**（五个子项各自单独提交）
+- [x] **ISSUE-15（P3）零散的可维护性问题**（五个子项各自单独提交）
   - [x] 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
     - 处理（2026-12-23）：
       - `ToWooCollectionTemplate.wo`：新增 `ToWooCompileStatus { OK, FAILED, STALE, PENDING }`，`ToWooItemStatus.m_status` 改用它，`getAllEntryStatuses` 不再拼字符串。
