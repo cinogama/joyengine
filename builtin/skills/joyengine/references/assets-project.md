@@ -122,7 +122,7 @@ extern "C" {
 
 `editor_debug_run_start` 快照所有打开的宇宙世界、`set_enable(false)` 暂停、趁暂停把各世界启动系统（`running_systems` / `play_systems`）加入世界、关闭世界视口并进入沉浸模式，延迟几帧再恢复运行（先装系统、再启用）。运行期间：
 
-- 默认进入沉浸模式，只保留停止条；`editor_debug_run_set_ui_visible(visible)` 切换编辑器常规 UI（等价 `Shift+F6`）。
+- 默认进入沉浸模式，只保留停止条；`editor_debug_run_set_ui_visible(visible)` 切换编辑器常规 UI（等价 `Shift+F6`）。停止条同时提供暂停/继续与下一帧按钮（暂停/逐帧语义与 `editor_debug_run_set_paused` / `editor_debug_run_step` 相同）。
 - 运行中可用 `editor_debug_run_set_paused(true)` 暂停游戏逻辑（只停七个逻辑阶段、保留 `GraphicUpdate` 渲染阶段，画面继续刷新，编辑器与截图可用），`editor_debug_run_set_paused(false)` 恢复；暂停态下 `editor_debug_run_step(frames?)` 推进若干完整逻辑帧（缺省 1 帧）后重新暂停。暂停前世界掩码会被记录并在恢复时还原；暂停期间新建/冻结重建的世界沿用暂停掩码。状态见 `editor_debug_run_status` 的 `paused` / `stepping`。
 - 运行中可能有临时的运行期编辑视口（`runtime_editing=true`），全部运行期世界一律使用唯一 `session:<n>` 句柄（同一路径可同时存在多个实例）；拥有独立编辑历史，停止时一并回收。
 - 调试运行中可直接用编辑工具修改运行期临时世界，也可用 `editor_world_create/open` 新建/打开更多运行期临时世界；运行期临时视口不支持保存/另存/重命名，`editor_world_save_all` 在调试运行中拒绝。停止调试运行后运行期改动全部丢弃，要保留的修改必须开始前于编辑态完成并保存。

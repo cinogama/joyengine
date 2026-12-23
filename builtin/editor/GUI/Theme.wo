@@ -440,13 +440,17 @@ namespace JEEditor::GUI::Theme
         TextColored(ACCENT_TEXT, F"{count} {unit}");
     }
 
-    // 一行工具栏的分隔竖线（前后自动留出间距）
+    // 一行工具栏的分隔竖线（前后自动留出间距）。
+    // 此 ImGui 版本的 Separator() 只在 Columns/水平布局下画竖线，SameLine 后
+    // 仍按窗口垂直布局画出整行横线；这里直接画一条 1px 竖条。
     pub func toolbarSeparator()=> void
     {
         SameLine();
-        PushStyleColor(ImGuiCol::SEPARATOR, BORDER_STRONG);
-        Separator();
-        PopStyleColor(1);
+        let (sx, sy) = GetCursorScreenPos();
+        let h = GetFrameHeight();
+        do GetWindowDrawList()->AddRectFilled(
+            (sx, sy + 3.), (sx + 1., sy + h - 3.), BORDER_STRONG);
+        do Dummy((1., h));
         SameLine();
     }
 }

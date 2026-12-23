@@ -42,6 +42,7 @@ import je::gui;
 import builtin::editor::GUI::Windows;
 import builtin::editor::GUI::Menu;
 import builtin::editor::GUI::Statebar;
+import builtin::editor::GUI::Theme;
 
 import WorldEditorViewport;
 import GameInput;
@@ -523,13 +524,77 @@ namespace JEEditor::Editor::DebugRun
         
         pub func run(self: DebugRunToolbar)=> bool
         {
-            TextColored((90, 230, 115, 255), "调试运行中");
+            let paused = isDebugPaused();
+            let stepping = isDebugStepping();
+
+            // 紧凑胶囊工具条：统一内边距、项间距与按钮圆角；状态切换只换
+            // 同宽图标/文字（emoji 与 CJK 宽度一致），窗口宽度保持稳定
+            PushStyleVec2(StyleVar::FRAME_PADDING, (9., 5.));
+            PushStyleVec2(StyleVar::ITEM_SPACING, (6., 4.));
+            PushStyleReal(StyleVar::FRAME_ROUNDING, 9.);
+            defer PopStyleVar(3);
+
+            if (paused)
+                TextColored(Theme::WARNING, "🟡 调试运行中");
+            else
+                TextColored(Theme::SUCCESS, "🟢 调试运行中");
+            if (IsItemHovered())
+                do SetTooltip(paused ? "游戏逻辑已暂停（渲染继续运行）" | "游戏逻辑运行中");
             SameLine();
-            let text_toggle = isDebugRunUIVisible() ? "隐藏编辑器" | "显示编辑器";
-            if (Button(text_toggle))
+
+            let mut pause_clicked = false;
+            BeginDisabled(stepping);
+            if (paused)
+                pause_clicked = Theme::primaryButton("▶ 继续", (0., 0.));
+            else
+                pause_clicked = Theme::ghostButton("⏸ 暂停", (0., 0.));
+            if (IsItemHovered())
+                do SetTooltip(paused ? "恢复游戏逻辑运行" | "暂停游戏逻辑（渲染继续刷新）");
+            EndDisabled();
+            if (pause_clicked)
+            {
+                if (paused)
+                    do resumeDebugRun();
+                else
+                    do pauseDebugRun();
+            }
+            SameLine();
+
+            let mut step_clicked = false;
+            BeginDisabled(!paused || stepping);
+            step_clicked = Theme::ghostButton("⏭ 下一帧", (0., 0.));
+            if (IsItemHovered())
+                do SetTooltip("执行一个完整逻辑帧后重新暂停");
+            EndDisabled();
+            if (step_clicked)
+                do stepDebugRun();
+
+            Theme::toolbarSeparator();
+
+            let mut toggle_clicked = false;
+            if (isDebugRunUIVisible())
+            {
+                toggle_clicked = Theme::ghostButton("🙈 隐藏编辑器", (0., 0.));
+                if (IsItemHovered())
+                    do SetTooltip("隐藏编辑器界面（Shift+F6）");
+            }
+            else
+            {
+                toggle_clicked = Theme::ghostButton("👁 显示编辑器", (0., 0.));
+                if (IsItemHovered())
+                    do SetTooltip("显示编辑器界面（Shift+F6）");
+            }
+            if (toggle_clicked)
                 do toggleDebugRunUI();
             SameLine();
-            if (Button("停止"))
+
+            let mut stop_clicked = false;
+            Theme::pushDangerButtonStyle();
+            stop_clicked = Button("⏹ 停止");
+            Theme::popDangerButtonStyle();
+            if (IsItemHovered())
+                do SetTooltip("停止调试运行并恢复编辑现场（Shift+F5）");
+            if (stop_clicked)
                 do stopDebugRun();
             
             return !self.m_close;

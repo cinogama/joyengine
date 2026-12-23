@@ -254,6 +254,10 @@ void je_gui_backend_init(
                 {
                     0x200D,
                     0x200D, // Zero Width Joiner (零宽)
+                    0x2300,
+                    0x23FF, // Miscellaneous Technical (⏸ ⏭ ⏹ ...)
+                    0x25A0,
+                    0x25FF, // Geometric Shapes (▶ ◀ ...)
                     0x2600,
                     0x26FF, // Misc Symbols (☀ ⚠ ...)
                     0x2700,
