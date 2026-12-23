@@ -461,6 +461,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             {
                 none?
                 {
+                    DebugRun::applyPausedStateToWorld(w);
                     w->set_enable(true);
                     // 调试运行中的运行期临时世界在冻结恢复后重新补给
                     // 临时视口（保留其启动系统；停止过渡期间不创建）
@@ -479,6 +480,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 value(editor)?
                 {
                     ensureDebugCamera(w);
+                    DebugRun::applyPausedStateToWorld(w);
                     w->set_enable(true);
 
                     let name = Saving::World::getName(ctx.m_world_data)

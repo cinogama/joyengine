@@ -59,7 +59,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | 动画编辑器 | `editor_animation_get`、`_status_get`、`_action_*`、`_track_*`、`_key_*`、`_event_*`、`_spritesheet_generate`、`_save`、`_undo`、`_redo` |
 | 瓦片地图 / 图集 | `editor_tilemap_*`、`editor_tileset_*`（图层、绘制笔划、逐格属性、瓦片元数据/变体/自动图块） |
 | Workflow 集 | `editor_resource_create_workflow`、`editor_workflow_list` / `_get` / `_create` / `_save` / `_graph_edit` |
-| 调试运行 | `editor_debug_run_start` / `_stop` / `_status` / `_set_ui_visible` |
+| 调试运行 | `editor_debug_run_start` / `_stop` / `_status` / `_set_ui_visible` / `_set_paused` / `_step`（暂停游戏逻辑/逐帧运行） |
 | 游戏输入交互（调试运行） | `editor_game_input_key`（`down`/`up`/`tap` + `hold_frames`/`wait_frames`）、`editor_game_input_mouse`（移动 `x,y` / 按键 `button`+`action` / 滚轮 `wheel_x,wheel_y`）、`editor_game_input_gamepad`（虚拟手柄按键/摇杆/扳机）、`editor_game_input_get`、`editor_game_input_reset` |
 | 日志 / 编译错误 / Panic / 诊断 | `editor_log_query`、`editor_compile_error_query`、`editor_panic_query`、`editor_diagnostics_get` |
 | 截图 / 窗口几何 | `editor_viewport_screenshot`（世界视口）、`editor_screen_screenshot`（窗口画面：调试运行的游戏画面或编辑器界面）、`editor_window_list`、`editor_window_set_geometry` |

@@ -23,7 +23,7 @@ namespace JEEditor::Editor::MCPTools::Status
     {
     }
 
-    decorator![Tool::register_with_access("editor_status_get", "查询 JoyECS 编辑器当前的整体状态：项目是否就绪、世界是否处于冻结/恢复过渡、是否正在调试运行（含停止过渡）及编辑器 UI 是否可见、是否处于沉浸模式、打开的窗口/世界数量、是否存在运行期临时视口。修改类工具执行前可先查它：busy 为 true 或 editable 为 false 时表示正处冻结/恢复过渡或调试运行停止过渡，直接编辑工具应暂缓；调试运行中（running）可直接编辑运行期临时视口（session:<n> 句柄，停止后运行期改动丢弃）。", Tool::WorldAccess::NONE)]
+    decorator![Tool::register_with_access("editor_status_get", "查询 JoyECS 编辑器当前的整体状态：项目是否就绪、世界是否处于冻结/恢复过渡、是否正在调试运行（含停止过渡）、游戏逻辑是否已暂停或正在逐帧执行及编辑器 UI 是否可见、是否处于沉浸模式、打开的窗口/世界数量、是否存在运行期临时视口。修改类工具执行前可先查它：busy 为 true 或 editable 为 false 时表示正处冻结/恢复过渡或调试运行停止过渡，直接编辑工具应暂缓；调试运行中（running）可直接编辑运行期临时视口（session:<n> 句柄，停止后运行期改动丢弃）。", Tool::WorldAccess::NONE)]
     async! func editor_status_get(req: StatusRequest)=> result<Tool::Response, string>
     {
         do req;
@@ -35,6 +35,8 @@ namespace JEEditor::Editor::MCPTools::Status
         let debug_active = DebugRun::isDebugRunActive();
         let debug_running = DebugRun::isDebugRunning();
         let debug_ui_visible = DebugRun::isDebugRunUIVisible();
+        let debug_paused = DebugRun::isDebugPaused();
+        let debug_stepping = DebugRun::isDebugStepping();
         let immersive = JEEditor::GUI::Windows::isImmersiveMode();
 
         let window_count = JEEditor::GUI::Windows::impl::getAllWindows()->len;
@@ -65,6 +67,8 @@ namespace JEEditor::Editor::MCPTools::Status
         Shared::put(r, "debug_run_active", debug_active as dynamic);
         Shared::put(r, "debug_run_running", debug_running as dynamic);
         Shared::put(r, "debug_run_ui_visible", debug_ui_visible as dynamic);
+        Shared::put(r, "debug_run_paused", debug_paused as dynamic);
+        Shared::put(r, "debug_run_stepping", debug_stepping as dynamic);
         Shared::put(r, "immersive", immersive as dynamic);
         Shared::put(r, "window_count", window_count as dynamic);
         Shared::put(r, "world_count", world_count as dynamic);
@@ -75,7 +79,7 @@ namespace JEEditor::Editor::MCPTools::Status
 
         let mut text = F"项目：{project_ready ? "已就绪" | "未打开"}\n";
         text += F"世界冻结：{worlds_frozen ? "是" | "否"}（冻结已生效：{worlds_frozen_engaged ? "是" | "否"}，冻结过渡中：{freeze_transition ? "是" | "否"}）\n";
-        text += F"调试运行：{debug_running ? "运行中" | "未运行"}（活动：{debug_active ? "是" | "否"}，编辑器 UI 可见：{debug_ui_visible ? "是" | "否"}，沉浸模式：{immersive ? "是" | "否"}）\n";
+        text += F"调试运行：{debug_running ? "运行中" | "未运行"}（活动：{debug_active ? "是" | "否"}，游戏逻辑暂停：{debug_paused ? "是" | "否"}，逐帧执行中：{debug_stepping ? "是" | "否"}，编辑器 UI 可见：{debug_ui_visible ? "是" | "否"}，沉浸模式：{immersive ? "是" | "否"}）\n";
         text += F"打开的窗口：{window_count}，已打开世界：{world_count}（运行期临时视口 {runtime_editing_count} 个）\n";
         text += F"可写：{editable ? "是" | "否"}（忙碌：{busy ? "是" | "否"}）";
         if (debug_running)

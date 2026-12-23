@@ -26,7 +26,7 @@
 
 | 签名 | 说明 |
 | --- | --- |
-| `editor_status_get()` | 编辑器整体状态：`project_ready`、`worlds_frozen`、`worlds_frozen_engaged`、`worlds_freeze_transitioning`、`debug_run_active`、`debug_run_running`、`debug_run_ui_visible`、`immersive`、`window_count`、`world_count`、`runtime_editing_world_count`、`focused_world`、`busy`、`editable`。写操作前先查 |
+| `editor_status_get()` | 编辑器整体状态：`project_ready`、`worlds_frozen`、`worlds_frozen_engaged`、`worlds_freeze_transitioning`、`debug_run_active`、`debug_run_running`、`debug_run_ui_visible`、`debug_run_paused`、`debug_run_stepping`、`immersive`、`window_count`、`world_count`、`runtime_editing_world_count`、`focused_world`、`busy`、`editable`。写操作前先查 |
 | `editor_log_query(count?=100, level?, contains?, after_seq?, since_time?, tail?=true, latest_first?=true, max_message_length?=2000)` | 查询最近普通引擎日志（默认最新在前，不含编译失败），每条含 `seq`、`time`（`HH:MM:SS.mmm`）、`level`（NORMAL/INFO/WARNING/ERROR/FATAL）、`message`、`truncated`、`full_length`。`count` 1~10000；`level` 不区分大小写；`contains` 子串过滤不区分大小写；`after_seq`（配合响应 `latest_seq` 增量拉取）；`since_time`（`HH:MM:SS` 或 `HH:MM:SS.mmm`）；`tail=false` 取最早 count 条；`latest_first=false` 改最早在前；单条消息超过 `max_message_length` 截断（100~100000）。响应含 `total_matched`/`has_more`/`latest_seq`/`oldest_buffered_seq`/`truncated_messages`/`compile_events_in_range`（范围内另有编译失败事件时文本也提示改用 `editor_compile_error_query`）。保留最近 10000 条 |
 | `editor_compile_error_query(count?=10, after_seq?, since_time?, detail?=false, max_chars?=8000, latest_first?=true)` | 查询脚本/着色器编译失败事件（单独事件流）：`kind`（towoo_component/towoo_system/towoo_script/shader/editor_types/editor_editor/internal_script/physics_config/script）、`target`、`files`、`error_count`、`entries[]`（`file`/`line`/`column`/`severity`/`message`）；默认只列前 3 条 + 后 3 条（`entries_truncated`/`entries_omitted`）；`detail=true` 返回全部条目与完整原始输出 `raw`（`max_chars` 200~100000 截断，标 `raw_truncated`/`raw_length`）。`count` 1~200，保留最近 200 个事件；支持 `after_seq`/`since_time`/`latest_first` |
 | `editor_panic_query()` | 查询当前展示中的 Panic 窗口：`panics[]`（`reason`、`function`、`file`、`line`、`code`、`trace`）与 `count` |
@@ -157,8 +157,10 @@
 | --- | --- |
 | `editor_debug_run_start()` | 开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界 `play_systems`（启动系统）加入世界、关闭世界视口并进入沉浸模式、延迟恢复运行；等待进入运行态返回状态。无世界/冻结中/已运行（含停止过渡）报错 |
 | `editor_debug_run_stop()` | 停止调试运行：关闭运行期全部世界与临时编辑视口，用运行前快照重建世界/视口并恢复编辑 UI。**运行期改动全部丢弃**；等待停止过渡后返回状态。未运行或世界冻结已生效报错 |
-| `editor_debug_run_status()` | 调试运行状态：`running`、`transitioning`、`active`、`ui_visible`、`worlds_frozen`、`worlds_frozen_engaged`、`world_count`、`viewport_count`、`runtime_editing_world_count` |
+| `editor_debug_run_status()` | 调试运行状态：`running`、`transitioning`、`active`、`ui_visible`、`paused`、`stepping`、`worlds_frozen`、`worlds_frozen_engaged`、`world_count`、`viewport_count`、`runtime_editing_world_count` |
 | `editor_debug_run_set_ui_visible(visible)` | 调试运行期间切换编辑器常规 UI 显隐（`visible=false` 只留调试运行停止条；等价 `Shift+F6`）；仅运行中（非停止过渡）有效；返回更新状态 |
+| `editor_debug_run_set_paused(paused)` | 暂停/恢复调试运行的游戏逻辑：暂停只停七个逻辑阶段（pre/state/update/transform/physics/late/commit）、保留 `GraphicUpdate` 渲染阶段，画面继续刷新、编辑器与截图可用；恢复时按暂停前快照还原各世界阶段掩码；仅在运行中、未步进、世界未冻结时有效；返回更新状态 |
+| `editor_debug_run_step(frames?)` | 在游戏逻辑暂停态下逐帧运行若干逻辑帧（`frames` 正整数，缺省 1）：临时恢复暂停前掩码完整执行八阶段后重新暂停，渲染持续运行，等待步进与渲染收尾后返回；仅在运行中且已暂停、未步进、世界未冻结时有效 |
 
 调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`）；**可直接用编辑工具读写运行期临时世界**（实体/组件/材质/预设体/世界系统/撤销重做等，`session:<n>` 句柄；同一路径的多个世界实例各有唯一句柄），也可 `editor_world_create/open` 新建/打开更多运行期临时世界。停止调试运行后运行期改动全部丢弃；运行期临时视口不支持保存/另存/重命名。
 

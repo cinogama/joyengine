@@ -62,7 +62,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | --- | --- |
 | `project_ready` | 是否已打开项目并完成初始化 |
 | `worlds_frozen` / `worlds_frozen_engaged` / `worlds_freeze_transitioning` | 世界是否处于冻结流程（含过渡） |
-| `debug_run_active` / `debug_run_running` / `debug_run_ui_visible` | 调试运行活动（含停止过渡）/ 正在运行 / 运行期编辑器 UI 是否可见 |
+| `debug_run_active` / `debug_run_running` / `debug_run_ui_visible` / `debug_run_paused` / `debug_run_stepping` | 调试运行活动（含停止过渡）/ 正在运行 / 运行期编辑器 UI 是否可见 / 游戏逻辑已暂停 / 正在逐帧执行 |
 | `immersive` | 编辑器是否处于沉浸模式 |
 | `window_count` / `world_count` / `runtime_editing_world_count` | 已注册 ImGui 窗口数 / 打开世界视口数 / 运行期临时视口数 |
 | `focused_world` | 当前聚焦世界句柄（没有则为 null） |
@@ -93,7 +93,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 | `editor_world_close(world)` | 句柄失效；有未保存修改时须 `discard=true` |
 | `editor_resource_rename` / `editor_resource_move` 作用于已打开的 `.je4world` | 视口路径被重定向，句柄随新路径变化 |
 | `editor_types_reload`、`editor_towoo_recompile`、`editor_module_build(config=debug)` 成功（以及 `editor_module_create` / `editor_module_type_create` 默认 `build=true` 的构建） | 冻结世界、重建视口与世界：已保存世界恢复原 `@/` 句柄，**未保存世界的 `session:<n>` 句柄会变化** |
-| `editor_debug_run_start` / `editor_debug_run_stop` | 开始：世界快照、暂停、关闭常规视口并进入调试，运行期世界改由 `session:<n>` 临时编辑视口承载（已保存世界的 `@/` 句柄变为 session 句柄）；停止：关闭全部运行期世界并用快照重建视口——运行期改动全部丢弃，编辑态 `@/` 句柄恢复、未保存世界 `session:<n>` 可能变化。运行期同一路径可同时存在多个世界实例，各自独立 session 句柄 |
+| `editor_debug_run_start` / `editor_debug_run_stop` | 开始：世界快照、暂停、关闭常规视口并进入调试，运行期世界改由 `session:<n>` 临时编辑视口承载（已保存世界的 `@/` 句柄变为 session 句柄）；停止：关闭全部运行期世界并用快照重建视口——运行期改动全部丢弃，编辑态 `@/` 句柄恢复、未保存世界 `session:<n>` 可能变化。运行期同一路径可同时存在多个世界实例，各自独立 session 句柄；暂停/逐帧用 `editor_debug_run_set_paused` / `editor_debug_run_step`，不改变句柄 |
 | 实体销毁 / 重建 | EUID 失效或重新分配；冻结/调试运行恢复后要重新 `editor_entity_list` 取 EUID |
 
 **规则：任何可能改变句柄/EUID 的工具返回后，重新用 `editor_world_list` / `editor_entity_list` 获取最新标识，不要复用旧值。**

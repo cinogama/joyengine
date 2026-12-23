@@ -181,6 +181,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 value(world_viewport)?
                 {
                     world_viewport->addPlaySystemsToWorld();
+                    DebugRun::applyPausedStateToWorld(new_world);
                     new_world->set_enable(true);
                     return_ok! world_viewport;
                 }
@@ -285,6 +286,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                         value(viewport)?
                         {
                             viewport->addPlaySystemsToWorld();
+                            DebugRun::applyPausedStateToWorld(w);
                             w->set_enable(true);
                             return_ok! viewport;
                         }
