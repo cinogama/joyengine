@@ -88,7 +88,7 @@ namespace je
         extern("libjoyecs", "wojeapi_set_user_path")
             pub func set_user_path(path: string)=> void;
             
-        pub enum pub windowstate
+        pub enum windowstate
         {
             WINDOWED = 0,
             MAXIMIZED = 1,
@@ -156,7 +156,7 @@ namespace je
         extern("libjoyecs", "wojeapi_crc64_string")
             pub func crc64str(file_path: string)=> int;
             
-        pub enum pub loglevel
+        pub enum loglevel
         {
             NORMAL = 0,
             INFO,

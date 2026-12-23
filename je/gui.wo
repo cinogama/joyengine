@@ -38,7 +38,7 @@ namespace je::gui
     //ImGuiWindowFlags_NoInputs               = NO_MOUSE_INPUTS | NO_NAV_INPUTS | NO_NAV_FOCUS,
     }
     
-    pub enum pub TreeNodeAttribute
+    pub enum TreeNodeAttribute
     {
         NONE                 = 0,
         SELECTED             = 0x0000'0001,   // Draw as selected
@@ -59,7 +59,7 @@ namespace je::gui
         COLLAPSING_HEADER     = FRAMED + NO_TREE_PUSH_ON_OPEN + NO_AUTO_OPEN_ON_LOG,
     };
     
-    pub enum pub ImGuiMouseButton
+    pub enum ImGuiMouseButton
     {
         LEFT = 0,
         RIGHT = 1,
@@ -67,7 +67,7 @@ namespace je::gui
         COUNT = 5
         };
 
-    pub enum pub Direction  // ImGuiDir
+    pub enum Direction  // ImGuiDir
     {
         NONE    = -1,
         LEFT    = 0,
@@ -130,7 +130,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_begin_child_size_flags")
         pub func BeginChildSizeFlags(title:string, sizex: real, sizey: real, attr: WindowsAttribute)=> bool;
         
-    pub enum pub FocusedFlags
+    pub enum FocusedFlags
     {
         NONE                          = 0x0000,
         CHILD_WINDOWS                  = 0x0001,   // Return true if any children of the window is focused
@@ -278,7 +278,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_is_mouse_released")
         pub func IsMouseReleased(attr: ImGuiMouseButton)=> bool;
         
-    pub enum pub ImGuiKey
+    pub enum ImGuiKey
     {
         // Keyboard
         NONE = 0,
@@ -400,7 +400,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_beginpopup_contextwindow")
         pub func BeginPopupContextWindow()=>bool;
         
-    pub enum pub TabBarAttribute
+    pub enum TabBarAttribute
     {
         NONE                           = 0,
         REORDERABLE                    = 1,   // Allow manually dragging tabs to re-order them + New tabs are appended at the end of list
@@ -415,7 +415,7 @@ namespace je::gui
         FITTING_POLICY_DEFAULT          = FITTING_POLICY_RESIZE_DOWN,
     }
     
-    pub enum pub TabItemAttribute
+    pub enum TabItemAttribute
     {
         NONE                          = 0,
         UNSAVED_DOCUMENT               = 1,   // Display a dot next to the title + tab is selected when clicking the X + closure is not assumed (will wait for user to stop submitting the tab). Otherwise closure is assumed when pressing the X, so if you keep submitting the tab may reappear at end of tab bar.
@@ -454,7 +454,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_endtabitem")
         pub func EndTabItem()=> void;
         
-    pub enum pub PopupAttribute
+    pub enum PopupAttribute
     {
         NONE
         }
@@ -517,7 +517,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_colorbutton")
         pub func ColorButton(label:string, color: (real, real, real, real))=> bool;
         
-    pub enum pub ImGuiInputTextFlags
+    pub enum ImGuiInputTextFlags
     {
         NONE                = 0,
         CHARS_DECIMAL        = 0x00000001,   // Allow 0123456789.+-*/
@@ -651,7 +651,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_pop_clip_rect")
         pub func PopClipRect()=> void;
         
-    pub enum pub ImGuiCol
+    pub enum ImGuiCol
     {
         TEXT,
         TEXT_DISABLED,
@@ -784,7 +784,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_set_next_window_pos")
         pub func SetNextWindowPos(pos: ImVec2)=> void;
         
-    pub enum pub DragAttribute
+    pub enum DragAttribute
     {
         NONE                         = 0,
         // BeginDragDropSource() flags
@@ -866,7 +866,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_style_set_config_color_light")
         pub func SetStyleColorLight()=>void;
         
-    pub enum pub DockNodeFlags
+    pub enum DockNodeFlags
     {
         NONE                         = 0,
         KEEP_ALIVE_ONLY                = 0x00000001,   //       // Don't display the dockspace node but keep it alive. Windows docked into this dockspace node won't be undocked.
@@ -885,7 +885,7 @@ namespace je::gui
     extern("libjoyecs", "je_gui_dock_space_over_viewport")
         pub func DockSpaceOverViewport()=> void;
         
-    pub enum pub StyleVar
+    pub enum StyleVar
     {
         // Enum name --------------------- // Member in ImGuiStyle structure (see ImGuiStyle for descriptions)
         ALPHA,               // float     Alpha
@@ -1012,7 +1012,7 @@ namespace je::gui
         pub func VSliderFloat(label: string, size: ImVec2, value: real, min: real, max: real)=> option<real>;
         
     // ---- Tables ----
-    pub enum pub TableFlags
+    pub enum TableFlags
     {
         NONE                               = 0,
         RESIZABLE                          = 1,
@@ -1050,12 +1050,12 @@ namespace je::gui
         SORT_MULTI                          = 67108864,
         SORT_TRISTATE                       = 134217728,
     }
-    pub enum pub TableRowFlags
+    pub enum TableRowFlags
     {
         NONE    = 0,
         HEADERS = 1,
     }
-    pub enum pub TableColumnFlags
+    pub enum TableColumnFlags
     {
         NONE                  = 0,
         DISABLED              = 1,
@@ -1124,7 +1124,7 @@ namespace je::gui
         
     pub type CodeEditorContext: gchandle
     {
-        pub enum pub PaletteIndex
+        pub enum PaletteIndex
         {
             DEFAULT,
             KEYWORD,
@@ -1323,7 +1323,7 @@ namespace je::gui
         extern("libjoyecs", "je_gui_node_editor_query_deleted_link")
             pub func QueryDeletedLink()=> option<LinkId>;
             
-        pub enum pub StyleColor
+        pub enum StyleColor
         {
             BG,
             GRID,

@@ -60,7 +60,7 @@ namespace je::physics2d::config
         m_self_gid: int,
     }
     {
-        pub enum pub Requirement
+        pub enum Requirement
         {
             CONTAINS,        // Must have spcify component
             MAYNOT,         // May have or not have

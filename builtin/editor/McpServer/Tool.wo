@@ -122,7 +122,7 @@ namespace JEEditor::McpServer::Tool
     }
 
     // 工具调用结果：Ok 为正常返回，Failed 为工具执行失败（isError），Invalid 为参数不合法（协议错误）
-    pub union pub CallOutcome
+    pub union CallOutcome
     {
         Ok(Response),
         Failed(string),
@@ -131,7 +131,7 @@ namespace JEEditor::McpServer::Tool
 
     // 工具对世界/类型上下文的访问策略。未显式分类的注册默认需要反·冻结，
     // 避免新增工具漏标后与后台 freeze 任务并发。
-    pub enum pub WorldAccess
+    pub enum WorldAccess
     {
         NONE,
         ANTI_FREEZE,

@@ -33,7 +33,7 @@ namespace je
                 pub delay: mut real,
             }
             {
-                pub enum pub waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
@@ -62,7 +62,7 @@ namespace je
                 pub delay: mut real,
             }
             {
-                pub enum pub waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
@@ -74,7 +74,7 @@ namespace je
                 pub right_direction: mut direction,
             }
             {
-                pub enum pub direction
+                pub enum direction
                 {
                     DOWN = 0,
                     UP = 1,
@@ -90,7 +90,7 @@ namespace je
                 pub rate: mut real,
             }
             {
-                pub enum pub phoneme
+                pub enum phoneme
                 {
                     A = 0, E, I, O, U,
                     AA, AE, AH, AO,
@@ -98,7 +98,7 @@ namespace je
                     UH, UW,
                     B, D, F, G, J, K, L, M, N, P, R, S, T, V, Z,
                 }
-                pub enum pub waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     TRIANGLE = 1,
@@ -115,7 +115,7 @@ namespace je
                 pub waveform: mut waveform,
             }
             {
-                pub enum pub waveform
+                pub enum waveform
                 {
                     SINUSOID = 0,
                     SAWTOOTH = 1,
@@ -272,7 +272,7 @@ namespace je
         
         pub type buffer: gchandle
         {
-            pub enum pub format
+            pub enum format
             {
                 MONO8,
                 MONO16,
@@ -285,7 +285,7 @@ namespace je
             // 缓存载荷区的压缩编码（m_size / m_data 始终是解码后的 PCM）：
             // PCM 无压缩（无损档）/ ADPCM 有损约 4:1（解码为 16 位整数）/
             // VORBIS 有损约 8-12:1（解码为 32 位浮点，质量可配置）
-            pub enum pub codec
+            pub enum codec
             {
                 PCM,
                 ADPCM,
@@ -319,7 +319,7 @@ namespace je
 
         pub type filter: gchandle
         {
-            pub enum pub filter_type
+            pub enum filter_type
             {
                 LOWPASS,
                 HIGHPASS,
@@ -357,7 +357,7 @@ namespace je
         
         pub type source: gchandle
         {
-            pub enum pub state
+            pub enum state
             {
                 STOPPED,
                 PLAYING,
@@ -444,7 +444,7 @@ namespace je
         }
         namespace listener
         {
-            pub enum pub distance_model
+            pub enum distance_model
             {
                 NONE = 0,
                 INVERSE,
@@ -483,7 +483,7 @@ namespace je
         // ==================== 音量总线 ====================
         // 预设分组统一调音量；声源的最终增益为
         // 声源增益 × 总线增益 × 监听者增益。NONE 不经过总线（增益恒为 1.0）。
-        pub enum pub bus
+        pub enum bus
         {
             NONE = 0,
             BGM,

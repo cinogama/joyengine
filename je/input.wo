@@ -5,7 +5,7 @@ namespace je
 {
     pub let MAX_MOUSE_GROUP_COUNT = 16;
     
-    pub enum pub mousecode
+    pub enum mousecode
     {
         LEFT,
         MID,
@@ -22,7 +22,7 @@ namespace je
         CUSTOM_8,
     };
     
-    pub enum pub keycode
+    pub enum keycode
     {
         UNKNOWN = 0,
         
@@ -80,7 +80,7 @@ namespace je
         CUSTOM_7,
         CUSTOM_8,
     };
-    pub enum pub gamepadcode
+    pub enum gamepadcode
     {
         UP,
         DOWN,
@@ -105,7 +105,7 @@ namespace je
         
         _COUNT, //
     };
-    pub enum pub joystickcode
+    pub enum joystickcode
     {
         L,
         R,

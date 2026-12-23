@@ -4,7 +4,7 @@ import je::typeinfo;
 
 namespace je
 {
-    pub enum pub platform
+    pub enum platform
     {
         WINDOWS = 1,
         LINUX = 2,

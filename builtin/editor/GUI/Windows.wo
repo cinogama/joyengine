@@ -24,14 +24,14 @@ using JEEditor::Singleton;
 
 namespace JEEditor::GUI::Windows
 {
-    pub union pub SizeConstraints
+    pub union SizeConstraints
     {
         Unlimited,
         AutoSize,
         Limited((ImVec2, ImVec2)),
     }
     
-    pub enum pub WindowSizeKind
+    pub enum WindowSizeKind
     {
         UNLIMITED,
         AUTO_SIZE,

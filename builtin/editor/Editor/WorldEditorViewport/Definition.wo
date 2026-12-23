@@ -631,7 +631,7 @@ namespace JEEditor::Editor
         
         // 碰撞体种类（与 Physics2D::Collider 的四个互斥组件对应；
         // 枚举成员可见性继承声明，跨文件使用的枚举须为 pub）
-        pub enum pub ColliderKind
+        pub enum ColliderKind
         {
             BOX,
             CIRCLE,
@@ -642,7 +642,7 @@ namespace JEEditor::Editor
         // 可编辑形状的 2D 光源组件种类（Light2D::Range / Light2D::BlockShadow
         // 两个互斥的形状编辑目标；枚举成员可见性继承声明，跨文件使用的枚举
         // 须为 pub）
-        pub enum pub LightShapeKind
+        pub enum LightShapeKind
         {
             RANGE,
             BLOCK_SHADOW,
@@ -651,7 +651,7 @@ namespace JEEditor::Editor
         // 粒子发射器的发射形状种类（与 Particle::Emitter 的 shape 对应：
         // 0=点 1=球 2=圆(2D) 3=盒；枚举成员可见性继承声明，跨文件使用的
         // 枚举须为 pub）
-        pub enum pub ParticleShapeKind
+        pub enum ParticleShapeKind
         {
             POINT,
             SPHERE,
@@ -659,7 +659,7 @@ namespace JEEditor::Editor
             BOX,
         }
         
-        pub enum pub CloseRequest
+        pub enum CloseRequest
         {
             NORMALLY,
             CLOSE_AND_DESTROY_WORLD,    // 确认关闭后销毁 world（用户主动关闭）

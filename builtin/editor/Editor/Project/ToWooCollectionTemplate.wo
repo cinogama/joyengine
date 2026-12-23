@@ -17,7 +17,7 @@ using JEEditor::GUI::Forms;
 namespace JEEditor::Editor::Project
 {
     // 单条 ToWoo 脚本的编译状态。
-    pub enum pub ToWooCompileStatus
+    pub enum ToWooCompileStatus
     {
         OK,       // 已编译且源文件未变更
         FAILED,   // 最近一次编译失败

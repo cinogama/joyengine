@@ -43,7 +43,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 数据值（与运行时 je_animation_value_t 对应；quat4 保存欧拉角）
     // ======================================================================
-    pub enum pub DataValueType
+    pub enum DataValueType
     {
         pub INT,
         pub FLOAT,
@@ -52,7 +52,7 @@ namespace JEEditor::Editor::Animation
         pub VEC4,
         pub QUAT4,
     }
-    pub union pub DataValue
+    pub union DataValue
     {
         INT(int),
         FLOAT(real),
@@ -373,7 +373,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 轨道 / 事件 / 动作
     // ======================================================================
-    pub enum pub InterpMode
+    pub enum InterpMode
     {
         pub CONSTANT,
         pub LINEAR,
@@ -406,7 +406,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub enum pub TangentMode
+    pub enum TangentMode
     {
         pub AUTO,
         pub LINEAR,
@@ -428,7 +428,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub enum pub LoopMode
+    pub enum LoopMode
     {
         pub NONE,
         pub REPEAT,
@@ -474,7 +474,7 @@ namespace JEEditor::Editor::Animation
         }
     }
 
-    pub union pub TrackTarget
+    pub union TrackTarget
     {
         Member((string, string)),  // (组件类型名, 成员名)
         Uniform(string),
