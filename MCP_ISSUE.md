@@ -198,7 +198,8 @@
 
 - [ ] **ISSUE-15（P3）零散的可维护性问题**（五个子项各自单独提交）
   - [ ] 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
-  - [ ] 位置元组当记录：`EntityEdit.wo` 中的 `vec<(int, string, typeinfo, string)>`（批量设置成员的待写入项）与 `vec<(string, Toml, option<vec3>)>`（批量创建的预备项）、`World.wo:405` 的 `vec<(int, entity, array<string>)>`。写成小结构体更易读。
+  - [x] 位置元组当记录：`EntityEdit.wo` 中的 `vec<(int, string, typeinfo, string)>`（批量设置成员的待写入项）与 `vec<(string, Toml, option<vec3>)>`（批量创建的预备项）、`World.wo:405` 的 `vec<(int, entity, array<string>)>`。写成小结构体更易读。
+    - 处理（2026-12-23）：三个位置元组改为小结构体。`EntityEdit.wo`：批量创建的预备项改为 `PreparedEntityCreate`（显示名、实体内容、生成点），批量设置成员的待写入项改为 `PreparedMemberWrite`（请求下标、成员名、成员类型、新序列化值），循环里原来按 `.0` / 解构取值的地方都改为按字段名取；`World.wo`：`keyEntitiesSection` 的候选改为 `KeyEntityCandidate`（EUID、实体、非内部组件类型名），排序比较从元组解构改为 `\l, r = l.m_euid < r.m_euid`。行为不变。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
   - [x] `ToWooCollectionTemplate.wo` 中 `info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp())` 重复 8 处（`:98`、`:104`、`:133`、`:139`、`:164`、`:170`、`:195`、`:200`），应收成一个“记录编译结果”的小函数。
     - 处理（2026-12-23）：`ToWooItemInfo` 增加 `recordCompileResult(compile_ok)`，一次写入 `m_compile_ok` 与完成时刻；`append` / `update` / `updateAll` / `updateAllUpdated` 里的 8 处改为调用它。行为不变。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
   - [x] `WorldOpen.wo:172` 的调试运行分支重复写了默认启动系统列表（`:175`–`:176` 与 `:211`–`:214`）。

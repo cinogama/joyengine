@@ -641,6 +641,13 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             option::value(r as dynamic));
     }
 
+    // 批量创建中一条已通过校验的实体：结果文本用的显示名、实体内容与生成点
+    type PreparedEntityCreate: struct{
+        m_display_name: string,
+        m_content: Toml,
+        m_spawn: option<vec3>,
+    };
+
     mcp_object! BatchEntitySpec
     {
         name: string?: "实体名称；缺省为空",
@@ -714,7 +721,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         if (req.entities->empty)
             throw! "entities 不能为空";
 
-        let prepared = []mut: vec<(string, Toml, option<vec3>)>;
+        let prepared = []mut: vec<PreparedEntityCreate>;
         let mut index = 0;
         for (let spec : req.entities)
         {
@@ -735,13 +742,18 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 value(n)? display_name = n;
                 none?;
             }
-            prepared->add((display_name, built->unwrap, spawn->unwrap));
+            prepared->add(PreparedEntityCreate{
+                m_display_name = display_name,
+                m_content = built->unwrap,
+                m_spawn = spawn->unwrap,
+            });
             index += 1;
         }
 
         let actions = []mut: vec<CreateEntity>;
-        for (let (_, content, spawn) : prepared)
-            actions->add(CreateEntity::try_create_with_content_at(content, spawn));
+        for (let entry : prepared)
+            actions->add(CreateEntity::try_create_with_content_at(
+                entry.m_content, entry.m_spawn));
 
         let ticket = vp->doActionTracked(
             CreateEntitiesBatch::create(actions->to_array));
@@ -764,7 +776,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             let item = Shared::object();
             Shared::put(item, "index", i as dynamic);
             Shared::put(item, "euid", euid as dynamic);
-            Shared::put(item, "name", prepared[i].0 as dynamic);
+            Shared::put(item, "name", prepared[i].m_display_name as dynamic);
             entity_items->add(item as dynamic);
         }
 
@@ -783,7 +795,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let mut text = F"已批量创建 {euids->len} 个实体（EUID 按输入顺序）：";
         for (let mut i = 0; i < shown; i += 1)
         {
-            let name = prepared[i].0;
+            let name = prepared[i].m_display_name;
             text += F"\n{i + 1}. #{euids[i]} {name->len > 0 ? name | "<匿名实体>"}";
         }
         if (shown < euids->len)
@@ -1757,6 +1769,15 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         return r;
     }
 
+    // 批量设置成员中一条已通过校验的待写入项：成员在请求中的下标、成员名、
+    // 成员类型与新的序列化值
+    type PreparedMemberWrite: struct{
+        m_index: int,
+        m_member_name: string,
+        m_member_type: typeinfo,
+        m_new_serialized: string,
+    };
+
     decorator![Tool::register("editor_component_set_members", "批量设置实体同一组件的多个成员值：先整体校验全部成员（组件/成员存在、JSON 值转换、成员可序列化），任一项校验失败则不写入任何成员，返回 isError 与结构化 applied=[] / failed=[{index,member,error,attempted:false}]；校验通过后逐项提交 ModifyComponentMember 可撤销动作（每个成员一条独立撤销记录），写入阶段中途失败即中止并返回部分成功结果（applied 名称列表、已完成的 results、failed 列表及 applied_count/failed_count）；failed 同时包含写入失败的成员（attempted=true）与其后未尝试的成员（attempted=false），failed_count 即未应用的成员数。UI 枚举成员支持可读名（如 anchor/pivot 的 LEFT_TOP、unit_kind 的 HEIGHT_UNIT、Text.wrap 的 WORD/NONE）。color 成员支持 sRGB 标记/十六进制输入，并返回新值的 sRGB 预览 srgb_value / srgb_hex。成功时返回 applied、failed=[] 与每项成员的 old_value / new_value 列表。")]
     async! func editor_component_set_members(
         req: ComponentSetMembersRequest)=> result<Tool::Response, string>
@@ -1790,7 +1811,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let comp = comp_may->unwrap;
 
         // 先整体校验，收集全部校验失败项；有失败则不提交任何动作。
-        let prepared = []mut: vec<(int, string, typeinfo, string)>;
+        let prepared = []mut: vec<PreparedMemberWrite>;
         let failed_items = []mut: vec<dynamic>;
         let mut failed_text = "";
         for (let mut i = 0; i < req.members->len; i += 1)
@@ -1815,7 +1836,12 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                             none?
                                 fail_msg = F"组件成员 {ctype->name}.{member_name} 无法序列化（不支持编辑）";
                             value(_)?
-                                prepared->add((i, member_name, mtype, conv->unwrap));
+                                prepared->add(PreparedMemberWrite{
+                                    m_index = i,
+                                    m_member_name = member_name,
+                                    m_member_type = mtype,
+                                    m_new_serialized = conv->unwrap,
+                                });
                         }
                     }
                 }
@@ -1846,9 +1872,10 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         let applied_names = []mut: vec<dynamic>;
         for (let mut k = 0; k < prepared->len; k += 1)
         {
-            let (idx, member_name, mtype, new_serialized) = prepared[k];
+            let write = prepared[k];
+            let member_name = write.m_member_name;
             let res = await! applyMemberSerializedChange(
-                vp, req.euid, ctype->name, member_name, new_serialized);
+                vp, req.euid, ctype->name, member_name, write.m_new_serialized);
             if (res->is_err)
             {
                 // 写入中途失败即中止：失败项与其后尚未尝试的成员一并列入
@@ -1856,17 +1883,17 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 // 全部成员，failed_count 即未应用的成员数
                 let fitems = []mut: vec<dynamic>;
                 fitems->add(memberSetFailureItem(
-                    idx, member_name, res->unwrap_err, true));
+                    write.m_index, member_name, res->unwrap_err, true));
                 let mut unattempted_text = "";
                 for (let mut j = k + 1; j < prepared->len; j += 1)
                 {
-                    let (later_idx, later_name, _, _) = prepared[j];
+                    let later = prepared[j];
                     fitems->add(memberSetFailureItem(
-                        later_idx, later_name,
+                        later.m_index, later.m_member_name,
                         "未尝试：前序成员写入失败后已中止", false));
                     if (unattempted_text->len > 0)
                         unattempted_text += "、";
-                    unattempted_text += later_name;
+                    unattempted_text += later.m_member_name;
                 }
                 let unattempted_count = fitems->len - 1;
                 let r = memberSetFailureResult(
@@ -1899,12 +1926,12 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             let item = Shared::object();
             Shared::put(item, "member", member_name as dynamic);
             Shared::put(item, "old_value",
-                Shared::serialized_member_to_json(mtype, old_serialized));
+                Shared::serialized_member_to_json(write.m_member_type, old_serialized));
             Shared::put(item, "new_value",
-                Shared::serialized_member_to_json(mtype, new_ser));
+                Shared::serialized_member_to_json(write.m_member_type, new_ser));
             Shared::put(item, "old_serialized", old_serialized as dynamic);
             Shared::put(item, "new_serialized", new_ser as dynamic);
-            if (Shared::isColorMemberType(mtype))
+            if (Shared::isColorMemberType(write.m_member_type))
             {
                 match (Shared::serialized_color_to_linear(new_ser))
                 {

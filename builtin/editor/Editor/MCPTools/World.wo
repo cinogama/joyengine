@@ -303,11 +303,18 @@ namespace JEEditor::Editor::MCPTools::World
         return item as dynamic;
     }
 
+    // 关键实体概要的候选：EUID、实体与其非内部组件类型名
+    type KeyEntityCandidate: struct{
+        m_euid: int,
+        m_entity: entity,
+        m_component_names: array<string>,
+    };
+
     // 关键渲染/UI/相机等实体概要（editor_world_get 传 include_key_entities 时）：
     // 结构化字段写入 r，返回文本段。按 EUID 升序，限制条数避免刷屏
     func keyEntitiesSection(r: map<dynamic, dynamic>, w: world)=> string
     {
-        let key_candidates = []mut: vec<(int, entity, array<string>)>;
+        let key_candidates = []mut: vec<KeyEntityCandidate>;
         for (let e : w->impl::get_all_entities)
         {
             let euid_may = Shared::euidNumber(e);
@@ -316,20 +323,27 @@ namespace JEEditor::Editor::MCPTools::World
             let comp_names = Shared::entityComponentNames(e, false);
             if (entityRoles(comp_names)->empty)
                 continue;
-            key_candidates->add((euid_may->unwrap, e, comp_names));
+            key_candidates->add(KeyEntityCandidate{
+                m_euid = euid_may->unwrap,
+                m_entity = e,
+                m_component_names = comp_names,
+            });
         }
         let sorted_keys = std::sort(key_candidates->to_array,
-            \(le, _, _), (re, _, _) = le < re;);
+            \l, r = l.m_euid < r.m_euid;);
         let key_total = sorted_keys->len;
         let key_items = []mut: vec<dynamic>;
         let mut key_text = "";
         let mut key_shown = 0;
 
-        for (let (euid, e, comp_names) : sorted_keys)
+        for (let candidate : sorted_keys)
         {
             if (key_shown >= KEY_ENTITY_LIMIT)
                 break;
 
+            let euid = candidate.m_euid;
+            let e = candidate.m_entity;
+            let comp_names = candidate.m_component_names;
             let roles = entityRoles(comp_names);
             let roles_json = []mut: vec<dynamic>;
             let mut role_text = "";
