@@ -221,14 +221,47 @@ namespace je
         }
         
         // 帧缓冲区 / 屏幕异步像素回读回执；由 framebuffer::readback_request 或
-        // glcontext::screen_readback_request 创建。反复调用 try_fetch，直到结果不再是 err(PENDING)。
+        // glcontext::screen_readback_request 创建。反复调用 try_fetch，直到结果不再是 pending。
         pub type readback: pub gchandle
         {
-            pub enum pub state
+            // try_fetch 的结果：pending 尚未完成，ready((宽, 高, RGBA8 像素)) 已取到，failed 回读失败。
+            // 变体顺序必须与 jeecs/graphic.hpp 的 je_gl_readback_state_t 一致。
+            pub union pub state
             {
-                PENDING,
-                READY,
-                FAILED,
+                pending,
+                ready((int, int, buffer)),
+                failed,
+            }
+
+            namespace state
+            {
+                pub func is_pending(self: state)=> bool
+                {
+                    match (self)
+                    {
+                        pending? return true;
+                        _? return false;
+                    }
+                }
+
+                pub func is_ready(self: state)=> bool
+                {
+                    match (self)
+                    {
+                        ready(_)? return true;
+                        _? return false;
+                    }
+                }
+
+                // 取出 ready 携带的 (宽, 高, RGBA8 像素)；其余状态下 panic。
+                pub func unwrap(self: state)=> (int, int, buffer)
+                {
+                    match (self)
+                    {
+                        ready(fetched)? return fetched;
+                        _? return std::panic("`unwrap` called on a `readback::state` that is not `ready`.");
+                    }
+                }
             }
 
             pub func close(self: readback)=> bool
@@ -236,10 +269,9 @@ namespace je
                 return self as gchandle->close();
             }
 
-            // 取出回读结果：ok((宽, 高, RGBA8 像素)) 表示取到，err(PENDING) 表示尚未完成，
-            // err(FAILED) 表示回读失败。像素自底向上行序，是回执内像素的拷贝（close 之后仍可使用）。
+            // 取出回读结果（见 state）。像素自底向上行序，是回执内像素的拷贝（close 之后仍可使用）。
             extern("libjoyecs", "wojeapi_readback_try_fetch")
-                pub func try_fetch(self: readback)=> result<(int, int, buffer), state>;
+                pub func try_fetch(self: readback)=> state;
         }
 
         pub type framebuffer: pub gchandle

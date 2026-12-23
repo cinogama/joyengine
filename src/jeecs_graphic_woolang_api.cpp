@@ -1047,8 +1047,11 @@ WOORT_API woort_api wojeapi_readback_try_fetch(void)
     const uint8_t* pixels = nullptr;
     const auto state = je_graphic_readback_try_fetch(
         holder->m_readback, &width, &height, &pixels);
+
+    // 返回 je/graphic.wo 的 readback::state union：变体号即 je_gl_readback_state_t 的枚举值
+    // （pending / ready / failed 的声明顺序与枚举一致）
     if (state != je_gl_readback_state_t::READY)
-        return woort_ret_result_err_int((woort_Int)state);
+        return woort_ret_union_without_value((woort_Int)state);
 
     woort_value s;
     if (!woort_push_reserve(2, &s))
@@ -1064,8 +1067,8 @@ WOORT_API woort_api wojeapi_readback_try_fetch(void)
     woort_set_buffer(elem, pixels, width * height * 4);
     woort_struct_set(fetched, 2, elem);
 
-    // 载荷为元组：经 result_ok_value 包装进 result 返回
-    return woort_ret_result_ok_value(fetched);
+    // 载荷为元组：先在暂存槽里构造，再作为 ready 变体的值返回
+    return woort_ret_union_value((woort_Int)state, fetched);
 }
 
 /////////////////////////// RENDCHAIN API ///////////////////////////

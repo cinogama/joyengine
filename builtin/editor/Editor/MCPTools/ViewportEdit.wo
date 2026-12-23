@@ -655,20 +655,18 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
     {
         let mut waited = 0;
         let mut outcome = rb->try_fetch();
-        while (outcome->is_err && outcome->unwrap_err == readback::state::PENDING && waited < 600)
+        while (outcome->is_pending && waited < 600)
         {
             yield!;
             waited += 1;
             outcome = rb->try_fetch();
         }
-        if (outcome->is_err)
+        match (outcome)
         {
-            let mut error_text = F"等待{what}回读超时（{waited} 帧）";
-            if (outcome->unwrap_err == readback::state::FAILED)
-                error_text = F"{what}回读失败（图形上下文关闭或图形后端不支持）";
-            throw! error_text;
+            ready(fetched)? return_ok! fetched;
+            failed? throw! F"{what}回读失败（图形上下文关闭或图形后端不支持）";
+            pending? throw! F"等待{what}回读超时（{waited} 帧）";
         }
-        return_ok! outcome->unwrap;
     }
 
     // 把回读像素编码为 PNG 保存到 out_path，返回 (PNG 文件字节数, 图片块用的 base64 文本)；
