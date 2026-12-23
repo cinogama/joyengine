@@ -553,6 +553,12 @@ namespace jeecs::graphic::api::metal
             }
         }
     };
+    // 回读源的像素布局：离屏附件是自底向上的 RGBA8；屏幕 drawable 是自顶向下的 BGRA8。
+    enum class metal_readback_source : uint8_t
+    {
+        OFFSCREEN_ATTACHMENT,
+        SCREEN_DRAWABLE,
+    };
     struct metal_readback
     {
         JECS_DISABLE_MOVE_AND_COPY(metal_readback);
@@ -560,14 +566,17 @@ namespace jeecs::graphic::api::metal
         MTL::Buffer* m_buffer;
         MTL::CommandBuffer* m_command_buffer;
         size_t m_bytes_per_row;
+        metal_readback_source m_source;
 
         metal_readback(
             MTL::Buffer* buffer,
             MTL::CommandBuffer* command_buffer,
-            size_t bytes_per_row)
+            size_t bytes_per_row,
+            metal_readback_source source)
             : m_buffer(buffer)
             , m_command_buffer(command_buffer)
             , m_bytes_per_row(bytes_per_row)
+            , m_source(source)
         {
         }
         ~metal_readback() = default;
@@ -777,6 +786,11 @@ namespace jeecs::graphic::api::metal
                 metal_context->m_render_states.m_current_command_encoder);
 
             metal_context->m_render_states.m_current_command_encoder->endEncoding();
+
+            // drawable 呈递后失效：屏幕回读必须在 presentDrawable 之前，
+            // 由 capture_screen_readbacks 在本命令缓冲上追加 blit 编码器
+            jeecs::graphic::capture_screen_readbacks();
+
             metal_context->m_render_states.m_current_command_buffer->presentDrawable(
                 metal_context->m_render_states.m_main_this_frame_drawable);
             metal_context->note_stream_ring_commit(
@@ -1763,14 +1777,31 @@ namespace jeecs::graphic::api::metal
         jegl_metal_context* metal_context =
             static_cast<jegl_metal_context*>(ctx);
 
-        auto* attachments =
-            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
-                framebuffer->m_output_attachments);
-        auto& attachment = attachments[attachment_index];
-        auto* metal_tex = static_cast<metal_texture*>(
-            attachment->resource()->m_handle.m_ptr);
-        if (metal_tex == nullptr || metal_tex->m_texture == nullptr)
-            return je_gl_readback_state_t::FAILED;
+        // 回读源：帧缓冲区附件，或本帧的屏幕 drawable（尺寸此时才确定）
+        MTL::Texture* source = nullptr;
+        metal_readback_source source_kind =
+            metal_readback_source::OFFSCREEN_ATTACHMENT;
+        if (framebuffer == nullptr)
+        {
+            source = metal_context->m_render_states.m_main_this_frame_drawable->texture();
+            source_kind = metal_readback_source::SCREEN_DRAWABLE;
+
+            readback->m_width = source->width();
+            readback->m_height = source->height();
+            readback->m_pixels.resize(readback->m_width * readback->m_height * 4);
+        }
+        else
+        {
+            auto* attachments =
+                reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                    framebuffer->m_output_attachments);
+            auto& attachment = attachments[attachment_index];
+            auto* metal_tex = static_cast<metal_texture*>(
+                attachment->resource()->m_handle.m_ptr);
+            if (metal_tex == nullptr || metal_tex->m_texture == nullptr)
+                return je_gl_readback_state_t::FAILED;
+            source = metal_tex->m_texture;
+        }
 
         const size_t width = readback->m_width;
         const size_t height = readback->m_height;
@@ -1784,8 +1815,13 @@ namespace jeecs::graphic::api::metal
         if (buffer == nullptr)
             return je_gl_readback_state_t::FAILED;
 
-        MTL::CommandBuffer* command_buffer =
-            metal_context->m_command_queue->commandBuffer();
+        // 屏幕回读的 blit 必须录在呈递本帧 drawable 的命令缓冲上（由 render_end 稍后提交）；
+        // 离屏回读使用独立命令缓冲并立即提交
+        MTL::CommandBuffer* command_buffer = nullptr;
+        if (source_kind == metal_readback_source::SCREEN_DRAWABLE)
+            command_buffer = metal_context->m_render_states.m_current_command_buffer;
+        else
+            command_buffer = metal_context->m_command_queue->commandBuffer();
         if (command_buffer == nullptr)
         {
             buffer->release();
@@ -1802,7 +1838,7 @@ namespace jeecs::graphic::api::metal
         }
 
         blit->copyFromTexture(
-            metal_tex->m_texture,
+            source,
             0, 0,
             MTL::Origin(0, 0, 0),
             MTL::Size((NS::UInteger)width, (NS::UInteger)height, 1),
@@ -1811,10 +1847,11 @@ namespace jeecs::graphic::api::metal
             (NS::UInteger)aligned_row_bytes,
             (NS::UInteger)buffer_size);
         blit->endEncoding();
-        command_buffer->commit();
+        if (source_kind == metal_readback_source::OFFSCREEN_ATTACHMENT)
+            command_buffer->commit();
 
         readback->m_backend_data = new metal_readback(
-            buffer, command_buffer, aligned_row_bytes);
+            buffer, command_buffer, aligned_row_bytes, source_kind);
         return je_gl_readback_state_t::PENDING;
     }
 
@@ -1833,11 +1870,25 @@ namespace jeecs::graphic::api::metal
             const size_t row_bytes = readback->m_width * 4;
             const uint8_t* src =
                 static_cast<const uint8_t*>(state->m_buffer->contents());
+            // 回读契约要求第 0 行为画面底部的 RGBA8：屏幕 drawable 自顶向下存储且为 BGRA，
+            // 需翻转行序并交换 R/B；离屏附件直接按行拷贝
+            const bool from_screen =
+                state->m_source == metal_readback_source::SCREEN_DRAWABLE;
             for (size_t y = 0; y < readback->m_height; ++y)
             {
-                memcpy(readback->m_pixels.data() + y * row_bytes,
-                    src + y * state->m_bytes_per_row,
-                    row_bytes);
+                const size_t src_y = from_screen ? readback->m_height - 1 - y : y;
+                const uint8_t* row = src + src_y * state->m_bytes_per_row;
+                uint8_t* dst = readback->m_pixels.data() + y * row_bytes;
+                if (from_screen)
+                    for (size_t x = 0; x < row_bytes; x += 4)
+                    {
+                        dst[x] = row[x + 2];
+                        dst[x + 1] = row[x + 1];
+                        dst[x + 2] = row[x];
+                        dst[x + 3] = row[x + 3];
+                    }
+                else
+                    memcpy(dst, row, row_bytes);
             }
 
             state->m_command_buffer->release();

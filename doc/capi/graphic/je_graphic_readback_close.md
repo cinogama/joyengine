@@ -8,7 +8,7 @@ JE_API void je_graphic_readback_close(je_gl_readback_t* readback);
 
 ## 描述
 
-释放由 `je_graphic_framebuf_readback_request` 返回的回读回执句柄。
+释放由 `je_graphic_framebuf_readback_request` 或 `je_graphic_screen_readback_request` 返回的回读回执句柄。
 
 ## 参数
 
@@ -37,4 +37,5 @@ je_graphic_readback_close(readback);
 ## 相关接口
 
 - [je_graphic_framebuf_readback_request](je_graphic_framebuf_readback_request.md) - 发起回读
+- [je_graphic_screen_readback_request](je_graphic_screen_readback_request.md) - 发起屏幕后备缓冲区回读
 - [je_graphic_readback_state](je_graphic_readback_state.md) - 查询回执状态

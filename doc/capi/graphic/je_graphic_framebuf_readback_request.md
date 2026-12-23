@@ -65,6 +65,7 @@ je_graphic_readback_close(readback);
 
 ## 相关接口
 
+- [je_graphic_screen_readback_request](je_graphic_screen_readback_request.md) - 屏幕后备缓冲区的异步像素回读
 - [je_graphic_readback_state](je_graphic_readback_state.md) - 查询回执状态
 - [je_graphic_readback_is_ready](je_graphic_readback_is_ready.md) - 检查回执是否就绪
 - [je_graphic_readback_width](je_graphic_readback_width.md) - 读取帧宽度

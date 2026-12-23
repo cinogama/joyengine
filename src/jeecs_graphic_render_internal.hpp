@@ -155,6 +155,15 @@ namespace jeecs::graphic
     // world update silently. No-op in release builds.
     void set_frame_phase(FramePhase phase);
 
+    // Defined in jeecs_graphic_api_basic.cpp. Graphic implementations call it
+    // on the graphic thread in frame_render_end, after the GUI draw data is
+    // submitted and before the back buffer is presented: it starts every
+    // pending screen readback (je_graphic_screen_readback_request) through
+    // je_gl_graphic_api_t::framebuffer_readback_begin with a null framebuffer.
+    // The back buffer is undefined once presented, and a skipped frame has
+    // none to capture, so neither may call it.
+    void capture_screen_readbacks(void);
+
     // Patch the built-in JE_NDC_SCALE uniform inside an already-copied CPU
     // uniform block. DX11/Metal flip y for offscreen targets; Vulkan flips it
     // only for the sRGB encode pass.

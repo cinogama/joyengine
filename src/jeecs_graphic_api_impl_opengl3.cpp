@@ -689,6 +689,9 @@ namespace jeecs::graphic::api::gl3
             context->m_encoding_srgb_screen = false;
         }
 
+        // 默认帧缓冲在交换后失效：屏幕回读必须在 swap 之前截取
+        jeecs::graphic::capture_screen_readbacks();
+
         // 将绘制命令异步地提交给GPU
         glFlush();
 
@@ -1864,42 +1867,57 @@ namespace jeecs::graphic::api::gl3
 #endif
 
     je_gl_readback_state_t framebuf_readback_begin(
-        je_graphic_impl_context_t,
+        je_graphic_impl_context_t ctx,
         je_gl_readback_t* readback,
         je_gl_frame_buffer_t* framebuffer,
         size_t attachment_index)
     {
-        auto* attachments =
-            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
-                framebuffer->m_output_attachments);
-        auto& attachment = attachments[attachment_index];
-        auto* gl_texture = static_cast<jegl_gl3_texture*>(
-            attachment->resource()->m_handle.m_ptr);
-        if (gl_texture == nullptr || gl_texture->m_target != GL_TEXTURE_2D)
-            return je_gl_readback_state_t::FAILED;
-
-        const size_t width = readback->m_width;
-        const size_t height = readback->m_height;
+        auto* context = static_cast<jegl_gl3_context*>(ctx);
 
         GLint prev_read_fbo = 0;
         glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read_fbo);
 
+        // 屏幕回读直接读默认帧缓冲（fbo 为 0）：尺寸取引擎的后备缓冲区分辨率；
+        // 默认帧缓冲的第 0 行在窗口底部，行序已符合回读契约。
         GLuint fbo = 0;
-        glGenFramebuffers(1, &fbo);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(
-            GL_READ_FRAMEBUFFER,
-            GL_COLOR_ATTACHMENT0,
-            GL_TEXTURE_2D,
-            gl_texture->m_texture_id,
-            0);
-
-        if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        if (framebuffer == nullptr)
         {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev_read_fbo);
-            glDeleteFramebuffers(1, &fbo);
-            return je_gl_readback_state_t::FAILED;
+            readback->m_width = context->RESOLUTION_WIDTH;
+            readback->m_height = context->RESOLUTION_HEIGHT;
+            readback->m_pixels.resize(
+                context->RESOLUTION_WIDTH * context->RESOLUTION_HEIGHT * 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         }
+        else
+        {
+            auto* attachments =
+                reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                    framebuffer->m_output_attachments);
+            auto& attachment = attachments[attachment_index];
+            auto* gl_texture = static_cast<jegl_gl3_texture*>(
+                attachment->resource()->m_handle.m_ptr);
+            if (gl_texture == nullptr || gl_texture->m_target != GL_TEXTURE_2D)
+                return je_gl_readback_state_t::FAILED;
+
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(
+                GL_READ_FRAMEBUFFER,
+                GL_COLOR_ATTACHMENT0,
+                GL_TEXTURE_2D,
+                gl_texture->m_texture_id,
+                0);
+
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev_read_fbo);
+                glDeleteFramebuffers(1, &fbo);
+                return je_gl_readback_state_t::FAILED;
+            }
+        }
+
+        const size_t width = readback->m_width;
+        const size_t height = readback->m_height;
 
 #if defined(JE_ENABLE_WEBGL20_GAPI)
         glReadPixels(

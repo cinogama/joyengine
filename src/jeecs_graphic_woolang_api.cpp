@@ -42,6 +42,22 @@ namespace
                 je_graphic_readback_close(m_readback);
         }
     };
+
+    // 把回读回执包装为 option<readback>；请求失败（图形上下文正在关闭）返回 none。
+    woort_api wo_ret_readback(je_gl_readback_t* readback)
+    {
+        if (readback == nullptr)
+            return woort_ret_option_none();
+
+        return woort_ret_option_gchandle(
+            new wo_readback_handle(readback),
+            WOORT_IGNORE,
+            [](void* ptr)
+            {
+                delete (wo_readback_handle*)ptr;
+            },
+            nullptr);
+    }
 }
 
 // Editor graphic helpers
@@ -1013,17 +1029,13 @@ WOORT_API woort_api wojeapi_framebuffer_readback_request(void)
 
     je_gl_readback_t* readback = je_graphic_framebuf_readback_request(
         loaded_framebuffer->get()->resource(), attachment_index);
-    if (readback == nullptr)
-        return woort_ret_option_none();
+    return wo_ret_readback(readback);
+}
 
-    return woort_ret_option_gchandle(
-        new wo_readback_handle(readback),
-        WOORT_IGNORE,
-        [](void* ptr)
-        {
-            delete (wo_readback_handle*)ptr;
-        },
-        nullptr);
+WOORT_API woort_api wojeapi_screen_readback_request(void)
+{
+    auto* context = static_cast<je_gl_context_t*>(woort_pointer(0));
+    return wo_ret_readback(je_graphic_screen_readback_request(context));
 }
 
 WOORT_API woort_api wojeapi_readback_state(void)

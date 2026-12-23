@@ -4,6 +4,7 @@
 #include "jeecs/logging.hpp"
 
 #include "jeecs_graphic_imgui_backend_api.hpp"
+#include "jeecs_graphic_render_internal.hpp"
 
 namespace jeecs::graphic::api::none
 {
@@ -50,7 +51,12 @@ namespace jeecs::graphic::api::none
         je_graphic_impl_context_t, je_gl_update_action_t action)
     {
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
             jegui_render_none();
+
+            // 没有后备缓冲区可截取：让待处理的屏幕回读立即以失败完成
+            jeecs::graphic::capture_screen_readbacks();
+        }
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
 

@@ -760,8 +760,9 @@ enum class je_gl_readback_state_t : uint8_t
 
 /*
 je_gl_readback_t [类型]
-帧缓冲区异步像素回读的回执句柄；由 je_graphic_framebuf_readback_request 创建，
-由 je_graphic_readback_close 释放。具体定义由引擎内部持有。
+异步像素回读的回执句柄；由 je_graphic_framebuf_readback_request（帧缓冲区附件）或
+je_graphic_screen_readback_request（屏幕后备缓冲区）创建，由 je_graphic_readback_close 释放。
+具体定义由引擎内部持有。
 */
 typedef struct je_gl_readback_t je_gl_readback_t;
 
@@ -1046,6 +1047,9 @@ struct je_gl_graphic_api_t
         * 参数 action 为本帧实际渲染动作（来自 frame_render_begin 的返回值）。
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，由于并没有后续的渲染任务可被跳过，因此事实上如同返回 je_gl_update_action_t::CONTINUE。
+        * 呈递本帧画面之前，必须先截取待处理的屏幕回读（见 je_graphic_screen_readback_request；
+            引擎内的图形实现调用 jeecs::graphic::capture_screen_readbacks）。后备缓冲区呈递后失效，
+            错过时机会使屏幕回读一直停留在 PENDING。
     */
     je_gl_graphic_api_frame_render_end_func_t frame_render_end;
 
@@ -1232,12 +1236,19 @@ struct je_gl_graphic_api_t
 
     /*
     je_gl_graphic_api_t::framebuffer_readback_begin [成员]
-    在图形线程中开始一次帧缓冲区颜色附件的异步像素回读：readback 的 m_width / m_height
-    与目标附件已由引擎中间层准备好，图形实现应当在这里保存原生回读资源到 readback 的
+    在图形线程中开始一次异步像素回读，图形实现应当在这里保存原生回读资源到 readback 的
     m_backend_data，并返回当前状态：
         * PENDING：回读已发起，后续帧通过 framebuffer_readback_poll 轮询；
         * READY：像素已写入 readback 的 m_pixels（width * height * 4 字节 RGBA8）；
         * FAILED：发起失败，不得遗留原生资源。
+    * framebuffer 指向帧缓冲区时回读其 attachment_index 号颜色附件：readback 的 m_width /
+        m_height 与目标附件已由引擎中间层准备好。
+    * framebuffer 为空表示屏幕后备缓冲区（见 je_graphic_screen_readback_request）：由图形实现在
+        本帧画面呈递前调用（时机见 frame_render_end），此时 readback 的 m_width / m_height 为 0，
+        图形实现应当在这里确定后备缓冲区的尺寸写入 m_width / m_height、按尺寸分配 m_pixels，
+        再发起回读；不支持屏幕回读的图形实现返回 FAILED。
+    * 两种来源的像素行序一致：第 0 行为画面底部（见 je_graphic_readback_pixels_read），
+        自顶向下存储的后备缓冲区需要在写入 m_pixels 时翻转行序。
     */
     je_gl_graphic_api_framebuffer_readback_begin_func_t framebuffer_readback_begin;
 
@@ -2004,6 +2015,7 @@ je_graphic_framebuf_readback_request [基本接口]
     * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
         未完成时关闭也是安全的
 请参见：
+    je_graphic_screen_readback_request
     je_graphic_readback_state
     je_graphic_readback_is_ready
     je_graphic_readback_width
@@ -2015,6 +2027,31 @@ JE_API /* OPTIONAL: 帧缓冲区未初始化、附件不可回读或图形上下
 je_gl_readback_t* je_graphic_framebuf_readback_request(
     je_gl_frame_buffer_t* framebuffer,
     size_t attachment_index);
+
+/*
+je_graphic_screen_readback_request [基本接口]
+为图形上下文的屏幕后备缓冲区发起一次异步像素回读，立即返回回执对象
+    * 截取的是该图形线程下一个被渲染的帧呈递到窗口的完整画面（世界画面与 GUI）；
+        后备缓冲区在呈递后失效，因此由图形实现在该帧末、呈递之前截取
+    * 被跳过的帧（窗口最小化等）没有可截取的画面，请求顺延到下一个被渲染的帧
+    * context 必须是仍在运行的图形上下文；请求可从任意线程发起
+    * 截取尺寸在截取时才确定（窗口尺寸可能在请求与截取之间变化）：回执就绪前
+        je_graphic_readback_width / je_graphic_readback_height 返回 0
+    * 像素为 RGBA8，行序与帧缓冲区回读一致（第 0 行为画面底部）
+    * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
+        未完成时关闭也是安全的
+    * none 图形实现不支持屏幕回读，回执最终会进入 FAILED 状态
+请参见：
+    je_graphic_framebuf_readback_request
+    je_graphic_readback_state
+    je_graphic_readback_is_ready
+    je_graphic_readback_width
+    je_graphic_readback_height
+    je_graphic_readback_pixels_read
+    je_graphic_readback_close
+*/
+JE_API /* OPTIONAL: 图形上下文正在关闭时返回 nullptr */
+je_gl_readback_t* je_graphic_screen_readback_request(je_gl_context_t* context);
 
 /*
 je_graphic_readback_state [基本接口]

@@ -168,10 +168,15 @@ namespace jeecs::graphic::api::dx11
     struct jedx11_readback
     {
         JECS_DISABLE_MOVE_AND_COPY(jedx11_readback);
-        jedx11_readback() = default;
+        // m_flip_rows：屏幕后备缓冲区自顶向下存储，回读契约要求第 0 行为画面底部
+        jedx11_readback(bool flip_rows)
+            : m_flip_rows(flip_rows)
+        {
+        }
         ~jedx11_readback() = default;
 
         jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> m_staging;
+        bool m_flip_rows;
     };
     struct jedx11_framebuffer
     {
@@ -661,6 +666,11 @@ namespace jeecs::graphic::api::dx11
         context->m_current_target_framebuffer = nullptr;
 
         jegui_render_dx11();
+
+        // 后备缓冲区呈递后失效：屏幕回读必须在 Present 之前截取。
+        // 解绑渲染目标：多采样交换链 resolve 时，源与目标都不能处于绑定状态。
+        context->m_dx_context->OMSetRenderTargets(0, nullptr, nullptr);
+        jeecs::graphic::capture_screen_readbacks();
 
         JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -1948,6 +1958,43 @@ namespace jeecs::graphic::api::dx11
         delete static_cast<jedx11_framebuffer*>(resource->m_handle.m_ptr);
     }
 
+    // 屏幕回读的回读源：交换链后备缓冲区的单采样副本。后备缓冲区的尺寸在此才确定，
+    // 写入回执并分配像素；开启 MSAA 时交换链是多采样的，需先 resolve。
+    jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> dx11_screen_readback_source(
+        jegl_dx11_context* context, je_gl_readback_t* readback)
+    {
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> back_buffer;
+        JERCHECK(context->m_dx_swapchain->GetBuffer(
+            0, __uuidof(ID3D11Texture2D),
+            reinterpret_cast<void**>(back_buffer.GetAddressOf())));
+
+        D3D11_TEXTURE2D_DESC back_buffer_desc;
+        back_buffer->GetDesc(&back_buffer_desc);
+
+        readback->m_width = back_buffer_desc.Width;
+        readback->m_height = back_buffer_desc.Height;
+        readback->m_pixels.resize(
+            (size_t)back_buffer_desc.Width * back_buffer_desc.Height * 4);
+
+        if (back_buffer_desc.SampleDesc.Count == 1)
+            return back_buffer;
+
+        D3D11_TEXTURE2D_DESC resolve_desc = back_buffer_desc;
+        resolve_desc.SampleDesc.Count = 1;
+        resolve_desc.SampleDesc.Quality = 0;
+        resolve_desc.Usage = D3D11_USAGE_DEFAULT;
+        resolve_desc.BindFlags = 0;
+        resolve_desc.CPUAccessFlags = 0;
+        resolve_desc.MiscFlags = 0;
+
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> resolved;
+        JERCHECK(context->m_dx_device->CreateTexture2D(
+            &resolve_desc, nullptr, resolved.GetAddressOf()));
+        context->m_dx_context->ResolveSubresource(
+            resolved.Get(), 0, back_buffer.Get(), 0, back_buffer_desc.Format);
+        return resolved;
+    }
+
     je_gl_readback_state_t dx11_framebuf_readback_begin(
         je_graphic_impl_context_t ctx,
         je_gl_readback_t* readback,
@@ -1956,17 +2003,30 @@ namespace jeecs::graphic::api::dx11
     {
         auto* context = static_cast<jegl_dx11_context*>(ctx);
 
-        auto* attachments =
-            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
-                framebuffer->m_output_attachments);
-        auto& attachment = attachments[attachment_index];
-        auto* source_texture = static_cast<jedx11_texture*>(
-            attachment->resource()->m_handle.m_ptr);
-        if (source_texture == nullptr || source_texture->m_texture.Get() == nullptr)
+        // 回读源：帧缓冲区附件，或屏幕后备缓冲区
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> screen_source;
+        ID3D11Texture2D* source = nullptr;
+        if (framebuffer == nullptr)
+        {
+            screen_source = dx11_screen_readback_source(context, readback);
+            source = screen_source.Get();
+        }
+        else
+        {
+            auto* attachments =
+                reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                    framebuffer->m_output_attachments);
+            auto& attachment = attachments[attachment_index];
+            auto* source_texture = static_cast<jedx11_texture*>(
+                attachment->resource()->m_handle.m_ptr);
+            if (source_texture != nullptr)
+                source = source_texture->m_texture.Get();
+        }
+        if (source == nullptr)
             return je_gl_readback_state_t::FAILED;
 
         D3D11_TEXTURE2D_DESC source_desc;
-        source_texture->m_texture->GetDesc(&source_desc);
+        source->GetDesc(&source_desc);
         if (source_desc.SampleDesc.Count != 1)
             return je_gl_readback_state_t::FAILED;
 
@@ -1976,7 +2036,7 @@ namespace jeecs::graphic::api::dx11
         staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
         staging_desc.MiscFlags = 0;
 
-        auto* state = new jedx11_readback();
+        auto* state = new jedx11_readback(framebuffer == nullptr);
         HRESULT hr = context->m_dx_device->CreateTexture2D(
             &staging_desc, nullptr, state->m_staging.GetAddressOf());
         if (FAILED(hr))
@@ -1985,8 +2045,7 @@ namespace jeecs::graphic::api::dx11
             return je_gl_readback_state_t::FAILED;
         }
 
-        context->m_dx_context->CopyResource(
-            state->m_staging.Get(), source_texture->m_texture.Get());
+        context->m_dx_context->CopyResource(state->m_staging.Get(), source);
         context->m_dx_context->Flush();
 
         readback->m_backend_data = state;
@@ -2023,8 +2082,9 @@ namespace jeecs::graphic::api::dx11
         const uint8_t* src = static_cast<const uint8_t*>(mapped.pData);
         for (size_t y = 0; y < readback->m_height; ++y)
         {
+            const size_t src_y = state->m_flip_rows ? readback->m_height - 1 - y : y;
             memcpy(readback->m_pixels.data() + y * row_bytes,
-                src + y * mapped.RowPitch,
+                src + src_y * mapped.RowPitch,
                 row_bytes);
         }
 

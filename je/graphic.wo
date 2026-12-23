@@ -417,6 +417,14 @@ namespace je
         }
         
         pub type glcontext: pub handle;
+        namespace glcontext
+        {
+            // 为该图形上下文的屏幕后备缓冲区发起异步像素回读：截取下一个被渲染的帧呈递到
+            // 窗口的完整画面（世界画面与 GUI），图形上下文正在关闭时返回 none。
+            // 回执的轮询与读取方式同 framebuffer::readback_request。
+            extern("libjoyecs", "wojeapi_screen_readback_request")
+                pub func screen_readback_request(self: glcontext)=> option<readback>;
+        }
         
         pub type graphic_uhost: pub handle;
         namespace graphic_uhost
