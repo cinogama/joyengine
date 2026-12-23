@@ -247,6 +247,8 @@ world.set_enable(true);                             // 一切就绪后启用
 
 ⚠️ 注意 `je_typing_system_updater_register` 的**参数顺序**是 `... update, physics_update, transform_update, late_update ...`（physics 在 transform 之前），而**实际执行顺序**是 transform 在 physics 之前——以本表（即 job 内的调用顺序）为准，接线时不要按注册参数顺序类推。
 
+每个世界带一个系统更新阶段掩码（`je_ecs_world_update_stage_mask_set` / `je_ecs_world_update_stage_mask_get`）：默认全开，按上表的实际执行顺序以位 0..7 对应八个阶段，位为 0 的阶段直接跳过其 `parallel_foreach`；修改经世界命令缓冲在下一个逻辑帧的 `World::update` 生效。只保留位 7（`JE_ECS_UPDATE_STAGE_GRAPHIC_UPDATE`）即可暂停游戏逻辑，同时让渲染管线继续从冻结的组件状态录制画面。
+
 系统还带两个非每帧回调：`on_enable` / `on_disable`，分别在系统加入已启用的世界、世界启用、以及对应的反向时机被调用。
 
 ### towoo 脚本系统的包装
@@ -260,13 +262,13 @@ world.set_enable(true);                             // 一切就绪后启用
 命令缓冲（`CommandBuffer`）分两层：
 
 * **实体级缓冲**（`_find_or_create_buffer_for_entity`）：组件增删（`typed_component`：类型 + 新组件实例指针；null 表示移除）；
-* **世界级缓冲**（`_find_or_create_buffer_for_world`）：`m_destroy_world`、`m_update_enabled`（optional）、系统增删、切片缓存登记。
+* **世界级缓冲**（`_find_or_create_buffer_for_world`）：`m_destroy_world`、`m_update_enabled`（optional）、`m_update_stage_mask`（optional）、系统增删、切片缓存登记。
 
 写入端（任意并行线程）持 `shared_lock` 追加命令；应用发生在 `World::update()` 的单线程阶段。`CommandBuffer::update()` 的应用顺序：
 
 1. 应用所有实体命令（组件增删、新实体初始化、实体销毁）；
 2. 清空实体缓冲，**执行碎片整理**（见[原型与分块存储](#原型与分块存储)）；
-3. 应用世界命令：销毁标记 → `_ready_to_destroy()`；启用/停用 → `_set_enable_world()`（遍历系统调 on_enable/on_disable）；系统增删 → `append_system_instance` / `remove_system_instance`（见下）。
+3. 应用世界命令：销毁标记 → `_ready_to_destroy()`；启用/停用 → `_set_enable_world()`（遍历系统调 on_enable/on_disable）；阶段掩码 → `_set_update_stage_mask()`；系统增删 → `append_system_instance` / `remove_system_instance`（见下）。
 
 系统实例的落库规则：`append_system_instance` 在世界已启用时对新系统立即调用 `on_enable`，并为它建立切片缓存容器；同类型已存在时**替换**旧实例（旧实例按启用状态调 `on_disable` 后析构释放）。`remove_system_instance` 对不存在的类型无事发生。“一帧内最后一次操作生效”即命令按追加顺序应用的自然结果。
 

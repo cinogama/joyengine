@@ -1227,6 +1227,7 @@ namespace jeecs::ecs
 
                 // Update configs ?
                 optional<bool> m_update_enabled;
+                optional<uint32_t> m_update_stage_mask;
 
                 basic::atomic_list<typed_system> m_adding_or_removing_systems;
                 basic::atomic_list<append_slice_query_cache> m_adding_query_caches;
@@ -1288,6 +1289,7 @@ namespace jeecs::ecs
 
                 wbuf->m_destroy_world = false;
                 wbuf->m_update_enabled = nullopt;
+                wbuf->m_update_stage_mask = nullopt;
 
                 return _m_world_command_buffer = wbuf;
             }
@@ -1362,6 +1364,16 @@ namespace jeecs::ecs
                 _find_or_create_buffer_for_world()->m_update_enabled = optional(enable);
             }
 
+            void set_update_stage_mask(uint32_t stage_mask)
+            {
+                shared_lock sl(_m_command_executer_guard_mx);
+
+                DEBUG_ARCH_LOG("World: %p trying to set update stage mask to 0x%x.",
+                    _m_world, stage_mask);
+
+                _find_or_create_buffer_for_world()->m_update_stage_mask = optional(stage_mask);
+            }
+
             void add_system_instance(const je_type_info_t* type, je_system_t sys_instance)
             {
                 shared_lock sl(_m_command_executer_guard_mx);
@@ -1431,6 +1443,7 @@ namespace jeecs::ecs
 
             bool _m_world_enabled;
             bool _m_destroying_flag;
+            uint32_t _m_update_stage_mask;
 
             system_container_t m_systems;
             system_slice_cache_container_t m_system_slice_caches;
@@ -1446,6 +1459,7 @@ namespace jeecs::ecs
                 , _m_arch_change_counter(100)
                 , _m_world_enabled(false)
                 , _m_destroying_flag(false)
+                , _m_update_stage_mask(JE_ECS_UPDATE_STAGE_ALL)
             {
                 lock_guard g1(_m_alive_worlds_mx);
                 _m_alive_worlds.emplace(this);
@@ -1667,6 +1681,10 @@ namespace jeecs::ecs
             {
                 get_command_buffer().set_enable_world(enable);
             }
+            inline void request_to_set_update_stage_mask(uint32_t stage_mask) noexcept
+            {
+                get_command_buffer().set_update_stage_mask(stage_mask);
+            }
             inline bool fetch_and_request_slice_cache_dependence(
                 game_system* system_instance,
                 je_type_hash_t hash,
@@ -1706,6 +1724,14 @@ namespace jeecs::ecs
             inline bool is_enabled() const noexcept
             {
                 return _m_world_enabled;
+            }
+            inline uint32_t get_update_stage_mask() const noexcept
+            {
+                return _m_update_stage_mask;
+            }
+            inline void _set_update_stage_mask(uint32_t stage_mask) noexcept
+            {
+                _m_update_stage_mask = stage_mask;
             }
             inline bool _is_destroying() const noexcept
             {
@@ -1994,6 +2020,11 @@ namespace jeecs::ecs
                     _m_world->_set_enable_world(_m_world_command_buffer->m_update_enabled.value());
                     _m_world_command_buffer->m_update_enabled = nullopt;
                 }
+                if (_m_world_command_buffer->m_update_stage_mask.has_value())
+                {
+                    _m_world->_set_update_stage_mask(_m_world_command_buffer->m_update_stage_mask.value());
+                    _m_world_command_buffer->m_update_stage_mask = nullopt;
+                }
 
                 if (_m_world->is_enabled() || _m_world->_is_destroying())
                 {
@@ -2132,55 +2163,64 @@ namespace jeecs::ecs
 
                 World::system_container_t& active_systems =
                     cur_world->get_system_instances();
+                const uint32_t stage_mask = cur_world->get_update_stage_mask();
 
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_pre_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_state_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_transform_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_physics_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_late_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_commit_update(val.second);
-                    });
-                ::parallel_foreach(
-                    active_systems.begin(), active_systems.end(),
-                    [](World::system_container_t::value_type& val)
-                    {
-                        val.first->m_system_updaters->m_graphic_update(val.second);
-                    });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_PRE_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_pre_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_STATE_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_state_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_TRANSFORM_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_transform_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_PHYSICS_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_physics_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_LATE_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_late_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_COMMIT_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_commit_update(val.second);
+                        });
+                if (stage_mask & JE_ECS_UPDATE_STAGE_GRAPHIC_UPDATE)
+                    ::parallel_foreach(
+                        active_systems.begin(), active_systems.end(),
+                        [](World::system_container_t::value_type& val)
+                        {
+                            val.first->m_system_updaters->m_graphic_update(val.second);
+                        });
             }
         public:
             void set_frame_deltatime(double delta)
@@ -2898,6 +2938,16 @@ void je_ecs_world_system_instance_remove(je_game_world_t* world, je_type_id_t ty
 void je_ecs_world_enable_set(je_game_world_t* world, bool enable)
 {
     static_cast<World*>(world)->request_to_set_enable(enable);
+}
+
+void je_ecs_world_update_stage_mask_set(je_game_world_t* world, uint32_t stage_mask)
+{
+    static_cast<World*>(world)->request_to_set_update_stage_mask(stage_mask);
+}
+
+uint32_t je_ecs_world_update_stage_mask_get(je_game_world_t* world)
+{
+    return static_cast<World*>(world)->get_update_stage_mask();
 }
 
 void je_ecs_world_entity_create_with_components(

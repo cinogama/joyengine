@@ -585,6 +585,55 @@ je_ecs_world_enable_set [基本接口]
 JE_API void je_ecs_world_enable_set(je_game_world_t* world, bool enable);
 
 /*
+je_ecs_update_stage_mask_t [枚举]
+世界系统更新阶段掩码：每位对应一个系统更新阶段，1 开启、0 关闭。
+位序与默认系统更新工作的执行顺序一致（0..7）：
+    * 位 0：pre_update
+    * 位 1：state_update
+    * 位 2：update
+    * 位 3：transform_update
+    * 位 4：physics_update
+    * 位 5：late_update
+    * 位 6：commit_update
+    * 位 7：graphic_update（渲染管线所在阶段）
+注意：此位序按实际执行顺序排列，不同于 je_typing_system_updater_register 的参数顺序。
+*/
+typedef enum je_ecs_update_stage_mask_t : uint32_t
+{
+    JE_ECS_UPDATE_STAGE_PRE_UPDATE = 1u << 0,
+    JE_ECS_UPDATE_STAGE_STATE_UPDATE = 1u << 1,
+    JE_ECS_UPDATE_STAGE_UPDATE = 1u << 2,
+    JE_ECS_UPDATE_STAGE_TRANSFORM_UPDATE = 1u << 3,
+    JE_ECS_UPDATE_STAGE_PHYSICS_UPDATE = 1u << 4,
+    JE_ECS_UPDATE_STAGE_LATE_UPDATE = 1u << 5,
+    JE_ECS_UPDATE_STAGE_COMMIT_UPDATE = 1u << 6,
+    JE_ECS_UPDATE_STAGE_GRAPHIC_UPDATE = 1u << 7,
+    JE_ECS_UPDATE_STAGE_ALL = (1u << 8) - 1u,
+} je_ecs_update_stage_mask_t;
+
+/*
+je_ecs_world_update_stage_mask_set [基本接口]
+设置世界的系统更新阶段掩码
+    * 位为 1 的阶段执行其 parallel_foreach；位为 0 的阶段整体跳过
+    * 默认全开（JE_ECS_UPDATE_STAGE_ALL）；只保留 JE_ECS_UPDATE_STAGE_GRAPHIC_UPDATE
+        即可暂停游戏逻辑而让渲染管线继续从冻结的组件状态录制命令
+    * 修改经世界命令缓冲在下一个逻辑帧的 World::update 生效（与世界激活状态无关）
+    * 只影响系统更新的八个阶段，不影响世界的激活/停用及系统的 OnEnable/OnDisable 回调
+请参见：
+    je_ecs_world_update_stage_mask_get
+*/
+JE_API void je_ecs_world_update_stage_mask_set(
+    je_game_world_t* world, uint32_t stage_mask);
+
+/*
+je_ecs_world_update_stage_mask_get [基本接口]
+获取世界当前的系统更新阶段掩码（不包含已提交但尚未在下一逻辑帧生效的修改）
+请参见：
+    je_ecs_world_update_stage_mask_set
+*/
+JE_API uint32_t je_ecs_world_update_stage_mask_get(je_game_world_t* world);
+
+/*
 je_ecs_world_slice_dependence_query [基本接口]
 根据指定的系统实例和切片类型，获取切片查询缓存
   * 需要检查返回值，如果返回 false，应当由调用方初始化切片查询缓存的 requirements 字段并执行更新
@@ -607,6 +656,7 @@ typedef je_job_for_worlds_t je_JobForWorlds;
 typedef je_job_call_once_t je_JobCallOnce;
 typedef je_component_requirement_kind_t je_ComponentRequirementKind;
 typedef je_component_requirement_t je_ComponentRequirement;
+typedef je_ecs_update_stage_mask_t je_EcsUpdateStageMask;
 typedef je_dependence_arch_infos_t je_DependenceArchInfos;
 typedef je_collected_requirements_t je_CollectedRequirements;
 typedef je_requirement_collection_t je_RequirementCollection;
