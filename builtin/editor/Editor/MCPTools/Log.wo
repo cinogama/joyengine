@@ -59,11 +59,60 @@ namespace JEEditor::Editor::MCPTools::Log
         m_time_text: string,
     };
 
+    // 编译失败事件的来源；输出到 JSON 与文本时经 compileKindName 转为名字。
+    // TOWOO_SCRIPT 指注册 ToWoo 脚本的失败日志，parseCompileEvent 按出错文件
+    // 细分为 TOWOO_COMPONENT / TOWOO_SYSTEM。
+    enum CompileKind
+    {
+        TOWOO_SCRIPT,
+        TOWOO_COMPONENT,
+        TOWOO_SYSTEM,
+        SHADER,
+        EDITOR_TYPES,
+        EDITOR_EDITOR,
+        INTERNAL_SCRIPT,
+        PHYSICS_CONFIG,
+        SCRIPT,
+    }
+
+    // woolang 诊断输出的条目级别（INFOM 是编译器自己的拼写）
+    enum CompileSeverity
+    {
+        ERROR,
+        INFOM,
+    }
+
+    func compileKindName(kind: CompileKind)=> string
+    {
+        if (kind == CompileKind::TOWOO_SCRIPT)
+            return "towoo_script";
+        if (kind == CompileKind::TOWOO_COMPONENT)
+            return "towoo_component";
+        if (kind == CompileKind::TOWOO_SYSTEM)
+            return "towoo_system";
+        if (kind == CompileKind::SHADER)
+            return "shader";
+        if (kind == CompileKind::EDITOR_TYPES)
+            return "editor_types";
+        if (kind == CompileKind::EDITOR_EDITOR)
+            return "editor_editor";
+        if (kind == CompileKind::INTERNAL_SCRIPT)
+            return "internal_script";
+        if (kind == CompileKind::PHYSICS_CONFIG)
+            return "physics_config";
+        return "script";
+    }
+
+    func compileSeverityName(severity: CompileSeverity)=> string
+    {
+        return severity == CompileSeverity::ERROR ? "error" | "infom";
+    }
+
     type CompileErrorItem: struct {
         m_file: string,
         m_line: int,
         m_column: int,
-        m_severity: string,
+        m_severity: CompileSeverity,
         m_message: string,
     };
 
@@ -72,7 +121,7 @@ namespace JEEditor::Editor::MCPTools::Log
         m_level: impl::loglevel,
         m_time_ms: int,
         m_time_text: string,
-        m_kind: string,
+        m_kind: CompileKind,
         m_target: string,
         m_raw: string,
         m_errors: vec<CompileErrorItem>,
@@ -338,7 +387,7 @@ namespace JEEditor::Editor::MCPTools::Log
     }
 
     // 识别已知的编译失败日志头，返回 (kind, target)
-    func detectCompileHeader(body: string)=> option<(string, string)>
+    func detectCompileHeader(body: string)=> option<(CompileKind, string)>
     {
         if (body->begin_with("Failed to register: '"))
         {
@@ -347,7 +396,7 @@ namespace JEEditor::Editor::MCPTools::Log
             {
                 value(pos)?
                     return option::value((
-                        "towoo_script",
+                        CompileKind::TOWOO_SCRIPT,
                         rest->sub_len(0, pos)));
                 none?;
             }
@@ -364,27 +413,27 @@ namespace JEEditor::Editor::MCPTools::Log
             let mut target = line->trim;
             if (target->len > 0 && target[target->len - 1] == '.')
                 target = target->sub_len(0, target->len - 1);
-            return option::value(("shader", target));
+            return option::value((CompileKind::SHADER, target));
         }
         match (extractQuotedAfter(body, "Fail to load shader '"))
         {
-            value(target)? return option::value(("shader", target));
+            value(target)? return option::value((CompileKind::SHADER, target));
             none?;
         }
         if (body->begin_with("更新类型序列化器失败："))
-            return option::value(("editor_types", "resource/editor/types.wo"));
+            return option::value((CompileKind::EDITOR_TYPES, "resource/editor/types.wo"));
         if (body->begin_with("更新类型编辑器失败："))
-            return option::value(("editor_editor", "resource/editor/editor.wo"));
+            return option::value((CompileKind::EDITOR_EDITOR, "resource/editor/editor.wo"));
         if (body->begin_with("Failed to compile internal script:"))
-            return option::value(("internal_script", "internal script"));
+            return option::value((CompileKind::INTERNAL_SCRIPT, "internal script"));
         match (extractQuotedAfter(body, "Unable to parse Physics2D scene config '"))
         {
-            value(target)? return option::value(("physics_config", target));
+            value(target)? return option::value((CompileKind::PHYSICS_CONFIG, target));
             none?;
         }
         match (extractQuotedAfter(body, "Failed to load & create woolang source '"))
         {
-            value(target)? return option::value(("script", target));
+            value(target)? return option::value((CompileKind::SCRIPT, target));
             none?;
         }
         return option::none;
@@ -440,18 +489,17 @@ namespace JEEditor::Editor::MCPTools::Log
                 continue;
             }
 
-            let mut severity = "";
+            let mut severity = CompileSeverity::ERROR;
             let mut after_prefix = "";
             let mut prefix_len = 0;
             if (trimmed->begin_with("error ("))
             {
-                severity = "error";
                 prefix_len = "error ("->len;
                 after_prefix = trimmed->sub(prefix_len);
             }
             else if (trimmed->begin_with("infom ("))
             {
-                severity = "infom";
+                severity = CompileSeverity::INFOM;
                 prefix_len = "infom ("->len;
                 after_prefix = trimmed->sub(prefix_len);
             }
@@ -504,19 +552,19 @@ namespace JEEditor::Editor::MCPTools::Log
                 let errors = parseCompileErrors(clean_body);
 
                 let mut final_kind = kind;
-                if (final_kind == "towoo_script")
+                if (final_kind == CompileKind::TOWOO_SCRIPT)
                 {
                     for (let item : errors)
                     {
                         let lower_file = item.m_file->lower;
                         if (lower_file->end_with(".je4component.wo"))
                         {
-                            final_kind = "towoo_component";
+                            final_kind = CompileKind::TOWOO_COMPONENT;
                             break;
                         }
                         else if (lower_file->end_with(".je4system.wo"))
                         {
-                            final_kind = "towoo_system";
+                            final_kind = CompileKind::TOWOO_SYSTEM;
                             break;
                         }
                     }
@@ -550,7 +598,7 @@ namespace JEEditor::Editor::MCPTools::Log
                         m_file = file_hint,
                         m_line = 0,
                         m_column = 0,
-                        m_severity = "error",
+                        m_severity = CompileSeverity::ERROR,
                         m_message = fallback,
                     });
                 }
@@ -578,7 +626,7 @@ namespace JEEditor::Editor::MCPTools::Log
             none? return option::none;
             value(ev)?
             {
-                let mut out = F"{ev.m_kind} {ev.m_target}：{ev.m_errors->len} 个错误";
+                let mut out = F"{compileKindName(ev.m_kind)} {ev.m_target}：{ev.m_errors->len} 个错误";
                 let mut shown = 0;
                 for (let item : ev.m_errors)
                 {
@@ -946,7 +994,7 @@ namespace JEEditor::Editor::MCPTools::Log
             obj->set("file" as dynamic, nil as dynamic);
         obj->set("line" as dynamic, item.m_line as dynamic);
         obj->set("column" as dynamic, item.m_column as dynamic);
-        obj->set("severity" as dynamic, item.m_severity as dynamic);
+        obj->set("severity" as dynamic, compileSeverityName(item.m_severity) as dynamic);
         obj->set("message" as dynamic, item.m_message as dynamic);
         return obj as dynamic;
     }
@@ -962,7 +1010,7 @@ namespace JEEditor::Editor::MCPTools::Log
         let mut event_text = F"\n[#{event.m_seq}] [{level}] ";
         if (event.m_time_text->len > 0)
             event_text += event.m_time_text + " ";
-        event_text += F"{event.m_kind} {event.m_target}：{err_count} 个错误";
+        event_text += F"{compileKindName(event.m_kind)} {event.m_target}：{err_count} 个错误";
 
         if (!files->empty)
         {
@@ -1012,7 +1060,7 @@ namespace JEEditor::Editor::MCPTools::Log
         else
             ev_obj->set("time" as dynamic, nil as dynamic);
         ev_obj->set("level" as dynamic, level as dynamic);
-        ev_obj->set("kind" as dynamic, event.m_kind as dynamic);
+        ev_obj->set("kind" as dynamic, compileKindName(event.m_kind) as dynamic);
         if (event.m_target->len > 0)
             ev_obj->set("target" as dynamic, event.m_target as dynamic);
         else

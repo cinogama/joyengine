@@ -16,13 +16,20 @@ using JEEditor::GUI::Forms;
 
 namespace JEEditor::Editor::Project
 {
+    // 单条 ToWoo 脚本的编译状态。
+    pub enum pub ToWooCompileStatus
+    {
+        OK,       // 已编译且源文件未变更
+        FAILED,   // 最近一次编译失败
+        STALE,    // 最近一次编译成功，但源文件已变更，待重新编译
+        PENDING,  // 尚未编译
+    }
+
     // 单条 ToWoo 脚本的注册与编译状态，供 editor_towoo_list 等读取。
-    // m_status：ok（已编译且源文件未变更）/ failed（最近一次编译失败）/
-    // stale（最近一次编译成功但源文件已变更，待重新编译）/ pending（尚未编译）。
     pub type ToWooItemStatus: pub struct{
         pub m_name: string,
         pub m_path: path_t,
-        pub m_status: string,
+        pub m_status: ToWooCompileStatus,
         pub m_last_compile_time_ms: option<int>,
     };
 
@@ -249,22 +256,22 @@ namespace JEEditor::Editor::Project
             let entries = []mut: vec<ToWooItemStatus>;
             for (let (name, info) : self.m_registered)
             {
-                let mut status = "ok";
+                let mut status = ToWooCompileStatus::OK;
                 match (info.m_last_compile_time_ms)
                 {
-                    none? status = "pending";
+                    none? status = ToWooCompileStatus::PENDING;
                     value(_)?
                     {
                         if (!info.m_compile_ok)
-                            status = "failed";
+                            status = ToWooCompileStatus::FAILED;
                         else
                         {
                             match (lastwrite(info.m_path))
                             {
-                                none? status = "stale";
+                                none? status = ToWooCompileStatus::STALE;
                                 value(lmt)?
                                     if (info.m_update_time->> \t = t != lmt;->or(false))
-                                        status = "stale";
+                                        status = ToWooCompileStatus::STALE;
                             }
                         }
                     }

@@ -262,31 +262,67 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
     // ---- ToWoo list / register / rescan / recompile ----
 
-    func towooKindForPath(path: path_t)=> option<string>
+    // ToWoo 脚本的种类：组件脚本（.je4component.wo）与系统脚本（.je4system.wo）
+    enum TowooScriptKind
+    {
+        COMPONENT,
+        SYSTEM,
+    }
+
+    func towooKindSuffix(kind: TowooScriptKind)=> string
+    {
+        return kind == TowooScriptKind::COMPONENT
+            ? ".je4component.wo" | ".je4system.wo";
+    }
+
+    // 结构化结果 kind 字段的取值（component / system）
+    func towooKindName(kind: TowooScriptKind)=> string
+    {
+        return kind == TowooScriptKind::COMPONENT ? "component" | "system";
+    }
+
+    // 文本里对脚本种类的称呼（组件 / 系统）
+    func towooKindLabel(kind: TowooScriptKind)=> string
+    {
+        return kind == TowooScriptKind::COMPONENT ? "组件" | "系统";
+    }
+
+    func towooKindForPath(path: path_t)=> option<TowooScriptKind>
     {
         let lower = filename(path)->lower;
-        if (lower->end_with(".je4component.wo"))
-            return option::value("component");
-        if (lower->end_with(".je4system.wo"))
-            return option::value("system");
+        if (lower->end_with(towooKindSuffix(TowooScriptKind::COMPONENT)))
+            return option::value(TowooScriptKind::COMPONENT);
+        if (lower->end_with(towooKindSuffix(TowooScriptKind::SYSTEM)))
+            return option::value(TowooScriptKind::SYSTEM);
         return option::none;
     }
 
-    func towooNameForPath(path: path_t, kind: string)=> string
+    func towooNameForPath(path: path_t, kind: TowooScriptKind)=> string
     {
         let fname = filename(path);
-        let suffix = kind == "component"
-            ? ".je4component.wo" | ".je4system.wo";
+        let suffix = towooKindSuffix(kind);
         return fname->sub_len(0, fname->len - suffix->len);
     }
 
-    func towooStatusText(status: string)=> string
+    // 结构化结果 status 字段的取值（ok / failed / stale / pending）
+    func towooStatusName(status: ToWooCompileStatus)=> string
     {
-        if (status == "ok")
+        if (status == ToWooCompileStatus::OK)
+            return "ok";
+        if (status == ToWooCompileStatus::FAILED)
+            return "failed";
+        if (status == ToWooCompileStatus::STALE)
+            return "stale";
+        return "pending";
+    }
+
+    func towooStatusText(status: ToWooCompileStatus)=> string
+    {
+        if (status == ToWooCompileStatus::OK)
             return "正常";
-        if (status == "failed")
+        if (status == ToWooCompileStatus::FAILED)
             return "编译失败";
-        if (status == "stale")
+        if (status == ToWooCompileStatus::STALE)
             return "源文件已变更（待重新编译）";
         return "尚未编译";
     }
@@ -300,7 +336,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         }
     }
 
-    func towooItems(entries: array<ToWooItemStatus>, kind: string)=> dynamic
+    func towooItems(entries: array<ToWooItemStatus>, kind: TowooScriptKind)=> dynamic
     {
         let items = []mut: vec<dynamic>;
         for (let e : entries)
@@ -308,8 +344,8 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
             let item = Shared::object();
             Shared::put(item, "name", e.m_name as dynamic);
             Shared::put(item, "path", Shared::runtimeResourcePath(e.m_path) as dynamic);
-            Shared::put(item, "kind", kind as dynamic);
-            Shared::put(item, "status", e.m_status as dynamic);
+            Shared::put(item, "kind", towooKindName(kind) as dynamic);
+            Shared::put(item, "status", towooStatusName(e.m_status) as dynamic);
             match (e.m_last_compile_time_ms)
             {
                 value(ms)?
@@ -322,15 +358,15 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         return items as dynamic;
     }
 
-    func towooEntryLine(e: ToWooItemStatus, kind_label: string)=> string
+    func towooEntryLine(e: ToWooItemStatus, kind: TowooScriptKind)=> string
     {
-        return F"- {kind_label} {e.m_name}：状态 {e.m_status}（{towooStatusText(e.m_status)}），最后编译 {towooCompileTimeText(e.m_last_compile_time_ms)}，{Shared::runtimeResourcePath(e.m_path)}";
+        return F"- {towooKindLabel(kind)} {e.m_name}：状态 {towooStatusName(e.m_status)}（{towooStatusText(e.m_status)}），最后编译 {towooCompileTimeText(e.m_last_compile_time_ms)}，{Shared::runtimeResourcePath(e.m_path)}";
     }
 
     type TowooRegisterItem: struct{
         m_name: string,
         m_path: path_t,
-        m_kind: string,
+        m_kind: TowooScriptKind,
         m_error: string,
     };
 
@@ -343,7 +379,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
             let obj = Shared::object();
             Shared::put(obj, "name", item.m_name as dynamic);
             Shared::put(obj, "path", Shared::runtimeResourcePath(item.m_path) as dynamic);
-            Shared::put(obj, "kind", item.m_kind as dynamic);
+            Shared::put(obj, "kind", towooKindName(item.m_kind) as dynamic);
             if (include_error)
                 Shared::put(obj, "error", item.m_error as dynamic);
             out->add(obj as dynamic);
@@ -373,16 +409,16 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
             \l, r = l.m_name < r.m_name;);
 
         let r = Shared::object();
-        Shared::put(r, "components", towooItems(sorted_components, "component"));
-        Shared::put(r, "systems", towooItems(sorted_systems, "system"));
+        Shared::put(r, "components", towooItems(sorted_components, TowooScriptKind::COMPONENT));
+        Shared::put(r, "systems", towooItems(sorted_systems, TowooScriptKind::SYSTEM));
         Shared::put(r, "component_count", components->len as dynamic);
         Shared::put(r, "system_count", systems->len as dynamic);
 
         let mut text = F"已注册 ToWoo 组件 {components->len} 个、ToWoo 系统 {systems->len} 个。";
         for (let e : sorted_components)
-            text += "\n" + towooEntryLine(e, "组件");
+            text += "\n" + towooEntryLine(e, TowooScriptKind::COMPONENT);
         for (let e : sorted_systems)
-            text += "\n" + towooEntryLine(e, "系统");
+            text += "\n" + towooEntryLine(e, TowooScriptKind::SYSTEM);
         return_ok! Tool::Response::success(text, option::value(r as dynamic));
     }
 
@@ -394,12 +430,12 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
     // 全新注册只新增类型、不影响存活世界，但须与后台冻结任务（模块重载等）
     // 互斥：在反·冻结租约内注册。已注册脚本的重编译则不能持租约（冻结 worker
     // 要等租约归零才开工，会互锁），须走 submitFreezeJob。
-    async! func tryAppendToWooScript(kind: string, path: path_t)=> result<void, string>
+    async! func tryAppendToWooScript(kind: TowooScriptKind, path: path_t)=> result<void, string>
     {
         await! WorldEditorViewport::acquireAntiFreeze();
         defer WorldEditorViewport::releaseAntiFreeze();
 
-        return kind == "component"
+        return kind == TowooScriptKind::COMPONENT
             ? Project::tryAppendTowooComponent(path)
             | Project::tryAppendTowooSystem(path);
     }
@@ -452,7 +488,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         let runtime_path = Shared::runtimeResourcePath(dst);
         let r = Shared::object();
-        Shared::put(r, "kind", kind as dynamic);
+        Shared::put(r, "kind", towooKindName(kind) as dynamic);
         Shared::put(r, "name", name as dynamic);
         Shared::put(r, "path", runtime_path as dynamic);
         Shared::put(r, "previously_registered", previously_registered as dynamic);
@@ -467,7 +503,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         Shared::warnIfDebugRun(r, debug_run_note);
         let action_text = previously_registered ? "已冻结世界并重新编译" | "已注册并编译";
         return_ok! Tool::Response::success(
-            F"{action_text} ToWoo {(kind == "component" ? "组件" | "系统")} {name}：{runtime_path}。",
+            F"{action_text} ToWoo {towooKindLabel(kind)} {name}：{runtime_path}。",
             option::value(r as dynamic));
     }
 
@@ -523,39 +559,39 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         for (let p : sorted_components)
         {
-            let name = towooNameForPath(p, "component");
+            let name = towooNameForPath(p, TowooScriptKind::COMPONENT);
             let res = Project::tryAppendTowooComponent(p);
             if (res->is_err)
                 failed->add(TowooRegisterItem{
                     m_name = name,
                     m_path = p,
-                    m_kind = "component",
+                    m_kind = TowooScriptKind::COMPONENT,
                     m_error = res->unwrap_err,
                 });
             else
                 registered_components->add(TowooRegisterItem{
                     m_name = name,
                     m_path = p,
-                    m_kind = "component",
+                    m_kind = TowooScriptKind::COMPONENT,
                     m_error = "",
                 });
         }
         for (let p : sorted_systems)
         {
-            let name = towooNameForPath(p, "system");
+            let name = towooNameForPath(p, TowooScriptKind::SYSTEM);
             let res = Project::tryAppendTowooSystem(p);
             if (res->is_err)
                 failed->add(TowooRegisterItem{
                     m_name = name,
                     m_path = p,
-                    m_kind = "system",
+                    m_kind = TowooScriptKind::SYSTEM,
                     m_error = res->unwrap_err,
                 });
             else
                 registered_systems->add(TowooRegisterItem{
                     m_name = name,
                     m_path = p,
-                    m_kind = "system",
+                    m_kind = TowooScriptKind::SYSTEM,
                     m_error = "",
                 });
         }
@@ -578,7 +614,7 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         for (let item : registered_systems)
             text += F"\n+ 系统 {item.m_name}：{Shared::runtimeResourcePath(item.m_path)}";
         for (let item : failed)
-            text += F"\n! {(item.m_kind == "component" ? "组件" | "系统")} {item.m_name} 注册失败：{item.m_error}（{Shared::runtimeResourcePath(item.m_path)}）";
+            text += F"\n! {towooKindLabel(item.m_kind)} {item.m_name} 注册失败：{item.m_error}（{Shared::runtimeResourcePath(item.m_path)}）";
 
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "已扫描并注册新增 ToWoo 脚本");
         Shared::warnIfDebugRun(r,

@@ -197,7 +197,14 @@
     - 验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
 
 - [ ] **ISSUE-15（P3）零散的可维护性问题**（五个子项各自单独提交）
-  - [ ] 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
+  - [x] 字符串当枚举：`ToWooItemStatus.m_status`（`ok / failed / stale / pending`）、`TowooRegisterItem.m_kind`、`CompileEvent.m_kind / m_severity`。项目约定枚举用 `UPPER_SNAKE_CASE` 的枚举类型，输出到 JSON 时再转字符串。
+    - 处理（2026-12-23）：
+      - `ToWooCollectionTemplate.wo`：新增 `ToWooCompileStatus { OK, FAILED, STALE, PENDING }`，`ToWooItemStatus.m_status` 改用它，`getAllEntryStatuses` 不再拼字符串。
+      - `ProjectTools.wo`：新增文件内枚举 `TowooScriptKind { COMPONENT, SYSTEM }`，`TowooRegisterItem.m_kind` 改用它。同一文件里原本也用字符串传 `kind` 的几处（`towooKindForPath` / `towooNameForPath` / `towooItems` / `towooEntryLine` / `tryAppendToWooScript`）一并换成枚举，否则只改字段会留下一半字符串；文件后缀、JSON 名（component / system）与文本称呼（组件 / 系统）各由一个小函数给出。`towooStatusText` 的参数改为枚举，另加 `towooStatusName` 给出 JSON 名。
+      - `Log.wo`：新增文件内枚举 `CompileKind`（9 个来源）与 `CompileSeverity { ERROR, INFOM }`，`CompileEvent.m_kind` / `CompileErrorItem.m_severity` 改用它们；`detectCompileHeader` 返回 `(CompileKind, string)`，输出处经 `compileKindName` / `compileSeverityName` 转成字符串。
+      - 输出不变：JSON 的 `status` / `kind` / `severity` 与文本里仍是原来的小写名字。
+      - 未改：`Shared::putEffect` 的 `effect` 参数仍是字符串常量（`EFFECT_APPLIED` 等）。它适合随 ISSUE-08（`Response` 上的类型化字段）一起改，这次没有动。
+      - 验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
   - [x] 位置元组当记录：`EntityEdit.wo` 中的 `vec<(int, string, typeinfo, string)>`（批量设置成员的待写入项）与 `vec<(string, Toml, option<vec3>)>`（批量创建的预备项）、`World.wo:405` 的 `vec<(int, entity, array<string>)>`。写成小结构体更易读。
     - 处理（2026-12-23）：三个位置元组改为小结构体。`EntityEdit.wo`：批量创建的预备项改为 `PreparedEntityCreate`（显示名、实体内容、生成点），批量设置成员的待写入项改为 `PreparedMemberWrite`（请求下标、成员名、成员类型、新序列化值），循环里原来按 `.0` / 解构取值的地方都改为按字段名取；`World.wo`：`keyEntitiesSection` 的候选改为 `KeyEntityCandidate`（EUID、实体、非内部组件类型名），排序比较从元组解构改为 `\l, r = l.m_euid < r.m_euid`。行为不变。验证：`baozi check builtin/editor/main.wo` 通过；未在引擎内实机运行。
   - [x] `ToWooCollectionTemplate.wo` 中 `info.m_last_compile_time_ms = option::value(time::point::utc_now()->stamp())` 重复 8 处（`:98`、`:104`、`:133`、`:139`、`:164`、`:170`、`:195`、`:200`），应收成一个“记录编译结果”的小函数。
