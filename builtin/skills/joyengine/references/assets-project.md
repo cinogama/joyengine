@@ -174,7 +174,7 @@ extern "C" {
 - **不支持的能力**：SSE 应答（没有进度通知、服务端交互、订阅）；协议级会话（`Mcp-Session-Id` 被忽略，`GET`/`DELETE /mcp` 405）；取消（客户端断开不会中止已入队的求值与工具调用）；批量 JSON-RPC 请求；`Mcp-Name` 的 Base64 哨兵编码。
 - **工具限制**：
   - 客户端超时/无进度：工具调用没有超时，但应答只有最后一次性返回；长耗时操作（模块构建、ToWoo 重编译、冻结恢复）期间客户端要等待。
-  - `editor_viewport_screenshot` 只捕获世界视口调试图相机 framebuffer（场景、世界网格、视口 gizmo；不含 ImGui 工具栏/面板、其他窗口、调试运行画面）；输出 RGBA8→PNG；图片块大小受客户端/模型限制，可用 `include_image=false` 只看路径元数据。
+  - `editor_viewport_screenshot` 只捕获世界视口调试图相机 framebuffer（场景、世界网格、视口 gizmo；不含 ImGui 工具栏/面板、调试运行画面）；输出 RGBA8→PNG；图片块大小受客户端/模型限制，可用 `include_image=false` 只看路径元数据。调试运行的游戏画面与游戏 UI、编辑器界面本身用 `editor_screen_screenshot`（截取窗口呈递的完整画面，默认存 `.temp/screenshots/screen.png`）。
   - `editor_window_set_geometry` 只支持浮动、已渲染、非模态、允许移动/缩放的窗口；docked/模态/`AutoSize`/`NO_RESIZE`/`NO_MOVE`/未渲染（沉浸模式）窗口会报错；同模板标题的多实例窗口可能歧义需用完整标题；不移动 OS 主窗口；只影响当前会话 ImGui 布局（用户数据目录 `imgui.ini`）。
   - 瓦片地图编辑器的纯 UI 交互状态（活动图层/工具/画笔/缩放等，画笔缩放、选区高亮等）未工具化；Workflow 编辑器不支持按节点类型新增节点（可克隆/写完整图）；导出、项目切换、外部程序打开不提供工具；REPL 的 `println` 输出不回传。
   - 资源写工具只允许项目目录内路径；仓库根目录的 `workpath()` 受工作目录保护；`.je4module` 目录删除需显式 `force=true`。

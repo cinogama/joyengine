@@ -1,4 +1,4 @@
-// 视口编辑工具：调试相机设置、gizmo 状态设置、实体选中。
+// 视口编辑工具：调试相机设置、gizmo 状态设置、实体选中、截图（世界视口 / 屏幕）。
 import pkg::std;
 import pkg::decorator;
 import pkg::async;
@@ -23,6 +23,7 @@ import builtin::editor::GUI::Windows;
 
 import builtin::editor::Editor::WorldEditorViewport;
 import builtin::editor::Editor::Gizmo::Shaders;
+import builtin::editor::Singleton::Universe;
 
 import Shared;
 
@@ -35,6 +36,7 @@ using JEEditor::McpServer;
 using JEEditor::GUI;
 using JEEditor::GUI::Windows;
 using JEEditor::Editor::Gizmo::Shaders;
+using JEEditor::Singleton;
 
 namespace JEEditor::Editor::MCPTools::ViewportEdit
 {
@@ -622,25 +624,12 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
 
     // ---- screenshot ----
 
-    mcp_object! ViewportScreenshotRequest
+    // 截图输出路径：output 省略时为 <项目>/.temp/screenshots/<default_name>；
+    // 给定时须位于项目目录内（支持 @/ 与相对路径）且不是目录。
+    func resolveScreenshotPath(output: option<string>, default_name: string)=> result<path_t, string>
     {
-        world: string: "世界句柄",
-        output: string?: "PNG 保存路径（项目目录内，支持 @/ 与相对路径；省略时保存到 <项目>/.temp/screenshots/viewport.png）",
-        include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
-    }
-
-    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）并等待最近的编辑/相机设置生效。")]
-    async! func editor_viewport_screenshot(
-        req: ViewportScreenshotRequest)=> result<Tool::Response, string>
-    {
-        let resolved = Shared::resolveWorld(req.world);
-        if (resolved->is_err)
-            throw! resolved->unwrap_err;
-        let vp = resolved->unwrap;
-
-        let include_image = req.include_image->or(true);
-        let mut out_path = workpath() / ".temp" / "screenshots" / "viewport.png";
-        match (req.output)
+        let mut out_path = workpath() / ".temp" / "screenshots" / default_name;
+        match (output)
         {
             value(output_input)?
             {
@@ -656,35 +645,13 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
             }
             none?;
         }
+        return_ok! out_path;
+    }
 
-        // 停靠在同一个 dock 的非聚焦世界 tab 没有渲染帧缓冲：请求窗口系统
-        // 激活目标视口标签页（窗口下一帧 Begin 前切换），再等待帧缓冲重建
-        //（视口 framebuffer 需尺寸稳定 30 帧）。
-        match (Windows::requestWindowFocus(vp->getTitle))
-        {
-            err(reason)? throw! reason;
-            ok(_)?;
-        }
-        yield!;
-        yield!;
-
-        let mut fb_maybe = vp.m_editor_walk_camera_frame_buffer;
-        let mut waited_fb = 0;
-        while (fb_maybe->is_none && waited_fb < 120)
-        {
-            yield!;
-            fb_maybe = vp.m_editor_walk_camera_frame_buffer;
-            waited_fb += 1;
-        }
-        if (fb_maybe->is_none)
-            throw! F"世界 {vp->getName} 的视口尚未创建渲染帧缓冲";
-        let fb = fb_maybe->unwrap;
-        let rb_maybe = fb->readback_request(0);
-        if (rb_maybe->is_none)
-            throw! "发起帧缓冲回读失败（帧缓冲尚未初始化或图形后端不支持）";
-        let rb = rb_maybe->unwrap;
-        defer do rb->close();
-
+    // 等待回读就绪：回读失败（图形上下文关闭或图形后端不支持）、
+    // 或超过 600 帧仍在等待时返回错误；what 用于组成错误文本（如“帧缓冲”“屏幕”）。
+    async! func awaitReadback(rb: graphic::readback, what: string)=> result<void, string>
+    {
         let mut waited = 0;
         while (rb->get_state() == readback::state::PENDING && waited < 600)
         {
@@ -694,12 +661,18 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         if (!rb->is_ready())
         {
             let failed = rb->get_state() == readback::state::FAILED;
-            let mut error_text = F"等待帧缓冲回读超时（{waited} 帧）";
+            let mut error_text = F"等待{what}回读超时（{waited} 帧）";
             if (failed)
-                error_text = "帧缓冲回读失败（图形上下文关闭或图形后端不支持）";
+                error_text = F"{what}回读失败（图形上下文关闭或图形后端不支持）";
             throw! error_text;
         }
+        return_ok!;
+    }
 
+    // 把回读像素编码为 PNG 保存到 out_path，返回 (宽, 高, PNG 文件字节数, 图片块用的 base64 文本)；
+    // include_image 为 false 时不做 base64 编码（第 4 项为空串）。
+    func saveReadbackPng(rb: graphic::readback, out_path: path_t, include_image: bool)=> result<(int, int, int, string), string>
+    {
         let width = rb->width();
         let height = rb->height();
         let pixels_maybe = rb->pixels();
@@ -732,22 +705,133 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
                 throw! "PNG 编码失败";
             base64_text = base64::encode(png_maybe->unwrap);
         }
+        return_ok! (width, height, bytes, base64_text);
+    }
 
-        let runtime_path = Shared::runtimeResourcePath(out_path);
-        let r = Shared::object();
-        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
-        Shared::put(r, "path", runtime_path as dynamic);
+    // 截图成功响应：文本 + 结构化元数据 r；include_image 为 true 时附带 PNG 图片块。
+    func screenshotResponse(text: string, r: map<dynamic, dynamic>, include_image: bool, base64_text: string)=> Tool::Response
+    {
+        if (include_image)
+            return Tool::Response::success_with_image(
+                text, option::value(r as dynamic), Tool::ImageContent::png(base64_text));
+        return Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // 截图的结构化元数据：path / width / height / bytes / mime_type / image_included
+    func putScreenshotMeta(r: map<dynamic, dynamic>, out_path: path_t, width: int, height: int, bytes: int, include_image: bool)=> void
+    {
+        Shared::put(r, "path", Shared::runtimeResourcePath(out_path) as dynamic);
         Shared::put(r, "width", width as dynamic);
         Shared::put(r, "height", height as dynamic);
         Shared::put(r, "bytes", bytes as dynamic);
         Shared::put(r, "mime_type", "image/png" as dynamic);
         Shared::put(r, "image_included", include_image as dynamic);
+    }
+
+    mcp_object! ViewportScreenshotRequest
+    {
+        world: string: "世界句柄",
+        output: string?: "PNG 保存路径（项目目录内，支持 @/ 与相对路径；省略时保存到 <项目>/.temp/screenshots/viewport.png）",
+        include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
+    }
+
+    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）并等待最近的编辑/相机设置生效。")]
+    async! func editor_viewport_screenshot(
+        req: ViewportScreenshotRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let include_image = req.include_image->or(true);
+        let path_res = resolveScreenshotPath(req.output, "viewport.png");
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let out_path = path_res->unwrap;
+
+        // 停靠在同一个 dock 的非聚焦世界 tab 没有渲染帧缓冲：请求窗口系统
+        // 激活目标视口标签页（窗口下一帧 Begin 前切换），再等待帧缓冲重建
+        //（视口 framebuffer 需尺寸稳定 30 帧）。
+        match (Windows::requestWindowFocus(vp->getTitle))
+        {
+            err(reason)? throw! reason;
+            ok(_)?;
+        }
+        yield!;
+        yield!;
+
+        let mut fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+        let mut waited_fb = 0;
+        while (fb_maybe->is_none && waited_fb < 120)
+        {
+            yield!;
+            fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+            waited_fb += 1;
+        }
+        if (fb_maybe->is_none)
+            throw! F"世界 {vp->getName} 的视口尚未创建渲染帧缓冲";
+        let fb = fb_maybe->unwrap;
+        let rb_maybe = fb->readback_request(0);
+        if (rb_maybe->is_none)
+            throw! "发起帧缓冲回读失败（帧缓冲尚未初始化或图形后端不支持）";
+        let rb = rb_maybe->unwrap;
+        defer do rb->close();
+
+        let shot_res = await! awaitReadback(rb, "帧缓冲");
+        if (shot_res->is_err)
+            throw! shot_res->unwrap_err;
+        let saved_res = saveReadbackPng(rb, out_path, include_image);
+        if (saved_res->is_err)
+            throw! saved_res->unwrap_err;
+        let (width, height, bytes, base64_text) = saved_res->unwrap;
+
+        let runtime_path = Shared::runtimeResourcePath(out_path);
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        putScreenshotMeta(r, out_path, width, height, bytes, include_image);
 
         let text = F"已捕获世界 {vp->getName} 视口画面：{width}x{height}，PNG {bytes} 字节，保存到 {runtime_path}。";
-        if (include_image)
-            return_ok! Tool::Response::success_with_image(
-                text, option::value(r as dynamic),
-                Tool::ImageContent::png(base64_text));
-        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+        return_ok! screenshotResponse(text, r, include_image, base64_text);
+    }
+
+    mcp_object! ScreenScreenshotRequest
+    {
+        output: string?: "PNG 保存路径（项目目录内，支持 @/ 与相对路径；省略时保存到 <项目>/.temp/screenshots/screen.png）",
+        include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
+    }
+
+    decorator![Tool::register("editor_screen_screenshot", "捕获编辑器窗口当前画面的 PNG 截图：通过图形上下文的屏幕后备缓冲区异步回读，内容为下一个被渲染的帧呈递到窗口的完整画面——调试运行时的游戏画面与游戏 UI，或编辑态的编辑器界面（ImGui 面板、弹窗与世界视口）。默认同时返回标准 MCP 图片内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，保存到项目 .temp/screenshots/screen.png（可用 output 指定项目内其他路径）；include_image=false 时不返回图片块，仅保存文件并返回元数据。调试运行中想要不含编辑器界面的纯游戏画面，可先用 editor_debug_run_set_ui_visible 隐藏界面。窗口最小化等被跳过的帧不会截取，请求顺延到下一个被渲染的帧。")]
+    async! func editor_screen_screenshot(
+        req: ScreenScreenshotRequest)=> result<Tool::Response, string>
+    {
+        let include_image = req.include_image->or(true);
+        let path_res = resolveScreenshotPath(req.output, "screen.png");
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let out_path = path_res->unwrap;
+
+        // 屏幕后备缓冲区属于编辑器宇宙的图形上下文
+        let glcontext = graphic_uhost::get_or_create(Singleton::Universe::getUniverse())->get_context;
+        let rb_maybe = glcontext->screen_readback_request();
+        if (rb_maybe->is_none)
+            throw! "发起屏幕回读失败（图形上下文正在关闭）";
+        let rb = rb_maybe->unwrap;
+        defer do rb->close();
+
+        let shot_res = await! awaitReadback(rb, "屏幕");
+        if (shot_res->is_err)
+            throw! shot_res->unwrap_err;
+        let saved_res = saveReadbackPng(rb, out_path, include_image);
+        if (saved_res->is_err)
+            throw! saved_res->unwrap_err;
+        let (width, height, bytes, base64_text) = saved_res->unwrap;
+
+        let runtime_path = Shared::runtimeResourcePath(out_path);
+        let r = Shared::object();
+        putScreenshotMeta(r, out_path, width, height, bytes, include_image);
+
+        let text = F"已捕获屏幕画面：{width}x{height}，PNG {bytes} 字节，保存到 {runtime_path}。";
+        return_ok! screenshotResponse(text, r, include_image, base64_text);
     }
 }

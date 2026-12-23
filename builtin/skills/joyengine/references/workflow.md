@@ -47,7 +47,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ## 2. 调用约定
 
-- 每个工具返回 MCP 结果：`content` 至少一个文本块；`structuredContent` 为结构化数据（失败时没有）；`editor_viewport_screenshot` 默认额外带 `{"type":"image","data":"<base64 PNG>","mimeType":"image/png"}` 图片块。`isError: true` 是**工具执行失败**，文本/结构化内容里通常有中文原因。
+- 每个工具返回 MCP 结果：`content` 至少一个文本块；`structuredContent` 为结构化数据（失败时没有）；`editor_viewport_screenshot` / `editor_screen_screenshot` 默认额外带 `{"type":"image","data":"<base64 PNG>","mimeType":"image/png"}` 图片块。`isError: true` 是**工具执行失败**，文本/结构化内容里通常有中文原因。
 - 参数类型不符、缺少必填参数、工具名不存在属于**协议错误**（JSON-RPC 错误，例如 `-32602`），与工具执行失败不同。
 - 工具在主线程上执行。需要等待编辑器落实动作的工具会逐帧让出（`yield!`），等待期间编辑器照常运行；但两次让出之间的同步代码会占住这一帧。**工具调用没有超时、没有取消、没有进度通知**；客户端断开也不会中止已入队的调用。
 - **串行调用相互依赖的写操作**。不要并行修改同一世界/同一文档；工具 table 中的等待保证前一个调用返回时动作已落实，基于它的下一次读取/写入才是可靠的。
@@ -169,10 +169,11 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 3. **Panic**：`editor_panic_query` 返回正在展示的 Panic 窗口（`panics` 中每条有 `reason`、`function`、`file`、`line`、`code`、`trace`）。脚本 panic 后记得检查；用户关闭窗口后不再返回。
 4. **视觉**：
    - `editor_viewport_camera_set(world, position=..., rotation=..., is_2d=..., light_2d=..., orthographic_scale=..., perspective_fov=...)` 调整世界视口的调试摄像机；`is_2d=true` 时切正交并归零旋转/解除鼠标锁定。
-   - `editor_viewport_screenshot(world, output="@/...", include_image=true)`：先激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲，必要时等帧缓冲重建）并等待两帧后异步回读视口调试相机的离屏 framebuffer，保存 PNG（默认 `<项目>/.temp/screenshots/viewport.png`）并在 MCP 结果附带图片块。截图包含场景、世界网格与视口 gizmo，**不包含** ImGui 工具栏/面板，也不支持整窗或调试运行画面。
+   - `editor_viewport_screenshot(world, output="@/...", include_image=true)`：先激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲，必要时等帧缓冲重建）并等待两帧后异步回读视口调试相机的离屏 framebuffer，保存 PNG（默认 `<项目>/.temp/screenshots/viewport.png`）并在 MCP 结果附带图片块。截图包含场景、世界网格与视口 gizmo，**不包含** ImGui 工具栏/面板与调试运行画面（这些用 `editor_screen_screenshot`）。
+   - `editor_screen_screenshot(output="@/...", include_image=true)`：回读屏幕后备缓冲区，截取下一个被渲染的帧呈递到窗口的完整画面，保存 PNG（默认 `<项目>/.temp/screenshots/screen.png`）并在 MCP 结果附带图片块。调试运行时得到游戏画面与游戏 UI（默认沉浸模式即纯游戏画面；`editor_debug_run_set_ui_visible(true)` 后再截可带上编辑器界面），编辑态得到编辑器界面本身（面板、弹窗、世界视口）。尺寸即窗口客户区、不能裁剪缩放，窗口最小化时不截取。
    - 视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建（`FRAMEBUFFER_RESIZE_SETTLE_FRAMES = 30`）。新建/打开世界或刚调整布局后立刻截图，拿到的是旧的初始小分辨率 framebuffer（如 440×134），画面被压扁/文字极小；等一小会儿（约 30+ 帧，0.5~1s）再截，或截图前先做一两次读回等待。
    - 2D 光照场景记得把 `light_2d=true` 再截图，否则看不到合成后的光照结果。
-   - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观用调试运行窗口（最大化的 OS 窗口）或外部窗口截图（MCP 的 `editor_viewport_screenshot` 不含调试运行画面）。
+   - UI 文本按窗口分辨率排版、按截图目标缩放；小视口里看不清文字属正常，验证 UI 外观以调试运行后的 `editor_screen_screenshot` 为准（`editor_viewport_screenshot` 只截视口 framebuffer，不含调试运行画面）。
 5. **调试运行**：`editor_debug_run_start()` 快照所有打开世界、暂停、把各世界 `play_systems`（启动系统）加入世界、关闭视口并进入沉浸模式，随后恢复运行；`editor_debug_run_status()` 查运行/过渡状态；`editor_debug_run_set_ui_visible(visible)` 切换常规编辑器 UI（`Shift+F6` 的等价物）。`editor_debug_run_stop()` 用开始前的快照重建世界并丢弃运行期全部改动。**调试运行中可直接用编辑工具修改运行期临时世界**（`session:<n>` 句柄；实体/组件/材质/预设体/世界系统/撤销重做均可，资源与热更新允许并带 warning）；也可 `editor_world_create/open` 新建/打开运行期临时世界，同一路径可开多个实例（各自 session 句柄）。运行期临时视口不支持保存/另存/重命名；运行期改动在停止调试运行后全部丢弃，要保留的修改必须在开始前于编辑态修改并保存。
    - 运行时状态可读可写：调试运行期间 `editor_world_list()` 会返回各运行中世界的 `session:N`“运行编辑”世界（`runtime_editing=true`、`path=null`）；实体/组件等工具都可用这些句柄读写运行时数据（如 `UserInterface::Text.content`、组件成员值），用来验证脚本逻辑或临场调整；同一路径存在多个世界时按会话句柄区分。
 6. **窗口布局**：`editor_window_list()` 列出已注册的编辑器窗口（`title`、`display_title`、`unique`、`modal`、`docked`、`rendered`、`position`、`size`、`movable`、`resizable`、`size_constraints`、`min_size`、`max_size`）。`editor_window_set_geometry(title, position?, size?)` 只支持已渲染、浮动、非模态且允许移动/缩放的窗口；docked、模态、`AutoSize`/`NO_RESIZE`/`NO_MOVE`、沉浸模式未渲染窗口返回错误；只改用户数据目录里 `imgui.ini` 的运行时布局，不写项目资源。
@@ -339,4 +340,4 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - `unit_kind` 同时决定 `offset_ratio` 与 `size_ratio` 的单位一（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）。
    - **文本字号 = 元素解析后的 `size.y`**（`WIDTH_UNIT` 时取 `size.x`），不是多行文本框高度；多行文本保持单行高度的 `size.y` 并用 `wrap="WORD"` 在 `size.x` 内折行（`wrap="NONE"` 不折行）。`UserInterface::Text` 还必须设置 `font`（「基本UI文本」预设默认提供字体），否则不渲染。
 3. 读回/调布局：`editor_entity_get(handle, euid)` 的 `ui_layout` 给出可读枚举名、`resolved`（显示像素矩形 `center/size/pivot_offset/rotation_deg/rect_unrotated`）、`unit_px`、`offset_ratio_px`/`size_ratio_px`、`text.font_px` 与 `warnings`；默认按视口 framebuffer 尺寸解析，也可传 `display_size=[1280,720]` 按目标分辨率换算。
-4. 验证：`editor_viewport_screenshot(handle)`（注意视口 framebuffer 稳定需等 30 帧左右；UI 文本在调试运行最大化窗口更可靠），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。
+4. 验证：`editor_debug_run_start()` → `editor_screen_screenshot()` 看实际游戏画面（UI 文本按窗口分辨率排版，屏幕截图里最可靠）→ `editor_debug_run_stop()`；编辑态下可用 `editor_viewport_screenshot(handle)` 快速看布局（视口 framebuffer 稳定需等 30 帧左右，小视口里文字很小），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。

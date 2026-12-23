@@ -37,8 +37,8 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 5. **写后验证**：
    - 读回：`editor_world_get` / `editor_entity_get` / `editor_world_history_get` / 对应文档的 `editor_*_get`。
    - 日志与异常：`editor_log_query`（普通日志，可调 `level`、`contains`、`after_seq`、`since_time`、`tail`、`latest_first`、`max_message_length`；响应含 `seq`/`latest_seq`）、`editor_compile_error_query`（脚本/着色器编译失败摘要，`detail=true` 展开完整输出）、`editor_panic_query`。
-   - 视觉：`editor_viewport_camera_set` 调机位，再 `editor_viewport_screenshot`（默认返回 PNG 图片块与保存路径；`include_image=false` 只保存文件）。2D 场景可设 `is_2d=true`，2D 光照场景设 `light_2d=true`。
-   - 运行：`editor_debug_run_start` → 用日志/状态/窗口观察（也可用编辑工具直接修改运行期临时世界，句柄 `session:<n>`）→ `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
+   - 视觉：`editor_viewport_camera_set` 调机位，再 `editor_viewport_screenshot`（默认返回 PNG 图片块与保存路径；`include_image=false` 只保存文件）。2D 场景可设 `is_2d=true`，2D 光照场景设 `light_2d=true`。要看调试运行的实际游戏画面（含游戏 UI）或编辑器界面本身，用 `editor_screen_screenshot`（截取窗口呈递的完整画面，同样默认返回图片块）。
+   - 运行：`editor_debug_run_start` → 用日志/状态观察，`editor_screen_screenshot` 截取游戏画面（也可用编辑工具直接修改运行期临时世界，句柄 `session:<n>`）→ `editor_debug_run_stop`。**停止时会丢弃运行期间所有改动并恢复开始前的快照**；要保留改动必须在开始调试运行前于编辑态修改并保存。
 6. **收尾**：需要保留的世界用 `editor_world_save` / `editor_world_save_all`；关闭有未保存修改的世界必须显式 `discard=true`；REPL 会话用完关闭。
 
 ## 典型任务 → 入口工具
@@ -61,7 +61,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | Workflow 集 | `editor_resource_create_workflow`、`editor_workflow_list` / `_get` / `_create` / `_save` / `_graph_edit` |
 | 调试运行 | `editor_debug_run_start` / `_stop` / `_status` / `_set_ui_visible` |
 | 日志 / 编译错误 / Panic / 诊断 | `editor_log_query`、`editor_compile_error_query`、`editor_panic_query`、`editor_diagnostics_get` |
-| 视口截图 / 窗口几何 | `editor_viewport_screenshot`、`editor_window_list`、`editor_window_set_geometry` |
+| 截图 / 窗口几何 | `editor_viewport_screenshot`（世界视口）、`editor_screen_screenshot`（窗口画面：调试运行的游戏画面或编辑器界面）、`editor_window_list`、`editor_window_set_geometry` |
 | 任意引擎 API / 批量操作 | `woolang_repl_open` → `woolang_repl_eval` → `woolang_repl_close`；见 [references/repl.md](references/repl.md) |
 
 **按设计不提供 MCP 工具**：新建/切换项目（编辑器界面操作）、导出项目（编辑器导出向导手动执行）、用系统资源管理器或外部程序打开资源、退出编辑器。不要编造这些工具。
@@ -92,7 +92,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **颜色空间**：组件与 color uniform 中的颜色按**线性**空间保存（`Renderer::Color`、着色器 color uniform 等），编辑器取色器显示 sRGB。通过 MCP 写颜色优先传 sRGB，不要手算线性值：sRGB 标记对象 `{"srgb": [3,5,14]}`（RGB 任一分量 >1 时按 0..255，否则按 0..1；alpha 省略为 1、>1 时按 0..255）或十六进制字符串 `"#03050E"` / `"#03050E80"`，工具会自动转换到线性；也可传 3/4 个线性数值数组（公式 `c <= 0.04045 ? c/12.92 : ((c + 0.055) / 1.055)^2.4`；如 rgb(3,5,14) → 线性 `[0.00091, 0.00152, 0.00439, 1]`，sRGB 0.5 ≈ 线性 0.214）。`editor_entity_get` 的 color 成员与材质摘要里的 color uniform 附带 `srgb_value` / `srgb_hex` 预览。
 - **不要手改缓存**：`.je4cache`、`resource/editor/types.wo`/`editor.wo` 的加载由编辑器管理；改完这两份类型扩展脚本后调 `editor_types_reload`（会冻结世界、重建视口，未保存世界句柄变化）。
 - **Two projections / two pipelines**：摄像机同时挂正交与透视投射会按正交处理；一个世界同时装 Unlit 与 DeferLight2D 会重复绘制。2D 光照摄像机只挂 `CameraPostPass` 而没有合成着色器时屏幕上看不到内容。**2D 光照默认偏暗**：默认 `Light2D::Gain.gain = 1`、1×1 光源 quad 时几乎全黑——把 `gain` 提到 10~12、放大光源 `LocalScale`（覆盖 quad 即光照范围）、光源放在物体前方（z 比物体小 1~3），远离光源的物体用 `Forward2DMonoSelfGlowing.shader`（详见 [references/engine-render.md](references/engine-render.md) 2D 光照节）。
-- **视口截图与分辨率**：`editor_viewport_screenshot` 会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）。视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建；新建/打开世界或布局刚变化后立刻截图可能得到旧的初始小分辨率画面（如 440×134），稍等再截。UI 文本按窗口分辨率排版、绘制时按目标缩放，小视口里文字极小属正常；验证 UI 外观用调试运行（最大化窗口）或外部窗口截图（`editor_viewport_screenshot` 不含调试运行画面）。
+- **截图与分辨率**：`editor_viewport_screenshot` 截的是世界视口的调试相机 framebuffer（场景、网格、gizmo），不含调试运行画面与 ImGui；它会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）。视口 framebuffer 只在面板尺寸连续稳定 30 帧后重建；新建/打开世界或布局刚变化后立刻截图可能得到旧的初始小分辨率画面（如 440×134），稍等再截。**调试运行的游戏画面（含游戏 UI）与编辑器界面本身用 `editor_screen_screenshot`**：截取下一个被渲染的帧呈递到窗口的完整画面，尺寸即窗口客户区，窗口最小化时不截取；调试运行默认沉浸、截到的是纯游戏画面，`editor_debug_run_set_ui_visible(true)` 后再截可带上编辑器界面。UI 文本按窗口分辨率排版、绘制时按目标缩放，小视口里文字极小属正常；验证 UI 外观以调试运行后的屏幕截图为准。
 - **脚本切片严格匹配**：`system!` 所需的组件实体缺一个就不会进入该 system（静默不执行）；写完切片对照 `editor_entity_get` 补齐组件（如运动系统需要 `Physics2D::LinearVelocity`）。
 - **系统上下文与实体来源**：`system!` 体内隐式 `e`/`context`、`work!` 体内隐式 `context` 可直接使用；系统状态放 `create` 返回的 `Context` 并通过 `context` 读写，不要用脚本全局变量（同类型实例共享且热重载后可能残留旧值）。系统应保持无状态/弱状态：调试运行中允许热更新，组件数据会保存保留，但系统实例与 `Context` 会重建，重要游戏状态存组件。不要把业务实体创建/筛选写进系统脚本：用 `editor_entity_create*` 或场景实体，系统用 `system!` 切片筛选；`create` 在恢复/热重载同帧执行，早于新实体下一帧进入 ECS，`create` 里查询新实体拿不到。
 - **UI 布局与文本**：`UserInterface::Element` 的 `anchor`/`pivot` 是位掩码（`LEFT=1 RIGHT=2 TOP=4 BOTTOM=8`，0=`CENTER`），MCP 可直接传/读可读名（`LEFT_TOP`、`RIGHT_BOTTOM` 等）；`offset` 在显示空间 x 向右、y 向上为正，`anchor=TOP` 时向下用负 y、`anchor=BOTTOM` 时向上用正 y；`unit_kind`（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）同时决定 `offset_ratio` 与 `size_ratio` 的单位一。**文本字号 = 元素解析后的高度**（`WIDTH_UNIT` 时取宽度），不是文本框高度——大 `size.y` 会放大整段文字；多行文本用 `wrap="WORD"`（或 `"NONE"`）在小字号高度下折行。`editor_entity_get` 的 `ui_layout` 提供解析后的像素矩形、单位一像素、`text.font_px` 与配置 `warnings`；`editor_world_get` 传 `include_ui=true` 时返回的 `ui` 含 UI 管线/摄像机诊断。UI 世界需要 `Graphic::UserInterfaceGraphicPipelineSystem` + `Translation::TranslationUpdatingSystem`，相机用预设「基本UI摄像机」（含 `Renderer::Rendqueue`，默认 `rend_queue=100`）；创建 UI 实体时的缺管线/缺相机/缺 Rendqueue/缺字体等警告见结构化 `warning` 与日志。
