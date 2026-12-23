@@ -208,6 +208,7 @@ LATE_UPDATE!
 
 - 世界/实体枚举：`w->impl::get_all_entities()`、`w->impl::get_all_systems()`、`e->impl::name()` / `set_name(name)`、`e->impl::get_entity_uid()`、`e->impl::get_prefab_path()`、`e->impl::get_components_types()`。
 - 路径与构建信息：`impl::get_runtime_path()` / `set_runtime_path(path)`、`impl::get_user_path()`、`impl::build_version()`、`impl::crc64file(path)` / `crc64str(s)`、`impl::getlogs()`、`impl::hooklog(...)`。
+- 输入/窗口状态部署：`je::input::impl::key_state_deploy(key, down)`、`mouse_state_deploy(group, key, down)`、`mouse_pos_deploy(group, x, y)`、`wheel_deploy(group, x, y)`、`gamepad_button_state_deploy(pad, code, down)`、`gamepad_stick_deploy(pad, stickid, x, y)`；`je::impl::window_size_deploy(w, h)`、`window_pos_deploy(x, y)`、`window_state_deploy(impl::windowstate::...)`（直接写入引擎观察到的状态，模拟输入须配对按下/抬起）。
 - 仅编辑器/导出内部使用：`impl::init_graphic_pipeline_for_editor(u)`（为宇宙开启图形管线；导出游戏也必须调用）、`fimg_writer` 等。
 
 ### 运行库（`builtin::gaming`）

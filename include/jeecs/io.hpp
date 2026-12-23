@@ -632,6 +632,11 @@ namespace jeecs
             gamepad& operator=(gamepad&&) = default;
             ~gamepad() = default;
 
+            je_io_gamepad_handle_t handle() const noexcept
+            {
+                return m_gamepad_handle;
+            }
+
             bool button(je_gamepadcode_t button) const
             {
                 return je_io_gamepad_button_down_load(m_gamepad_handle, button);

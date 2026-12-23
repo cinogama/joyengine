@@ -97,14 +97,23 @@ namespace je
             FULLSCREEN_NATIVE = 4,
         };
 
-        extern("libjoyecs", "wojeapi_input_update_window_size")
+        extern("libjoyecs", "wojeapi_input_window_size_update_request")
             pub func set_window_size(x: int, y: int)=> void;
 
-        extern("libjoyecs", "wojeapi_input_update_window_state")
+        extern("libjoyecs", "wojeapi_input_window_state_update_request")
             pub func set_window_state(state: windowstate)=> void;
             
-        extern("libjoyecs", "wojeapi_input_update_window_title")
+        extern("libjoyecs", "wojeapi_input_window_title_update_request")
             pub func set_window_title(title: string)=> void;
+
+        extern("libjoyecs", "wojeapi_input_window_size_deploy")
+            pub func window_size_deploy(x: int, y: int)=> void;
+
+        extern("libjoyecs", "wojeapi_input_window_pos_deploy")
+            pub func window_pos_deploy(x: int, y: int)=> void;
+
+        extern("libjoyecs", "wojeapi_input_window_state_deploy")
+            pub func window_state_deploy(state: windowstate)=> void;
             
         pub type fimg_writer: pub handle
         {
@@ -178,13 +187,22 @@ namespace je
     }
     namespace input::impl
     {
-        extern("libjoyecs", "wojeapi_input_update_mouse_state")
-            pub func update_mouse_state(group: int, key: mousecode, down: bool)=> void;
-            
-        extern("libjoyecs", "wojeapi_input_update_wheel")
-            pub func update_wheel(group: int, x: real, y: real)=> void;
-            
-        extern("libjoyecs", "wojeapi_input_update_key_state")
-            pub func update_key_state(key: keycode, down: bool)=> void;
+        extern("libjoyecs", "wojeapi_input_key_state_deploy")
+            pub func key_state_deploy(key: keycode, down: bool)=> void;
+
+        extern("libjoyecs", "wojeapi_input_mouse_state_deploy")
+            pub func mouse_state_deploy(group: int, key: mousecode, down: bool)=> void;
+
+        extern("libjoyecs", "wojeapi_input_mouse_pos_deploy")
+            pub func mouse_pos_deploy(group: int, x: int, y: int)=> void;
+
+        extern("libjoyecs", "wojeapi_input_wheel_deploy")
+            pub func wheel_deploy(group: int, x: real, y: real)=> void;
+
+        extern("libjoyecs", "wojeapi_input_gamepad_button_state_deploy")
+            pub func gamepad_button_state_deploy(pad: gamepad, code: gamepadcode, down: bool)=> void;
+
+        extern("libjoyecs", "wojeapi_input_gamepad_stick_deploy")
+            pub func gamepad_stick_deploy(pad: gamepad, stickid: joystickcode, x: real, y: real)=> void;
     }
 }
