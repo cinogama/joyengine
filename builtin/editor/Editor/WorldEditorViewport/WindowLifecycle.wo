@@ -585,9 +585,14 @@ namespace JEEditor::Editor::WorldEditorViewport
         if (self.m_close != CloseRequest::NORMALLY)
             return true;
             
-        // 自上次保存后没有执行过任何编辑动作，与已保存状态一致，直接关闭
+        // 自上次保存后没有执行过任何编辑动作，与已保存状态一致，直接关闭。
+        // 仍须转入销毁流程：onClose 只对 CLOSE_AND_DESTROY_WORLD 关闭世界并
+        // 注销视口，停留在 NORMALLY 直接放行会让窗口关掉而世界实例留存
         if (!self.m_action_history->isDirty && self.m_saving_path->is_value)
+        {
+            self.m_close = CloseRequest::CLOSE_AND_DESTROY_WORLD;
             return true;
+        }
             
         match (self.m_saving_path)
         {
