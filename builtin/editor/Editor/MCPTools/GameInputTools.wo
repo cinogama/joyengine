@@ -1,0 +1,1043 @@
+// 游戏输入交互工具：在调试运行中直接向引擎部署键盘/鼠标/手柄输入，
+// 让 AI 无需 OS 级输入模拟即可驱动游戏测试；另提供输入状态查询与清理。
+// 部署接口见 je::impl::input::impl::*_deploy（写入引擎观察到的输入状态，
+// 不影响真实鼠标/键盘，也不会触发编辑器 ImGui 快捷键）。
+
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::math;
+
+import je;
+import je::impl;
+import je::input;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::GameInput;
+
+import Shared;
+
+using std;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::GameInput;
+
+namespace JEEditor::Editor::MCPTools::GameInputTools
+{
+    // 单次调用等待帧数上限（约数十秒，防止误填超大值卡住主线程）
+    let MAX_WAIT_FRAMES = 6000;
+    // tap 默认按住帧数：至少覆盖一次游戏逻辑更新
+    let DEFAULT_TAP_HOLD_FRAMES = 1;
+    // 与 je::MAX_MOUSE_GROUP_COUNT 一致
+    let MOUSE_GROUP_COUNT = 16;
+
+    enum InputAction
+    {
+        DOWN,
+        UP,
+        TAP,
+    }
+
+    func actionName(action: InputAction)=> string
+    {
+        if (action == InputAction::DOWN)
+            return "down";
+        if (action == InputAction::UP)
+            return "up";
+        return "tap";
+    }
+
+    func parseAction(text: string, allow_click_alias: bool)=> result<InputAction, string>
+    {
+        let s = text->trim->lower;
+        if (s == "down")
+            return result::ok(InputAction::DOWN);
+        if (s == "up")
+            return result::ok(InputAction::UP);
+        if (s == "tap")
+            return result::ok(InputAction::TAP);
+        if (allow_click_alias && s == "click")
+            return result::ok(InputAction::TAP);
+        let hint = allow_click_alias
+            ? "down / up / tap（或 click）"
+            | "down / up / tap";
+        return result::err(F"未知动作：{text}（可用 {hint}）");
+    }
+
+    func parseFrames(
+        value: option<int>, default_value: int, min_value: int, field: string)
+        => result<int, string>
+    {
+        match (value)
+        {
+            none? return result::ok(default_value);
+            value(n)?
+            {
+                if (n < min_value || n > MAX_WAIT_FRAMES)
+                    return result::err(
+                        F"{field} 需要在 {min_value}~{MAX_WAIT_FRAMES} 之间，收到 {n}");
+                return result::ok(n);
+            }
+        }
+    }
+
+    func intPair(x: int, y: int)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(x as dynamic);
+        arr->add(y as dynamic);
+        return arr as dynamic;
+    }
+
+    func realPair(x: real, y: real)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(x as dynamic);
+        arr->add(y as dynamic);
+        return arr as dynamic;
+    }
+
+    // 固定两位小数（避免 real 的 %.17g 输出）
+    func formatReal2(v: real)=> string
+    {
+        let fixed = math::round(v * 100.) as int;
+        let sign = fixed < 0 ? "-" | "";
+        let mag = fixed < 0 ? -fixed | fixed;
+        let whole = mag / 100;
+        let frac = mag % 100;
+        let frac_text = frac < 10 ? F"0{frac}" | F"{frac}";
+        return sign + F"{whole}.{frac_text}";
+    }
+
+    func joinNames(names: array<string>, sep: string)=> string
+    {
+        let mut out = "";
+        for (let name : names)
+        {
+            if (out->len > 0)
+                out += sep;
+            out += name;
+        }
+        return out;
+    }
+
+    // ---- 按键名表（解析与状态查询共用） ----
+
+    func keyEntries()=> array<(string, keycode)>
+    {
+        let entries = []mut: vec<(string, keycode)>;
+
+        entries->add(("A", keycode::A));
+        entries->add(("B", keycode::B));
+        entries->add(("C", keycode::C));
+        entries->add(("D", keycode::D));
+        entries->add(("E", keycode::E));
+        entries->add(("F", keycode::F));
+        entries->add(("G", keycode::G));
+        entries->add(("H", keycode::H));
+        entries->add(("I", keycode::I));
+        entries->add(("J", keycode::J));
+        entries->add(("K", keycode::K));
+        entries->add(("L", keycode::L));
+        entries->add(("M", keycode::M));
+        entries->add(("N", keycode::N));
+        entries->add(("O", keycode::O));
+        entries->add(("P", keycode::P));
+        entries->add(("Q", keycode::Q));
+        entries->add(("R", keycode::R));
+        entries->add(("S", keycode::S));
+        entries->add(("T", keycode::T));
+        entries->add(("U", keycode::U));
+        entries->add(("V", keycode::V));
+        entries->add(("W", keycode::W));
+        entries->add(("X", keycode::X));
+        entries->add(("Y", keycode::Y));
+        entries->add(("Z", keycode::Z));
+
+        entries->add(("0", keycode::_0));
+        entries->add(("1", keycode::_1));
+        entries->add(("2", keycode::_2));
+        entries->add(("3", keycode::_3));
+        entries->add(("4", keycode::_4));
+        entries->add(("5", keycode::_5));
+        entries->add(("6", keycode::_6));
+        entries->add(("7", keycode::_7));
+        entries->add(("8", keycode::_8));
+        entries->add(("9", keycode::_9));
+
+        entries->add(("SPACE", keycode::_));
+        entries->add(("APOSTROPHE", keycode::APOSTROPHE));
+        entries->add(("COMMA", keycode::COMMA));
+        entries->add(("MINUS", keycode::MINUS));
+        entries->add(("PERIOD", keycode::PERIOD));
+        entries->add(("SLASH", keycode::SLASH));
+        entries->add(("SEMICOLON", keycode::SEMICOLON));
+        entries->add(("EQUAL", keycode::EQUAL));
+        entries->add(("LEFT_BRACKET", keycode::LEFT_BRACKET));
+        entries->add(("BACKSLASH", keycode::BACKSLASH));
+        entries->add(("RIGHT_BRACKET", keycode::RIGHT_BRACKET));
+        entries->add(("GRAVE_ACCENT", keycode::GRAVE_ACCENT));
+
+        entries->add(("L_SHIFT", keycode::L_SHIFT));
+        entries->add(("R_SHIFT", keycode::R_SHIFT));
+        entries->add(("L_CTRL", keycode::L_CTRL));
+        entries->add(("R_CTRL", keycode::R_CTRL));
+        entries->add(("L_ALT", keycode::L_ALT));
+        entries->add(("R_ALT", keycode::R_ALT));
+        entries->add(("TAB", keycode::TAB));
+        entries->add(("ENTER", keycode::ENTER));
+        entries->add(("ESC", keycode::ESC));
+        entries->add(("BACKSPACE", keycode::BACKSPACE));
+
+        entries->add(("NP_0", keycode::NP_0));
+        entries->add(("NP_1", keycode::NP_1));
+        entries->add(("NP_2", keycode::NP_2));
+        entries->add(("NP_3", keycode::NP_3));
+        entries->add(("NP_4", keycode::NP_4));
+        entries->add(("NP_5", keycode::NP_5));
+        entries->add(("NP_6", keycode::NP_6));
+        entries->add(("NP_7", keycode::NP_7));
+        entries->add(("NP_8", keycode::NP_8));
+        entries->add(("NP_9", keycode::NP_9));
+        entries->add(("NP_DECIMAL", keycode::NP_DECIMAL));
+        entries->add(("NP_DIVIDE", keycode::NP_DIVIDE));
+        entries->add(("NP_MULTIPLY", keycode::NP_MULTIPLY));
+        entries->add(("NP_SUBTRACT", keycode::NP_SUBTRACT));
+        entries->add(("NP_ADD", keycode::NP_ADD));
+        entries->add(("NP_ENTER", keycode::NP_ENTER));
+
+        entries->add(("UP", keycode::UP));
+        entries->add(("DOWN", keycode::DOWN));
+        entries->add(("LEFT", keycode::LEFT));
+        entries->add(("RIGHT", keycode::RIGHT));
+
+        entries->add(("F1", keycode::F1));
+        entries->add(("F2", keycode::F2));
+        entries->add(("F3", keycode::F3));
+        entries->add(("F4", keycode::F4));
+        entries->add(("F5", keycode::F5));
+        entries->add(("F6", keycode::F6));
+        entries->add(("F7", keycode::F7));
+        entries->add(("F8", keycode::F8));
+        entries->add(("F9", keycode::F9));
+        entries->add(("F10", keycode::F10));
+        entries->add(("F11", keycode::F11));
+        entries->add(("F12", keycode::F12));
+        entries->add(("F13", keycode::F13));
+        entries->add(("F14", keycode::F14));
+        entries->add(("F15", keycode::F15));
+        entries->add(("F16", keycode::F16));
+
+        entries->add(("CUSTOM_0", keycode::CUSTOM_0));
+        entries->add(("CUSTOM_1", keycode::CUSTOM_1));
+        entries->add(("CUSTOM_2", keycode::CUSTOM_2));
+        entries->add(("CUSTOM_3", keycode::CUSTOM_3));
+        entries->add(("CUSTOM_4", keycode::CUSTOM_4));
+        entries->add(("CUSTOM_5", keycode::CUSTOM_5));
+        entries->add(("CUSTOM_6", keycode::CUSTOM_6));
+        entries->add(("CUSTOM_7", keycode::CUSTOM_7));
+        entries->add(("CUSTOM_8", keycode::CUSTOM_8));
+
+        return entries->to_array;
+    }
+
+    func keyNameOf(key: keycode)=> string
+    {
+        for (let (name, code) : keyEntries())
+            if (code == key)
+                return name;
+        return "UNKNOWN";
+    }
+
+    func parseKeyArg(text: string)=> result<keycode, string>
+    {
+        if (text->len == 0)
+            return result::err("按键名不能为空");
+        // 单字符：直接按字符映射（字母数字经大写后查表，标点/空格直接给键码）
+        if (text->len == 1)
+        {
+            if (text == " " || text == "_")
+                return result::ok(keycode::_);
+            if (text == ",")
+                return result::ok(keycode::COMMA);
+            if (text == "-")
+                return result::ok(keycode::MINUS);
+            if (text == ".")
+                return result::ok(keycode::PERIOD);
+            if (text == "/")
+                return result::ok(keycode::SLASH);
+            if (text == ";")
+                return result::ok(keycode::SEMICOLON);
+            if (text == "=")
+                return result::ok(keycode::EQUAL);
+            if (text == "[")
+                return result::ok(keycode::LEFT_BRACKET);
+            if (text == "\\")
+                return result::ok(keycode::BACKSLASH);
+            if (text == "]")
+                return result::ok(keycode::RIGHT_BRACKET);
+            if (text == "`")
+                return result::ok(keycode::GRAVE_ACCENT);
+            if (text == "'")
+                return result::ok(keycode::APOSTROPHE);
+
+            let upper = text->upper;
+            for (let (name, code) : keyEntries())
+                if (name == upper)
+                    return result::ok(code);
+            return result::err(F"未知按键名：{text}");
+        }
+
+        let s = text->trim->upper;
+        if (s == "ESCAPE")
+            return result::ok(keycode::ESC);
+        if (s == "RETURN")
+            return result::ok(keycode::ENTER);
+        if (s == "SHIFT")
+            return result::ok(keycode::L_SHIFT);
+        if (s == "CTRL" || s == "CONTROL")
+            return result::ok(keycode::L_CTRL);
+        if (s == "ALT")
+            return result::ok(keycode::L_ALT);
+        for (let (name, code) : keyEntries())
+            if (name == s)
+                return result::ok(code);
+        return result::err(
+            F"未知按键名：{text}（支持字母/数字/单个字符、方向键、修饰键、F1~F16、NP_*、CUSTOM_n 等）");
+    }
+
+    func pressedKeyNames()=> array<string>
+    {
+        let names = []mut: vec<string>;
+        for (let (name, code) : keyEntries())
+            if (input::keydown(code))
+                names->add(name);
+        return names->to_array;
+    }
+
+    // ---- 鼠标按键/手柄按键/摇杆名表 ----
+
+    func mouseButtonEntries()=> array<(string, mousecode)>
+    {
+        let entries = []mut: vec<(string, mousecode)>;
+        entries->add(("LEFT", mousecode::LEFT));
+        entries->add(("MID", mousecode::MID));
+        entries->add(("RIGHT", mousecode::RIGHT));
+        entries->add(("CUSTOM_0", mousecode::CUSTOM_0));
+        entries->add(("CUSTOM_1", mousecode::CUSTOM_1));
+        entries->add(("CUSTOM_2", mousecode::CUSTOM_2));
+        entries->add(("CUSTOM_3", mousecode::CUSTOM_3));
+        entries->add(("CUSTOM_4", mousecode::CUSTOM_4));
+        entries->add(("CUSTOM_5", mousecode::CUSTOM_5));
+        entries->add(("CUSTOM_6", mousecode::CUSTOM_6));
+        entries->add(("CUSTOM_7", mousecode::CUSTOM_7));
+        entries->add(("CUSTOM_8", mousecode::CUSTOM_8));
+        return entries->to_array;
+    }
+
+    func mouseButtonName(code: mousecode)=> string
+    {
+        for (let (name, item) : mouseButtonEntries())
+            if (item == code)
+                return name;
+        return "UNKNOWN";
+    }
+
+    func parseMouseButton(text: string)=> result<mousecode, string>
+    {
+        let s = text->trim->upper;
+        if (s == "MIDDLE")
+            return result::ok(mousecode::MID);
+        for (let (name, code) : mouseButtonEntries())
+            if (name == s)
+                return result::ok(code);
+        return result::err(
+            F"未知鼠标按键：{text}（支持 LEFT / MID / RIGHT / CUSTOM_0~CUSTOM_8）");
+    }
+
+    func gamepadButtonEntries()=> array<(string, gamepadcode)>
+    {
+        let entries = []mut: vec<(string, gamepadcode)>;
+        entries->add(("UP", gamepadcode::UP));
+        entries->add(("DOWN", gamepadcode::DOWN));
+        entries->add(("LEFT", gamepadcode::LEFT));
+        entries->add(("RIGHT", gamepadcode::RIGHT));
+        entries->add(("A", gamepadcode::A));
+        entries->add(("B", gamepadcode::B));
+        entries->add(("X", gamepadcode::X));
+        entries->add(("Y", gamepadcode::Y));
+        entries->add(("LB", gamepadcode::LB));
+        entries->add(("RB", gamepadcode::RB));
+        entries->add(("LS", gamepadcode::LS));
+        entries->add(("RS", gamepadcode::RS));
+        entries->add(("SELECT", gamepadcode::SELECT));
+        entries->add(("START", gamepadcode::START));
+        entries->add(("GUIDE", gamepadcode::GUIDE));
+        return entries->to_array;
+    }
+
+    func gamepadButtonName(code: gamepadcode)=> string
+    {
+        for (let (name, item) : gamepadButtonEntries())
+            if (item == code)
+                return name;
+        return "UNKNOWN";
+    }
+
+    func parseGamepadButton(text: string)=> result<gamepadcode, string>
+    {
+        let s = text->trim->upper;
+        for (let (name, code) : gamepadButtonEntries())
+            if (name == s)
+                return result::ok(code);
+        return result::err(
+            F"未知手柄按键：{text}（支持 UP/DOWN/LEFT/RIGHT/A/B/X/Y/LB/RB/LS/RS/SELECT/START/GUIDE）");
+    }
+
+    func joystickEntries()=> array<(string, joystickcode)>
+    {
+        let entries = []mut: vec<(string, joystickcode)>;
+        entries->add(("L", joystickcode::L));
+        entries->add(("R", joystickcode::R));
+        entries->add(("LT", joystickcode::LT));
+        entries->add(("RT", joystickcode::RT));
+        return entries->to_array;
+    }
+
+    func joystickName(code: joystickcode)=> string
+    {
+        for (let (name, item) : joystickEntries())
+            if (item == code)
+                return name;
+        return "UNKNOWN";
+    }
+
+    func parseJoystick(text: string)=> result<joystickcode, string>
+    {
+        let s = text->trim->upper;
+        if (s == "LEFT_STICK")
+            return result::ok(joystickcode::L);
+        if (s == "RIGHT_STICK")
+            return result::ok(joystickcode::R);
+        if (s == "LEFT_TRIGGER")
+            return result::ok(joystickcode::LT);
+        if (s == "RIGHT_TRIGGER")
+            return result::ok(joystickcode::RT);
+        for (let (name, code) : joystickEntries())
+            if (name == s)
+                return result::ok(code);
+        return result::err(F"未知摇杆/扳机名：{text}（支持 L / R / LT / RT）");
+    }
+
+    // ---- 状态快照 ----
+
+    func mouseSnapshotJson(group: int)=> dynamic
+    {
+        let m = Shared::object();
+        let (mx, my) = input::mousepos(group);
+        let (vx, vy) = input::mouseviewpos(group);
+        let (wx, wy) = input::wheel(group);
+        Shared::put(m, "group", group as dynamic);
+        Shared::put(m, "position", intPair(mx, my));
+        Shared::put(m, "view_position", realPair(vx, vy));
+        Shared::put(m, "wheel", realPair(wx, wy));
+
+        let down = []mut: vec<dynamic>;
+        for (let (name, code) : mouseButtonEntries())
+            if (input::mousedown(group, code))
+                down->add(name as dynamic);
+        Shared::put(m, "buttons_down", down as dynamic);
+        return m as dynamic;
+    }
+
+    func gamepadSnapshotJson(pad: input::gamepad, index: int)=> dynamic
+    {
+        let g = Shared::object();
+        Shared::put(g, "index", index as dynamic);
+        Shared::put(g, "active", pad->actived->is_value as dynamic);
+
+        let down = []mut: vec<dynamic>;
+        for (let (name, code) : gamepadButtonEntries())
+            if (pad->button(code))
+                down->add(name as dynamic);
+        Shared::put(g, "buttons_down", down as dynamic);
+
+        let sticks = Shared::object();
+        for (let (name, code) : joystickEntries())
+        {
+            let (x, y) = pad->axis(code);
+            Shared::put(sticks, name, realPair(x, y));
+        }
+        Shared::put(g, "sticks", sticks as dynamic);
+        return g as dynamic;
+    }
+
+    // 与 editor_debug_run_* 一致：只在调试运行中（且不在冻结/恢复流程）允许交互
+    func interactionBlockedReason()=> option<string>
+    {
+        if (!DebugRun::isDebugRunning())
+        {
+            if (DebugRun::isDebugRunActive())
+                return option::value("当前正处于调试运行停止过渡中，暂时无法与游戏交互");
+            return option::value(
+                "当前未在调试运行，无法向游戏部署输入；请先调用 editor_debug_run_start 进入调试运行");
+        }
+        if (WorldEditorViewport::isWorldsFrozen())
+            return option::value(
+                "当前世界处于冻结/恢复流程中（游戏暂停），暂时无法与游戏交互，请稍后再试");
+        return option::none;
+    }
+
+    async! func waitFrames(frames: int)=> void
+    {
+        for (let mut i = 0; i < frames; i += 1)
+            yield!;
+    }
+
+    // ---- editor_game_input_get ----
+
+    mcp_object! GameInputGetRequest
+    {
+        group: int?: "要查询的鼠标组号（0~15，缺省 0；桌面平台通常只用组 0）",
+    }
+
+    decorator![Tool::register_with_access("editor_game_input_get", "查询引擎当前观察到的游戏输入状态（只读）：debug_run_running、窗口客户区尺寸 window_size 与位置 window_position、指定鼠标组（group，缺省 0）的 position（窗口像素，左上原点）、view_position（-1~1，y 向上）、wheel 滚轮计数与 buttons_down（按下的鼠标按键名）、keys_down（当前按住的已知按键名，表顺序 A~Z、0~9、修饰键、方向键、F1~F16 等）、gamepads（每个虚拟手柄的 index、active（actived 时间戳有效即活跃）、按下的按钮名 buttons_down、摇杆 sticks 的 L/R/LT/RT [x,y]）以及 mcp_virtual_gamepad（MCP 是否持有专用虚拟手柄）。用于核对 editor_game_input_* 部署结果或调试游戏输入读取。", Tool::WorldAccess::NONE)]
+    async! func editor_game_input_get(
+        req: GameInputGetRequest)=> result<Tool::Response, string>
+    {
+        let group = req.group->or(0);
+        if (group < 0 || group >= MOUSE_GROUP_COUNT)
+            throw! F"group 需要在 0~{MOUSE_GROUP_COUNT - 1} 之间，收到 {group}";
+
+        let running = DebugRun::isDebugRunning();
+        let (win_w, win_h) = input::windowsize();
+        let (win_x, win_y) = input::windowpos();
+        let (mx, my) = input::mousepos(group);
+        let (vx, vy) = input::mouseviewpos(group);
+        let (wx, wy) = input::wheel(group);
+
+        let mouse_down_names = []mut: vec<string>;
+        for (let (name, code) : mouseButtonEntries())
+            if (input::mousedown(group, code))
+                mouse_down_names->add(name);
+
+        let key_down_names = pressedKeyNames();
+
+        let pads_json = []mut: vec<dynamic>;
+        let pads = input::gamepad::get_all();
+        let mut pad_index = 0;
+        for (let pad : pads)
+        {
+            pads_json->add(gamepadSnapshotJson(pad, pad_index) as dynamic);
+            pad_index += 1;
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run_running", running as dynamic);
+        Shared::put(r, "window_size", intPair(win_w, win_h));
+        Shared::put(r, "window_position", intPair(win_x, win_y));
+        Shared::put(r, "mouse", mouseSnapshotJson(group));
+        Shared::put(r, "keys_down", namesToJson(key_down_names));
+        Shared::put(r, "gamepads", pads_json as dynamic);
+        Shared::put(r, "mcp_virtual_gamepad", GameInput::hasVirtualGamepad() as dynamic);
+
+        let mut text = F"调试运行：{running ? "运行中" | "未运行"}；窗口 {win_w}x{win_h}（位置 {win_x},{win_y}）。";
+        text += F"\n鼠标组 {group}：位置 ({mx}, {my})，视图坐标 ({formatReal2(vx)}, {formatReal2(vy)})，滚轮 ({formatReal2(wx)}, {formatReal2(wy)})";
+        if (mouse_down_names->empty)
+            text += "，无按下按钮。";
+        else
+            text += F"，按下：{joinNames(mouse_down_names->to_array, "、")}。";
+
+        if (key_down_names->empty)
+            text += "\n按下的按键：无。";
+        else
+            text += F"\n按下的按键：{joinNames(key_down_names, "、")}。";
+
+        text += F"\n手柄：{pads->len} 个";
+        if (GameInput::hasVirtualGamepad())
+            text += "（MCP 专用虚拟手柄已创建）";
+        if (!pads->empty)
+        {
+            let mut pad_idx = 0;
+            for (let pad : pads)
+            {
+                let mut down_names = []mut: vec<string>;
+                for (let (name, code) : gamepadButtonEntries())
+                    if (pad->button(code))
+                        down_names->add(name);
+                let active = pad->actived->is_value;
+                text += F"\n- 手柄 #{pad_idx}（活跃：{active ? "是" | "否"}，按键：";
+                if (down_names->empty)
+                    text += "无";
+                else
+                    text += joinNames(down_names->to_array, "、");
+                text += "）";
+                pad_idx += 1;
+            }
+        }
+        text += "。";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    func namesToJson(names: array<string>)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        for (let name : names)
+            arr->add(name as dynamic);
+        return arr as dynamic;
+    }
+
+    // ---- editor_game_input_key ----
+
+    mcp_object! GameInputKeyRequest
+    {
+        key: string: "按键名：字母 A~Z、数字 0~9、空格 SPACE（也接受 _ 或单个空格）、方向键 UP/DOWN/LEFT/RIGHT、修饰键 L_SHIFT/R_SHIFT/L_CTRL/R_CTRL/L_ALT/R_ALT、TAB/ENTER/ESC/BACKSPACE、小键盘 NP_0~NP_9/NP_DECIMAL/NP_DIVIDE/NP_MULTIPLY/NP_SUBTRACT/NP_ADD/NP_ENTER、标点 APOSTROPHE/COMMA/MINUS/PERIOD/SLASH/SEMICOLON/EQUAL/LEFT_BRACKET/BACKSLASH/RIGHT_BRACKET/GRAVE_ACCENT、F1~F16、CUSTOM_0~CUSTOM_8；不区分大小写，也可直接传对应单个字符（如 a、1、,）或别名 ESCAPE/RETURN/SHIFT/CTRL/CONTROL/ALT",
+        action: string: "按键动作：down 按下并保持；up 抬起；tap 按下 hold_frames 帧后自动抬起",
+        hold_frames: int?: "仅 action=tap 时使用：按下后保持的帧数（1~6000，缺省 1）",
+        wait_frames: int?: "动作完成后的等待帧数（0~6000，缺省 0）；等待期间游戏照常更新",
+    }
+
+    decorator![Tool::register_with_access("editor_game_input_key", "在调试运行中向游戏部署键盘按键状态（写入引擎 input::keydown 读到的状态，不触发 OS 键盘事件或编辑器快捷键）。action=down 按下并保持（需再以 up 或 editor_game_input_reset 释放）；up 抬起；tap 按下并保持 hold_frames 帧后自动抬起（缺省 1 帧）。可用 wait_frames 在动作后等待若干游戏帧。仅调试运行中（且非冻结/恢复流程）可用；停止/开始调试运行会自动释放 MCP 部署的输入。", Tool::WorldAccess::NONE)]
+    async! func editor_game_input_key(
+        req: GameInputKeyRequest)=> result<Tool::Response, string>
+    {
+        match (interactionBlockedReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+
+        let key_res = parseKeyArg(req.key);
+        if (key_res->is_err)
+            throw! key_res->unwrap_err;
+        let key = key_res->unwrap;
+
+        let action_res = parseAction(req.action, false);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let action = action_res->unwrap;
+
+        if (req.hold_frames->is_value && action != InputAction::TAP)
+            throw! "hold_frames 仅用于 action=tap；动作后的等待请使用 wait_frames";
+        let hold_res = parseFrames(
+            req.hold_frames, DEFAULT_TAP_HOLD_FRAMES, 1, "hold_frames");
+        if (hold_res->is_err)
+            throw! hold_res->unwrap_err;
+        let hold_frames = hold_res->unwrap;
+
+        let wait_res = parseFrames(req.wait_frames, 0, 0, "wait_frames");
+        if (wait_res->is_err)
+            throw! wait_res->unwrap_err;
+        let wait_frames = wait_res->unwrap;
+
+        let name = keyNameOf(key);
+        if (action == InputAction::DOWN)
+            GameInput::pressKey(key);
+        else if (action == InputAction::UP)
+            GameInput::releaseKey(key);
+        else
+        {
+            GameInput::pressKey(key);
+            await! waitFrames(hold_frames);
+            GameInput::releaseKey(key);
+        }
+        if (wait_frames > 0)
+            await! waitFrames(wait_frames);
+
+        let r = Shared::object();
+        Shared::put(r, "key", name as dynamic);
+        Shared::put(r, "action", actionName(action) as dynamic);
+        Shared::put(r, "down", (action == InputAction::DOWN) as dynamic);
+        Shared::put(r, "wait_frames", wait_frames as dynamic);
+
+        let mut text = F"按键 {name}：";
+        if (action == InputAction::DOWN)
+            text += "已按下并保持（需再以 action=up 或 editor_game_input_reset 释放）";
+        else if (action == InputAction::UP)
+            text += "已抬起";
+        else
+            text += F"已点击（按下保持 {hold_frames} 帧后抬起）";
+        if (wait_frames > 0)
+            text += F"，并等待 {wait_frames} 帧";
+        text += "。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- editor_game_input_mouse ----
+
+    mcp_object! GameInputMouseRequest
+    {
+        x: int?: "鼠标移动到窗口客户区像素坐标 x（左上原点，向右为正；与 y 需同时给出；范围以 editor_game_input_get 返回的 window_size 为准）",
+        y: int?: "鼠标移动到窗口客户区像素坐标 y（左上原点，向下为正；与 x 需同时给出）",
+        button: string?: "鼠标按键：LEFT / MID / RIGHT / CUSTOM_0~CUSTOM_8（不区分大小写，MID 也接受 MIDDLE）",
+        action: string?: "按钮动作（给 button 时必填）：down 按下保持；up 抬起；tap 或 click 按下 hold_frames 帧后自动抬起",
+        wheel_x: real?: "滚轮水平增量（在当前计数上累加，正负由游戏按 GLFW 约定解释）",
+        wheel_y: real?: "滚轮垂直增量（在当前计数上累加；正值向上/远离用户，负值向下）",
+        group: int?: "鼠标组号（0~15，缺省 0；桌面平台通常只用组 0）",
+        hold_frames: int?: "仅按钮 action=tap/click 时使用：按住帧数（1~6000，缺省 1）",
+        wait_frames: int?: "动作完成后的等待帧数（0~6000，缺省 0）",
+    }
+
+    decorator![Tool::register_with_access("editor_game_input_mouse", "在调试运行中向游戏部署鼠标状态（写入引擎 input::mousedown / mousepos / mouseviewpos / wheel 读到的状态，不影响真实光标与编辑器 UI）。可一次给出移动（x,y）、按键动作（button+action）和/或滚轮增量（wheel_x/wheel_y），至少给出一项：x/y 为窗口客户区像素坐标（左上原点，范围以 editor_game_input_get 返回的 window_size 为准；若 editor_screen_screenshot 尺寸与 window_size 不同按比例换算），同时给出移动与按键时会先移动并等待一帧再执行按键动作；button 需配 action：down 按下保持、up 抬起、tap/click 按下 hold_frames 帧后自动抬起；滚轮按增量累加到当前计数。余下动作以 wait_frames 等待若干游戏帧。仅调试运行中（且非冻结流程）可用；开始/停止调试运行会自动释放 MCP 部署的输入。", Tool::WorldAccess::NONE)]
+    async! func editor_game_input_mouse(
+        req: GameInputMouseRequest)=> result<Tool::Response, string>
+    {
+        match (interactionBlockedReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+
+        let group = req.group->or(0);
+        if (group < 0 || group >= MOUSE_GROUP_COUNT)
+            throw! F"group 需要在 0~{MOUSE_GROUP_COUNT - 1} 之间，收到 {group}";
+
+        let has_x = req.x->is_value;
+        let has_y = req.y->is_value;
+        if (has_x != has_y)
+            throw! "x 和 y 需要同时给出";
+        let has_move = has_x && has_y;
+
+        let mut has_button_action = false;
+        let mut button = mousecode::LEFT;
+        let mut button_action = InputAction::TAP;
+        if (req.button->is_value || req.action->is_value)
+        {
+            if (req.button->is_none || req.action->is_none)
+                throw! "button 和 action 需要同时给出（仅移动或滚轮时两者都省略）";
+            let button_res = parseMouseButton(req.button->unwrap);
+            if (button_res->is_err)
+                throw! button_res->unwrap_err;
+            button = button_res->unwrap;
+            let action_res = parseAction(req.action->unwrap, true);
+            if (action_res->is_err)
+                throw! action_res->unwrap_err;
+            button_action = action_res->unwrap;
+            has_button_action = true;
+        }
+        if (req.hold_frames->is_value
+            && !(has_button_action && button_action == InputAction::TAP))
+            throw! "hold_frames 仅用于按钮 action=tap/click；动作后的等待请使用 wait_frames";
+        let hold_res = parseFrames(
+            req.hold_frames, DEFAULT_TAP_HOLD_FRAMES, 1, "hold_frames");
+        if (hold_res->is_err)
+            throw! hold_res->unwrap_err;
+        let hold_frames = hold_res->unwrap;
+
+        let mut has_wheel = false;
+        let mut wheel_dx = 0.;
+        let mut wheel_dy = 0.;
+        match (req.wheel_x)
+        {
+            none?;
+            value(v)?
+            {
+                wheel_dx = v;
+                has_wheel = true;
+            }
+        }
+        match (req.wheel_y)
+        {
+            none?;
+            value(v)?
+            {
+                wheel_dy = v;
+                has_wheel = true;
+            }
+        }
+
+        if (!has_move && !has_button_action && !has_wheel)
+            throw! "至少需要指定移动（x+y）、按键（button+action）或滚轮（wheel_x/wheel_y）之一";
+
+        let wait_res = parseFrames(req.wait_frames, 0, 0, "wait_frames");
+        if (wait_res->is_err)
+            throw! wait_res->unwrap_err;
+        let wait_frames = wait_res->unwrap;
+
+        if (has_move)
+            GameInput::deployMousePos(group, req.x->unwrap, req.y->unwrap);
+
+        if (has_button_action)
+        {
+            // 同时移动与按键：先让游戏看到新光标位置，再执行按键动作
+            if (has_move)
+                await! waitFrames(1);
+            if (button_action == InputAction::DOWN)
+                GameInput::deployMouseButton(group, button, true);
+            else if (button_action == InputAction::UP)
+                GameInput::deployMouseButton(group, button, false);
+            else
+            {
+                GameInput::deployMouseButton(group, button, true);
+                await! waitFrames(hold_frames);
+                GameInput::deployMouseButton(group, button, false);
+            }
+        }
+        if (has_wheel)
+            do GameInput::deployWheelDelta(group, wheel_dx, wheel_dy);
+
+        if (wait_frames > 0)
+            await! waitFrames(wait_frames);
+
+        let (mx, my) = input::mousepos(group);
+        let (vx, vy) = input::mouseviewpos(group);
+        let (wx, wy) = input::wheel(group);
+
+        let r = Shared::object();
+        Shared::put(r, "group", group as dynamic);
+        Shared::put(r, "position", intPair(mx, my));
+        Shared::put(r, "view_position", realPair(vx, vy));
+        Shared::put(r, "wheel", realPair(wx, wy));
+        Shared::put(r, "moved", has_move as dynamic);
+        if (has_button_action)
+        {
+            Shared::put(r, "button", mouseButtonName(button) as dynamic);
+            Shared::put(r, "action", actionName(button_action) as dynamic);
+            Shared::put(r, "down", (button_action == InputAction::DOWN) as dynamic);
+        }
+        else
+        {
+            Shared::put_null(r, "button");
+            Shared::put_null(r, "action");
+            Shared::put_null(r, "down");
+        }
+        Shared::put(r, "wait_frames", wait_frames as dynamic);
+
+        let mut pieces = []mut: vec<string>;
+        if (has_move)
+            pieces->add(F"位置移动到 ({mx}, {my})（视图坐标 {formatReal2(vx)}, {formatReal2(vy)}）");
+        if (has_button_action)
+        {
+            let bname = mouseButtonName(button);
+            if (button_action == InputAction::DOWN)
+                pieces->add(F"{bname} 已按下并保持");
+            else if (button_action == InputAction::UP)
+                pieces->add(F"{bname} 已抬起");
+            else
+                pieces->add(F"{bname} 已点击（按下保持 {hold_frames} 帧后抬起）");
+        }
+        if (has_wheel)
+            pieces->add(F"滚轮已累加 ({formatReal2(wheel_dx)}, {formatReal2(wheel_dy)})，当前计数 ({formatReal2(wx)}, {formatReal2(wy)})");
+        let mut text = F"鼠标组 {group}：{joinNames(pieces->to_array, "；")}";
+        if (wait_frames > 0)
+            text += F"，等待 {wait_frames} 帧";
+        text += "。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- editor_game_input_gamepad ----
+
+    mcp_object! GameInputGamepadRequest
+    {
+        button: string?: "手柄按键：UP / DOWN / LEFT / RIGHT / A / B / X / Y / LB / RB / LS / RS / SELECT / START / GUIDE（不区分大小写）",
+        action: string?: "按钮动作（给 button 时必填）：down 按下保持；up 抬起；tap 按下 hold_frames 帧后自动抬起",
+        stick: string?: "摇杆/扳机：L / R / LT / RT（也接受 LEFT_STICK/RIGHT_STICK/LEFT_TRIGGER/RIGHT_TRIGGER）",
+        x: real?: "摇杆 x（向右为正，-1~1）；摇杆 L/R 给出 stick 时 x/y 至少给一个，未给按 0；扳机 LT/RT 只使用 x（0~1 表示按压深度）",
+        y: real?: "摇杆 y（向上为正，-1~1）；扳机 LT/RT 须省略或为 0",
+        hold_frames: int?: "仅按钮 action=tap 时使用：保持帧数（1~6000，缺省 1）",
+        wait_frames: int?: "动作完成后的等待帧数（0~6000，缺省 0）",
+    }
+
+    decorator![Tool::register_with_access("editor_game_input_gamepad", "在调试运行中通过 MCP 专用虚拟手柄（名称为 MCP Virtual Gamepad，首次使用时经 gamepad::create 创建，停止调试运行或 reset 时关闭；游戏侧可在 input::gamepad::get_all()/last() 看到）部署手柄按键与摇杆状态。可一次给出按键动作（button+action：down/up/tap，tap 按下 hold_frames 帧后抬起）和/或摇杆（stick L/R/LT/RT 与 x/y；L/R 的 x、y 范围 -1~1，模长大于 1 由引擎归一化；LT/RT 只用 x 表示 0~1 按压深度且 y 须省略或为 0）。至少给出一项；动作后可用 wait_frames 等待若干游戏帧。仅调试运行中（且非冻结流程）可用。", Tool::WorldAccess::NONE)]
+    async! func editor_game_input_gamepad(
+        req: GameInputGamepadRequest)=> result<Tool::Response, string>
+    {
+        match (interactionBlockedReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+
+        let mut has_button_action = false;
+        let mut button = gamepadcode::A;
+        let mut button_action = InputAction::TAP;
+        if (req.button->is_value || req.action->is_value)
+        {
+            if (req.button->is_none || req.action->is_none)
+                throw! "button 和 action 需要同时给出";
+            let button_res = parseGamepadButton(req.button->unwrap);
+            if (button_res->is_err)
+                throw! button_res->unwrap_err;
+            button = button_res->unwrap;
+            let action_res = parseAction(req.action->unwrap, false);
+            if (action_res->is_err)
+                throw! action_res->unwrap_err;
+            button_action = action_res->unwrap;
+            has_button_action = true;
+        }
+        if (req.hold_frames->is_value
+            && !(has_button_action && button_action == InputAction::TAP))
+            throw! "hold_frames 仅用于按钮 action=tap；动作后的等待请使用 wait_frames";
+        let hold_res = parseFrames(
+            req.hold_frames, DEFAULT_TAP_HOLD_FRAMES, 1, "hold_frames");
+        if (hold_res->is_err)
+            throw! hold_res->unwrap_err;
+        let hold_frames = hold_res->unwrap;
+
+        let has_stick = req.stick->is_value;
+        let mut stick = joystickcode::L;
+        let mut stick_x = 0.;
+        let mut stick_y = 0.;
+        if (has_stick)
+        {
+            let stick_res = parseJoystick(req.stick->unwrap);
+            if (stick_res->is_err)
+                throw! stick_res->unwrap_err;
+            stick = stick_res->unwrap;
+
+            if (req.x->is_none && req.y->is_none)
+                throw! "给出 stick 时至少需要指定 x 或 y";
+            match (req.x)
+            {
+                value(v)? stick_x = v;
+                none? stick_x = 0.;
+            }
+            match (req.y)
+            {
+                value(v)? stick_y = v;
+                none? stick_y = 0.;
+            }
+
+            let sname = joystickName(stick);
+            if (stick == joystickcode::LT || stick == joystickcode::RT)
+            {
+                if (req.y->is_value && stick_y != 0.)
+                    throw! F"扳机 {sname} 只用 x 表示按压深度，y 需要省略或为 0";
+                if (stick_x < 0. || stick_x > 1.)
+                    throw! F"扳机 {sname} 的 x 需要在 0~1 之间，收到 {formatReal2(stick_x)}";
+                stick_y = 0.;
+            }
+            else
+            {
+                if (stick_x < -1. || stick_x > 1. || stick_y < -1. || stick_y > 1.)
+                    throw! F"摇杆 {sname} 的 x/y 需要在 -1~1 之间，收到 ({formatReal2(stick_x)}, {formatReal2(stick_y)})";
+            }
+        }
+        else if (req.x->is_value || req.y->is_value)
+            throw! "x/y 需要与 stick 一起给出";
+
+        if (!has_button_action && !has_stick)
+            throw! "至少需要指定按键（button+action）或摇杆（stick+x/y）之一";
+
+        let wait_res = parseFrames(req.wait_frames, 0, 0, "wait_frames");
+        if (wait_res->is_err)
+            throw! wait_res->unwrap_err;
+        let wait_frames = wait_res->unwrap;
+
+        let mut actual_x = 0.;
+        let mut actual_y = 0.;
+        if (has_stick)
+        {
+            let (ax, ay) = GameInput::deployGamepadStick(stick, stick_x, stick_y);
+            actual_x = ax;
+            actual_y = ay;
+        }
+
+        let mut button_down = false;
+        if (has_button_action)
+        {
+            if (button_action == InputAction::DOWN)
+                button_down = GameInput::deployGamepadButton(button, true);
+            else if (button_action == InputAction::UP)
+                button_down = GameInput::deployGamepadButton(button, false);
+            else
+            {
+                do GameInput::deployGamepadButton(button, true);
+                await! waitFrames(hold_frames);
+                button_down = GameInput::deployGamepadButton(button, false);
+            }
+        }
+
+        if (wait_frames > 0)
+            await! waitFrames(wait_frames);
+
+        let r = Shared::object();
+        Shared::put(r, "virtual_gamepad", true as dynamic);
+        if (has_button_action)
+        {
+            Shared::put(r, "button", gamepadButtonName(button) as dynamic);
+            Shared::put(r, "action", actionName(button_action) as dynamic);
+            Shared::put(r, "down", button_down as dynamic);
+        }
+        else
+        {
+            Shared::put_null(r, "button");
+            Shared::put_null(r, "action");
+            Shared::put_null(r, "down");
+        }
+        if (has_stick)
+        {
+            Shared::put(r, "stick", joystickName(stick) as dynamic);
+            Shared::put(r, "stick_value", realPair(actual_x, actual_y));
+        }
+        else
+        {
+            Shared::put_null(r, "stick");
+            Shared::put_null(r, "stick_value");
+        }
+        Shared::put(r, "wait_frames", wait_frames as dynamic);
+
+        let mut pieces = []mut: vec<string>;
+        if (has_stick)
+            pieces->add(F"{joystickName(stick)} 摇杆设置为 ({formatReal2(actual_x)}, {formatReal2(actual_y)})");
+        if (has_button_action)
+        {
+            let bname = gamepadButtonName(button);
+            if (button_action == InputAction::DOWN)
+                pieces->add(F"{bname} 已按下并保持");
+            else if (button_action == InputAction::UP)
+                pieces->add(F"{bname} 已抬起");
+            else
+                pieces->add(F"{bname} 已点击（按下保持 {hold_frames} 帧后抬起）");
+        }
+        let mut text = "MCP 虚拟手柄：" + joinNames(pieces->to_array, "；");
+        if (wait_frames > 0)
+            text += F"，等待 {wait_frames} 帧";
+        text += "。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- editor_game_input_reset ----
+
+    mcp_object! GameInputResetRequest
+    {
+    }
+
+    decorator![Tool::register_with_access("editor_game_input_reset", "释放全部由 MCP 点击/部署后尚未抬起的合成输入：松开仍按住的键盘按键与鼠标按键（各鼠标组）、把触达过的滚轮计数归零、松开虚拟手柄按键并把摇杆归零、关闭 MCP 专用虚拟手柄。不触碰非本工具部署的真实设备状态；调试运行开始/停止时也会自动执行同样的清理。可在任意时刻调用。", Tool::WorldAccess::NONE)]
+    async! func editor_game_input_reset(
+        req: GameInputResetRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let report = GameInput::releaseAll();
+        let total = report.keys_released + report.mouse_buttons_released
+            + report.wheel_groups_reset + report.gamepad_buttons_released
+            + report.gamepad_sticks_reset;
+
+        let r = Shared::object();
+        Shared::put(r, "keys_released", report.keys_released as dynamic);
+        Shared::put(r, "mouse_buttons_released", report.mouse_buttons_released as dynamic);
+        Shared::put(r, "wheel_groups_reset", report.wheel_groups_reset as dynamic);
+        Shared::put(r, "gamepad_buttons_released", report.gamepad_buttons_released as dynamic);
+        Shared::put(r, "gamepad_sticks_reset", report.gamepad_sticks_reset as dynamic);
+        Shared::put(r, "virtual_gamepad_closed", report.virtual_gamepad_closed as dynamic);
+
+        let mut text = "";
+        if (total == 0 && !report.virtual_gamepad_closed)
+            text = "当前没有残留的 MCP 合成输入。";
+        else
+        {
+            text = F"已清理 MCP 部署的合成输入：按键 {report.keys_released} 个，鼠标按键 {report.mouse_buttons_released} 个，滚轮组 {report.wheel_groups_reset} 个，手柄按键 {report.gamepad_buttons_released} 个，手柄摇杆 {report.gamepad_sticks_reset} 个";
+            if (report.virtual_gamepad_closed)
+                text += "；虚拟手柄已关闭";
+            text += "。";
+        }
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

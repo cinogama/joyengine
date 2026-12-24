@@ -14,6 +14,7 @@
 #include "jeecs_graphic_imgui_backend_api.hpp"
 
 #include <d3d11.h>
+#include <dxgi.h>
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
@@ -82,6 +83,7 @@ namespace jeecs::graphic::api::dx11
 
         bool m_dx_context_finished;
         bool m_lock_resolution_for_fullscreen;
+        bool m_pending_resize;
 
         jedx11_shader* m_current_target_shader;
         jedx11_framebuffer* m_current_target_framebuffer;
@@ -162,6 +164,19 @@ namespace jeecs::graphic::api::dx11
 
         jegl_dx11_context::MSWRLComPtr<ID3D11Buffer> m_uniformbuf;
         UINT m_binding_place;
+    };
+    struct jedx11_readback
+    {
+        JECS_DISABLE_MOVE_AND_COPY(jedx11_readback);
+        // m_flip_rows：屏幕后备缓冲区自顶向下存储，回读契约要求第 0 行为画面底部
+        jedx11_readback(bool flip_rows)
+            : m_flip_rows(flip_rows)
+        {
+        }
+        ~jedx11_readback() = default;
+
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> m_staging;
+        bool m_flip_rows;
     };
     struct jedx11_framebuffer
     {
@@ -372,6 +387,7 @@ namespace jeecs::graphic::api::dx11
         context->m_current_target_framebuffer = nullptr;
         context->m_dx_context_finished = false;
         context->m_lock_resolution_for_fullscreen = false;
+        context->m_pending_resize = false;
         context->MSAA_LEVEL = config->m_msaa;
         context->FPS = config->m_fps;
 
@@ -607,38 +623,41 @@ namespace jeecs::graphic::api::dx11
 #endif
     }
 
-    je_gl_update_action_t dx11_pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t dx11_logic_update(je_graphic_impl_context_t ctx)
+    {
+        jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
+
+        // 交换链尺寸调整可能阻塞，延后到 dx11_render_begin 执行
+        const auto action = jegl_poll_frame_action(
+            context->m_interface, [context] { context->m_pending_resize = true; });
+
+        jegui_logic_dx11();
+        return action;
+    }
+
+    je_gl_update_action_t dx11_render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
 
         context->m_current_target_framebuffer = nullptr;
         context->m_current_target_shader = nullptr;
 
-        switch (context->m_interface->update())
+        if (context->m_pending_resize)
         {
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            goto _label_jegl_dx11_normal_job;
-        case basic_interface::update_result::PAUSE:
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-        case basic_interface::update_result::RESIZE:
+            context->m_pending_resize = false;
             dx11_callback_windows_size_changed(context);
-            /*fallthrough*/
-            [[fallthrough]];
-        case basic_interface::update_result::NORMAL:
-        _label_jegl_dx11_normal_job:
-            JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
-            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        default:
-            abort();
         }
+        return action;
     }
 
-    je_gl_update_action_t dx11_commit_update(
-        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+    je_gl_update_action_t dx11_render_end(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
         // 回到默认帧缓冲区
         context->m_dx_context->OMSetRenderTargets(1,
@@ -646,7 +665,19 @@ namespace jeecs::graphic::api::dx11
             context->m_dx_main_renderer_target_depth_view.Get());
         context->m_current_target_framebuffer = nullptr;
 
-        jegui_update_dx11();
+        jegui_render_dx11();
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
+
+    je_gl_update_action_t dx11_present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_dx11_context* context = static_cast<jegl_dx11_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+
+        JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
 
@@ -1569,7 +1600,18 @@ namespace jeecs::graphic::api::dx11
             context, resource);
     }
 
-    // 2D 类区段上传：subresource 为目标层/面（2D 为 0），box 限定区段
+    // 单个像素的字节数：格式低 4 位为通道字节数，FLOAT16 时每通道 2 字节
+    static UINT _dx11_texture_pixel_bytes(je_gl_texture_format_t format) noexcept
+    {
+        return (UINT)(format & JE_GL_TEXTURE_FORMAT_COLOR_DEPTH_MASK)
+            * ((format & JE_GL_TEXTURE_FORMAT_FLOAT16) ? 2 : 1);
+    }
+
+    // 2D 类区段上传：subresource 为目标层/面（2D 为 0），box 限定区段。
+    // 源数据按区段行连续排布（行跨度 = 区段宽 × 像素字节数）。
+    // UpdateSubresource 不会从 box 推导源行跨度，SrcRowPitch/SrcDepthPitch 必须
+    // 显式给出；传 0 会让驱动的每一行都从源首行读取（字形等区段上传会变成首行
+    // 纵向涂满）。
     template<typename TexT>
     void dx11_texture_upload_2d_like(
         jegl_dx11_context* context,
@@ -1589,10 +1631,11 @@ namespace jeecs::graphic::api::dx11
         box.bottom = y + height;
         box.back = 1;
 
-        // RowPitch/DepthPitch 传 0 时 D3D11 按 box 尺寸推导源行跨度
         context->m_dx_context->UpdateSubresource(
             texture_instance->texture_resource(), subresource, &box,
-            pixels, 0, 0);
+            pixels,
+            width * _dx11_texture_pixel_bytes(resource->m_format),
+            0);
     }
 
     void dx11_texture_2d_upload(
@@ -1624,9 +1667,11 @@ namespace jeecs::graphic::api::dx11
         box.bottom = (UINT)(y + height);
         box.back = (UINT)(z + depth);
 
+        const UINT row_pitch =
+            (UINT)width * _dx11_texture_pixel_bytes(resource->m_format);
         static_cast<jegl_dx11_context*>(ctx)->m_dx_context->UpdateSubresource(
             texture_instance->texture_resource(), 0, &box,
-            pixels, 0, 0);
+            pixels, row_pitch, row_pitch * (UINT)height);
     }
 
     void dx11_texture_array_upload(
@@ -1639,8 +1684,7 @@ namespace jeecs::graphic::api::dx11
         auto* context = static_cast<jegl_dx11_context*>(ctx);
 
         const size_t plane_size =
-            width * height
-            * (size_t)(resource->m_format & JE_GL_TEXTURE_FORMAT_COLOR_DEPTH_MASK);
+            width * height * _dx11_texture_pixel_bytes(resource->m_format);
 
         for (size_t i = 0; i < layers; ++i)
         {
@@ -1917,6 +1961,154 @@ namespace jeecs::graphic::api::dx11
         je_gl_frame_buffer_t* resource)
     {
         delete static_cast<jedx11_framebuffer*>(resource->m_handle.m_ptr);
+    }
+
+    // 屏幕回读的回读源：交换链后备缓冲区的单采样副本。后备缓冲区的尺寸在此才确定，
+    // 写入回执并分配像素；开启 MSAA 时交换链是多采样的，需先 resolve。
+    jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> dx11_screen_readback_source(
+        jegl_dx11_context* context, je_gl_readback_t* readback)
+    {
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> back_buffer;
+        JERCHECK(context->m_dx_swapchain->GetBuffer(
+            0, __uuidof(ID3D11Texture2D),
+            reinterpret_cast<void**>(back_buffer.GetAddressOf())));
+
+        D3D11_TEXTURE2D_DESC back_buffer_desc;
+        back_buffer->GetDesc(&back_buffer_desc);
+
+        readback->m_width = back_buffer_desc.Width;
+        readback->m_height = back_buffer_desc.Height;
+        readback->m_pixels.resize(
+            (size_t)back_buffer_desc.Width * back_buffer_desc.Height * 4);
+
+        if (back_buffer_desc.SampleDesc.Count == 1)
+            return back_buffer;
+
+        D3D11_TEXTURE2D_DESC resolve_desc = back_buffer_desc;
+        resolve_desc.SampleDesc.Count = 1;
+        resolve_desc.SampleDesc.Quality = 0;
+        resolve_desc.Usage = D3D11_USAGE_DEFAULT;
+        resolve_desc.BindFlags = 0;
+        resolve_desc.CPUAccessFlags = 0;
+        resolve_desc.MiscFlags = 0;
+
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> resolved;
+        JERCHECK(context->m_dx_device->CreateTexture2D(
+            &resolve_desc, nullptr, resolved.GetAddressOf()));
+
+        // resolve 时源与目标都不能处于绑定状态；此后到 Present 之间不再绘制，
+        // 解绑渲染目标不影响本帧画面
+        context->m_dx_context->OMSetRenderTargets(0, nullptr, nullptr);
+        context->m_dx_context->ResolveSubresource(
+            resolved.Get(), 0, back_buffer.Get(), 0, back_buffer_desc.Format);
+        return resolved;
+    }
+
+    je_gl_readback_state_t dx11_framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        auto* context = static_cast<jegl_dx11_context*>(ctx);
+
+        // 回读源：帧缓冲区附件，或屏幕后备缓冲区
+        jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> screen_source;
+        ID3D11Texture2D* source = nullptr;
+        if (framebuffer == nullptr)
+        {
+            screen_source = dx11_screen_readback_source(context, readback);
+            source = screen_source.Get();
+        }
+        else
+        {
+            auto* attachments =
+                reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                    framebuffer->m_output_attachments);
+            auto& attachment = attachments[attachment_index];
+            auto* source_texture = static_cast<jedx11_texture*>(
+                attachment->resource()->m_handle.m_ptr);
+            if (source_texture != nullptr)
+                source = source_texture->m_texture.Get();
+        }
+        if (source == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        D3D11_TEXTURE2D_DESC source_desc;
+        source->GetDesc(&source_desc);
+        if (source_desc.SampleDesc.Count != 1)
+            return je_gl_readback_state_t::FAILED;
+
+        D3D11_TEXTURE2D_DESC staging_desc = source_desc;
+        staging_desc.Usage = D3D11_USAGE_STAGING;
+        staging_desc.BindFlags = 0;
+        staging_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        staging_desc.MiscFlags = 0;
+
+        auto* state = new jedx11_readback(framebuffer == nullptr);
+        HRESULT hr = context->m_dx_device->CreateTexture2D(
+            &staging_desc, nullptr, state->m_staging.GetAddressOf());
+        if (FAILED(hr))
+        {
+            delete state;
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        context->m_dx_context->CopyResource(state->m_staging.Get(), source);
+        context->m_dx_context->Flush();
+
+        readback->m_backend_data = state;
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    je_gl_readback_state_t dx11_framebuf_readback_poll(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback)
+    {
+        auto* context = static_cast<jegl_dx11_context*>(ctx);
+        auto* state = static_cast<jedx11_readback*>(readback->m_backend_data);
+        if (state == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        D3D11_MAPPED_SUBRESOURCE mapped = {};
+        HRESULT hr = context->m_dx_context->Map(
+            state->m_staging.Get(),
+            0,
+            D3D11_MAP_READ,
+            D3D11_MAP_FLAG_DO_NOT_WAIT,
+            &mapped);
+        if (hr == DXGI_ERROR_WAS_STILL_DRAWING)
+            return je_gl_readback_state_t::PENDING;
+
+        if (FAILED(hr))
+        {
+            delete state;
+            readback->m_backend_data = nullptr;
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        const size_t row_bytes = readback->m_width * 4;
+        const uint8_t* src = static_cast<const uint8_t*>(mapped.pData);
+        for (size_t y = 0; y < readback->m_height; ++y)
+        {
+            const size_t src_y = state->m_flip_rows ? readback->m_height - 1 - y : y;
+            memcpy(readback->m_pixels.data() + y * row_bytes,
+                src + src_y * mapped.RowPitch,
+                row_bytes);
+        }
+
+        context->m_dx_context->Unmap(state->m_staging.Get(), 0);
+        delete state;
+        readback->m_backend_data = nullptr;
+        return je_gl_readback_state_t::READY;
+    }
+
+    void dx11_framebuf_readback_abort(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        delete static_cast<jedx11_readback*>(readback->m_backend_data);
+        readback->m_backend_data = nullptr;
     }
 
     void dx11_ubuffer_init(
@@ -2511,8 +2703,10 @@ void je_graphic_using_dx11_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = dx11_pre_shutdown;
     write_to_apis->interface_shutdown = dx11_shutdown;
 
-    write_to_apis->update_frame_ready = dx11_pre_update;
-    write_to_apis->update_draw_commit = dx11_commit_update;
+    write_to_apis->frame_logic = dx11_logic_update;
+    write_to_apis->frame_render_begin = dx11_render_begin;
+    write_to_apis->frame_render_end = dx11_render_end;
+    write_to_apis->frame_present = dx11_present;
 
     write_to_apis->shader_create_blob = dx11_shader_create_blob;
     write_to_apis->texture_2d_create_blob = dx11_texture_create_blob<je_gl_texture_2d_t>;
@@ -2544,6 +2738,10 @@ void je_graphic_using_dx11_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = dx11_vertex_update;
     write_to_apis->framebuffer_update = dx11_framebuf_update;
     write_to_apis->ubuffer_update = dx11_ubuffer_update;
+
+    write_to_apis->framebuffer_readback_begin = dx11_framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = dx11_framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = dx11_framebuf_readback_abort;
 
     write_to_apis->shader_close = dx11_shader_close;
     write_to_apis->texture_2d_close = dx11_texture_close<je_gl_texture_2d_t>;

@@ -177,13 +177,13 @@ namespace JEEditor::Editor::Action
                 m_spawn_pos = spawn_pos,
             };
         }
-        pub func redo(self: CreateEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: CreateEntity, w: WorldEditorViewport)=> ActionResult
         {
             let optional_e = Entity::restore(w->getWorld(), self.m_content.m_entity_content);
             if (optional_e->is_none)
             {
                 logerr("创建实体：无法实例化目标实体");
-                return false;
+                return fail("无法实例化目标实体");
             }
             
             let e = optional_e->unwrap;
@@ -206,7 +206,7 @@ namespace JEEditor::Editor::Action
                             // 动作会推迟一帧重试，留着它会重复创建出多个
                             // 无 EUID 的泄漏实体
                             do e->close;
-                            return false;
+                            return fail("实体未分配调试 EUID");
                         }
                         value(eid)?
                             self.m_content.m_eid = entity_id := option::value(eid);
@@ -245,15 +245,15 @@ namespace JEEditor::Editor::Action
             // 选中新实体，便于立刻在检视面板中编辑
             do w->setSelectedEntityId(entity_id);
             
-            return true;
+            return succeed_with(entity_id->unwrap as handle as int as dynamic);
         }
-        pub func undo(self: CreateEntity, w: WorldEditorViewport)=> bool
+        pub func undo(self: CreateEntity, w: WorldEditorViewport)=> ActionResult
         {
             match (self.m_content.m_eid)
             {
                 // 尚未落实过的动作无从定位实体
                 none?
-                    return false;
+                    return fail("动作尚未落实，没有对应的实体 EUID");
                 value(target_eid)?
                 {
                     for (let e : w->getEntitySelector())
@@ -265,11 +265,12 @@ namespace JEEditor::Editor::Action
                                 if (eid == target_eid)
                                 {
                                     e->close;
-                                    return true;
+                                    return succeed_with(
+                                        target_eid as handle as int as dynamic);
                                 }
                         }
                     }
-                    return false;
+                    return fail("找不到要销毁的实体");
                 }
             }
         }

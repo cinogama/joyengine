@@ -1,0 +1,1039 @@
+// 动画编辑器 —— 文档级程序化 API（供 MCP 工具使用）。
+// 所有编辑都作用于编辑器打开窗口的 EditorState：记录快照撤销（除动作级
+// 操作外）、置脏并立即同步预览；路径模式按需打开/切换动画编辑器窗口。
+import pkg::std;
+import pkg::fsys;
+import pkg::toml;
+import pkg::try;
+import pkg::async;
+import pkg::math;
+import pkg::worst;
+
+import je;
+import je::typeinfo;
+
+import DataModel;
+import EditorState;
+import Window;
+
+using std;
+using fsys;
+using toml;
+using je;
+
+namespace JEEditor::Editor::Animation
+{
+    // 解析目标动作：action_name 为空时取编辑器当前选中的动作
+    pub func resolveAction(
+        state: EditorState, action_name: string)=> result<(string, ActionData), string>
+    {
+        let mut target = action_name->trim;
+        if (target->len == 0)
+            target = state.m_context.m_selected_action;
+        if (target->len == 0)
+            return result::err("没有选中的动作：请指定 action 名称或先在编辑器中选择动作");
+        match (state.m_context.m_actions->get(target))
+        {
+            value(action)? return result::ok((target, action));
+            none? return result::err(F"找不到动作：{target}");
+        }
+    }
+
+    // 解析待编辑的文档状态：
+    // - 未给路径：使用当前打开的动画编辑器（未打开报错）；
+    // - 给定路径且窗口已打开同一文件：直接使用其状态；
+    // - 给定路径且窗口未打开该文件：经 tryOpenAnimationEditorFromFile 打开
+    //   或切换（现有编辑器有未保存修改时返回错误）。
+    pub async! func resolveEditState(path_input: option<path_t>)=> result<EditorState, string>
+    {
+        match (path_input)
+        {
+            none?
+            {
+                match (getOpenAnimationEditorState())
+                {
+                    value(state)? return result::ok(state);
+                    none? return result::err("动画编辑器未打开：请先打开动画文件或用 path 指定文件");
+                }
+            }
+            value(target)?
+            {
+                let target_str = normalize(target->to_string)->to_string;
+                match (getOpenAnimationEditorState())
+                {
+                    value(state)?
+                    {
+                        let current_str =
+                            normalize(state.m_context.m_path->to_string)->to_string;
+                        if (current_str == target_str)
+                            return result::ok(state);
+                    }
+                    none?;
+                }
+                let opened = tryOpenAnimationEditorFromFile(target);
+                if (opened->is_err)
+                    return result::err(opened->unwrap_err);
+                // 编辑器窗口经 Windows::show 延迟到后续帧创建并注册单例，
+                // 等待窗口就绪后再返回状态
+                for (let mut i = 0; i < 30; i += 1)
+                {
+                    match (getOpenAnimationEditorState())
+                    {
+                        value(state)? return result::ok(state);
+                        none?;
+                    }
+                    yield!;
+                }
+                match (getOpenAnimationEditorState())
+                {
+                    value(state)? return result::ok(state);
+                    none? return result::err("动画编辑器未能打开");
+                }
+            }
+        }
+    }
+
+    // 查询组件成员对应的动画值类型（校验组件/成员存在且可动画）
+    pub func componentMemberValueType(
+        component_name: string, member_name: string)
+        => result<DataValueType, string>
+    {
+        let comp_key = component_name->trim;
+        if (comp_key->begin_with("Editor::"))
+            return result::err(F"不能为编辑器内部组件添加轨道：{comp_key}");
+        let mut comp_loaded = option::none: option<je::typeinfo>;
+        match (je::typeinfo::load(comp_key))
+        {
+            value(t)? comp_loaded = option::value(t);
+            none?;
+        }
+        if (comp_loaded->is_none)
+            return result::err(F"未知组件类型：{component_name}");
+        let comp_type = comp_loaded->unwrap;
+        if (!comp_type->is_component)
+            return result::err(F"{component_name} 不是组件类型");
+        let member_key = member_name->trim;
+        for (let (mname, mtype) : comp_type->get_members_info)
+        {
+            if (mname == member_key)
+            {
+                if (!type_is_animatable(mtype))
+                    return result::err(
+                        F"组件成员 {comp_key}.{member_key} 的类型 {mtype->name} 不支持动画");
+                return result::ok(
+                    value_type_of(default_data_value_for_type(mtype)));
+            }
+        }
+        return result::err(F"组件 {comp_key} 没有成员 {member_key}");
+    }
+
+    // 仅当目标动作正是当前选中动作时才清空关键帧/事件选区
+    func clearSelectionIfAction(state: EditorState, target_name: string)=> void
+    {
+        if (state.m_context.m_selected_action == target_name)
+        {
+            state.m_selected_keys->clear();
+            state.m_selected_event = -1;
+        }
+    }
+
+    // 向轨道插入关键帧（保持时间有序），返回新索引
+    func addKeyRaw(track: Track, t: real, v: DataValue)=> int
+    {
+        let key = Keyframe{
+            m_time = mut math::max(0., t),
+            m_value = mut v,
+            m_interp = mut InterpMode::LINEAR,
+            m_tangent_mode = mut TangentMode::AUTO,
+            m_free_in = []mut,
+            m_free_out = []mut,
+        };
+        let mut at = track.m_keys->len;
+        for (let mut i = 0; i < track.m_keys->len; i += 1)
+        {
+            if (track.m_keys[i].m_time > key.m_time)
+            {
+                at = i;
+                break;
+            }
+        }
+        do track.m_keys->insert(at, key);
+        return at;
+    }
+
+    func makeTrackWithKey(target: TrackTarget, value: DataValue)=> Track
+    {
+        let track = Track{
+            m_target = target,
+            m_additive = mut false,
+            m_keys = []mut,
+        };
+        do addKeyRaw(track, 0., value);
+        return track;
+    }
+
+    // ======================================================================
+    // 动作管理
+    // ======================================================================
+
+    pub func actionCreate(
+        state: EditorState, name: string, loop_mode: LoopMode,
+        duration: real)=> result<void, string>
+    {
+        let action_name = name->trim;
+        if (action_name->len == 0)
+            return result::err("动作名不能为空");
+        if (state.m_context.m_actions->contains(action_name))
+            return result::err(F"名为 {action_name} 的动作已经存在");
+        if (duration < 0.)
+            return result::err(F"动作时长不能为负，收到 {duration}");
+        do state->flush_value_edit();
+        state.m_context.m_actions->set(action_name, ActionData{
+            m_loop_mode = mut loop_mode,
+            m_duration = mut duration,
+            m_tracks = []mut,
+            m_events = []mut,
+        });
+        do state->select_action(action_name);
+        state.m_dirty = true;
+        return_ok!;
+    }
+
+    pub func actionDelete(state: EditorState, name: string)=> result<void, string>
+    {
+        let action_name = name->trim;
+        if (!state.m_context.m_actions->contains(action_name))
+            return result::err(F"找不到动作：{action_name}");
+        do state->flush_value_edit();
+        let was_selected = state.m_context.m_selected_action == action_name;
+        do state.m_context.m_actions->remove(action_name);
+        if (was_selected)
+        {
+            state.m_context.m_selected_action = "";
+            do state->discard_undo_and_selection();
+            state.m_playing = false;
+            state.m_play_time = 0.;
+        }
+        state.m_dirty = true;
+        return_ok!;
+    }
+
+    pub func actionRename(
+        state: EditorState, old_name: string, new_name: string)=> result<void, string>
+    {
+        let old_key = old_name->trim;
+        let new_key = new_name->trim;
+        if (new_key->len == 0)
+            return result::err("新动作名不能为空");
+        if (!state.m_context.m_actions->contains(old_key))
+            return result::err(F"找不到动作：{old_key}");
+        if (old_key == new_key)
+            return result::err("新旧动作名相同");
+        if (state.m_context.m_actions->contains(new_key))
+            return result::err(F"名为 {new_key} 的动作已经存在");
+
+        do state->flush_value_edit();
+        let action = state.m_context.m_actions->get(old_key)->unwrap;
+        do state.m_context.m_actions->remove(old_key);
+        do state.m_context.m_actions->set(new_key, action);
+        if (state.m_context.m_selected_action == old_key)
+            state.m_context.m_selected_action = new_key;
+        // 撤销快照按动作名记录，改名后旧名字的撤销项失效，清空撤销栈
+        state.m_pending_before = option::none;
+        do state.m_undo->clear();
+        state.m_dirty = true;
+        return_ok!;
+    }
+
+    pub func actionDuplicate(
+        state: EditorState, source_name: string,
+        new_name_opt: option<string>)=> result<string, string>
+    {
+        let source_key = source_name->trim;
+        if (!state.m_context.m_actions->contains(source_key))
+            return result::err(F"找不到动作：{source_key}");
+        let mut target = source_key + "_副本";
+        match (new_name_opt)
+        {
+            value(n)?
+            {
+                let trimmed = n->trim;
+                if (trimmed->len == 0)
+                    return result::err("新动作名不能为空");
+                target = trimmed;
+            }
+            none?;
+        }
+        if (state.m_context.m_actions->contains(target))
+            return result::err(F"名为 {target} 的动作已经存在");
+        do state->flush_value_edit();
+        let action = state.m_context.m_actions->get(source_key)->unwrap;
+        do state.m_context.m_actions->set(target, action->dup());
+        state.m_dirty = true;
+        return result::ok(target);
+    }
+
+    pub func actionUpdate(
+        state: EditorState, action_name: string,
+        loop_opt: option<LoopMode>, duration_opt: option<real>)
+        => result<void, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        match (duration_opt)
+        {
+            value(d)?
+            {
+                if (d < 0.)
+                    return result::err(F"动作时长不能为负，收到 {d}");
+            }
+            none?;
+        }
+
+        let snap = action->dup();
+        match (loop_opt)
+        {
+            value(mode)? action.m_loop_mode = mode;
+            none?;
+        }
+        match (duration_opt)
+        {
+            value(d)? action.m_duration = d;
+            none?;
+        }
+        do state->record_for_action(target_name, snap, "编辑动作");
+        return_ok!;
+    }
+
+    pub func actionImport(
+        state: EditorState, other_path: path_t)=> result<array<string>, string>
+    {
+        let mut other_opt = option::none: option<AnimationContext>;
+        match (AnimationContext::open(other_path))
+        {
+            ok(ctx)? other_opt = option::value(ctx);
+            err(msg)? return result::err(F"无法打开动画文件 {other_path->to_string}：{msg}");
+        }
+        let other = other_opt->unwrap;
+        do state->flush_value_edit();
+        let imported = []mut: vec<string>;
+        for (let (src_name, act) : other.m_actions)
+        {
+            let mut target = src_name;
+            if (state.m_context.m_actions->contains(target))
+                target = src_name + "_导入";
+            do state.m_context.m_actions->set(target, act->dup());
+            imported->add(target);
+        }
+        state.m_dirty = true;
+        return result::ok(imported->to_array);
+    }
+
+    pub func actionExport(
+        state: EditorState, action_name: string,
+        dst_path: path_t)=> result<void, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        let out_ctx = AnimationContext::create(dst_path);
+        do out_ctx.m_actions->set(target_name, action->dup());
+        out_ctx.m_selected_action = target_name;
+        return out_ctx->save_result();
+    }
+
+    // ======================================================================
+    // 轨道管理
+    // ======================================================================
+
+    pub func addComponentTrack(
+        state: EditorState, action_name: string,
+        component_name: string, member_name: string,
+        initial_value: DataValue)=> result<int, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        let comp_key = component_name->trim;
+        if (comp_key->begin_with("Editor::"))
+            return result::err(F"不能为编辑器内部组件添加轨道：{comp_key}");
+        let mut comp_loaded = option::none: option<je::typeinfo>;
+        match (je::typeinfo::load(comp_key))
+        {
+            value(t)? comp_loaded = option::value(t);
+            none?;
+        }
+        if (comp_loaded->is_none)
+            return result::err(F"未知组件类型：{component_name}");
+        let comp_type = comp_loaded->unwrap;
+        if (!comp_type->is_component)
+            return result::err(F"{component_name} 不是组件类型");
+
+        let member_key = member_name->trim;
+        let mut member_type = option::none: option<je::typeinfo>;
+        for (let (mname, mtype) : comp_type->get_members_info)
+        {
+            if (mname == member_key)
+            {
+                member_type = option::value(mtype);
+                break;
+            }
+        }
+        if (member_type->is_none)
+            return result::err(F"组件 {comp_key} 没有成员 {member_key}");
+        let mtype = member_type->unwrap;
+        if (!type_is_animatable(mtype))
+            return result::err(
+                F"组件成员 {comp_key}.{member_key} 的类型 {mtype->name} 不支持动画");
+        let expected = value_type_of(default_data_value_for_type(mtype));
+        let actual = value_type_of(initial_value);
+        if (expected != actual)
+            return result::err(
+                F"初始值类型不匹配：{comp_key}.{member_key} 需要 {value_type_name(expected)}，收到 {value_type_name(actual)}");
+
+        let snap = action->dup();
+        let track = makeTrackWithKey(
+            TrackTarget::Member((comp_key, member_key)), initial_value);
+        do action.m_tracks->add(track);
+        do state->record_for_action(target_name, snap, "添加轨道");
+        return result::ok(action.m_tracks->len - 1);
+    }
+
+    pub func addUniformTrack(
+        state: EditorState, action_name: string,
+        uniform_name: string, type_name: string,
+        initial_value: DataValue)=> result<int, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        let uname = uniform_name->trim;
+        if (uname->len == 0)
+            return result::err("uniform 名称不能为空");
+        let type_may = value_type_from_name(type_name);
+        if (type_may->is_none)
+            return result::err(
+                F"未知 uniform 轨道类型：{type_name}（支持 int / float / vec2 / vec3 / vec4）");
+        let expected = type_may->unwrap;
+        if (expected == DataValueType::QUAT4)
+            return result::err("uniform 轨道不支持 quat4 类型");
+        let actual = value_type_of(initial_value);
+        if (expected != actual)
+            return result::err(
+                F"初始值类型不匹配：uniform {uname} 需要 {value_type_name(expected)}，收到 {value_type_name(actual)}");
+
+        let snap = action->dup();
+        let track = makeTrackWithKey(TrackTarget::Uniform(uname), initial_value);
+        do action.m_tracks->add(track);
+        do state->record_for_action(target_name, snap, "添加 uniform 轨道");
+        return result::ok(action.m_tracks->len - 1);
+    }
+
+    pub func removeTrack(
+        state: EditorState, action_name: string, track_index: int)
+        => result<void, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (track_index < 0 || track_index >= action.m_tracks->len)
+            return result::err(
+                F"轨道下标越界：{track_index}（共 {action.m_tracks->len} 条）");
+        let snap = action->dup();
+        do action.m_tracks->remove(track_index);
+        clearSelectionIfAction(state, target_name);
+        do state->record_for_action(target_name, snap, "删除轨道");
+        return_ok!;
+    }
+
+    pub func setTrackAdditive(
+        state: EditorState, action_name: string, track_index: int,
+        additive: bool)=> result<bool, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (track_index < 0 || track_index >= action.m_tracks->len)
+            return result::err(
+                F"轨道下标越界：{track_index}（共 {action.m_tracks->len} 条）");
+        let track = action.m_tracks[track_index];
+        if (track.m_additive == additive)
+            return result::ok(false);
+        let snap = action->dup();
+        track.m_additive = additive;
+        do state->record_for_action(
+            target_name, snap, additive ? "开启轨道叠加" | "关闭轨道叠加");
+        return result::ok(true);
+    }
+
+    // ======================================================================
+    // 关键帧管理
+    // ======================================================================
+
+    pub func addKey(
+        state: EditorState, action_name: string, track_index: int,
+        at_time: real, value_opt: option<DataValue>)=> result<int, string>
+    {
+        if (at_time < 0.)
+            return result::err(F"关键帧时间不能为负，收到 {at_time}");
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (track_index < 0 || track_index >= action.m_tracks->len)
+            return result::err(
+                F"轨道下标越界：{track_index}（共 {action.m_tracks->len} 条）");
+        let track = action.m_tracks[track_index];
+
+        let mut value = DataValue::make_int(0);
+        let mut has_value = false;
+        match (value_opt)
+        {
+            value(v)?
+            {
+                match (track->value_type())
+                {
+                    value(existing_type)?
+                    {
+                        if (value_type_of(v) != existing_type)
+                            return result::err(
+                                F"关键帧值类型不匹配：轨道类型为 {value_type_name(existing_type)}，收到 {value_type_name(value_type_of(v))}");
+                    }
+                    none?;
+                }
+                value = v;
+                has_value = true;
+            }
+            none?;
+        }
+        if (!has_value)
+        {
+            match (track->sample_track(at_time))
+            {
+                value(v)? value = v;
+                none? return result::err("轨道没有关键帧，无法采样默认值，请提供 value");
+            }
+        }
+
+        let snap = action->dup();
+        let at = addKeyRaw(track, at_time, value);
+        clearSelectionIfAction(state, target_name);
+        do state->record_for_action(target_name, snap, "添加关键帧");
+        return result::ok(at);
+    }
+
+    pub func addKeysAllTracks(
+        state: EditorState, action_name: string, at_time: real)
+        => result<int, string>
+    {
+        if (at_time < 0.)
+            return result::err(F"关键帧时间不能为负，收到 {at_time}");
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        let snap = action->dup();
+        let mut added = 0;
+        for (let track : action.m_tracks)
+        {
+            match (track->sample_track(at_time))
+            {
+                value(v)?
+                {
+                    do addKeyRaw(track, at_time, v);
+                    added += 1;
+                }
+                none?;
+            }
+        }
+        if (added > 0)
+        {
+            clearSelectionIfAction(state, target_name);
+            do state->record_for_action(target_name, snap, "添加关键帧");
+        }
+        return result::ok(added);
+    }
+
+    pub func setKey(
+        state: EditorState, action_name: string, track_index: int, key_index: int,
+        time_opt: option<real>, value_opt: option<DataValue>,
+        interp_opt: option<InterpMode>, tangent_mode_opt: option<TangentMode>,
+        tangent_in_opt: option<array<real>>,
+        tangent_out_opt: option<array<real>>)=> result<int, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (track_index < 0 || track_index >= action.m_tracks->len)
+            return result::err(
+                F"轨道下标越界：{track_index}（共 {action.m_tracks->len} 条）");
+        let track = action.m_tracks[track_index];
+        if (key_index < 0 || key_index >= track.m_keys->len)
+            return result::err(
+                F"关键帧下标越界：轨道 {track_index} 共 {track.m_keys->len} 个关键帧，收到 {key_index}");
+        let key = track.m_keys[key_index];
+
+        if (tangent_in_opt->is_value != tangent_out_opt->is_value)
+            return result::err("tangent_in 与 tangent_out 需同时提供");
+
+        let old_time = key.m_time;
+        let old_tangent_mode = key.m_tangent_mode;
+        let cur_type = value_type_of(key.m_value);
+
+        let mut new_time = old_time;
+        match (time_opt)
+        {
+            value(t)?
+            {
+                if (t < 0.)
+                    return result::err(F"关键帧时间不能为负，收到 {t}");
+                new_time = t;
+            }
+            none?;
+        }
+        match (value_opt)
+        {
+            value(v)?
+            {
+                let vt = value_type_of(v);
+                if (vt != cur_type)
+                    return result::err(
+                        F"关键帧值类型不匹配：该轨道类型为 {value_type_name(cur_type)}，收到 {value_type_name(vt)}");
+            }
+            none?;
+        }
+        match (interp_opt)
+        {
+            value(mode)?
+            {
+                if (!track->interp_allowed(mode))
+                    return result::err(
+                        F"该值类型 {value_type_name(cur_type)} 不支持 {mode->to_string()} 插值");
+            }
+            none?;
+        }
+        let channels = key.m_value->channel_count();
+        match (tangent_in_opt)
+        {
+            value(arr)?
+            {
+                if (arr->len != channels)
+                    return result::err(
+                        F"tangent_in 需要 {channels} 个通道值，收到 {arr->len} 个");
+            }
+            none?;
+        }
+        match (tangent_out_opt)
+        {
+            value(arr)?
+            {
+                if (arr->len != channels)
+                    return result::err(
+                        F"tangent_out 需要 {channels} 个通道值，收到 {arr->len} 个");
+            }
+            none?;
+        }
+
+        // 切换为 FREE 且未提供显式切线时，以当前计算的切线初始化全部通道
+        let computed_in = []mut as vec<real>;
+        let computed_out = []mut as vec<real>;
+        let mut final_tangent_mode = old_tangent_mode;
+        match (tangent_mode_opt)
+        {
+            value(mode)? final_tangent_mode = mode;
+            none?;
+        }
+        if (final_tangent_mode == TangentMode::FREE
+            && old_tangent_mode != TangentMode::FREE)
+        {
+            for (let mut c = 0; c < channels; c += 1)
+            {
+                let (mi, mo) = track->tangents_of(key_index, c);
+                computed_in->add(mi);
+                computed_out->add(mo);
+            }
+        }
+
+        let snap = action->dup();
+        key.m_time = new_time;
+        match (value_opt)
+        {
+            value(v)? key.m_value = v;
+            none?;
+        }
+        match (interp_opt)
+        {
+            value(mode)? key.m_interp = mode;
+            none?;
+        }
+        key.m_tangent_mode = final_tangent_mode;
+        match (tangent_in_opt)
+        {
+            value(arr)?
+            {
+                do key.m_free_in->clear();
+                do key.m_free_in->copy_from(arr);
+                do key.m_free_out->clear();
+                do key.m_free_out->copy_from(tangent_out_opt->unwrap);
+            }
+            none?
+                if (final_tangent_mode == TangentMode::FREE
+                    && old_tangent_mode != TangentMode::FREE)
+                {
+                    do key.m_free_in->clear();
+                    do key.m_free_in->copy_from(computed_in->to_array);
+                    do key.m_free_out->clear();
+                    do key.m_free_out->copy_from(computed_out->to_array);
+                }
+        }
+
+        let mut new_index = key_index;
+        if (new_time != old_time)
+        {
+            let mut before = 0;
+            for (let mut i = 0; i < track.m_keys->len; i += 1)
+            {
+                if (i == key_index)
+                    continue;
+                let other_t = track.m_keys[i].m_time;
+                if (other_t < new_time
+                    || (other_t == new_time && i < key_index))
+                    before += 1;
+            }
+            new_index = before;
+            do track->sort_keys();
+            clearSelectionIfAction(state, target_name);
+        }
+        do state->record_for_action(target_name, snap, "编辑关键帧");
+        return result::ok(new_index);
+    }
+
+    // 批量删除关键帧：locators 为 (track_index, key_index) 列表（按原索引）
+    pub func deleteKeys(
+        state: EditorState, action_name: string,
+        locators: array<(int, int)>)=> result<int, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (locators->len == 0)
+            return result::err("keys 不能为空");
+
+        let valid = []mut as vec<(int, int)>;
+        for (let (ti, ki) : locators)
+        {
+            if (ti < 0 || ti >= action.m_tracks->len)
+                return result::err(F"轨道下标越界：{ti}");
+            let key_len = action.m_tracks[ti].m_keys->len;
+            if (ki < 0 || ki >= key_len)
+                return result::err(
+                    F"关键帧下标越界：轨道 {ti} 的第 {ki} 个关键帧不存在（共 {key_len} 个）");
+            let mut duplicate = false;
+            for (let (eti, eki) : valid)
+                if (eti == ti && eki == ki)
+                    duplicate = true;
+            if (!duplicate)
+                valid->add((ti, ki));
+        }
+
+        let snap = action->dup();
+        let processed_tracks = []mut as vec<int>;
+        for (let (ti, _) : valid->to_array)
+        {
+            let mut seen = false;
+            for (let pt : processed_tracks)
+                if (pt == ti)
+                    seen = true;
+            if (seen)
+                continue;
+            processed_tracks->add(ti);
+            let idxs = []mut as vec<int>;
+            for (let (vti, vki) : valid->to_array)
+                if (vti == ti)
+                    idxs->add(vki);
+            let sorted = std::sort(idxs->to_array, \a, b = a > b;);
+            for (let ki : sorted)
+                do action.m_tracks[ti].m_keys->remove(ki);
+        }
+        clearSelectionIfAction(state, target_name);
+        do state->record_for_action(target_name, snap, "删除关键帧");
+        return result::ok(valid->len);
+    }
+
+    pub func copyKeys(
+        state: EditorState, action_name: string,
+        locators: array<(int, int)>)=> result<int, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        let pairs = []mut as vec<(int, int)>;
+        if (locators->len > 0)
+        {
+            for (let pair : locators)
+                pairs->add(pair);
+        }
+        else
+        {
+            if (state.m_context.m_selected_action != target_name
+                || state.m_selected_keys->len == 0)
+                return result::err("keys 不能为空（且当前动作没有选中的关键帧）");
+            for (let pair : state.m_selected_keys->to_array)
+                pairs->add(pair);
+        }
+
+        // 校验并找出复制组最早时刻
+        let mut t0 = 0.;
+        let mut first = true;
+        for (let (ti, ki) : pairs->to_array)
+        {
+            if (ti < 0 || ti >= action.m_tracks->len)
+                return result::err(F"轨道下标越界：{ti}");
+            let key_len = action.m_tracks[ti].m_keys->len;
+            if (ki < 0 || ki >= key_len)
+                return result::err(
+                    F"关键帧下标越界：轨道 {ti} 的第 {ki} 个关键帧不存在（共 {key_len} 个）");
+            let t = action.m_tracks[ti].m_keys[ki].m_time;
+            if (first || t < t0)
+                t0 = t;
+            first = false;
+        }
+
+        do state.m_key_clipboard->clear();
+        for (let (ti, ki) : pairs->to_array)
+        {
+            let track = action.m_tracks[ti];
+            let key = track.m_keys[ki];
+            do state.m_key_clipboard->add((
+                TrackTarget::label(track.m_target),
+                key.m_time - t0,
+                key->dup()));
+        }
+        return result::ok(pairs->len);
+    }
+
+    pub func pasteKeys(
+        state: EditorState, action_name: string, at_time: real)
+        => result<int, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (state.m_key_clipboard->len == 0)
+            return result::err("关键帧剪贴板为空：请先使用 editor_animation_keys_copy");
+
+        let snap = action->dup();
+        let mut pasted = 0;
+        for (let (label, rel, key) : state.m_key_clipboard->to_array)
+        {
+            let mut target_track = option::none: option<int>;
+            for (let mut ti = 0; ti < action.m_tracks->len; ti += 1)
+            {
+                if (TrackTarget::label(action.m_tracks[ti].m_target) == label)
+                {
+                    target_track = option::value(ti);
+                    break;
+                }
+            }
+            match (target_track)
+            {
+                value(ti)?
+                {
+                    let track = action.m_tracks[ti];
+                    let nk = key->dup();
+                    nk.m_time = math::max(0., at_time + rel);
+                    do track.m_keys->add(nk);
+                    do track->sort_keys();
+                    pasted += 1;
+                }
+                none?;
+            }
+        }
+        if (pasted > 0)
+        {
+            clearSelectionIfAction(state, target_name);
+            do state->record_for_action(target_name, snap, "粘贴关键帧");
+        }
+        return result::ok(pasted);
+    }
+
+    // 精灵图切片：清空当前动作全部轨道，生成 offset/tiling 两条 constant 轨道
+    pub func generateSpriteSheet(
+        state: EditorState, action_name: string,
+        cols: int, rows: int, frame_time: real)=> result<void, string>
+    {
+        if (cols < 1 || rows < 1)
+            return result::err(F"行列须至少为 1：收到 {cols} x {rows}");
+        if (cols > 4096 || rows > 4096 || cols * rows > 1048576)
+            return result::err(F"切片帧数过大：{cols} x {rows}");
+        if (frame_time < 0.)
+            return result::err(F"每帧时间不能为负，收到 {frame_time}");
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        let snap = action->dup();
+        do action.m_tracks->clear();
+        let tx = 1. / cols as real;
+        let ty = 1. / rows as real;
+
+        let offset_track = Track{
+            m_target = TrackTarget::Member(("Renderer::Textures2D", "offset")),
+            m_additive = mut false,
+            m_keys = []mut,
+        };
+        let tiling_track = Track{
+            m_target = TrackTarget::Member(("Renderer::Textures2D", "tiling")),
+            m_additive = mut false,
+            m_keys = []mut,
+        };
+
+        let mut i = 0;
+        for (let mut j = 0; j < rows; j += 1)
+        {
+            for (let mut k = 0; k < cols; k += 1)
+            {
+                let col = k as real;
+                let row = (rows - 1 - j) as real;
+                let t = i as real * frame_time;
+                do addKeyRaw(offset_track, t, DataValue::make_vec2(col, row));
+                do addKeyRaw(tiling_track, t, DataValue::make_vec2(tx, ty));
+                i += 1;
+            }
+        }
+        for (let key : offset_track.m_keys)
+            key.m_interp = InterpMode::CONSTANT;
+        for (let key : tiling_track.m_keys)
+            key.m_interp = InterpMode::CONSTANT;
+
+        do action.m_tracks->add(offset_track);
+        do action.m_tracks->add(tiling_track);
+        clearSelectionIfAction(state, target_name);
+        do state->record_for_action(target_name, snap, "切片生成");
+        if (state.m_context.m_selected_action == target_name)
+            state.m_play_time = 0.;
+        return_ok!;
+    }
+
+    // ======================================================================
+    // 事件管理
+    // ======================================================================
+
+    pub func addEvent(
+        state: EditorState, action_name: string,
+        at_time: real, event_name: string)=> result<int, string>
+    {
+        if (at_time < 0.)
+            return result::err(F"事件时间不能为负，收到 {at_time}");
+        if (event_name->trim->len == 0)
+            return result::err("事件名称不能为空");
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+
+        let snap = action->dup();
+        do action.m_events->add(AnimationEvent{
+            m_time = mut at_time,
+            m_name = mut event_name,
+        });
+        do state->record_for_action(target_name, snap, "添加事件");
+        return result::ok(action.m_events->len - 1);
+    }
+
+    pub func setEvent(
+        state: EditorState, action_name: string, event_index: int,
+        time_opt: option<real>, name_opt: option<string>)=> result<void, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (event_index < 0 || event_index >= action.m_events->len)
+            return result::err(
+                F"事件下标越界：{event_index}（共 {action.m_events->len} 个事件）");
+        match (time_opt)
+        {
+            value(t)?
+            {
+                if (t < 0.)
+                    return result::err(F"事件时间不能为负，收到 {t}");
+            }
+            none?;
+        }
+        match (name_opt)
+        {
+            value(n)?
+            {
+                if (n->trim->len == 0)
+                    return result::err("事件名称不能为空");
+            }
+            none?;
+        }
+        let snap = action->dup();
+        let ev = action.m_events[event_index];
+        match (time_opt)
+        {
+            value(t)? ev.m_time = t;
+            none?;
+        }
+        match (name_opt)
+        {
+            value(n)? ev.m_name = n;
+            none?;
+        }
+        do state->record_for_action(target_name, snap, "编辑事件");
+        return_ok!;
+    }
+
+    pub func deleteEvent(
+        state: EditorState, action_name: string, event_index: int)
+        => result<void, string>
+    {
+        let resolved = resolveAction(state, action_name);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (target_name, action) = resolved->unwrap;
+        if (event_index < 0 || event_index >= action.m_events->len)
+            return result::err(
+                F"事件下标越界：{event_index}（共 {action.m_events->len} 个事件）");
+        let snap = action->dup();
+        do action.m_events->remove(event_index);
+        if (state.m_context.m_selected_action == target_name
+            && state.m_selected_event == event_index)
+            state.m_selected_event = -1;
+        do state->record_for_action(target_name, snap, "删除事件");
+        return_ok!;
+    }
+
+    // ======================================================================
+    // 保存
+    // ======================================================================
+
+    pub func saveDocument(state: EditorState)=> result<void, string>
+    {
+        do state->flush_value_edit();
+        let saved = state.m_context->save_result();
+        if (saved->is_err)
+            return result::err(saved->unwrap_err);
+        state.m_dirty = false;
+        return_ok!;
+    }
+}

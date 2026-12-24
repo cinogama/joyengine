@@ -26,6 +26,40 @@ using namespace std;
 using namespace jeecs;
 using namespace jeecs::graphic::shader_wrapper;
 
+namespace
+{
+    struct wo_readback_handle
+    {
+        je_gl_readback_t* m_readback;
+
+        explicit wo_readback_handle(je_gl_readback_t* readback)
+            : m_readback(readback)
+        {
+        }
+        ~wo_readback_handle()
+        {
+            if (m_readback != nullptr)
+                je_graphic_readback_close(m_readback);
+        }
+    };
+
+    // 把回读回执包装为 option<readback>；请求失败（图形上下文正在关闭）返回 none。
+    woort_api wo_ret_readback(je_gl_readback_t* readback)
+    {
+        if (readback == nullptr)
+            return woort_ret_option_none();
+
+        return woort_ret_option_gchandle(
+            new wo_readback_handle(readback),
+            WOORT_IGNORE,
+            [](void* ptr)
+            {
+                delete (wo_readback_handle*)ptr;
+            },
+            nullptr);
+    }
+}
+
 // Editor graphic helpers
 WOORT_API woort_api wojeapi_mark_shared_glresource_outdated(void)
 {
@@ -985,6 +1019,56 @@ WOORT_API woort_api wojeapi_framebuffer_get_size(void)
     woort_struct_set_int(WOORT_RETURN_SLOT, 1, (woort_Int)sz.y);
 
     return woort_ret();
+}
+
+WOORT_API woort_api wojeapi_framebuffer_readback_request(void)
+{
+    auto* loaded_framebuffer =
+        (basic::resource<graphic::framebuffer> *)woort_gcpointer(0);
+    const size_t attachment_index = (size_t)woort_int(1);
+
+    je_gl_readback_t* readback = je_graphic_framebuf_readback_request(
+        loaded_framebuffer->get()->resource(), attachment_index);
+    return wo_ret_readback(readback);
+}
+
+WOORT_API woort_api wojeapi_screen_readback_request(void)
+{
+    auto* context = static_cast<je_gl_context_t*>(woort_pointer(0));
+    return wo_ret_readback(je_graphic_screen_readback_request(context));
+}
+
+WOORT_API woort_api wojeapi_readback_try_fetch(void)
+{
+    auto* holder = (wo_readback_handle *)woort_gcpointer(0);
+
+    size_t width = 0;
+    size_t height = 0;
+    const uint8_t* pixels = nullptr;
+    const auto state = je_graphic_readback_try_fetch(
+        holder->m_readback, &width, &height, &pixels);
+
+    // 返回 je/graphic.wo 的 readback::state union：变体号即 je_gl_readback_state_t 的枚举值
+    // （pending / ready / failed 的声明顺序与枚举一致）
+    if (state != je_gl_readback_state_t::READY)
+        return woort_ret_union_without_value((woort_Int)state);
+
+    woort_value s;
+    if (!woort_push_reserve(2, &s))
+        return woort_ret_panic("Stack overflow.");
+
+    const woort_value fetched = s + 0;
+    const woort_value elem = s + 1;
+
+    // 像素写入脚本侧缓冲（拷贝）：回执 close 之后脚本仍可使用
+    woort_set_struct(fetched, 3);
+    woort_struct_set_int(fetched, 0, (woort_Int)width);
+    woort_struct_set_int(fetched, 1, (woort_Int)height);
+    woort_set_buffer(elem, pixels, width * height * 4);
+    woort_struct_set(fetched, 2, elem);
+
+    // 载荷为元组：先在暂存槽里构造，再作为 ready 变体的值返回
+    return woort_ret_union_value((woort_Int)state, fetched);
 }
 
 /////////////////////////// RENDCHAIN API ///////////////////////////

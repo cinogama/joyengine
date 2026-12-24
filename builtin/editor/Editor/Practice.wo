@@ -13,6 +13,7 @@ import je::impl;
 import pkg::interface;
 import pkg::toml;
 import pkg::try;
+import pkg::async;
 import pkg::list;
 
 import WorldEditorViewport;
@@ -25,6 +26,46 @@ using JEEditor::Editor::Action;
 
 namespace JEEditor::Editor
 {
+    // 动作请求的结果凭据：Practice 落实请求后写入成功结果或失败原因。
+    // 同一凭据可在多个值副本间共享（m_outcome 是共享可变格）。
+    pub type ActionTicket: pub struct{
+        m_outcome: std::mutable<option<result<dynamic, string>>>,
+    }
+    {
+        pub func create()=> ActionTicket
+        {
+            return ActionTicket{
+                m_outcome = std::mutable::create(
+                    option::none: option<result<dynamic, string>>),
+            };
+        }
+
+        // 尚未完成返回 none；完成后返回 ok(value) / err(reason)（读取不消费）
+        pub func poll(self: ActionTicket)=> option<result<dynamic, string>>
+        {
+            return self.m_outcome->get();
+        }
+
+        // 仅由 Practice 落实请求时调用
+        func resolve(self: ActionTicket, outcome: result<dynamic, string>)=> void
+        {
+            self.m_outcome->set(option::value(outcome));
+        }
+    }
+
+    // 等待动作凭据完成（async! 工具/协程中经 await! 使用）；期间逐帧让出。
+    pub async! func waitAction(ticket: ActionTicket)=> result<dynamic, string>
+    {
+        for (;;)
+        {
+            match (ticket->poll())
+            {
+                value(outcome)? return outcome;
+                none? yield!;
+            }
+        }
+    }
+
     pub type Practice: struct{
         m_history: vec<IAction>,
         m_history_place_index: mut int,        
@@ -32,11 +73,13 @@ namespace JEEditor::Editor
         m_not_saved_dirty_flag: mut bool,
     }
     {
+        // 请求可携带结果凭据（none = UI 发起的即发即忘请求，失败仍经
+        // Practice::update 的 err 交给窗口弹窗；value = 调用方等待结果）。
         pub union ActionRequest
         {
-            Undo(bool /*retried*/),
-            Redo(bool /*retried*/),
-            Action((IAction, bool /* retried */)),
+            Undo((bool /*retried*/, option<ActionTicket>)),
+            Redo((bool /*retried*/, option<ActionTicket>)),
+            Action((IAction, bool /* retried */, option<ActionTicket>)),
         }
 
         // 注：调试运行的历史隔离不在此处实现——Editor::DebugRun 使用
@@ -60,10 +103,47 @@ namespace JEEditor::Editor
             return self.m_not_saved_dirty_flag || !self.m_operation_queue->empty;
         }
 
+        // 操作队列中是否还有尚未落实的编辑请求（含撤销/重做与动作）
+        pub func hasPendingOperations(self: Practice)=> bool
+        {
+            return !self.m_operation_queue->empty;
+        }
+        // 当前历史总长度（含可重做的任务）。
+        pub func historyLength(self: Practice)=> int
+        {
+            return self.m_history->len;
+        }
+
+        // 当前历史指针：[0, index) 为已应用（可撤销），[index, length) 为可重做。
+        pub func historyIndex(self: Practice)=> int
+        {
+            return self.m_history_place_index;
+        }
+
+        pub func operationQueueLength(self: Practice)=> int
+        {
+            return self.m_operation_queue->len;
+        }
+
+        // 指定下标历史动作的描述；越界返回 none。
+        pub func historyDescriptionAt(self: Practice, index: int)=> option<string>
+        {
+            if (index < 0 || index >= self.m_history->len)
+                return option::none: option<string>;
+            return option::value(self.m_history[index]->describe());
+        }
+
         // 世界成功写入文件后调用：清除未保存标记。
         pub func markSaved(self: Practice)=> void
         {
             self.m_not_saved_dirty_flag = false;
+        }
+
+        // 非动作产生的文档改动（如世界重命名，需要后续保存写入文件 name
+        // 字段）标记为未保存，不产生撤销记录。
+        pub func markDirty(self: Practice)=> void
+        {
+            self.m_not_saved_dirty_flag = true;
         }
         
         // 在独立函数里创建闭包：闭包按创建时的值捕获文本，之后每帧由 Statebar 调用绘制。
@@ -78,17 +158,59 @@ namespace JEEditor::Editor
             where require!(T: IAction);
         {
             self.m_operation_queue->add(
-                ActionRequest::Action((IAction::create(action), false)));
+                ActionRequest::Action((
+                    IAction::create(action), false, option::none)));
+        }
+
+        // 发布并追踪动作：成功结果/失败原因写入返回的凭据；
+        // 失败不再触发窗口错误弹窗（由调用方查询凭据）。
+        pub func doActionTracked<T>(self: Practice, action: T)=> ActionTicket
+            where require!(T: IAction);
+        {
+            let ticket = ActionTicket::create();
+            self.m_operation_queue->add(
+                ActionRequest::Action((
+                    IAction::create(action), false, option::value(ticket))));
+            return ticket;
         }
         
         pub func undo(self: Practice)
         {
-            self.m_operation_queue->add(ActionRequest::Undo(false));
+            self.m_operation_queue->add(
+                ActionRequest::Undo((false, option::none)));
+        }
+
+        pub func undoTracked(self: Practice)=> ActionTicket
+        {
+            let ticket = ActionTicket::create();
+            self.m_operation_queue->add(
+                ActionRequest::Undo((false, option::value(ticket))));
+            return ticket;
         }
 
         pub func redo(self: Practice)
         {
-            self.m_operation_queue->add(ActionRequest::Redo(false));
+            self.m_operation_queue->add(
+                ActionRequest::Redo((false, option::none)));
+        }
+
+        pub func redoTracked(self: Practice)=> ActionTicket
+        {
+            let ticket = ActionTicket::create();
+            self.m_operation_queue->add(
+                ActionRequest::Redo((false, option::value(ticket))));
+            return ticket;
+        }
+
+        func settleTicket(
+            ticket: option<ActionTicket>,
+            outcome: result<dynamic, string>)=> void
+        {
+            match (ticket)
+            {
+                none?;
+                value(t)? t->resolve(outcome);
+            }
         }
 
         // 是否存在可撤销的编辑动作（含操作队列中未落实的请求）
@@ -116,90 +238,128 @@ namespace JEEditor::Editor
                     {
                         match (action)
                         {
-                            Redo(retried)?
+                            Redo((retried, ticket))?
                             {
                                 if (self.m_history_place_index < self.m_history->len)
                                 {
                                     let redo_action = self.m_history[self.m_history_place_index];
-                                    if (redo_action->redo(w))
+                                    match (redo_action->redo(w))
                                     {
-                                        self.m_history_place_index += 1;
-                                        self.m_not_saved_dirty_flag = true;
-                                        showActionState(F"重做: {redo_action->describe()}");
-                                    }
-                                    else
-                                    {
-                                        if (!retried)
+                                        ok(value)?
                                         {
-                                            self.m_operation_queue->add_front(
-                                                ActionRequest::Redo(true));
-
-                                            return_ok! false;
+                                            self.m_history_place_index += 1;
+                                            self.m_not_saved_dirty_flag = true;
+                                            showActionState(F"重做: {redo_action->describe()}");
+                                            settleTicket(ticket, result::ok(value));
                                         }
-                                        // 已经推迟过一帧了，操作切实地失败了。
-                                        throw! "重做操作失败";
+                                        err(reason)?
+                                        {
+                                            if (!retried)
+                                            {
+                                                self.m_operation_queue->add_front(
+                                                    ActionRequest::Redo((
+                                                        true, ticket)));
+
+                                                return_ok! false;
+                                            }
+                                            // 已经推迟过一帧了，操作切实地失败了。
+                                            let msg = F"重做操作失败：{reason}";
+                                            if (ticket->is_value)
+                                            {
+                                                settleTicket(ticket, result::err(msg));
+                                                continue;
+                                            }
+                                            throw! msg;
+                                        }
                                     }
                                 }
                                 else
                                 {
-                                    showActionState("没有可重做的操作");
+                                    if (ticket->is_none)
+                                        showActionState("没有可重做的操作");
+                                    settleTicket(
+                                        ticket, result::err("没有可重做的操作"));
                                 }
                             }
-                            Undo(retried)?
+                            Undo((retried, ticket))?
                             {
                                 let undo_action_index = self.m_history_place_index - 1;
                                 if (undo_action_index >= 0)
                                 {
                                     let undo_action = self.m_history[undo_action_index];
-                                    if (undo_action->undo(w))
+                                    match (undo_action->undo(w))
                                     {
-                                        self.m_history_place_index = undo_action_index;
-                                        self.m_not_saved_dirty_flag = true;
-                                        showActionState(F"撤销: {undo_action->describe()}");
+                                        ok(value)?
+                                        {
+                                            self.m_history_place_index = undo_action_index;
+                                            self.m_not_saved_dirty_flag = true;
+                                            showActionState(F"撤销: {undo_action->describe()}");
+                                            settleTicket(ticket, result::ok(value));
+                                        }
+                                        err(reason)?
+                                        {
+                                            if (!retried)
+                                            {
+                                                self.m_operation_queue->add_front(
+                                                    ActionRequest::Undo((
+                                                        true, ticket)));
+
+                                                return_ok! false;
+                                            }
+                                            // 已经推迟过一帧了，操作切实地失败了。
+                                            let msg = F"撤销操作失败：{reason}";
+                                            if (ticket->is_value)
+                                            {
+                                                settleTicket(ticket, result::err(msg));
+                                                continue;
+                                            }
+                                            throw! msg;
+                                        }
                                     }
-                                    else
+                                }
+                                else
+                                {
+                                    if (ticket->is_none)
+                                        showActionState("没有可撤销的操作");
+                                    settleTicket(
+                                        ticket, result::err("没有可撤销的操作"));
+                                }
+                            }
+                            Action((action, retried, ticket))?
+                            {
+                                match (action->redo(w))
+                                {
+                                    ok(value)?
+                                    {
+                                        if (self.m_history_place_index != self.m_history->len)
+                                            assert(self.m_history->shrink(self.m_history_place_index));
+
+                                        self.m_history->add(action);
+                                        self.m_history_place_index += 1;
+                                        self.m_not_saved_dirty_flag = true;
+                                        showActionState(action->describe());
+                                        settleTicket(ticket, result::ok(value));
+                                    }
+                                    err(reason)?
                                     {
                                         if (!retried)
                                         {
+                                            // 操作失败？可能是实体刚刚创建，下一个 action 未立刻生效。
+                                            // 暂时先收摊，等待一帧之后再说.
                                             self.m_operation_queue->add_front(
-                                                ActionRequest::Undo(true));
+                                                ActionRequest::Action((
+                                                    action, true, ticket)));
 
                                             return_ok! false;
                                         }
                                         // 已经推迟过一帧了，操作切实地失败了。
-                                        throw! "撤销操作失败";
+                                        if (ticket->is_value)
+                                        {
+                                            settleTicket(ticket, result::err(reason));
+                                            continue;
+                                        }
+                                        throw! reason;
                                     }
-                                }
-                                else
-                                {
-                                    showActionState("没有可撤销的操作");
-                                }
-                            }
-                            Action((action, retried))?
-                            {
-                                if (action->redo(w))
-                                {
-                                    if (self.m_history_place_index != self.m_history->len)
-                                        assert(self.m_history->shrink(self.m_history_place_index));
-
-                                    self.m_history->add(action);
-                                    self.m_history_place_index += 1;
-                                    self.m_not_saved_dirty_flag = true;
-                                    showActionState(action->describe());
-                                }
-                                else
-                                {
-                                    if (!retried)
-                                    {
-                                        // 操作失败？可能是实体刚刚创建，下一个 action 未立刻生效。
-                                        // 暂时先收摊，等待一帧之后再说.
-                                        self.m_operation_queue->add_front(
-                                            ActionRequest::Action((action, true)));
-                                            
-                                        return_ok! false;
-                                    }
-                                    // 已经推迟过一帧了，操作切实地失败了。
-                                    throw! "操作失败";
                                 }
                             }
                         }

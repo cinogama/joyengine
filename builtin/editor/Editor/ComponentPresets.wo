@@ -63,6 +63,15 @@ namespace JEEditor::Editor::ComponentPresets
         "Camera::Viewport", "Camera::FrustumCulling",
     ];
 
+    // UI 摄像机：正交投影 + Renderer::Rendqueue（UI 管线按相机渲染目标绘制；
+    // Rendqueue 决定与其他相机/清屏同屏时的绘制顺序，缺省队列 0 可能被
+    // 其他相机清屏覆盖，预设创建时默认写 rend_queue=100）
+    pub let UI_CAMERA_COMPONENTS = [
+        "Camera::Projection", "Camera::OrthoProjection",
+        "Camera::Viewport", "Camera::FrustumCulling",
+        "Renderer::Rendqueue",
+    ];
+
     pub let PHYSICS2D_SCENE_COMPONENTS = [
         "Physics2D::Scene",
     ];
@@ -113,6 +122,7 @@ namespace JEEditor::Editor::ComponentPresets
         ("摄像机", [
             ("透视相机", CAMERA_PERSPECTIVE_COMPONENTS),
             ("正交相机", CAMERA_ORTHO_COMPONENTS),
+            ("UI摄像机", UI_CAMERA_COMPONENTS),
             ("仅UI投影", ["Camera::Projection"]),
             ("光照后处理", [
                 "Light2D::CameraPostPass", "Renderer::Shaders"]),

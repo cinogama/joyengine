@@ -41,7 +41,7 @@ namespace JEEditor::Editor::Action
         func applyShaders(
             w: WorldEditorViewport,
             eid: entity::impl::euid_t,
-            shaders: array<shader>)=> bool
+            shaders: array<shader>)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -52,17 +52,17 @@ namespace JEEditor::Editor::Action
                         if (ueid == eid)
                         {
                             e->set_shaders(shaders);
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
-        pub func redo(self: ModifyEntityShaders, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyEntityShaders, w: WorldEditorViewport)=> ActionResult
         {
             return applyShaders(w, self.m_eid, self.m_new_shaders);
         }
-        pub func undo(self: ModifyEntityShaders, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyEntityShaders, w: WorldEditorViewport)=> ActionResult
         {
             return applyShaders(w, self.m_eid, self.m_old_shaders);
         }

@@ -50,7 +50,7 @@
 * **启用**时，世界内所有系统的 on_enable 回调被依次调用，此后世界开始执行每帧的系统更新；
 * **停用**时，所有系统的 on_disable 回调被依次调用，此后世界**完全暂停**——系统更新（包括渲染阶段）全部停止，但世界及其中的实体、系统都还活着，随时可以重新启用。
 
-编辑器的调试运行（Play in Editor）正是利用了这一点：开始运行时先 `set_enable(false)` 暂停所有世界，趁暂停把“运行时系统”装进世界，再 `set_enable(true)` 恢复运行。
+编辑器的调试运行（Play in Editor）正是利用了这一点：开始运行时先 `set_enable(false)` 暂停所有世界，趁暂停把启动系统（`play_systems`）装进世界，再 `set_enable(true)` 恢复运行。
 
 启用/停用请求经命令缓冲传递，在下一帧开始时生效（见[结构变更的生效时机](#结构变更的生效时机)）。
 
@@ -219,7 +219,9 @@ world.set_enable(true);                             // 一切就绪后启用
 
 三类任务都通过 `parallel_foreach` 并行遍历：`FOR_WORLDS` 型工作对世界列表再开一层并行遍历、逐世界调用 `world->execute_world_job`；`CALL_ONCE` 型直接调用。`execute_world_job` 检查 `_m_world_enabled`——**停用的世界在这一步被整体跳过**，这就是停用世界不执行任何系统更新的实现位置。
 
-渲染等呈现操作注册在提交任务（步骤 3）中。源码注释说明了时序约束：呈现必须在下一帧世界更新**之前**完成，避免图形资源因组件移除被释放后仍被采样，产生错误的渲染结果。
+画面呈现注册在提交任务（步骤 3）中：此时所有世界本帧的常规任务都已结束，没有其他代码在录制绘制命令，源码注释据此说明这里是翻转渲染分支链缓冲的安全点。该任务调用 `je_graphic_update`：等待上一帧渲染完毕后翻转链缓冲、发出本帧请求，再阻塞到本帧 GUI 逻辑阶段结束；随后宇宙线程回到步骤 0 进入下一帧世界更新，与图形线程的渲染阶段（提交命令、绘制 GUI、Present）并行，而 GUI 逻辑阶段（GUI 协程）与世界逻辑严格串行。
+
+渲染与下一帧世界更新并行，所以图形资源的有效期**不靠这个时序保证**：命令缓冲持有被引用资源的引用，引用计数归零的资源被投入图形线程的待关闭队列、在图形线程帧末才真正关闭，组件移除不会让仍在被提交的资源失效。完整时序见[帧](frame.md)与[渲染](render.md#录制与提交图形宿主渲染分支命令缓冲)。
 
 `World::update()` 的内部顺序：
 
@@ -245,6 +247,8 @@ world.set_enable(true);                             // 一切就绪后启用
 
 ⚠️ 注意 `je_typing_system_updater_register` 的**参数顺序**是 `... update, physics_update, transform_update, late_update ...`（physics 在 transform 之前），而**实际执行顺序**是 transform 在 physics 之前——以本表（即 job 内的调用顺序）为准，接线时不要按注册参数顺序类推。
 
+每个世界带一个系统更新阶段掩码（`je_ecs_world_update_stage_mask_set` / `je_ecs_world_update_stage_mask_get`）：默认全开，按上表的实际执行顺序以位 0..7 对应八个阶段，位为 0 的阶段直接跳过其 `parallel_foreach`；修改经世界命令缓冲在下一个逻辑帧的 `World::update` 生效。只保留位 7（`JE_ECS_UPDATE_STAGE_GRAPHIC_UPDATE`）即可暂停游戏逻辑，同时让渲染管线继续从冻结的组件状态录制画面。
+
 系统还带两个非每帧回调：`on_enable` / `on_disable`，分别在系统加入已启用的世界、世界启用、以及对应的反向时机被调用。
 
 ### towoo 脚本系统的包装
@@ -258,13 +262,13 @@ world.set_enable(true);                             // 一切就绪后启用
 命令缓冲（`CommandBuffer`）分两层：
 
 * **实体级缓冲**（`_find_or_create_buffer_for_entity`）：组件增删（`typed_component`：类型 + 新组件实例指针；null 表示移除）；
-* **世界级缓冲**（`_find_or_create_buffer_for_world`）：`m_destroy_world`、`m_update_enabled`（optional）、系统增删、切片缓存登记。
+* **世界级缓冲**（`_find_or_create_buffer_for_world`）：`m_destroy_world`、`m_update_enabled`（optional）、`m_update_stage_mask`（optional）、系统增删、切片缓存登记。
 
 写入端（任意并行线程）持 `shared_lock` 追加命令；应用发生在 `World::update()` 的单线程阶段。`CommandBuffer::update()` 的应用顺序：
 
 1. 应用所有实体命令（组件增删、新实体初始化、实体销毁）；
 2. 清空实体缓冲，**执行碎片整理**（见[原型与分块存储](#原型与分块存储)）；
-3. 应用世界命令：销毁标记 → `_ready_to_destroy()`；启用/停用 → `_set_enable_world()`（遍历系统调 on_enable/on_disable）；系统增删 → `append_system_instance` / `remove_system_instance`（见下）。
+3. 应用世界命令：销毁标记 → `_ready_to_destroy()`；启用/停用 → `_set_enable_world()`（遍历系统调 on_enable/on_disable）；阶段掩码 → `_set_update_stage_mask()`；系统增删 → `append_system_instance` / `remove_system_instance`（见下）。
 
 系统实例的落库规则：`append_system_instance` 在世界已启用时对新系统立即调用 `on_enable`，并为它建立切片缓存容器；同类型已存在时**替换**旧实例（旧实例按启用状态调 `on_disable` 后析构释放）。`remove_system_instance` 对不存在的类型无事发生。“一帧内最后一次操作生效”即命令按追加顺序应用的自然结果。
 

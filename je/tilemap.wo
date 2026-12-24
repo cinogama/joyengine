@@ -795,7 +795,7 @@ namespace je
         // ==================== 瓦片自动拼接类型 ====================
         // 与引擎侧 je_tile_kind_t 一一对应。自动拼接是瓦片自身的属性：
         // "地形"不是独立实体，而是 kind 非 PLAIN 的瓦片。
-        pub enum pub tile_kind
+        pub enum tile_kind
         {
             PLAIN = 0,      // 普通瓦片：整块绘制，不参与邻接解析
             RPGMAKER = 1,   // RPGMaker XP 式四象限：锚点起 2x3 格条带
@@ -813,7 +813,7 @@ namespace je
         // 的阴影保留。TopDown 下每个格子以格顶（bottom + 1）作为逐像素
         // 排序键，自阴影按 MAX 合并（只加深阴影），参与与实体 SelfShadow
         // / 遮挡阴影的前后关系仲裁。
-        pub enum pub self_shadow
+        pub enum self_shadow
         {
             OFF = 0,    // 禁用：该层分片不挂 SelfShadow 组件，图块正常
                         // 接收其它图层遮挡体投下的阴影
@@ -833,7 +833,7 @@ namespace je
         // 格子严格相邻（8 邻域）的其它开启 BlockShadow 图层墙段。贴合的
         // 跨层上下墙段因此共享较低基座，不会在上段 Y 更高时被实体
         // SelfShadow 清除；隔开 2 格以上的墙不会把 key 拉低。
-        pub enum pub block_shadow
+        pub enum block_shadow
         {
             OFF = 0,    // 禁用：该层分片不挂 BlockShadow 组件，瓦片
                         // 不遮挡光线（不投阴影体）
@@ -848,7 +848,7 @@ namespace je
         //   BOOL→bool  STRING→string  INT→int  FLOAT→real
         //   VEC2→(real, real)  VEC3→(real, real, real)  VEC4→(real, real, real, real)
         // 属性接口按类型拆为对应后缀的函数（如 get_property_int）。
-        pub enum pub property_type
+        pub enum property_type
         {
             BOOL = 0,
             STRING = 1,

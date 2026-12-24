@@ -222,26 +222,70 @@ WOORT_API woort_api wojeapi_input_gamepad_last(void)
     return woort_ret_option_none();
 }
 
-WOORT_API woort_api wojeapi_input_update_window_size(void)
+WOORT_API woort_api wojeapi_input_gamepad_create(void)
+{
+    const char* name = woort_string(0);
+    je_io_gamepad_handle_t handle = je_io_gamepad_create(
+        (name != nullptr && name[0] != '\0') ? name : nullptr, nullptr);
+
+    return woort_ret_gchandle(
+        new input::gamepad(handle),
+        WOORT_IGNORE,
+        [](void* p)
+        {
+            delete (input::gamepad*)p;
+        },
+        nullptr);
+}
+
+WOORT_API woort_api wojeapi_input_gamepad_close(void)
+{
+    input::gamepad* gamepad =
+        (input::gamepad*)woort_gcpointer(0);
+
+    je_io_gamepad_close(gamepad->handle());
+
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_window_size_update_request(void)
 {
     je_io_window_size_update_request((int)woort_int(0), (int)woort_int(1));
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_input_update_window_state(void)
+WOORT_API woort_api wojeapi_input_window_state_update_request(void)
 {
     je_io_window_state_update_request((je_io_window_state_t)woort_int(0));
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_input_update_window_title(void)
+WOORT_API woort_api wojeapi_input_window_title_update_request(void)
 {
     je_io_window_title_update_request(woort_string(0));
     return woort_ret_void();
 }
 
-// Input state updates (pushed by host/editor)
-WOORT_API woort_api wojeapi_input_update_mouse_state(void)
+WOORT_API woort_api wojeapi_input_window_size_deploy(void)
+{
+    je_io_window_size_deploy((int)woort_int(0), (int)woort_int(1));
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_window_pos_deploy(void)
+{
+    je_io_window_pos_deploy((int)woort_int(0), (int)woort_int(1));
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_window_state_deploy(void)
+{
+    je_io_window_state_deploy((je_io_window_state_t)woort_int(0));
+    return woort_ret_void();
+}
+
+// Input state deployments (pushed by host/editor/platform glue)
+WOORT_API woort_api wojeapi_input_mouse_state_deploy(void)
 {
     auto group = (size_t)woort_int(0);
     auto key = (je_mousecode_t)woort_int(1);
@@ -252,7 +296,18 @@ WOORT_API woort_api wojeapi_input_update_mouse_state(void)
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_input_update_wheel(void)
+WOORT_API woort_api wojeapi_input_mouse_pos_deploy(void)
+{
+    auto group = (size_t)woort_int(0);
+    auto x = (int)woort_int(1);
+    auto y = (int)woort_int(2);
+
+    je_io_mouse_pos_deploy(group, x, y);
+
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_wheel_deploy(void)
 {
     auto group = (size_t)woort_int(0);
     je_io_wheel_deploy(group, woort_float(1), woort_float(2));
@@ -260,12 +315,37 @@ WOORT_API woort_api wojeapi_input_update_wheel(void)
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_input_update_key_state(void)
+WOORT_API woort_api wojeapi_input_key_state_deploy(void)
 {
     auto key = (je_keycode_t)woort_int(0);
     auto down = woort_bool(1);
 
     je_io_key_state_deploy(key, down);
+
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_gamepad_button_state_deploy(void)
+{
+    input::gamepad* gamepad =
+        (input::gamepad*)woort_gcpointer(0);
+    auto code = (je_gamepadcode_t)woort_int(1);
+    auto down = woort_bool(2);
+
+    je_io_gamepad_button_state_deploy(gamepad->handle(), code, down);
+
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_gamepad_stick_deploy(void)
+{
+    input::gamepad* gamepad =
+        (input::gamepad*)woort_gcpointer(0);
+    auto stickid = (je_joystickcode_t)woort_int(1);
+    auto x = woort_float(2);
+    auto y = woort_float(3);
+
+    je_io_gamepad_stick_deploy(gamepad->handle(), stickid, x, y);
 
     return woort_ret_void();
 }

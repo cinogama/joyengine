@@ -56,6 +56,15 @@ namespace je
             
         extern("libjoyecs", "wojeapi_set_enable_world")
             pub func set_enable(self: world, able: bool)=> void;
+
+        // 系统更新阶段掩码：位 0..7 依次对应 pre/state/update/transform/
+        // physics/late/commit/graphic 八个阶段，1 开 0 关（255 全开，128 只跑
+        // 渲染的 GraphicUpdate）；经世界命令缓冲在下一个逻辑帧生效。
+        extern("libjoyecs", "wojeapi_set_world_update_stage_mask")
+            pub func set_update_stage_mask(self: world, mask: int)=> void;
+
+        extern("libjoyecs", "wojeapi_get_world_update_stage_mask")
+            pub func get_update_stage_mask(self: world)=> int;
             
         extern("libjoyecs", "wojeapi_add_system_to_world")
             pub func add_system(self: world, systype: typeinfo)=> bool;
@@ -153,7 +162,7 @@ namespace je
             pub func get_members(self: component)=> array<(string, typeinfo, handle)>;
     }
 
-    pub union pub requirement
+    pub union requirement
     {
         contains(typeinfo),
         except(typeinfo),

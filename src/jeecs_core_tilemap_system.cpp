@@ -770,10 +770,20 @@ namespace jeecs::tilemap
 
     // ---- 分片生命周期 ----
 
+    typing::uid_t TilemapSystem::ensure_root_anchor(game_entity root)
+    {
+        if (auto* anchor = root.get_component<Transform::Anchor>())
+            return anchor->uid;
+        // add_component 走命令缓冲：返回的暂存实例 uid 随迁移保留，
+        // 但本帧 get_component 仍为空，调用方必须复用这个返回值
+        return root.add_component<Transform::Anchor>()->uid;
+    }
+
     game_entity TilemapSystem::create_part_entity(game_entity root, int32_t layer, float layer_z,
         int32_t layer_rend_queue, je_layer_self_shadow_t layer_selfshadow,
         float selfshadow_factor,
-        const Tilemap::SourceTexture& src, const Tilemap::LayerStyle& style)
+        const Tilemap::SourceTexture& src, const Tilemap::LayerStyle& style,
+        const typing::uid_t& root_anchor_uid)
     {
         auto world = get_world();
         auto part = world.add_entity<
@@ -783,12 +793,10 @@ namespace jeecs::tilemap
             Renderer::Textures2DArray,
             Renderer::Rendqueue, Editor::Invisible, Tilemap::RenderPart>();
 
-        // 挂到地图根实体下（根实体需要 Anchor）
-        auto* anchor = root.get_component<Transform::Anchor>();
-        if (anchor == nullptr)
-            anchor = root.add_component<Transform::Anchor>();
+        // 挂到地图根实体下（Anchor 由 ensure_root_anchor 统一保证，
+        // 同帧多个子实体共用同一个 uid）
         auto* l2p = part.get_component<Transform::LocalToParent>();
-        l2p->parent_uid = anchor->uid;
+        l2p->parent_uid = root_anchor_uid;
 
         auto* pos = part.get_component<Transform::LocalPosition>();
         // 图层 z 由地图数据（图层属性）指定，可手动调整
@@ -952,7 +960,8 @@ namespace jeecs::tilemap
 
     game_entity TilemapSystem::create_wall_entity(game_entity root, const Tilemap::Wall& wall,
         const Transform::LocalScale* root_scale,
-        int32_t x0, int32_t y0, int32_t x1, int32_t y1)
+        int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+        const typing::uid_t& root_anchor_uid)
     {
         auto world = get_world();
         // 静态碰撞体：无 DynamicBody/KinematicBody 即 Static（墙不可推动）
@@ -963,11 +972,9 @@ namespace jeecs::tilemap
             Physics2D::Friction, Physics2D::Restitution,
             Editor::Invisible, Tilemap::WallPart>();
 
-        // 挂到地图根实体下，随根移动/旋转（根实体需要 Anchor）
-        auto* anchor = root.get_component<Transform::Anchor>();
-        if (anchor == nullptr)
-            anchor = root.add_component<Transform::Anchor>();
-        e.get_component<Transform::LocalToParent>()->parent_uid = anchor->uid;
+        // 挂到地图根实体下，随根移动/旋转（Anchor 由 ensure_root_anchor
+        // 统一保证，同帧多个子实体共用同一个 uid）
+        e.get_component<Transform::LocalToParent>()->parent_uid = root_anchor_uid;
 
         // 地图局部几何：1 格 = 1 单位、向 +x 与 -y 展开（write_cell
         // 同款约定），格 (x,y) 占据 y ∈ [-(y+1), -y]
@@ -986,7 +993,8 @@ namespace jeecs::tilemap
         const Tilemap::Wall& wall,
         const std::vector<je_game_entity_t>& stale_walls,
         const std::vector<uint8_t>& blocked,
-        int32_t mask_width, int32_t mask_height, bool block_empty)
+        int32_t mask_width, int32_t mask_height, bool block_empty,
+        const typing::uid_t& root_anchor_uid)
     {
         auto world = get_world();
         for (const auto& raw : stale_walls)
@@ -1000,12 +1008,14 @@ namespace jeecs::tilemap
             create_wall_entity(
                 root, wall, root_scale,
                 rects[r] - off, rects[r + 1] - off,
-                rects[r + 2] - off, rects[r + 3] - off);
+                rects[r + 2] - off, rects[r + 3] - off,
+                root_anchor_uid);
     }
 
     void TilemapSystem::sync_root_walls(game_entity root, TilemapSystem::root_state& state,
         Tilemap::Wall* wall_comp, Tilemap::MapDocument* doc, uint64_t stamp,
-        const std::vector<je_game_entity_t>& live_walls)
+        const std::vector<je_game_entity_t>& live_walls,
+        const typing::uid_t& root_anchor_uid)
     {
         if (wall_comp == nullptr || doc == nullptr)
         {
@@ -1028,7 +1038,8 @@ namespace jeecs::tilemap
             if (settings_changed || mask_hash != state.wall_mask)
             {
                 rebuild_walls(root, *wall_comp, live_walls,
-                    _m_wall_mask, mw, mh, wall_comp->block_empty);
+                    _m_wall_mask, mw, mh, wall_comp->block_empty,
+                    root_anchor_uid);
                 state.wall_mask = mask_hash;
                 state.wall_block_empty = wall_comp->block_empty;
             }
@@ -1118,6 +1129,9 @@ namespace jeecs::tilemap
             uint32_t root_id = r.raw._m_id;
             root_state& state = _m_roots[root_id];
             game_entity root{ r.raw };
+            // 每帧每根只解析一次 Anchor 并传给本帧的全部子实体创建分支：
+            // 同帧多次 add_component 只有最后一次落地，其余 parent_uid 会悬空
+            const typing::uid_t root_anchor_uid = ensure_root_anchor(root);
 
             // 世界占用：根实体存续期间以 observe 持有地图实例（不占
             // 外部引用计数）；路径变更（另存/换绑）或首次解析时随
@@ -1266,7 +1280,8 @@ namespace jeecs::tilemap
                     doc->layers[key.layer].rend_queue,
                     doc->layers[key.layer].selfshadow,
                     doc->layers[key.layer].selfshadow_factor,
-                    *src_info, style != nullptr ? *style : Tilemap::LayerStyle{});
+                    *src_info, style != nullptr ? *style : Tilemap::LayerStyle{},
+                    root_anchor_uid);
                 auto* tag = part_entity.get_component<Tilemap::RenderPart>();
                 tag->owner_id = root_id;
                 tag->layer = key.layer;
@@ -1292,7 +1307,8 @@ namespace jeecs::tilemap
                 auto fnd_walls = live_walls.find(root_id);
                 sync_root_walls(root, state, r.wall, doc, stamp,
                     fnd_walls != live_walls.end()
-                    ? fnd_walls->second : std::vector<je_game_entity_t>{});
+                    ? fnd_walls->second : std::vector<je_game_entity_t>{},
+                    root_anchor_uid);
             }
         }
     }

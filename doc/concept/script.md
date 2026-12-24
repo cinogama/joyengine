@@ -214,6 +214,8 @@ WOORT_API woort_api wojeapi_load_module(void)
 * `types.wo`：每个带脚本解析器的类型输出其 Woolang 声明，外加 `namespace 类型名 { pub type meta: void { pub let typeinfo = je::typeinfo::load("类型名")->unwrap; } }`；
 * `components.wo`：每个组件按类型名拆出命名空间，生成 `pub type 组件名: struct{ pub __addr: handle, pub 成员: je::towoo::member<值类型, 成员类型::meta>, ... }`，同样附带 `meta::typeinfo`。
 
+一个脚本类型名可能对应多个 C++ 类型（如各个 `file_resource<T>` 都叫 `file_resource`），而按名字查找只能得到最先注册的那一个。因此这类成员绑定的是 `类型名::parser_<编码后的 C++ 类型名>`——生成器为每个 C++ 类型单独输出的解析器 meta（`je::typeinfo::load("C++ 类型名")`），`->get` / `->set` 用的始终是成员自己那个 C++ 类型的解析器。脚本层的 `file_resource::meta::typeinfo` 则确定是不加载任何资源的占位实现 `file_resource<>`，所以脚本组件里的 `file_resource` 成员只是一个纯路径持有者（详见[组件](component.md#towoo-声明文件的生成)）。
+
 两个文件以 `woort_vfs_create` 写入 Woolang 的**虚拟文件系统**；Debug 构建在桌面平台上还会把它们写回源码树的 `je/towoo/` 供 IDE 补全（因此它们被 `.gitignore` 忽略）。触发时机有两个：`jeecs::entry::module_entry` 的末尾（引擎启动、模块入口），以及脚本调用 `je::towoo::update_api()`。
 
 prebuild 把 `je/` 拷贝到构建目录时**刻意排除**这两个文件：Woolang 的 import 解析依次尝试导入方目录、工作目录、可执行文件目录，最后才是虚拟文件系统，构建目录里若残留旧副本就会遮蔽最新生成的版本。

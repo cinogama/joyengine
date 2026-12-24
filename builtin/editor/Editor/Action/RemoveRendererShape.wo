@@ -60,7 +60,7 @@ namespace JEEditor::Editor::Action
         }
         
         // 组件已不存在时视为成功（幂等）
-        pub func redo(self: RemoveRendererShape, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRendererShape, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -72,15 +72,15 @@ namespace JEEditor::Editor::Action
                         {
                             if (e->towoo::get_component:<Renderer::Shape>->is_value)
                                 do e->towoo::remove_component:<Renderer::Shape>();
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
         
         // 重加组件并恢复顶点数据；已存在时仅恢复数据（幂等）
-        pub func undo(self: RemoveRendererShape, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRendererShape, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -92,10 +92,10 @@ namespace JEEditor::Editor::Action
                             return self->restoreTo(e);
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
         
-        func restoreTo(self: RemoveRendererShape, e: entity)=> bool
+        func restoreTo(self: RemoveRendererShape, e: entity)=> ActionResult
         {
             match (e->towoo::get_component:<Renderer::Shape>)
             {
@@ -107,7 +107,7 @@ namespace JEEditor::Editor::Action
                     shape->set_vertex(self.m_saved_vertex);
                 }
             }
-            return true;
+            return succeed();
         }
         
         pub func describe(_: RemoveRendererShape)=> string

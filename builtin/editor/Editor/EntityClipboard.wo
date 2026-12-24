@@ -64,7 +64,7 @@ namespace JEEditor::Editor::EntityClipboard
     
     // 共享组件列表见 ComponentPresets；光源实体额外携带
     // Renderer::Color（光源着色）
-    let ENTITY_PRESET_GROUPS = [
+    pub let ENTITY_PRESET_GROUPS = [
         EntityPresetGroup{
             title = "基础实体",
             presets = [
@@ -99,9 +99,16 @@ namespace JEEditor::Editor::EntityClipboard
                 EntityPreset{
                     menu_label = "基本UI文本",
                     entity_name = "UI文本",
-                    components = ["Transform::LocalToWorld", "UserInterface::Text", "Renderer::Shaders"]
+                    components = ["Transform::LocalToWorld", "UserInterface::Text", "Renderer::Shaders", "Renderer::Color"]
                         ->connect(UI_TRANSFORM_COMPONENTS),
                     default_shader = option::value("@/resource/shader/UIText.shader"),
+                },
+                EntityPreset{
+                    menu_label = "基本UI摄像机",
+                    entity_name = "UI摄像机",
+                    components = BASE_TRANSFORM_COMPONENTS
+                        ->connect(UI_CAMERA_COMPONENTS),
+                    default_shader = option::none,
                 },
             ],
         },
@@ -112,9 +119,8 @@ namespace JEEditor::Editor::EntityClipboard
                     menu_label = "粒子发射器",
                     entity_name = "粒子发射器",
                     components = BASE_TRANSFORM_COMPONENTS
-                        ->connect(BASE_RENDERER_COMPONENTS)
-                        ->connect(["Renderer::Rendqueue"])
-                        ->connect(PARTICLE_EMITTER_COMPONENTS),
+                        ->connect(PARTICLE_EMITTER_COMPONENTS)
+                        ->connect(["Renderer::Color", "Renderer::Rendqueue"]),
                     default_shader = option::value(
                         "@/resource/shader/ParticleBlend.shader"),
                 },
@@ -236,16 +242,46 @@ namespace JEEditor::Editor::EntityClipboard
         s_copied_entity_content =
             option::value(Entity::save(e, false));
     }
-    
-    // 按实体预设发布可撤销的“创建实体”动作：实体名、组件集合与默认
-    // 着色器写入内容表的 "name"/"components"/"shaders" 键（与存档同
-    // 格式，见 Saving::Entity），由还原端落实——着色器按路径重新加载，
-    // 撤销（销毁）/重做（重建）语义自洽；组件类型名经 typeinfo::load
-    // 解析，改名/删除导致的失效类型跳过（同 ComponentPresets 的做法），
-    // 全部失效时拒绝创建
-    func quickCreatePresetEntity(
-        wctx: WorldEditorViewport, preset: EntityPreset,
-        spawn_pos: option<vec3>)=> void
+
+    // 剪贴板中是否有可粘贴的实体快照
+    pub func hasCopiedEntity()=> bool
+    {
+        return s_copied_entity_content->is_value;
+    }
+
+    // 以剪贴板快照构造可撤销的“粘贴（创建实体）”动作；剪贴板为空时返回 none。
+    // spawn_pos 为世界坐标生成点（none = 保持快照原位置）。
+    pub func createPasteAction(spawn_pos: option<vec3>)=> option<CreateEntity>
+    {
+        match (s_copied_entity_content)
+        {
+            none? return option::none;
+            value(content)?
+                return option::value(
+                    CreateEntity::try_create_with_content_at(content, spawn_pos));
+        }
+    }
+
+    // 预设附加的默认成员值：
+    //  - 「基本UI文本」默认字体（新建项目会拷贝内置字体到 resource/font）
+    //  - 「基本UI摄像机」Renderer::Rendqueue.rend_queue = 100（使 UI 相机
+    //    默认排在其他相机与清屏之后，避免 UI 被覆盖；需要更高/更低优先级
+    //    可再用 editor_component_set_member 修改）
+    pub func presetDefaultMembers(preset: EntityPreset)
+        => array<(string, string, string)>
+    {
+        let items = []mut: vec<(string, string, string)>;
+        if (preset.menu_label == "基本UI文本")
+            items->add(("UserInterface::Text", "font",
+                "@/resource/font/HarmonyOS_Sans_SC_Regular.ttf"));
+        else if (preset.menu_label == "基本UI摄像机")
+            items->add(("Renderer::Rendqueue", "rend_queue", "100"));
+        return items->to_array;
+    }
+
+    // 按预设构造可撤销的“创建实体”动作；预设的组件类型均已失效时返回 none。
+    pub func createPresetAction(
+        preset: EntityPreset, spawn_pos: option<vec3>)=> option<CreateEntity>
     {
         let components_dat = new_table();
         let mut valid_count = 0;
@@ -261,16 +297,30 @@ namespace JEEditor::Editor::EntityClipboard
                 }
             }
         }
-        if (valid_count == 0)
+        for (let (cname, mname, serialized) : presetDefaultMembers(preset))
         {
-            logerr(F"快速创建：预设“{preset.menu_label}”的组件类型均已失效");
-            return;
+            match (typeinfo::load(cname))
+            {
+                none?;
+                value(ctype)?
+                {
+                    if (!components_dat->contains(ctype->name))
+                    {
+                        components_dat->set(ctype->name, new_table());
+                        valid_count += 1;
+                    }
+                    let comp_dat = components_dat->get(ctype->name)->unwrap();
+                    comp_dat->set(mname, serialized);
+                }
+            }
         }
-        
+        if (valid_count == 0)
+            return option::none;
+
         let entity_dat = new_table();
         entity_dat->set("name", preset.entity_name);
         entity_dat->set("components", components_dat);
-        
+
         match (preset.default_shader)
         {
             none?;
@@ -283,9 +333,27 @@ namespace JEEditor::Editor::EntityClipboard
                 entity_dat->set("shaders", shaders_dat);
             }
         }
-        
-        wctx->doAction(
+
+        return option::value(
             CreateEntity::try_create_with_content_at(entity_dat, spawn_pos));
+    }
+    
+    // 按实体预设发布可撤销的“创建实体”动作：实体名、组件集合与默认
+    // 着色器写入内容表的 "name"/"components"/"shaders" 键（与存档同
+    // 格式，见 Saving::Entity），由还原端落实——着色器按路径重新加载，
+    // 撤销（销毁）/重做（重建）语义自洽；组件类型名经 typeinfo::load
+    // 解析，改名/删除导致的失效类型跳过（同 ComponentPresets 的做法），
+    // 全部失效时拒绝创建
+    func quickCreatePresetEntity(
+        wctx: WorldEditorViewport, preset: EntityPreset,
+        spawn_pos: option<vec3>)=> void
+    {
+        match (createPresetAction(preset, spawn_pos))
+        {
+            none?
+                logerr(F"快速创建：预设“{preset.menu_label}”的组件类型均已失效");
+            value(action)? wctx->doAction(action);
+        }
     }
     
     // “创建”/“粘贴”菜单项（生成点版本）：spawn_pos 有值时，创建/粘贴出的

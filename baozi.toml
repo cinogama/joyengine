@@ -113,4 +113,12 @@ src = "3rd/pkg"
 path = "pkg"
 src = "3rd/pkg"
 
+[dependence.base64]
+path = "pkg"
+src = "3rd/pkg"
+
+[dependence.time]
+path = "pkg"
+src = "3rd/pkg"
+
 [test_dependence]

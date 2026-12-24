@@ -1,0 +1,45 @@
+import pkg::std;
+
+import je;
+import je::ecs;
+import je::typeinfo;
+
+import pkg::interface;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import IAction;
+import AddPlaySystem;
+
+using je;
+
+namespace JEEditor::Editor::Action
+{
+    // 从 WorldEditorViewport 的启动系统列表（m_play_systems）中移除系统。
+    // 与 DestroyEntity 相同的范式：作为 AddPlaySystem 的反操作实现，
+    // redo/undo 交换。
+    pub type RemovePlaySystem: AddPlaySystem
+    {
+        pub func create(systype: typeinfo)=> RemovePlaySystem
+            where require!(RemovePlaySystem: IAction);
+        {
+            return AddPlaySystem::create(systype)
+                as raw RemovePlaySystem as RemovePlaySystem;
+        }
+
+        pub func redo(self: RemovePlaySystem, w: WorldEditorViewport)=> ActionResult
+        {
+            return self as raw AddPlaySystem as AddPlaySystem->undo(w);
+        }
+
+        pub func undo(self: RemovePlaySystem, w: WorldEditorViewport)=> ActionResult
+        {
+            return self as raw AddPlaySystem as AddPlaySystem->redo(w);
+        }
+
+        pub func describe(self: RemovePlaySystem)=> string
+        {
+            return F"移除启动系统 {self.m_system_type_name}";
+        }
+    }
+}

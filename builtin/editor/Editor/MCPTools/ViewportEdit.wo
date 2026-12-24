@@ -1,0 +1,832 @@
+// 视口编辑工具：调试相机设置、gizmo 状态设置、实体选中、截图（世界视口 / 屏幕）。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::image;
+import pkg::base64;
+import pkg::buffer;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::graphic;
+import je::input;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::GUI::Windows;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::Gizmo::Shaders;
+import builtin::editor::Singleton::Universe;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using je::graphic;
+using je::towoo;
+using JEEditor::McpServer;
+using JEEditor::GUI;
+using JEEditor::GUI::Windows;
+using JEEditor::Editor::Gizmo::Shaders;
+using JEEditor::Singleton;
+
+namespace JEEditor::Editor::MCPTools::ViewportEdit
+{
+    func ensureDirectory(path: path_t)=> result<void, string>
+    {
+        if (isdir(path))
+            return_ok!;
+        if (exist(path))
+            throw! F"路径已存在但不是目录：{path->to_string}";
+        let parent_dir = parent(path);
+        if (parent_dir->to_string != path->to_string && !isdir(parent_dir))
+        {
+            let parent_res = ensureDirectory(parent_dir);
+            if (parent_res->is_err)
+                throw! parent_res->unwrap_err;
+        }
+        match (mkdir(path))
+        {
+            ok(_)?;
+            err(e)? throw! F"无法创建目录 {path->to_string}（{e}）";
+        }
+        return_ok!;
+    }
+
+    func debugCameraOf(vp: WorldEditorViewport)=> option<entity>
+    {
+        let mut found = option::none: option<entity>;
+        for (let e : vp.m_debug_camera_selector)
+        {
+            found = option::value(e);
+            break;
+        }
+        return found;
+    }
+
+    func parseRotationLike(arr: array<real>)=> result<quat, string>
+    {
+        if (arr->len == 4)
+            return_ok! (arr[0], arr[1], arr[2], arr[3]) as quat;
+        if (arr->len == 3)
+            return_ok! quat::euler(arr[0], arr[1], arr[2]);
+        throw! F"rotation 需要 3 个欧拉角或 4 个四元数分量，收到 {arr->len} 个";
+    }
+
+    func cameraStateJson(vp: WorldEditorViewport, camera: entity)=> dynamic
+    {
+        let cam = Shared::object();
+        match (camera->towoo::get_component:<Transform::LocalPosition>())
+        {
+            value(lp)? Shared::put(cam, "position", Shared::vec3_json(lp.pos->get));
+            none? Shared::put_null(cam, "position");
+        }
+        match (camera->towoo::get_component:<Transform::LocalRotation>())
+        {
+            value(lr)?
+            {
+                let q = lr.rot->get;
+                Shared::put(cam, "rotation", Shared::quat_json(q));
+                Shared::put(cam, "rotation_euler_deg",
+                    Shared::vec3_json(q->euler_angle));
+            }
+            none?
+            {
+                Shared::put_null(cam, "rotation");
+                Shared::put_null(cam, "rotation_euler_deg");
+            }
+        }
+        let is_2d = camera->towoo::get_component:<Camera::OrthoProjection>->is_value;
+        let light_2d =
+            camera->get_component(Light2D::CameraPostPass::meta::typeinfo)->is_value
+            && camera->get_component(Renderer::Shaders::meta::typeinfo)->is_value;
+        Shared::put(cam, "is_2d", is_2d as dynamic);
+        Shared::put(cam, "light_2d", light_2d as dynamic);
+        match (camera->towoo::get_component:<Camera::OrthoProjection>())
+        {
+            value(ortho)?
+                Shared::put(cam, "orthographic_scale", ortho.scale->get as dynamic);
+            none? Shared::put_null(cam, "orthographic_scale");
+        }
+        match (camera->towoo::get_component:<Camera::PerspectiveProjection>())
+        {
+            value(persp)?
+                Shared::put(cam, "perspective_fov", persp.angle->get as dynamic);
+            none? Shared::put_null(cam, "perspective_fov");
+        }
+        Shared::put(cam, "lock_mouse", vp.m_lock_mouse_on_look as dynamic);
+        return cam as dynamic;
+    }
+
+    func gizmoStateJson(vp: WorldEditorViewport)=> dynamic
+    {
+        let g = Shared::object();
+        let mode = vp.m_gizmo_mode == WorldEditorViewport::GizmoMode::TRANSLATE
+            ? "translate"
+            | vp.m_gizmo_mode == WorldEditorViewport::GizmoMode::ROTATE
+            ? "rotate"
+            | "scale";
+        let space = vp.m_gizmo_space == WorldEditorViewport::GizmoSpace::LOCAL
+            ? "local" | "global";
+        let layer = vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::ALL
+            ? "all"
+            | vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::TRANSFORM
+            ? "transform"
+            | vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::COLLIDER
+            ? "collider"
+            | vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::LIGHT2D
+            ? "light2d"
+            | vp.m_gizmo_layer == WorldEditorViewport::GizmoLayer::PARTICLE
+            ? "particle"
+            | "audio";
+        Shared::put(g, "mode", mode as dynamic);
+        Shared::put(g, "space", space as dynamic);
+        Shared::put(g, "layer", layer as dynamic);
+        Shared::put(g, "lock_mouse", vp.m_lock_mouse_on_look as dynamic);
+        return g as dynamic;
+    }
+
+    // ---- select ----
+
+    mcp_object! ViewportSelectRequest
+    {
+        world: string: "世界句柄",
+        euid: int?: "要选中的实体调试 EUID；省略传入表示清空选中",
+    }
+
+    decorator![Tool::register("editor_viewport_select", "设置指定世界视口的选中实体（debug EUID）：euid 存在则选中该实体，省略则清空选中（与视口/实体列表点击选中同一状态）。返回当前 selected_euid（清空后为 null）。")]
+    async! func editor_viewport_select(
+        req: ViewportSelectRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let mut selected_dyn = nil as dynamic;
+        match (req.euid)
+        {
+            value(euid_num)?
+            {
+                let found = Shared::findEntityByEuid(vp->getWorld, euid_num);
+                if (found->is_none)
+                    throw! F"找不到 EUID 为 {euid_num} 的实体";
+                let eid_maybe = found->unwrap->impl::get_entity_uid;
+                if (eid_maybe->is_none)
+                    throw! F"实体 #{euid_num} 缺少调试 EUID";
+                vp->setSelectedEntityId(eid_maybe);
+                selected_dyn = euid_num as dynamic;
+            }
+            none?
+            {
+                vp->setSelectedEntityId(option::none: option<entity::impl::euid_t>);
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "selected_euid", selected_dyn);
+        let text = selected_dyn is nil
+            ? F"已清空世界 {vp->getName} 的选中实体。"
+            | F"已选中实体 #{selected_dyn}。";
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "视口选中实体已更新");
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- gizmo ----
+
+    mcp_object! ViewportGizmoSetRequest
+    {
+        world: string: "世界句柄",
+        mode: string?: "变换游标模式：translate | rotate | scale",
+        space: string?: "变换游标参考系：local | global（缩放模式仅支持 local）",
+        layer: string?: "编辑层：all | transform | collider | light2d | particle | audio",
+        lock_mouse: bool?: "右键环视时是否锁定鼠标",
+    }
+
+    decorator![Tool::register("editor_viewport_gizmo_set", "修改指定世界视口的 gizmo 交互状态：mode（translate/rotate/scale）、space（local/global）、layer（all/transform/collider/light2d/particle/audio）与 lock_mouse。省略的字段保持不变；非法取值返回错误。返回更新后的状态。")]
+    async! func editor_viewport_gizmo_set(
+        req: ViewportGizmoSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        match (req.mode)
+        {
+            value(text_val)?
+            {
+                let k = text_val->trim->lower;
+                if (k == "translate")
+                    vp.m_gizmo_mode = WorldEditorViewport::GizmoMode::TRANSLATE;
+                else if (k == "rotate")
+                    vp.m_gizmo_mode = WorldEditorViewport::GizmoMode::ROTATE;
+                else if (k == "scale")
+                    vp.m_gizmo_mode = WorldEditorViewport::GizmoMode::SCALE;
+                else
+                    throw! F"mode 只能是 translate / rotate / scale，收到 {text_val}";
+            }
+            none?;
+        }
+        match (req.space)
+        {
+            value(text_val)?
+            {
+                let k = text_val->trim->lower;
+                if (k == "local")
+                    vp.m_gizmo_space = WorldEditorViewport::GizmoSpace::LOCAL;
+                else if (k == "global")
+                    vp.m_gizmo_space = WorldEditorViewport::GizmoSpace::GLOBAL;
+                else
+                    throw! F"space 只能是 local / global，收到 {text_val}";
+            }
+            none?;
+        }
+        match (req.layer)
+        {
+            value(text_val)?
+            {
+                let k = text_val->trim->lower;
+                if (k == "all")
+                    vp.m_gizmo_layer = WorldEditorViewport::GizmoLayer::ALL;
+                else if (k == "transform")
+                    vp.m_gizmo_layer = WorldEditorViewport::GizmoLayer::TRANSFORM;
+                else if (k == "collider")
+                    vp.m_gizmo_layer = WorldEditorViewport::GizmoLayer::COLLIDER;
+                else if (k == "light2d")
+                    vp.m_gizmo_layer = WorldEditorViewport::GizmoLayer::LIGHT2D;
+                else if (k == "particle")
+                    vp.m_gizmo_layer = WorldEditorViewport::GizmoLayer::PARTICLE;
+                else if (k == "audio")
+                    vp.m_gizmo_layer = WorldEditorViewport::GizmoLayer::AUDIO;
+                else
+                    throw! F"layer 只能是 all/transform/collider/light2d/particle/audio，收到 {text_val}";
+            }
+            none?;
+        }
+        match (req.lock_mouse)
+        {
+            value(v)? vp.m_lock_mouse_on_look = v;
+            none?;
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "gizmo", gizmoStateJson(vp));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "视口 gizmo 状态已更新");
+        return_ok! Tool::Response::success(
+            F"已更新视口 gizmo 状态（{vp->getName}）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- camera ----
+
+    mcp_object! ViewportCameraSetRequest
+    {
+        world: string: "世界句柄",
+        position: array<real>?: "调试摄像机局部/世界位置 [x, y, z]（调试摄像机无父实体，局部即世界）",
+        rotation: array<real>?: "调试摄像机局部旋转：四元数 [x, y, z, w] 或欧拉角 [yaw, pitch, roll]（度）；2D 模式下恒被归零为单位四元数",
+        is_2d: bool?: "是否切换为 2D（正交）模式：true 切到 Camera::OrthoProjection（并归零旋转），false 切回 Camera::PerspectiveProjection",
+        light_2d: bool?: "是否开启调试摄像机 2D 光照后处理（Light2D::CameraPostPass + Renderer::Shaders 默认合成着色器）",
+        orthographic_scale: real?: "2D 正交缩放（须 > 0，缺省 1）；仅 2D 模式有意义：视野半高 = 5 / scale 个世界单位（视野高 = 10 / scale，宽按视口宽高比换算）",
+        perspective_fov: real?: "3D 透视视场角（0 < fov < 180）；仅 3D 模式有意义",
+        lock_mouse: bool?: "右键环视时是否锁定鼠标",
+    }
+
+    decorator![Tool::register("editor_viewport_camera_set", "设置指定世界视口的调试游走摄像机状态：position、rotation（四元数 [x,y,z,w] 或欧拉角 [yaw,pitch,roll] 度）、is_2d（切换 Camera::OrthoProjection / PerspectiveProjection，切到 2D 会归零旋转并解除环视锁定）、light_2d（开启 2D 光照后处理并用默认合成着色器）、orthographic_scale（视野半高 = 5 / scale 个世界单位）、perspective_fov 与 lock_mouse。省略字段保持不变；非法数值范围/参数返回错误。返回更新后的相机状态。")]
+    async! func editor_viewport_camera_set(
+        req: ViewportCameraSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let cam_maybe = debugCameraOf(vp);
+        if (cam_maybe->is_none)
+            throw! F"世界 {vp->getName} 没有调试摄像机";
+        let camera = cam_maybe->unwrap;
+
+        // 先校验所有输入
+        let mut pos_opt = option::none: option<vec3>;
+        match (req.position)
+        {
+            value(arr)?
+            {
+                let parsed = Shared::parseVec3Arg(arr, "position");
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                pos_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        let mut rot_opt = option::none: option<quat>;
+        match (req.rotation)
+        {
+            value(arr)?
+            {
+                let parsed = parseRotationLike(arr);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                rot_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        if (req.orthographic_scale->is_value && req.orthographic_scale->unwrap <= 0.)
+            throw! F"orthographic_scale 必须大于 0，收到 {req.orthographic_scale->unwrap}";
+        if (req.perspective_fov->is_value)
+        {
+            let fov = req.perspective_fov->unwrap;
+            if (fov <= 0. || fov >= 180.)
+                throw! F"perspective_fov 须在 (0, 180) 度之间，收到 {fov}";
+        }
+
+        let current_is_2d = camera->towoo::get_component:<Camera::OrthoProjection>->is_value;
+        let mut want_is_2d = current_is_2d;
+        match (req.is_2d)
+        {
+            value(v)? want_is_2d = v;
+            none?;
+        }
+        let current_light_2d =
+            camera->get_component(Light2D::CameraPostPass::meta::typeinfo)->is_value
+            && camera->get_component(Renderer::Shaders::meta::typeinfo)->is_value;
+        let mut want_light_2d = current_light_2d;
+        match (req.light_2d)
+        {
+            value(v)? want_light_2d = v;
+            none?;
+        }
+
+        // 开启 2D 光照且相机尚未挂着色器时，需先确认默认着色器可用（在改动任何状态前校验）
+        let post_pass_type = Light2D::CameraPostPass::meta::typeinfo;
+        let mut needs_default_shader = false;
+        if (want_light_2d)
+        {
+            if (camera->towoo::get_component:<Renderer::Shaders>->is_none)
+            {
+                if (EDITOR_DEFAULT_DEFER_2D_LIGHT_CAMERA_SHADER->is_none)
+                    throw! "无法加载默认 2D 光照相机着色器";
+                needs_default_shader = true;
+            }
+        }
+
+        // 投影模式切换（与 CameraControl.setDebugCamera2DMode 同规则）
+        if (want_is_2d)
+        {
+            if (!current_is_2d)
+            {
+                if (vp.m_is_look_active)
+                {
+                    vp.m_is_look_active = false;
+                    input::set_lock_mouse(false);
+                }
+                if (camera->towoo::get_component:<Camera::PerspectiveProjection>->is_value)
+                    do camera->towoo::remove_component:<Camera::PerspectiveProjection>();
+                if (camera->towoo::get_component:<Camera::OrthoProjection>->is_none)
+                {
+                    let ortho = camera->towoo::add_component:<Camera::OrthoProjection>();
+                    let mut default_scale = 1.;
+                    match (req.orthographic_scale)
+                    {
+                        value(s)? default_scale = s;
+                        none?;
+                    }
+                    ortho.scale->set(default_scale);
+                }
+                else
+                {
+                    match (req.orthographic_scale)
+                    {
+                        value(scale)?
+                            match (camera->towoo::get_component:<Camera::OrthoProjection>)
+                            {
+                                value(ortho)? ortho.scale->set(scale);
+                                none?;
+                            }
+                        none?;
+                    }
+                }
+            }
+            // 2D 镜头正对 XY 平面，旋转恒为单位四元数（与环视累积量一并归零）
+            camera->towoo::get_component:<Transform::LocalRotation>
+                ->unwrap.rot->set(quat::ident);
+            vp.m_rotation_x = quat::ident;
+            vp.m_rotation_y = quat::ident;
+        }
+        else
+        {
+            if (camera->towoo::get_component:<Camera::OrthoProjection>->is_value)
+                do camera->towoo::remove_component:<Camera::OrthoProjection>();
+            if (camera->towoo::get_component:<Camera::PerspectiveProjection>->is_none)
+            {
+                let persp = camera->towoo::add_component:<Camera::PerspectiveProjection>();
+                let mut default_fov = 75.;
+                match (req.perspective_fov)
+                {
+                    value(f)? default_fov = f;
+                    none?;
+                }
+                persp.angle->set(default_fov);
+            }
+            else
+            {
+                match (req.perspective_fov)
+                {
+                    value(fov)?
+                        match (camera->towoo::get_component:<Camera::PerspectiveProjection>)
+                        {
+                            value(persp)? persp.angle->set(fov);
+                            none?;
+                        }
+                    none?;
+                }
+            }
+
+            // 3D 旋转：显式给出则写入并同步环视累积量；从 2D 切回 3D 时
+            // 把累积量复位到当前朝向（通常为 ident，可继续环视），否则不动
+            match (rot_opt)
+            {
+                value(q)?
+                {
+                    camera->towoo::get_component:<Transform::LocalRotation>
+                        ->unwrap.rot->set(q);
+                    vp.m_rotation_x = q;
+                    vp.m_rotation_y = quat::ident;
+                }
+                none?
+                {
+                    if (current_is_2d)
+                    {
+                        let mut cur = quat::ident;
+                        match (camera->towoo::get_component:<Transform::LocalRotation>)
+                        {
+                            value(lr)? cur = lr.rot->get;
+                            none?;
+                        }
+                        vp.m_rotation_x = cur;
+                        vp.m_rotation_y = quat::ident;
+                    }
+                }
+            }
+        }
+
+        match (pos_opt)
+        {
+            value(pos)?
+                match (camera->towoo::get_component:<Transform::LocalPosition>)
+                {
+                    value(lp)? lp.pos->set(pos);
+                    none?;
+                }
+            none?;
+        }
+
+        // 2D 光照后处理开关（与 CameraControl.setDebugCameraLight2DEnabled 同规则）
+        if (want_light_2d)
+        {
+            if (camera->get_component(post_pass_type)->is_none)
+                do camera->add_component(post_pass_type);
+            if (needs_default_shader)
+            {
+                let shaders_inst = camera->towoo::add_component:<Renderer::Shaders>();
+                shaders_inst->set_shaders([EDITOR_DEFAULT_DEFER_2D_LIGHT_CAMERA_SHADER->unwrap]);
+            }
+        }
+        else if (current_light_2d)
+        {
+            if (camera->get_component(post_pass_type)->is_value)
+                do camera->remove_component(post_pass_type);
+            if (camera->towoo::get_component:<Renderer::Shaders>->is_value)
+                do camera->towoo::remove_component:<Renderer::Shaders>();
+        }
+
+        match (req.lock_mouse)
+        {
+            value(v)? vp.m_lock_mouse_on_look = v;
+            none?;
+        }
+
+        // 让 ECS 命令缓冲（组件增删）落地后再读取状态；组件变更会使旧
+        // 实体句柄失效，须重新从视口选择器取调试摄像机
+        yield!;
+        yield!;
+        let cam_after = debugCameraOf(vp);
+        if (cam_after->is_none)
+            throw! "更新后无法定位调试摄像机";
+
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "camera", cameraStateJson(vp, cam_after->unwrap));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "调试相机状态已更新");
+        return_ok! Tool::Response::success(
+            F"已更新世界 {vp->getName} 的调试相机状态。",
+            option::value(r as dynamic));
+    }
+
+    // ---- UI 编辑模式视图状态 ----
+
+    mcp_object! ViewportUIViewSetRequest
+    {
+        world: string: "世界句柄",
+        zoom: real?: "UI 编辑视口缩放（1..16；1=重置并清零 offset）",
+        offset: array<real>?: "UI 编辑视口平移偏移 [x, y]（显示像素，>=0；zoom=1 时强制为 0）",
+        edit_locked: bool?: "UI 编辑锁定开关：锁定后元素手柄不悬停/不拖拽",
+    }
+
+    decorator![Tool::register("editor_viewport_ui_view_set", "设置指定世界视口的 UI 编辑模式视图状态：zoom（1..16，UI 视口显示级放大）、offset（[x, y] 显示像素平移，>=0，zoom==1 时强制清零）与 edit_locked（锁定编辑）。省略字段保持不变；非法值返回错误。返回更新后的状态。")]
+    async! func editor_viewport_ui_view_set(
+        req: ViewportUIViewSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let mut new_zoom = vp.m_ui_view_zoom;
+        match (req.zoom)
+        {
+            value(z)?
+            {
+                if (z < 1. || z > 16.)
+                    throw! F"zoom 须在 1..16 之间，收到 {z}";
+                new_zoom = z;
+            }
+            none?;
+        }
+        let mut offset_x = vp.m_ui_view_offset[0];
+        let mut offset_y = vp.m_ui_view_offset[1];
+        match (req.offset)
+        {
+            value(arr)?
+            {
+                if (arr->len != 2)
+                    throw! F"offset 需要 2 个数值 [x, y]，收到 {arr->len} 个";
+                offset_x = arr[0];
+                offset_y = arr[1];
+                if (offset_x < 0. || offset_y < 0.)
+                    throw! F"offset 不能为负：({offset_x}, {offset_y})";
+            }
+            none?;
+        }
+        if (new_zoom == 1.)
+        {
+            offset_x = 0.;
+            offset_y = 0.;
+        }
+        vp.m_ui_view_zoom = new_zoom;
+        vp.m_ui_view_offset = (offset_x, offset_y) as vec2;
+        match (req.edit_locked)
+        {
+            value(v)? vp.m_ui_edit_locked = v;
+            none?;
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "zoom", new_zoom as dynamic);
+        Shared::put(r, "offset", Shared::vec2_json((offset_x, offset_y) as vec2));
+        Shared::put(r, "edit_locked", vp.m_ui_edit_locked as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "UI 编辑视图状态已更新");
+        return_ok! Tool::Response::success(
+            F"已更新视口 UI 视图状态（{vp->getName}）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- screenshot ----
+
+    // 截图输出路径：output 省略时为 <项目>/.temp/screenshots/<default_name>；
+    // 给定时须位于项目目录内（支持 @/ 与相对路径）且不是目录。
+    func resolveScreenshotPath(output: option<string>, default_name: string)=> result<path_t, string>
+    {
+        let mut out_path = workpath() / ".temp" / "screenshots" / default_name;
+        match (output)
+        {
+            value(output_input)?
+            {
+                let trimmed_out = output_input->trim;
+                if (trimmed_out->len == 0)
+                    throw! "output 不能为空";
+                let resolved_path = Shared::resolveResourcePath(trimmed_out);
+                if (!Shared::isWithinProject(resolved_path))
+                    throw! F"output 必须位于项目目录内：{output_input}";
+                if (isdir(resolved_path))
+                    throw! F"output 不能是目录：{output_input}";
+                out_path = resolved_path;
+            }
+            none?;
+        }
+        return_ok! out_path;
+    }
+
+    // 等待并取出回读结果 (宽, 高, RGBA8 像素)：回读失败（图形上下文关闭或图形后端不支持）
+    // 或超过 600 帧仍未完成时返回错误；what 用于组成错误文本（如“帧缓冲”“屏幕”）。
+    async! func awaitReadback(rb: graphic::readback, what: string)=> result<(int, int, buffer), string>
+    {
+        let mut waited = 0;
+        let mut outcome = rb->try_fetch();
+        while (outcome->is_pending && waited < 600)
+        {
+            yield!;
+            waited += 1;
+            outcome = rb->try_fetch();
+        }
+        match (outcome)
+        {
+            ready(fetched)? return_ok! fetched;
+            failed? throw! F"{what}回读失败（图形上下文关闭或图形后端不支持）";
+            pending? throw! F"等待{what}回读超时（{waited} 帧）";
+        }
+    }
+
+    // 把回读像素编码为 PNG 保存到 out_path，返回 (PNG 文件字节数, 图片块用的 base64 文本)；
+    // include_image 为 false 时不做 base64 编码（第 2 项为空串）。
+    func saveReadbackPng(width: int, height: int, pixels: buffer, out_path: path_t, include_image: bool)=> result<(int, string), string>
+    {
+        let img_maybe = image::from_pixels(width, height, pixels);
+        if (img_maybe->is_none)
+            throw! F"无法使用回读像素创建图片（{width}x{height}）";
+        let img = img_maybe->unwrap;
+
+        let parent_res = ensureDirectory(parent(out_path));
+        if (parent_res->is_err)
+            throw! parent_res->unwrap_err;
+        if (!img->save(out_path))
+            throw! F"保存截图失败：{out_path->to_string}";
+
+        let mut bytes = 0;
+        match (fsys::size(out_path))
+        {
+            ok(n)? bytes = n;
+            err(_)?;
+        }
+        let mut base64_text = "";
+        if (include_image)
+        {
+            let png_maybe = img->encode_png();
+            if (png_maybe->is_none)
+                throw! "PNG 编码失败";
+            base64_text = base64::encode(png_maybe->unwrap);
+        }
+        return_ok! (bytes, base64_text);
+    }
+
+    // 截图成功响应：文本 + 结构化元数据 r；include_image 为 true 时附带 PNG 图片块。
+    func screenshotResponse(text: string, r: map<dynamic, dynamic>, include_image: bool, base64_text: string)=> Tool::Response
+    {
+        if (include_image)
+            return Tool::Response::success_with_image(
+                text, option::value(r as dynamic), Tool::ImageContent::png(base64_text));
+        return Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // 截图的结构化元数据：path / width / height / bytes / mime_type / image_included
+    func putScreenshotMeta(r: map<dynamic, dynamic>, out_path: path_t, width: int, height: int, bytes: int, include_image: bool)=> void
+    {
+        Shared::put(r, "path", Shared::runtimeResourcePath(out_path) as dynamic);
+        Shared::put(r, "width", width as dynamic);
+        Shared::put(r, "height", height as dynamic);
+        Shared::put(r, "bytes", bytes as dynamic);
+        Shared::put(r, "mime_type", "image/png" as dynamic);
+        Shared::put(r, "image_included", include_image as dynamic);
+    }
+
+    mcp_object! ViewportScreenshotRequest
+    {
+        world: string: "世界句柄",
+        output: string?: "PNG 保存路径（项目目录内，支持 @/ 与相对路径；省略时保存到 <项目>/.temp/screenshots/viewport.png）",
+        include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
+    }
+
+    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）并等待最近的编辑/相机设置生效。")]
+    async! func editor_viewport_screenshot(
+        req: ViewportScreenshotRequest)=> result<Tool::Response, string>
+    {
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+
+        let include_image = req.include_image->or(true);
+        let path_res = resolveScreenshotPath(req.output, "viewport.png");
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let out_path = path_res->unwrap;
+
+        // 停靠在同一个 dock 的非聚焦世界 tab 没有渲染帧缓冲：请求窗口系统
+        // 激活目标视口标签页（窗口下一帧 Begin 前切换），再等待帧缓冲重建
+        //（视口 framebuffer 需尺寸稳定 30 帧）。
+        match (Windows::requestWindowFocus(vp->getTitle))
+        {
+            err(reason)? throw! reason;
+            ok(_)?;
+        }
+        yield!;
+        yield!;
+
+        let mut fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+        let mut waited_fb = 0;
+        while (fb_maybe->is_none && waited_fb < 120)
+        {
+            yield!;
+            fb_maybe = vp.m_editor_walk_camera_frame_buffer;
+            waited_fb += 1;
+        }
+        if (fb_maybe->is_none)
+            throw! F"世界 {vp->getName} 的视口尚未创建渲染帧缓冲";
+        let fb = fb_maybe->unwrap;
+        let rb_maybe = fb->readback_request(0);
+        if (rb_maybe->is_none)
+            throw! "发起帧缓冲回读失败（帧缓冲尚未初始化或图形后端不支持）";
+        let rb = rb_maybe->unwrap;
+        defer do rb->close();
+
+        let shot_res = await! awaitReadback(rb, "帧缓冲");
+        if (shot_res->is_err)
+            throw! shot_res->unwrap_err;
+        let (width, height, pixels) = shot_res->unwrap;
+        let saved_res = saveReadbackPng(width, height, pixels, out_path, include_image);
+        if (saved_res->is_err)
+            throw! saved_res->unwrap_err;
+        let (bytes, base64_text) = saved_res->unwrap;
+
+        let runtime_path = Shared::runtimeResourcePath(out_path);
+        let r = Shared::object();
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        putScreenshotMeta(r, out_path, width, height, bytes, include_image);
+
+        let text = F"已捕获世界 {vp->getName} 视口画面：{width}x{height}，PNG {bytes} 字节，保存到 {runtime_path}。";
+        return_ok! screenshotResponse(text, r, include_image, base64_text);
+    }
+
+    mcp_object! ScreenScreenshotRequest
+    {
+        output: string?: "PNG 保存路径（项目目录内，支持 @/ 与相对路径；省略时保存到 <项目>/.temp/screenshots/screen.png）",
+        include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
+    }
+
+    decorator![Tool::register("editor_screen_screenshot", "捕获编辑器窗口当前画面的 PNG 截图：通过图形上下文的屏幕后备缓冲区异步回读，内容为下一个被渲染的帧呈递到窗口的完整画面——调试运行时的游戏画面与游戏 UI，或编辑态的编辑器界面（ImGui 面板、弹窗与世界视口）。默认同时返回标准 MCP 图片内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，保存到项目 .temp/screenshots/screen.png（可用 output 指定项目内其他路径）；include_image=false 时不返回图片块，仅保存文件并返回元数据。调试运行中想要不含编辑器界面的纯游戏画面，可先用 editor_debug_run_set_ui_visible 隐藏界面。窗口最小化等被跳过的帧不会截取，请求顺延到下一个被渲染的帧。")]
+    async! func editor_screen_screenshot(
+        req: ScreenScreenshotRequest)=> result<Tool::Response, string>
+    {
+        let include_image = req.include_image->or(true);
+        let path_res = resolveScreenshotPath(req.output, "screen.png");
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let out_path = path_res->unwrap;
+
+        // 屏幕后备缓冲区属于编辑器宇宙的图形上下文
+        let glcontext = graphic_uhost::get_or_create(Singleton::Universe::getUniverse())->get_context;
+        let rb_maybe = glcontext->screen_readback_request();
+        if (rb_maybe->is_none)
+            throw! "发起屏幕回读失败（图形上下文正在关闭）";
+        let rb = rb_maybe->unwrap;
+        defer do rb->close();
+
+        let shot_res = await! awaitReadback(rb, "屏幕");
+        if (shot_res->is_err)
+            throw! shot_res->unwrap_err;
+        let (width, height, pixels) = shot_res->unwrap;
+        let saved_res = saveReadbackPng(width, height, pixels, out_path, include_image);
+        if (saved_res->is_err)
+            throw! saved_res->unwrap_err;
+        let (bytes, base64_text) = saved_res->unwrap;
+
+        let runtime_path = Shared::runtimeResourcePath(out_path);
+        let r = Shared::object();
+        putScreenshotMeta(r, out_path, width, height, bytes, include_image);
+
+        let text = F"已捕获屏幕画面：{width}x{height}，PNG {bytes} 字节，保存到 {runtime_path}。";
+        return_ok! screenshotResponse(text, r, include_image, base64_text);
+    }
+}

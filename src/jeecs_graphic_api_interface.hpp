@@ -2,6 +2,7 @@
 #   define JE_IMPL
 #endif
 #include "jeecs/graphic.hpp"
+#include "jeecs/gui.hpp"
 #include "jeecs/prefix.hpp"
 
 namespace jeecs::graphic
@@ -34,4 +35,31 @@ namespace jeecs::graphic
         virtual void swap_for_opengl() = 0;
         virtual void *interface_handle() const = 0;
     };
+
+    // 轮询一次窗口事件并折算为帧动作；CLOSE / PAUSE 的处理只在这里定义一次：
+    //   CLOSE  → 询问 GUI 退出回调，同意则 STOP，否则按正常帧继续
+    //   PAUSE  → SKIP
+    //   RESIZE → 调用 on_resize 完成该后端自己的尺寸调整，帧动作不变
+    //   NORMAL → CONTINUE
+    template<typename OnResize>
+    inline je_gl_update_action_t jegl_poll_frame_action(
+        basic_interface* backend, OnResize&& on_resize)
+    {
+        switch (backend->update())
+        {
+        case basic_interface::update_result::CLOSE:
+            return je_gui_backend_shutdown_callback()
+                ? je_gl_update_action_t::JE_GL_UPDATE_STOP
+                : je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+        case basic_interface::update_result::PAUSE:
+            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+        case basic_interface::update_result::RESIZE:
+            on_resize();
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+        case basic_interface::update_result::NORMAL:
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+        default:
+            abort();
+        }
+    }
 }

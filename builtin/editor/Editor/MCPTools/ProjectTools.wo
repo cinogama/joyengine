@@ -1,0 +1,811 @@
+// 项目与构建相关工具：诊断信息、着色器更新、编辑器类型重载、ToWoo 清单/重编译、
+// 原生模块清单。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+import pkg::iterator;
+import pkg::platform;
+
+import je;
+import je::impl;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::Project;
+import builtin::editor::Editor::Project::NativeModule;
+import builtin::editor::Editor::Project::ToWooCollection;
+import builtin::editor::Editor::Project::ToWooCollectionTemplate;
+import builtin::editor::Editor::ModulePrepare;
+import builtin::editor::Editor::ShaderUpdater;
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Singleton;
+import builtin::editor::Singleton::Universe;
+
+import Shared;
+import Log;
+
+using std;
+using fsys;
+using iterator;
+using platform;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::Project;
+using JEEditor::Editor::NativeModule;
+using JEEditor::Editor::ModulePrepare;
+using JEEditor::Editor::ShaderUpdater;
+using JEEditor::Editor::DebugRun;
+using JEEditor::Editor::WorldEditorViewport;
+using JEEditor::Singleton;
+using JEEditor::Editor::MCPTools::Log;
+
+namespace JEEditor::Editor::MCPTools::ProjectTools
+{
+    func osName()=> string
+    {
+        let current_os = platform::get_os();
+        if (current_os == platform::Os::WINDOWS) return "Windows";
+        if (current_os == platform::Os::MACOS) return "macOS";
+        if (current_os == platform::Os::LINUX) return "Linux";
+        if (current_os == platform::Os::ANDROID) return "Android";
+        if (current_os == platform::Os::IOS) return "iOS";
+        if (current_os == platform::Os::FREEBSD) return "FreeBSD";
+        return "Unknown";
+    }
+
+    func archName()=> string
+    {
+        let current_arch = platform::get_arch();
+        if (current_arch == platform::Arch::X86) return "x86";
+        if (current_arch == platform::Arch::X86_64) return "x86_64";
+        if (current_arch == platform::Arch::ARM) return "arm";
+        if (current_arch == platform::Arch::AARCH64) return "aarch64";
+        if (current_arch == platform::Arch::RISCV) return "riscv";
+        return "unknown";
+    }
+
+    func buildTypeName()=> string
+    {
+        return platform::get_build_type() == platform::BuildType::DEBUG
+            ? "Debug" | "Release";
+    }
+
+    // ---- diagnostics ----
+
+    mcp_object! DiagnosticsGetRequest
+    {
+    }
+
+    decorator![Tool::register("editor_diagnostics_get", "获取结构化诊断信息（不含剪贴板操作）：引擎版本/commit/构建信息、Woolang 与 WooRT 版本、操作系统/架构/位宽/构建类型、项目根目录、已打开世界列表（名称、路径、句柄）与项目声明的模块表（名称、路径）。")]
+    async! func editor_diagnostics_get(
+        req: DiagnosticsGetRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let r = Shared::object();
+        let engine = Shared::object();
+        Shared::put(engine, "version", impl::build_version() as dynamic);
+        Shared::put(engine, "commit", impl::build_commit() as dynamic);
+        Shared::put(engine, "version_info", impl::build_version_info() as dynamic);
+        Shared::put(engine, "woolang_version", impl::woolang_version() as dynamic);
+        Shared::put(engine, "woort_version", impl::woort_version() as dynamic);
+        Shared::put(r, "engine", engine as dynamic);
+
+        let plat = Shared::object();
+        Shared::put(plat, "os", osName() as dynamic);
+        Shared::put(plat, "arch", archName() as dynamic);
+        Shared::put(plat, "bit_width", platform::bit_width as dynamic);
+        Shared::put(plat, "build_type", buildTypeName() as dynamic);
+        Shared::put(r, "platform", plat as dynamic);
+
+        Shared::put(r, "project_ready", Project::isLoaded() as dynamic);
+        Shared::put(r, "project_root", workpath()->to_string as dynamic);
+
+        let world_items = []mut: vec<dynamic>;
+        let viewports = WorldEditorViewport::getAllViewports();
+        let mut text_worlds = "";
+        for (let vp : viewports)
+        {
+            let item = Shared::object();
+            Shared::put(item, "name", vp->getName as dynamic);
+            Shared::put(item, "handle", Shared::worldHandle(vp) as dynamic);
+            match (vp->getSavingPath)
+            {
+                value(path)?
+                {
+                    let rp = Shared::runtimeResourcePath(path);
+                    Shared::put(item, "path", rp as dynamic);
+                    text_worlds += F"\n  - {vp->getName}: {rp}";
+                }
+                none?
+                {
+                    Shared::put_null(item, "path");
+                    text_worlds += F"\n  - {vp->getName}: <unsaved>";
+                }
+            }
+            world_items->add(item as dynamic);
+        }
+        Shared::put(r, "opened_worlds", world_items as dynamic);
+
+        let module_items = []mut: vec<dynamic>;
+        let mut text_modules = "";
+        if (Project::isLoaded())
+        {
+            let modules = Singleton::apply:<Project>(
+                \p = p->getDeclaredModuleEntries(););
+            for (let (name, path) : modules)
+            {
+                let item = Shared::object();
+                Shared::put(item, "name", name as dynamic);
+                let rp = Shared::runtimeResourcePath(path);
+                Shared::put(item, "path", rp as dynamic);
+                module_items->add(item as dynamic);
+                text_modules += F"\n  - {name}: {rp}";
+            }
+        }
+        Shared::put(r, "declared_modules", module_items as dynamic);
+
+        let mut text = F"JoyEngine {impl::build_version()} ({impl::build_commit()})\n";
+        text += F"构建：{impl::build_version_info()}，Woolang {impl::woolang_version()} / WooRT {impl::woort_version()}\n";
+        text += F"平台：{osName()} ({archName()}, {platform::bit_width}-bit, {buildTypeName()})\n";
+        text += F"项目：{workpath()->to_string}\n";
+        text += F"已打开世界 ({viewports->len})：{text_worlds->len > 0 ? text_worlds | "\n  (none)"}\n";
+        text += F"声明模块 ({module_items->len})：{text_modules->len > 0 ? text_modules | "\n  (none)"}";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- shader update ----
+
+    mcp_object! ShaderUpdateRequest
+    {
+        path: string?: "单个 .shader 文件路径（@/ 或绝对路径）；省略时更新项目工作目录下所有 .shader（递归）",
+    }
+
+    decorator![Tool::register("editor_shader_update", "更新着色器：失效共享着色器缓存并重新加载；刷新所有世界实体 Renderer::Shaders 中同路径的实例（保留用户 uniform 值）以及所有已加载瓦片地图图层的同路径样式。传 path 更新单个 .shader；省略则递归更新项目目录下全部 .shader。单个加载失败不弹窗，收集到 failed 列表返回；成功列表在 updated。冻结/恢复过渡期间拒绝；调试运行中允许热更新并提示。")]
+    async! func editor_shader_update(
+        req: ShaderUpdateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let updated = []mut: vec<dynamic>;
+        let failed = []mut: vec<dynamic>;
+
+        match (req.path)
+        {
+            value(p)?
+            {
+                let local_path = Shared::resolveResourcePath(p);
+                if (!isfile(local_path))
+                    throw! F"着色器文件不存在：{p}";
+                if (string::lower(extension(local_path)) != ".shader")
+                    throw! F"不是 .shader 文件：{p}";
+                let res = ShaderUpdater::tryUpdate(local_path);
+                if (res->is_err)
+                    throw! res->unwrap_err;
+                updated->add(Shared::runtimeResourcePath(local_path) as dynamic);
+            }
+            none?
+            {
+                let shader_files = recursive_walk(workpath())
+                    -> iter_result
+                    |> filter(\fp = isfile(fp)
+                        && string::lower(extension(fp)) == ".shader";)
+                    |> collect
+                    |> sort(\l, r = l->to_string() < r->to_string(););
+                for (let file_path : shader_files)
+                {
+                    let res = ShaderUpdater::tryUpdate(file_path);
+                    if (res->is_err)
+                    {
+                        let item = Shared::object();
+                        Shared::put(item, "path",
+                            Shared::runtimeResourcePath(file_path) as dynamic);
+                        Shared::put(item, "error", res->unwrap_err as dynamic);
+                        failed->add(item as dynamic);
+                    }
+                    else
+                        updated->add(Shared::runtimeResourcePath(file_path) as dynamic);
+                    yield!;
+                }
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "updated", updated as dynamic);
+        Shared::put(r, "failed", failed as dynamic);
+        Shared::put(r, "updated_count", updated->len as dynamic);
+        Shared::put(r, "failed_count", failed->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "着色器缓存已失效并已刷新世界/瓦片地图引用");
+        Shared::warnIfDebugRun(r, "着色器已热更新并刷新世界/瓦片地图引用（组件数据保留）");
+        return_ok! Tool::Response::success(
+            F"已更新 {updated->len} 个着色器，失败 {failed->len} 个。",
+            option::value(r as dynamic));
+    }
+
+    // ---- types reload ----
+
+    mcp_object! TypesReloadRequest
+    {
+    }
+
+    decorator![Tool::register_with_access("editor_types_reload", "重新装载项目的编辑器类型脚本 resource/editor/types.wo 与 editor.wo（冻结全部世界 → 重新编译装载脚本 → 解冻重建世界与视口）。冻结期间未保存世界的会话句柄 session:<n> 会因世界重建而变化；已保存世界恢复原 @/ 句柄。装载脚本失败时返回错误（编译错误摘要用 editor_compile_error_query 查看）。冻结/恢复过渡期间拒绝；调试运行中允许并提示热更新/重建。", Tool::WorldAccess::FREEZE)]
+    async! func editor_types_reload(
+        req: TypesReloadRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        let ok = mutable::create(false);
+        await! WorldEditorViewport::submitFreezeJob(func(){
+            ok->set(Singleton::apply:<Project>(
+                \p = p->updateEditorTypesDuringFreeze();));
+        });
+
+        if (!ok->get)
+            throw! "更新编辑器类型脚本失败，编译错误详情请用 editor_compile_error_query 查看";
+
+        let r = Shared::object();
+        Shared::put(r, "reloaded", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "编辑器类型脚本已重新装载，视口已重建（未保存世界会话句柄会变化）");
+        Shared::warnIfDebugRun(r, "将触发脚本热更新/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
+        return_ok! Tool::Response::success(
+            "已重新装载编辑器类型脚本并恢复世界。",
+            option::value(r as dynamic));
+    }
+
+    // ---- ToWoo list / register / rescan / recompile ----
+
+    // ToWoo 脚本的种类：组件脚本（.je4component.wo）与系统脚本（.je4system.wo）
+    enum TowooScriptKind
+    {
+        COMPONENT,
+        SYSTEM,
+    }
+
+    func towooKindSuffix(kind: TowooScriptKind)=> string
+    {
+        return kind == TowooScriptKind::COMPONENT
+            ? ".je4component.wo" | ".je4system.wo";
+    }
+
+    // 结构化结果 kind 字段的取值（component / system）
+    func towooKindName(kind: TowooScriptKind)=> string
+    {
+        return kind == TowooScriptKind::COMPONENT ? "component" | "system";
+    }
+
+    // 文本里对脚本种类的称呼（组件 / 系统）
+    func towooKindLabel(kind: TowooScriptKind)=> string
+    {
+        return kind == TowooScriptKind::COMPONENT ? "组件" | "系统";
+    }
+
+    func towooKindForPath(path: path_t)=> option<TowooScriptKind>
+    {
+        let lower = filename(path)->lower;
+        if (lower->end_with(towooKindSuffix(TowooScriptKind::COMPONENT)))
+            return option::value(TowooScriptKind::COMPONENT);
+        if (lower->end_with(towooKindSuffix(TowooScriptKind::SYSTEM)))
+            return option::value(TowooScriptKind::SYSTEM);
+        return option::none;
+    }
+
+    func towooNameForPath(path: path_t, kind: TowooScriptKind)=> string
+    {
+        let fname = filename(path);
+        let suffix = towooKindSuffix(kind);
+        return fname->sub_len(0, fname->len - suffix->len);
+    }
+
+    // 结构化结果 status 字段的取值（ok / failed / stale / pending）
+    func towooStatusName(status: ToWooCompileStatus)=> string
+    {
+        if (status == ToWooCompileStatus::OK)
+            return "ok";
+        if (status == ToWooCompileStatus::FAILED)
+            return "failed";
+        if (status == ToWooCompileStatus::STALE)
+            return "stale";
+        return "pending";
+    }
+
+    func towooStatusText(status: ToWooCompileStatus)=> string
+    {
+        if (status == ToWooCompileStatus::OK)
+            return "正常";
+        if (status == ToWooCompileStatus::FAILED)
+            return "编译失败";
+        if (status == ToWooCompileStatus::STALE)
+            return "源文件已变更（待重新编译）";
+        return "尚未编译";
+    }
+
+    func towooCompileTimeText(ms_opt: option<int>)=> string
+    {
+        match (ms_opt)
+        {
+            value(ms)? return F"{ms}（Unix 毫秒）";
+            none? return "未编译";
+        }
+    }
+
+    func towooItems(entries: array<ToWooItemStatus>, kind: TowooScriptKind)=> dynamic
+    {
+        let items = []mut: vec<dynamic>;
+        for (let e : entries)
+        {
+            let item = Shared::object();
+            Shared::put(item, "name", e.m_name as dynamic);
+            Shared::put(item, "path", Shared::runtimeResourcePath(e.m_path) as dynamic);
+            Shared::put(item, "kind", towooKindName(kind) as dynamic);
+            Shared::put(item, "status", towooStatusName(e.m_status) as dynamic);
+            match (e.m_last_compile_time_ms)
+            {
+                value(ms)?
+                    Shared::put(item, "last_compile_time_ms", ms as dynamic);
+                none?
+                    Shared::put_null(item, "last_compile_time_ms");
+            }
+            items->add(item as dynamic);
+        }
+        return items as dynamic;
+    }
+
+    func towooEntryLine(e: ToWooItemStatus, kind: TowooScriptKind)=> string
+    {
+        return F"- {towooKindLabel(kind)} {e.m_name}：状态 {towooStatusName(e.m_status)}（{towooStatusText(e.m_status)}），最后编译 {towooCompileTimeText(e.m_last_compile_time_ms)}，{Shared::runtimeResourcePath(e.m_path)}";
+    }
+
+    type TowooRegisterItem: struct{
+        m_name: string,
+        m_path: path_t,
+        m_kind: TowooScriptKind,
+        m_error: string,
+    };
+
+    func towooRegisterItemsJson(
+        items: array<TowooRegisterItem>, include_error: bool)=> dynamic
+    {
+        let out = []mut: vec<dynamic>;
+        for (let item : items)
+        {
+            let obj = Shared::object();
+            Shared::put(obj, "name", item.m_name as dynamic);
+            Shared::put(obj, "path", Shared::runtimeResourcePath(item.m_path) as dynamic);
+            Shared::put(obj, "kind", towooKindName(item.m_kind) as dynamic);
+            if (include_error)
+                Shared::put(obj, "error", item.m_error as dynamic);
+            out->add(obj as dynamic);
+        }
+        return out as dynamic;
+    }
+
+    mcp_object! TowooListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_towoo_list", "列出项目已注册的 ToWoo 组件与系统：components / systems 数组，每项包含名称 name、源文件路径 path（@/ 运行时路径）、类型 kind（component / system）、编译状态 status（ok 正常 / failed 编译失败 / stale 源文件已变更待重新编译 / pending 尚未编译）与最后编译时间 last_compile_time_ms（Unix 毫秒时间戳，未编译为 null）。响应另含 component_count / system_count；文本同步逐项列出。")]
+    async! func editor_towoo_list(
+        req: TowooListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let components = Singleton::apply:<Project>(
+            \p = p->getAllToWooComponentStatuses(););
+        let systems = Singleton::apply:<Project>(
+            \p = p->getAllToWooSystemStatuses(););
+        let sorted_components = std::sort(components,
+            \l, r = l.m_name < r.m_name;);
+        let sorted_systems = std::sort(systems,
+            \l, r = l.m_name < r.m_name;);
+
+        let r = Shared::object();
+        Shared::put(r, "components", towooItems(sorted_components, TowooScriptKind::COMPONENT));
+        Shared::put(r, "systems", towooItems(sorted_systems, TowooScriptKind::SYSTEM));
+        Shared::put(r, "component_count", components->len as dynamic);
+        Shared::put(r, "system_count", systems->len as dynamic);
+
+        let mut text = F"已注册 ToWoo 组件 {components->len} 个、ToWoo 系统 {systems->len} 个。";
+        for (let e : sorted_components)
+            text += "\n" + towooEntryLine(e, TowooScriptKind::COMPONENT);
+        for (let e : sorted_systems)
+            text += "\n" + towooEntryLine(e, TowooScriptKind::SYSTEM);
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! TowooRegisterRequest
+    {
+        path: string: "要注册的 ToWoo 脚本路径：项目内路径（@/ 开头或相对路径）或绝对路径；须已存在并以 .je4component.wo 或 .je4system.wo 结尾；不会修改文件内容",
+    }
+
+    // 全新注册只新增类型、不影响存活世界，但须与后台冻结任务（模块重载等）
+    // 互斥：在反·冻结租约内注册。已注册脚本的重编译则不能持租约（冻结 worker
+    // 要等租约归零才开工，会互锁），须走 submitFreezeJob。
+    async! func tryAppendToWooScript(kind: TowooScriptKind, path: path_t)=> result<void, string>
+    {
+        await! WorldEditorViewport::acquireAntiFreeze();
+        defer WorldEditorViewport::releaseAntiFreeze();
+
+        return kind == TowooScriptKind::COMPONENT
+            ? Project::tryAppendTowooComponent(path)
+            | Project::tryAppendTowooSystem(path);
+    }
+
+    decorator![Tool::register_with_access("editor_towoo_register", "把一个已存在的 ToWoo 脚本文件注册到编辑器并立即编译（不修改/不覆盖文件内容）：支持 .je4component.wo 与 .je4system.wo。未注册则直接注册并编译；同路径已注册则重新编译该脚本（组件变更后连同全部系统一起重编译），重编译经世界冻结进行（冻结世界 → 后台线程重编译 → 解冻重建世界与视口），期间未保存世界的会话句柄 session:<n> 会变化，已保存世界恢复原 @/ 句柄；要强制重编译全部已注册脚本请用 editor_towoo_recompile。失败返回原因（可用 editor_towoo_list 查看状态、editor_compile_error_query 查看编译错误）。冻结/恢复过渡期间拒绝；调试运行中允许并提示热更新/重建。返回 kind、name、path 与是否此前已注册。", Tool::WorldAccess::FREEZE)]
+    async! func editor_towoo_register(
+        req: TowooRegisterRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let trimmed = req.path->trim;
+        if (trimmed->len == 0)
+            throw! "path 不能为空";
+        let dst = Shared::resolveResourcePath(trimmed);
+        if (!Shared::isWithinProject(dst))
+            throw! F"路径不在项目目录内：{trimmed}";
+        if (!isfile(dst))
+            throw! F"ToWoo 脚本文件不存在：{Shared::runtimeResourcePath(dst)}";
+        let kind_may = towooKindForPath(dst);
+        if (kind_may->is_none)
+            throw! "不是 ToWoo 脚本（需以 .je4component.wo 或 .je4system.wo 结尾）";
+        let kind = kind_may->unwrap;
+        let name = towooNameForPath(dst, kind);
+        let previously_registered = Project::isToWooScriptRegistered(dst);
+
+        if (previously_registered)
+        {
+            // 重编译会卸载旧类型、使存活世界持有的 typeinfo 失效：
+            // 与 editor_towoo_recompile 相同，经世界冻结执行
+            let ok = mutable::create(false);
+            await! WorldEditorViewport::submitFreezeJob(func(){
+                ok->set(Singleton::apply:<Project>(
+                    \p = p->recompileToWooDuringFreeze(dst);));
+            });
+            if (!ok->get)
+                throw! F"重新编译 ToWoo 脚本 \"{name}\" 失败（可用 editor_towoo_list 查看状态，编译错误用 editor_compile_error_query 查看）";
+        }
+        else
+        {
+            let registered = await! tryAppendToWooScript(kind, dst);
+            if (registered->is_err)
+                throw! F"注册 ToWoo 脚本 \"{name}\" 失败：{registered->unwrap_err}（可用 editor_towoo_list 查看状态，编译错误用 editor_compile_error_query 查看）";
+        }
+
+        let runtime_path = Shared::runtimeResourcePath(dst);
+        let r = Shared::object();
+        Shared::put(r, "kind", towooKindName(kind) as dynamic);
+        Shared::put(r, "name", name as dynamic);
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "previously_registered", previously_registered as dynamic);
+        if (previously_registered)
+            Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
+                "该 ToWoo 脚本已重编译，未保存世界会话句柄会变化");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "ToWoo 脚本已注册并编译");
+        let debug_run_note = previously_registered
+            ? "将触发脚本热更新/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态"
+            | "新注册的 ToWoo 脚本已装载，新增类型不影响运行中的世界";
+        Shared::warnIfDebugRun(r, debug_run_note);
+        let action_text = previously_registered ? "已冻结世界并重新编译" | "已注册并编译";
+        return_ok! Tool::Response::success(
+            F"{action_text} ToWoo {towooKindLabel(kind)} {name}：{runtime_path}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TowooRescanRequest
+    {
+    }
+
+    decorator![Tool::register("editor_towoo_rescan", "扫描整个项目目录，把尚未注册的 .je4component.wo / .je4system.wo 全部注册进编辑器并编译（不修改/不覆盖文件内容）：先处理组件再处理系统，已注册项跳过。返回新注册的 components / systems、失败项 failed（含 name、path、kind、error）及计数。单个脚本编译失败不会中断其余文件；失败脚本会留在列表中显示 failed 状态，修改后可用 editor_towoo_register 重试或用 editor_towoo_recompile 全量重编译。冻结/恢复过渡期间拒绝；调试运行中允许并提示热更新。")]
+    async! func editor_towoo_rescan(
+        req: TowooRescanRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+
+        let script_paths = workpath()
+            |> recursive_walk
+            |> iter_result
+            |> filter(
+                \p = isfile(p)
+                    && (filename(p)->lower->end_with(".je4component.wo")
+                        || filename(p)->lower->end_with(".je4system.wo"));)
+            |> collect;
+
+        let mut component_paths = []mut: vec<path_t>;
+        let mut system_paths = []mut: vec<path_t>;
+        let mut skipped_count = 0;
+        for (let p : script_paths)
+        {
+            if (Project::isToWooScriptRegistered(p))
+            {
+                skipped_count += 1;
+                continue;
+            }
+            if (filename(p)->lower->end_with(".je4component.wo"))
+                component_paths->add(p);
+            else
+                system_paths->add(p);
+        }
+        let sorted_components = std::sort(component_paths->to_array,
+            \l, r = l->to_string < r->to_string;);
+        let sorted_systems = std::sort(system_paths->to_array,
+            \l, r = l->to_string < r->to_string;);
+
+        let registered_components = []mut: vec<TowooRegisterItem>;
+        let registered_systems = []mut: vec<TowooRegisterItem>;
+        let failed = []mut: vec<TowooRegisterItem>;
+
+        for (let p : sorted_components)
+        {
+            let name = towooNameForPath(p, TowooScriptKind::COMPONENT);
+            let res = Project::tryAppendTowooComponent(p);
+            if (res->is_err)
+                failed->add(TowooRegisterItem{
+                    m_name = name,
+                    m_path = p,
+                    m_kind = TowooScriptKind::COMPONENT,
+                    m_error = res->unwrap_err,
+                });
+            else
+                registered_components->add(TowooRegisterItem{
+                    m_name = name,
+                    m_path = p,
+                    m_kind = TowooScriptKind::COMPONENT,
+                    m_error = "",
+                });
+        }
+        for (let p : sorted_systems)
+        {
+            let name = towooNameForPath(p, TowooScriptKind::SYSTEM);
+            let res = Project::tryAppendTowooSystem(p);
+            if (res->is_err)
+                failed->add(TowooRegisterItem{
+                    m_name = name,
+                    m_path = p,
+                    m_kind = TowooScriptKind::SYSTEM,
+                    m_error = res->unwrap_err,
+                });
+            else
+                registered_systems->add(TowooRegisterItem{
+                    m_name = name,
+                    m_path = p,
+                    m_kind = TowooScriptKind::SYSTEM,
+                    m_error = "",
+                });
+        }
+
+        let new_count = registered_components->len + registered_systems->len;
+        let r = Shared::object();
+        Shared::put(r, "components",
+            towooRegisterItemsJson(registered_components->to_array, false));
+        Shared::put(r, "systems",
+            towooRegisterItemsJson(registered_systems->to_array, false));
+        Shared::put(r, "registered_count", new_count as dynamic);
+        Shared::put(r, "failed",
+            towooRegisterItemsJson(failed->to_array, true));
+        Shared::put(r, "failed_count", failed->len as dynamic);
+        Shared::put(r, "skipped_count", skipped_count as dynamic);
+
+        let mut text = F"扫描到 {script_paths->len} 个 ToWoo 脚本：新注册 {new_count} 个（组件 {registered_components->len}、系统 {registered_systems->len}），失败 {failed->len} 个，已注册跳过 {skipped_count} 个。";
+        for (let item : registered_components)
+            text += F"\n+ 组件 {item.m_name}：{Shared::runtimeResourcePath(item.m_path)}";
+        for (let item : registered_systems)
+            text += F"\n+ 系统 {item.m_name}：{Shared::runtimeResourcePath(item.m_path)}";
+        for (let item : failed)
+            text += F"\n! {towooKindLabel(item.m_kind)} {item.m_name} 注册失败：{item.m_error}（{Shared::runtimeResourcePath(item.m_path)}）";
+
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "已扫描并注册新增 ToWoo 脚本");
+        Shared::warnIfDebugRun(r,
+            "正在注册新的 ToWoo 脚本；新增类型不影响运行中的世界");
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! TowooRecompileRequest
+    {
+    }
+
+    decorator![Tool::register_with_access("editor_towoo_recompile", "强制重编译全部已注册的 ToWoo 组件与系统：冻结世界 → 后台线程重编译（ToWooCollection::updateAll）→ 解冻重建世界与视口。有脚本编译失败时返回错误，错误信息中附带本次编译期间最近的编译错误摘要（完整摘要可用 editor_compile_error_query 查看）。冻结期间未保存世界的会话句柄会变化。冻结/恢复过渡期间拒绝；调试运行中允许并提示热更新/重建。", Tool::WorldAccess::FREEZE)]
+    async! func editor_towoo_recompile(
+        req: TowooRecompileRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+        // 临时日志钩子：收集后台编译期间记入的错误日志，失败时作为错误摘要返回
+        let log_hook = impl::hooklog();
+        defer impl::unhooklog(log_hook);
+
+        let all_ok = mutable::create(true);
+        await! WorldEditorViewport::submitFreezeJob(func(){
+            let ok = Singleton::apply:<Project>(
+                \p = p->recompileAllToWooDuringFreeze(););
+            all_ok->set(ok);
+        });
+
+        let ok = all_ok->get;
+
+        if (!ok)
+        {
+            let mut detail = "";
+            let mut shown = 0;
+            for (let (lvl, msg) : impl::getlogs(log_hook))
+            {
+                if (lvl != impl::loglevel::ERROR && lvl != impl::loglevel::FATAL)
+                    continue;
+                if (shown >= 6)
+                {
+                    detail += "\n……（更多编译错误请用 editor_compile_error_query 查看）";
+                    break;
+                }
+                if (detail->len > 0)
+                    detail += "\n";
+                match (Log::compileSummaryFromMessage(msg))
+                {
+                    value(summary)? detail += summary;
+                    none? detail += msg->len > 800
+                        ? msg->sub_len(0, 800) + "…"
+                        | msg;
+                }
+                shown += 1;
+            }
+            if (detail->len > 0)
+                throw! F"部分 ToWoo 组件/系统编译失败：\n{detail}";
+            throw! "部分 ToWoo 组件/系统编译失败，编译错误详情请用 editor_compile_error_query 查看";
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "recompiled", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD, "全部 ToWoo 组件与系统已重编译，视口已重建（未保存世界会话句柄会变化）");
+        Shared::warnIfDebugRun(r, "将触发脚本热更新/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
+        return_ok! Tool::Response::success(
+            "已重新编译全部 ToWoo 组件与系统并恢复世界。",
+            option::value(r as dynamic));
+    }
+
+    // ---- module list ----
+
+    func moduleRuntimeDylib(name: string, path: path_t)=> option<path_t>
+    {
+        let dylib_name = ModulePrepare::moduleDylibFilename(name);
+        match (NativeModule::getMaxRuntimeDylibPathId(path))
+        {
+            none? return option::none;
+            value(latest_id)?
+            {
+                let candidate = path / ".runtime" / (latest_id as string) / dylib_name;
+                if (isfile(candidate))
+                    return option::value(candidate);
+                return option::none;
+            }
+        }
+    }
+
+    mcp_object! ModuleListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_module_list", "列出项目原生模块：合并 project.je4project 声明的模块表与本次会话已装载的模块，按名称排序；每项含 name、path（模块目录 @/ 路径）、exists（目录是否存在）、declared、loaded，以及运行时动态库路径 dylib（module 的 .runtime 下最新构建产物，未构建为 null）。")]
+    async! func editor_module_list(
+        req: ModuleListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let declared = Singleton::apply:<Project>(
+            \p = p->getDeclaredModuleEntries(););
+        let loaded = Singleton::apply:<Project>(
+            \p = p->getLoadedModuleEntries(););
+
+        let declared_map = {}mut: map<string, path_t>;
+        for (let (name, path) : declared)
+            declared_map->set(name, path);
+        let loaded_map = {}mut: map<string, path_t>;
+        for (let (name, path) : loaded)
+            loaded_map->set(name, path);
+
+        let names = []mut: vec<string>;
+        let seen = {}mut: map<string, bool>;
+        for (let (name, _) : declared)
+        {
+            if (!seen->contains(name))
+            {
+                seen->set(name, true);
+                names->add(name);
+            }
+        }
+        for (let (name, _) : loaded)
+        {
+            if (!seen->contains(name))
+            {
+                seen->set(name, true);
+                names->add(name);
+            }
+        }
+        let sorted = std::sort(names->to_array, \a, b = a < b;);
+
+        let items = []mut: vec<dynamic>;
+        let mut text = F"项目原生模块 {sorted->len} 个：";
+        for (let name : sorted)
+        {
+            let is_declared = declared_map->contains(name);
+            let is_loaded = loaded_map->contains(name);
+            let path = is_declared
+                ? declared_map->get(name)->unwrap
+                | loaded_map->get(name)->unwrap;
+            let item = Shared::object();
+            Shared::put(item, "name", name as dynamic);
+            let rp = Shared::runtimeResourcePath(path);
+            Shared::put(item, "path", rp as dynamic);
+            Shared::put(item, "exists", isdir(path) as dynamic);
+            Shared::put(item, "declared", is_declared as dynamic);
+            Shared::put(item, "loaded", is_loaded as dynamic);
+            match (moduleRuntimeDylib(name, path))
+            {
+                value(dylib)?
+                    Shared::put(item, "dylib",
+                        Shared::runtimeResourcePath(dylib) as dynamic);
+                none? Shared::put_null(item, "dylib");
+            }
+            items->add(item as dynamic);
+            text += F"\n- {name}（{rp}，已声明：{is_declared ? "是" | "否"}，已装载：{is_loaded ? "是" | "否"}）";
+        }
+        if (sorted->empty)
+            text = "项目没有原生模块。";
+
+        let r = Shared::object();
+        Shared::put(r, "count", sorted->len as dynamic);
+        Shared::put(r, "modules", items as dynamic);
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! TowooVfsGenerateRequest
+    {
+    }
+
+    decorator![Tool::register("editor_towoo_vfs_generate", "重新生成 ToWoo 与原生模块使用的 .temp/vfs 临时文件树（把已注册虚拟文件从 VFS 落盘到项目 .temp/vfs；内部机制，低层调试用）。项目未打开或生成失败返回错误。")]
+    async! func editor_towoo_vfs_generate(
+        req: TowooVfsGenerateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        do req;
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+        let res = Project::generateVFS();
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let vfs_path = workpath() / ".temp" / "vfs";
+        let r = Shared::object();
+        Shared::put(r, "vfs_path", vfs_path->to_string as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, ".temp/vfs 已重新生成");
+        return_ok! Tool::Response::success(
+            F"已重新生成 {vfs_path->to_string}。",
+            option::value(r as dynamic));
+    }
+}

@@ -61,7 +61,7 @@ namespace JEEditor::Editor::Action
         }
 
         // 组件已不存在时视为成功（幂等）
-        pub func redo(self: RemoveRendererShaders, w: WorldEditorViewport)=> bool
+        pub func redo(self: RemoveRendererShaders, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -73,15 +73,15 @@ namespace JEEditor::Editor::Action
                         {
                             if (e->towoo::get_component:<Renderer::Shaders>->is_value)
                                 do e->towoo::remove_component:<Renderer::Shaders>();
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
 
         // 重加组件并恢复着色器列表；已存在时仅恢复数据（幂等）
-        pub func undo(self: RemoveRendererShaders, w: WorldEditorViewport)=> bool
+        pub func undo(self: RemoveRendererShaders, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -93,10 +93,10 @@ namespace JEEditor::Editor::Action
                             return self->restoreTo(e);
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
 
-        func restoreTo(self: RemoveRendererShaders, e: entity)=> bool
+        func restoreTo(self: RemoveRendererShaders, e: entity)=> ActionResult
         {
             match (e->towoo::get_component:<Renderer::Shaders>)
             {
@@ -108,7 +108,7 @@ namespace JEEditor::Editor::Action
                         shaders->set_shaders(self.m_saved_shaders);
                     }
             }
-            return true;
+            return succeed();
         }
 
         pub func describe(_: RemoveRendererShaders)=> string

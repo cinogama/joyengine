@@ -29,7 +29,7 @@ JE_API je_font_t* je_font_load(
 
 | 类型 | 描述 |
 |------|------|
-| je_font_t* | 字体对象指针，失败返回 nullptr |
+| je_font_t* | 字体对象指针，失败返回 nullptr（文件打不开，或内容不是有效的 TrueType / OpenType 字体） |
 
 ## 相关接口
 

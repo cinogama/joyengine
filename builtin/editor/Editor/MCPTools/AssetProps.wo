@@ -1,0 +1,592 @@
+// 纹理/音频属性与音频总线工具：读取/写入 .je4texture / .je4audio，
+// 读取/设置/重置音频总线增益。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::toml;
+import pkg::image;
+
+import je;
+import je::impl;
+import je::graphic;
+import je::audio;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::AudioBuses;
+import builtin::editor::Singleton;
+import builtin::editor::Singleton::Universe;
+
+import Shared;
+
+using std;
+using fsys;
+using toml;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::AudioBuses;
+using JEEditor::Singleton;
+
+namespace JEEditor::Editor::MCPTools::AssetProps
+{
+    func isImageExt(ext: string)=> bool
+    {
+        return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp"
+            || ext == ".tga" || ext == ".tif" || ext == ".tiff" || ext == ".gif"
+            || ext == ".webp" || ext == ".hdr" || ext == ".exr" || ext == ".dds"
+            || ext == ".ico" || ext == ".pvr" || ext == ".ktx" || ext == ".psd";
+    }
+
+    func isAudioExt(ext: string)=> bool
+    {
+        return ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac"
+            || ext == ".aiff" || ext == ".m4a";
+    }
+
+    func textureSettingsPath(path: path_t)=> path_t
+    {
+        return normalize(path->to_string + ".je4texture");
+    }
+
+    func audioSettingsPath(path: path_t)=> path_t
+    {
+        return normalize(path->to_string + ".je4audio");
+    }
+
+    // ---- texture properties ----
+
+    mcp_object! TexturePropertiesGetRequest
+    {
+        path: string: "图片文件路径（项目内 @/ 路径或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_texture_properties_get", "读取图片的纹理属性：color_space（读取 <path>.je4texture 的 color_space，缺省 \"srgb\"，可选 \"linear\"）、settings_path 与 settings_exists，以及可选的图片尺寸 width/height（读取失败为 null）。不修改文件。")]
+    async! func editor_texture_properties_get(
+        req: TexturePropertiesGetRequest)=> result<Tool::Response, string>
+    {
+        let local_path = Shared::resolveResourcePath(req.path);
+        let ext = string::lower(extension(local_path));
+        if (!isImageExt(ext))
+            throw! F"不是支持的图片文件扩展名（{ext}）：{req.path}";
+        if (!isfile(local_path))
+            throw! F"图片文件不存在：{req.path}";
+
+        let settings_path = textureSettingsPath(local_path);
+        let mut color_space = "srgb";
+        let settings_exists = isfile(settings_path);
+        if (settings_exists)
+        {
+            match (toml::load(settings_path))
+            {
+                ok(root)?
+                {
+                    match (root["color_space"]->as_string)
+                    {
+                        value(name)?
+                            if (name->lower == "linear")
+                                color_space = "linear";
+                        none?;
+                    }
+                }
+                err(_)?;
+            }
+        }
+
+        let mut width_dyn = nil as dynamic;
+        let mut height_dyn = nil as dynamic;
+        match (image::open(local_path))
+        {
+            value(img)?
+            {
+                let (w, h) = img->size;
+                width_dyn = w as dynamic;
+                height_dyn = h as dynamic;
+            }
+            none?;
+        }
+
+        let runtime_path = Shared::runtimeResourcePath(local_path);
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "settings_path",
+            Shared::runtimeResourcePath(settings_path) as dynamic);
+        Shared::put(r, "settings_exists", settings_exists as dynamic);
+        Shared::put(r, "color_space", color_space as dynamic);
+        Shared::put(r, "width", width_dyn);
+        Shared::put(r, "height", height_dyn);
+        return_ok! Tool::Response::success(
+            F"图片 {runtime_path}：color_space={color_space}，属性文件{settings_exists ? "存在" | "不存在"}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TexturePropertiesSetRequest
+    {
+        path: string: "图片文件路径（@/ 路径或绝对路径）",
+        color_space: string: "颜色空间：srgb（颜色贴图，缺省）或 linear（法线/遮罩等非颜色数据）",
+    }
+
+    decorator![Tool::register("editor_texture_properties_set", "设置图片纹理属性并写入 <path>.je4texture（保留文件中其它键；不可撤销）：color_space 取 srgb 或 linear；写入后失效共享纹理资源缓存，下次加载该图片时按校验码重建 .je4cache。失败原因直接返回（不弹窗）。")]
+    async! func editor_texture_properties_set(
+        req: TexturePropertiesSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let local_path = Shared::resolveResourcePath(req.path);
+        let ext = string::lower(extension(local_path));
+        if (!isImageExt(ext))
+            throw! F"不是支持的图片文件扩展名（{ext}）：{req.path}";
+        if (!isfile(local_path))
+            throw! F"图片文件不存在：{req.path}";
+
+        let cs = req.color_space->trim->lower;
+        if (cs != "srgb" && cs != "linear")
+            throw! F"color_space 只能是 srgb 或 linear，收到 {req.color_space}";
+
+        let settings_path = textureSettingsPath(local_path);
+        let mut root = new_table();
+        if (exist(settings_path))
+        {
+            match (toml::load(settings_path))
+            {
+                ok(loaded)? root = loaded;
+                err(msg)?
+                    throw! F"无法读取现有纹理属性文件：{msg}";
+            }
+        }
+        root->set("color_space", cs);
+        match (toml::save(root, settings_path))
+        {
+            err(msg)?
+                throw! F"无法写入纹理属性文件：{msg}";
+            ok(_)?;
+        }
+
+        let runtime_path = Shared::runtimeResourcePath(local_path);
+        let univ = Singleton::Universe::getUniverse();
+        do univ->impl::mark_shared_glresource_outdated(runtime_path);
+
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "color_space", cs as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "属性文件已写入；已加载纹理需重新加载后生效");
+        return_ok! Tool::Response::success(
+            F"已保存图片属性 {runtime_path}：color_space={cs}（已加载的纹理需重新加载后生效）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- audio properties ----
+
+    func readAudioSettings(path: path_t)=> (bool, int, real)
+    {
+        let mut streaming = false;
+        let mut format_index = 0;
+        let mut quality = 0.5;
+        let settings_path = audioSettingsPath(path);
+        if (exist(settings_path))
+        {
+            match (toml::load(settings_path))
+            {
+                ok(root)?
+                {
+                    match (root["streaming"]->as_bool)
+                    {
+                        value(flag)? streaming = flag;
+                        none?;
+                    }
+                    let mut codec_index = -1;
+                    match (root["codec"]->as_string)
+                    {
+                        value(name)?
+                        {
+                            if (name->lower == "adpcm")
+                                codec_index = 3;
+                            else if (name->lower == "vorbis")
+                                codec_index = 4;
+                        }
+                        none?;
+                    }
+                    if (codec_index >= 0)
+                        format_index = codec_index;
+                    else
+                    {
+                        match (root["format"]->as_string)
+                        {
+                            value(name)?
+                            {
+                                if (name->lower == "i16")
+                                    format_index = 1;
+                                else if (name->lower == "f32")
+                                    format_index = 2;
+                            }
+                            none?;
+                        }
+                    }
+                    match (root["quality"]->as_float)
+                    {
+                        value(q)? quality = q;
+                        none?
+                            match (root["quality"]->as_int)
+                            {
+                                value(q)? quality = q as real;
+                                none?;
+                            }
+                    }
+                }
+                err(_)?;
+            }
+        }
+        return (streaming, format_index, quality);
+    }
+
+    func formatIndexFromString(s: string)=> int
+    {
+        let k = s->trim->lower;
+        if (k == "i8") return 0;
+        if (k == "i16") return 1;
+        if (k == "f32") return 2;
+        if (k == "adpcm") return 3;
+        if (k == "vorbis") return 4;
+        return -1;
+    }
+
+    func formatIndexName(index: int)=> string
+    {
+        if (index == 1) return "i16";
+        if (index == 2) return "f32";
+        if (index == 3) return "adpcm";
+        if (index == 4) return "vorbis";
+        return "i8";
+    }
+
+    func formatTomlName(index: int)=> string
+    {
+        if (index == 1 || index == 3)
+            return "i16";
+        if (index == 2 || index == 4)
+            return "f32";
+        return "i8";
+    }
+
+    func codecTomlName(index: int)=> string
+    {
+        if (index == 3) return "adpcm";
+        if (index == 4) return "vorbis";
+        return "none";
+    }
+
+    func audioFormatEnumName(f: je::audio::buffer::format)=> string
+    {
+        if (f == je::audio::buffer::format::MONO8) return "MONO8";
+        if (f == je::audio::buffer::format::MONO16) return "MONO16";
+        if (f == je::audio::buffer::format::MONO32F) return "MONO32F";
+        if (f == je::audio::buffer::format::STEREO8) return "STEREO8";
+        if (f == je::audio::buffer::format::STEREO16) return "STEREO16";
+        return "STEREO32F";
+    }
+
+    func audioCodecEnumName(c: je::audio::buffer::codec)=> string
+    {
+        if (c == je::audio::buffer::codec::ADPCM) return "ADPCM";
+        if (c == je::audio::buffer::codec::VORBIS) return "VORBIS";
+        return "PCM";
+    }
+
+    mcp_object! AudioPropertiesGetRequest
+    {
+        path: string: "音频文件路径（项目内 @/ 路径或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_audio_properties_get", "读取音频的播放方式与缓存格式属性：从 <path>.je4audio 读取 streaming（是否流式加载）、format（i8/i16/f32/adpcm/vorbis 及其下标 format_index）、quality（Vorbis 0~1，缺省 0.5）与 settings_path/settings_exists；若 .je4cache 已存在则尝试加载并返回解码信息 cache（size、sample_rate、sample_size、byte_rate、format 格式名、codec 编码名、streaming），cache_ready 表示是否取得。不修改文件。")]
+    async! func editor_audio_properties_get(
+        req: AudioPropertiesGetRequest)=> result<Tool::Response, string>
+    {
+        let local_path = Shared::resolveResourcePath(req.path);
+        let ext = string::lower(extension(local_path));
+        if (!isAudioExt(ext))
+            throw! F"不支持的音频文件扩展名（{ext}）：{req.path}";
+        if (!isfile(local_path))
+            throw! F"音频文件不存在：{req.path}";
+
+        let (streaming, format_index, quality) = readAudioSettings(local_path);
+        let settings_path = audioSettingsPath(local_path);
+        let runtime_path = Shared::runtimeResourcePath(local_path);
+
+        let mut cache_ready = false;
+        let mut cache_json = nil as dynamic;
+        let cache_path = normalize(local_path->to_string + ".je4cache");
+        if (isfile(cache_path))
+        {
+            match (je::audio::buffer::load(runtime_path))
+            {
+                value(buf)?
+                {
+                    let info = buf->info;
+                    let cj = Shared::object();
+                    Shared::put(cj, "size", info.size as dynamic);
+                    Shared::put(cj, "sample_rate", info.sample_rate as dynamic);
+                    Shared::put(cj, "sample_size", info.sample_size as dynamic);
+                    Shared::put(cj, "byte_rate", info.byte_rate as dynamic);
+                    Shared::put(cj, "format", audioFormatEnumName(info.format) as dynamic);
+                    Shared::put(cj, "codec", audioCodecEnumName(info.codec) as dynamic);
+                    Shared::put(cj, "streaming", info.streaming as dynamic);
+                    cache_json = cj as dynamic;
+                    cache_ready = true;
+                    do buf->close();
+                }
+                none?;
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "settings_path",
+            Shared::runtimeResourcePath(settings_path) as dynamic);
+        Shared::put(r, "settings_exists", isfile(settings_path) as dynamic);
+        Shared::put(r, "streaming", streaming as dynamic);
+        Shared::put(r, "format_index", format_index as dynamic);
+        Shared::put(r, "format", formatIndexName(format_index) as dynamic);
+        Shared::put(r, "quality", quality as dynamic);
+        Shared::put(r, "cache_ready", cache_ready as dynamic);
+        Shared::put(r, "cache", cache_json);
+
+        let cache_note = cache_ready
+            ? "已缓存并读取解码信息"
+            | "缓存未就绪（尚未生成或文件未缓存）";
+        return_ok! Tool::Response::success(
+            F"音频 {runtime_path}：streaming={streaming ? "是" | "否"}，format={formatIndexName(format_index)}，quality={quality}；{cache_note}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AudioPropertiesSetRequest
+    {
+        path: string: "音频文件路径（@/ 路径或绝对路径）",
+        streaming: bool?: "是否流式加载；省略保持当前值",
+        format: string?: "缓存格式：i8 | i16 | f32 | adpcm | vorbis；省略保持当前值",
+        quality: real?: "Vorbis 压缩质量（0~1）；省略保持当前值",
+    }
+
+    decorator![Tool::register("editor_audio_properties_set", "设置音频播放方式与缓存格式并写入 <path>.je4audio（保留其它键；不可撤销）：streaming、format（i8/i16/f32/adpcm/vorbis）、quality（0~1，仅 vorbis 生效）；未给出的字段保持当前值。写盘后现有 .je4cache 在下次加载/导出时按校验码自动重建（已加载的音频需重新加载后生效）。失败原因直接返回。")]
+    async! func editor_audio_properties_set(
+        req: AudioPropertiesSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let local_path = Shared::resolveResourcePath(req.path);
+        let ext = string::lower(extension(local_path));
+        if (!isAudioExt(ext))
+            throw! F"不支持的音频文件扩展名（{ext}）：{req.path}";
+        if (!isfile(local_path))
+            throw! F"音频文件不存在：{req.path}";
+
+        let (cur_streaming, cur_format, cur_quality) = readAudioSettings(local_path);
+        let mut streaming = cur_streaming;
+        let mut format_index = cur_format;
+        let mut quality = cur_quality;
+
+        match (req.streaming)
+        {
+            value(v)? streaming = v;
+            none?;
+        }
+        match (req.format)
+        {
+            value(f)?
+            {
+                let idx = formatIndexFromString(f);
+                if (idx < 0)
+                    throw! F"format 只能是 i8、i16、f32、adpcm 或 vorbis，收到 {f}";
+                format_index = idx;
+            }
+            none?;
+        }
+        match (req.quality)
+        {
+            value(q)?
+            {
+                if (q < 0. || q > 1.)
+                    throw! F"quality 须在 0 ~ 1 之间，收到 {q}";
+                quality = q;
+            }
+            none?;
+        }
+
+        let settings_path = audioSettingsPath(local_path);
+        let mut root = new_table();
+        if (exist(settings_path))
+        {
+            match (toml::load(settings_path))
+            {
+                ok(loaded)? root = loaded;
+                err(msg)?
+                    throw! F"无法读取现有音频属性文件：{msg}";
+            }
+        }
+        root->set("streaming", streaming);
+        root->set("format", formatTomlName(format_index));
+        root->set("codec", codecTomlName(format_index));
+        root->set("quality", quality);
+        match (toml::save(root, settings_path))
+        {
+            err(msg)?
+                throw! F"无法写入音频属性文件：{msg}";
+            ok(_)?;
+        }
+
+        let runtime_path = Shared::runtimeResourcePath(local_path);
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "streaming", streaming as dynamic);
+        Shared::put(r, "format_index", format_index as dynamic);
+        Shared::put(r, "format", formatIndexName(format_index) as dynamic);
+        Shared::put(r, "quality", quality as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "属性文件已写入；缓存下次加载时按校验码重建");
+        return_ok! Tool::Response::success(
+            F"已保存音频属性 {runtime_path}：streaming={streaming ? "是" | "否"}，format={formatIndexName(format_index)}，quality={quality}（缓存下次加载时按校验码重建）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- audio buses ----
+
+    func audioBusesJson()=> dynamic
+    {
+        let infos = AudioBuses::audioBusInfos();
+        let items = []mut: vec<dynamic>;
+        for (let info : infos)
+        {
+            let item = Shared::object();
+            Shared::put(item, "key", info.key as dynamic);
+            Shared::put(item, "name", info.name as dynamic);
+            Shared::put(item, "desc", info.desc as dynamic);
+            Shared::put(item, "gain", info.gain as dynamic);
+            Shared::put(item, "bus_id", info.bus_id as dynamic);
+            items->add(item as dynamic);
+        }
+        return items as dynamic;
+    }
+
+    mcp_object! AudioBusesGetRequest
+    {
+    }
+
+    decorator![Tool::register("editor_audio_buses_get", "列出全部 9 条音频总线（BGM、BGS、ME、SE、VOICE、CUSTOM_0..3；NONE 不列出）的键名 key、中文名 name、说明 desc、当前增益 gain（0~1）与总线编号 bus_id。")]
+    async! func editor_audio_buses_get(req: AudioBusesGetRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        let infos = AudioBuses::audioBusInfos();
+        let mut text = F"共 {infos->len} 条音频总线：";
+        for (let info : infos)
+            text += F"\n- {info.key}：{info.gain}（{info.name}）";
+        let r = Shared::object();
+        Shared::put(r, "count", infos->len as dynamic);
+        Shared::put(r, "buses", audioBusesJson());
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! AudioBusGain
+    {
+        key: string: "总线键名：bgm | bgs | me | se | voice | custom_0 | custom_1 | custom_2 | custom_3",
+        gain: real: "新增益，范围 0 ~ 1",
+    }
+
+    mcp_object! AudioBusesSetRequest
+    {
+        buses: array<AudioBusGain>: "要设置的总线增益数组（每项 key 与 gain）；任一失败则整体失败（先校验全部键名再应用）",
+        save: bool?: "是否立即把总线设置写入 .temp/audio_bus_settings.toml；缺省 false（随编辑器退出时保存）",
+    }
+
+    decorator![Tool::register("editor_audio_buses_set", "设置一条或多条音频总线的增益（0~1）并立即调用引擎总线增益接口生效。先校验全部键名与范围，再逐项应用；save=true 时同时把当前全部总线增益立即写入项目 .temp/audio_bus_settings.toml。返回更新后的全部总线列表。")]
+    async! func editor_audio_buses_set(req: AudioBusesSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.buses->empty)
+            throw! "buses 不能为空";
+        let infos = AudioBuses::audioBusInfos();
+        let valid = {}mut: map<string, bool>;
+        for (let info : infos)
+            valid->set(info.key, true);
+        for (let item : req.buses)
+        {
+            let k = item.key->trim->lower;
+            if (!valid->contains(k))
+                throw! F"未知音频总线键：{item.key}";
+            if (item.gain < 0. || item.gain > 1.)
+                throw! F"总线 {item.key} 的增益须在 0 ~ 1 之间，收到 {item.gain}";
+        }
+        for (let item : req.buses)
+        {
+            let applied = AudioBuses::setAudioBusGainByKey(item.key, item.gain);
+            if (applied->is_err)
+                throw! applied->unwrap_err;
+        }
+        let mut save_now = false;
+        match (req.save)
+        {
+            value(v)? save_now = v;
+            none?;
+        }
+        if (save_now)
+        {
+            let saved = AudioBuses::saveAudioBusSettingsNow();
+            if (saved->is_err)
+                throw! F"总线增益已应用，但保存设置失败：{saved->unwrap_err}";
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "count", infos->len as dynamic);
+        Shared::put(r, "buses", audioBusesJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "音频总线增益已立即应用");
+        return_ok! Tool::Response::success(
+            F"已设置 {req.buses->len} 条音频总线增益{save_now ? " 并保存设置" | ""}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AudioBusesResetRequest
+    {
+        save: bool?: "是否立即写盘 .temp/audio_bus_settings.toml；缺省 false",
+    }
+
+    decorator![Tool::register("editor_audio_buses_reset", "把全部音频总线增益恢复为 1.0 并立即应用到引擎；save=true 时同时写盘 .temp/audio_bus_settings.toml。返回重置后的全部总线列表。")]
+    async! func editor_audio_buses_reset(
+        req: AudioBusesResetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        AudioBuses::resetAudioBusGainsNow();
+        let mut save_now = false;
+        match (req.save)
+        {
+            value(v)? save_now = v;
+            none?;
+        }
+        if (save_now)
+        {
+            let saved = AudioBuses::saveAudioBusSettingsNow();
+            if (saved->is_err)
+                throw! F"总线增益已重置，但保存设置失败：{saved->unwrap_err}";
+        }
+        let r = Shared::object();
+        Shared::put(r, "buses", audioBusesJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "音频总线增益已重置并立即应用");
+        return_ok! Tool::Response::success(
+            F"已把全部音频总线增益重置为 1.0{save_now ? " 并保存设置" | ""}。",
+            option::value(r as dynamic));
+    }
+}

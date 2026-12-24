@@ -31,15 +31,20 @@ namespace JEEditor::Editor
     // （对应 ModuleTypeCreator 的 MEMBER_TYPE_NAMES / MEMBER_TYPE_CPPDECLS）
     // + 可选的 C++ 字面量初始值（空串 = 使用默认构造）
     pub type MemberRow: struct{
-        m_name: mut string,
-        m_type: mut int,
-        m_default: mut string,
+        pub m_name: mut string,
+        pub m_type: mut int,
+        pub m_default: mut string,
     }
     {
         func create(name: string, type_index: int)=> MemberRow
         {
             return MemberRow{
                 m_name = mut name, m_type = mut type_index, m_default = mut "" };
+        }
+        pub func createWithDefault(name: string, type_index: int, default_expr: string)=> MemberRow
+        {
+            return MemberRow{
+                m_name = mut name, m_type = mut type_index, m_default = mut default_expr };
         }
     }
 
@@ -382,6 +387,134 @@ namespace JEEditor::Editor
         pub func show(module_path: path_t, fs_dirty: mutable<bool>, kind: TypeKind)=> void
         {
             do Windows::show(ModuleTypeCreator::create(module_path, fs_dirty, kind));
+        }
+
+        // 按类型名查成员类型下标（与 MEMBER_TYPE_NAMES 对应）；未知返回 none
+        pub func memberTypeIndex(type_name: string)=> option<int>
+        {
+            let key = type_name->trim->lower;
+            for (let mut i = 0; i < MEMBER_TYPE_NAMES->len; i += 1)
+                if (MEMBER_TYPE_NAMES[i] == key)
+                    return option::value(i);
+            return option::none;
+        }
+
+        // 无窗口版本：校验类型名/成员并生成、写入组件或系统源文件（不编译、
+        // 不弹窗、不创建编辑器窗口）。返回写入的文件路径数组；供 MCP 等程序化
+        // 入口使用（对话框走 buildTargets 的同一套生成逻辑）。
+        pub func createTypeFiles(
+            module_path: path_t, kind: TypeKind, type_name: string,
+            members: vec<MemberRow>)=> result<array<path_t>, string>
+        {
+            if (!isValidIdentifier(type_name))
+                return result::err(F"类型名 “{type_name}” 不是合法的 C++ 标识符");
+
+            let lower_name = type_name->lower;
+            for (let existing : ModulePrepare::collectHeaderPurenames(module_path / "components"))
+            {
+                if (existing->lower == lower_name)
+                    return result::err(F"模块中已存在同名组件 {existing}");
+            }
+            for (let existing : ModulePrepare::collectHeaderPurenames(module_path / "systems"))
+            {
+                if (existing->lower == lower_name)
+                    return result::err(F"模块中已存在同名系统 {existing}");
+            }
+
+            if (kind == TypeKind::COMPONENT)
+            {
+                for (let mut i = 0; i < members->len; i += 1)
+                {
+                    let n = members[i].m_name;
+                    if (n->len == 0)
+                        continue;
+                    if (!isValidIdentifier(n))
+                        return result::err(F"成员名 “{n}” 不是合法的 C++ 标识符");
+                    for (let mut j = 0; j < i; j += 1)
+                    {
+                        if (members[j].m_name == n)
+                            return result::err(F"成员名 “{n}” 重复");
+                    }
+                    if (members[i].m_type < 0
+                        || members[i].m_type >= MEMBER_TYPE_NAMES->len)
+                        return result::err(
+                            F"未知成员类型下标 {members[i].m_type}");
+                }
+            }
+
+            let module_name = purename(module_path);
+            let files = []mut: vec<path_t>;
+
+            if (kind == TypeKind::COMPONENT)
+            {
+                let comp_dir = module_path / "components";
+                if (!isdir(comp_dir))
+                {
+                    match (mkdir(comp_dir))
+                    {
+                        ok(_)?;
+                        err(no)? return result::err(
+                            F"创建目录 {comp_dir->to_string()} 失败：{no}");
+                    }
+                }
+                match (generateComponentCode(module_name, type_name, members))
+                {
+                    err(e)? return result::err(e);
+                    ok(code)?
+                    {
+                        let file_path = comp_dir / F"{type_name}.hpp";
+                        if (exist(file_path))
+                            return result::err(
+                                F"目标文件已存在：{file_path->to_string()}");
+                        match (ModulePrepare::writeAllText(file_path, code))
+                        {
+                            err(e)? return result::err(e);
+                            ok(_)? files->add(file_path);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                let sys_dir = module_path / "systems";
+                if (!isdir(sys_dir))
+                {
+                    match (mkdir(sys_dir))
+                    {
+                        ok(_)?;
+                        err(no)? return result::err(
+                            F"创建目录 {sys_dir->to_string()} 失败：{no}");
+                    }
+                }
+                match (generateSystemCode(module_name, type_name))
+                {
+                    err(e)? return result::err(e);
+                    ok(codes)?
+                    {
+                        let (hpp_code, cpp_code) = codes;
+                        let hpp_path = sys_dir / F"{type_name}.hpp";
+                        let cpp_path = sys_dir / F"{type_name}.cpp";
+                        if (exist(hpp_path))
+                            return result::err(
+                                F"目标文件已存在：{hpp_path->to_string()}");
+                        if (exist(cpp_path))
+                            return result::err(
+                                F"目标文件已存在：{cpp_path->to_string()}");
+                        match (ModulePrepare::writeAllText(hpp_path, hpp_code))
+                        {
+                            err(e)? return result::err(e);
+                            ok(_)? files->add(hpp_path);
+                        }
+                        match (ModulePrepare::writeAllText(cpp_path, cpp_code))
+                        {
+                            err(e)? return result::err(e);
+                            ok(_)? files->add(cpp_path);
+                        }
+                    }
+                }
+            }
+
+            return result::ok(files->to_array);
         }
 
         pub func getTitle(self: ModuleTypeCreator)=> string

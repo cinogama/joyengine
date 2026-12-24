@@ -4,6 +4,7 @@
 #include "jeecs/logging.hpp"
 #include "jeecs/math.hpp"
 #include "jeecs/typing.hpp"
+#include "jeecs_utils_spin.hpp"
 
 #include <optional>
 #include <list>
@@ -56,7 +57,7 @@ namespace jeecs::io
             MouseState _mouses[input::MAX_MOUSE_GROUP_COUNT];
             bool _key_states[(uint16_t)JE_KEY_COUNT];
 
-            mutable shared_mutex _window_mx;
+            mutable utils::spin_lock _window_mx;
 
             // 窗口的当前/上一次已知实际状态；默认对应引擎默认的 640x480 普通窗口
             int _windows_width;

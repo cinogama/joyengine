@@ -1,0 +1,279 @@
+// 瓦片地图/图集编辑器 —— 文档级程序化 API（供 MCP 工具使用）。
+import pkg::std;
+import pkg::fsys;
+import pkg::try;
+import pkg::async;
+
+import je;
+import je::tilemap;
+
+import builtin::editor::Editor::ResourcePath;
+
+import DataModel;
+import EditorState;
+import Serialize;
+import Window;
+
+using std;
+using fsys;
+using je;
+using je::tilemap;
+using JEEditor::Editor::ResourcePath;
+
+namespace JEEditor::Editor::TilemapEditor
+{
+    // 统一路径比较键：@/ 运行时路径与本地路径都归一成规范化本地路径文本
+    func localPathKey(path_text: string)=> string
+    {
+        return normalize(ResourcePath::toLocalResourcePath(path_text)->to_string)->to_string;
+    }
+
+    // 解析待编辑的地图文档状态：
+    // - 未给路径：使用当前打开的地图编辑器（未打开报错）；
+    // - 给定路径且编辑器已打开同一文件：直接使用；
+    // - 给定路径且未打开该文件：经 tryOpenTilemapEditorFromFile 打开或
+    //   切换（有未保存修改时返回错误）。
+    pub async! func resolveMapEditState(path_input: option<path_t>)=> result<EditorState, string>
+    {
+        match (path_input)
+        {
+            none?
+            {
+                match (getOpenTilemapEditorState())
+                {
+                    value(state)? return result::ok(state);
+                    none? return result::err("瓦片地图编辑器未打开：请先打开地图文件或用 path 指定文件");
+                }
+            }
+            value(target)?
+            {
+                let target_key = localPathKey(target->to_string);
+                match (getOpenTilemapEditorState())
+                {
+                    value(state)?
+                    {
+                        match (state.m_context)
+                        {
+                            value(ctx)?
+                            {
+                                if (localPathKey(ctx.m_path->to_string) == target_key)
+                                    return result::ok(state);
+                            }
+                            none?;
+                        }
+                    }
+                    none?;
+                }
+                let opened = tryOpenTilemapEditorFromFile(target);
+                if (opened->is_err)
+                    return result::err(opened->unwrap_err);
+                for (let mut i = 0; i < 30; i += 1)
+                {
+                    match (getOpenTilemapEditorState())
+                    {
+                        value(state)? return result::ok(state);
+                        none?;
+                    }
+                    yield!;
+                }
+                match (getOpenTilemapEditorState())
+                {
+                    value(state)? return result::ok(state);
+                    none? return result::err("瓦片地图编辑器未能打开");
+                }
+            }
+        }
+    }
+
+    // 解析待编辑的图集文档状态（规则同 resolveMapEditState）
+    pub async! func resolveTilesetEditState(path_input: option<path_t>)=> result<EditorState, string>
+    {
+        match (path_input)
+        {
+            none?
+            {
+                match (getOpenTilesetEditorState())
+                {
+                    value(state)? return result::ok(state);
+                    none? return result::err("瓦片图集编辑器未打开：请先打开图集文件或用 path 指定文件");
+                }
+            }
+            value(target)?
+            {
+                let target_key = localPathKey(target->to_string);
+                match (getOpenTilesetEditorState())
+                {
+                    value(state)?
+                    {
+                        match (state.m_tileset_only)
+                        {
+                            value(ts)?
+                            {
+                                if (localPathKey(ts->doc_path()) == target_key)
+                                    return result::ok(state);
+                            }
+                            none?;
+                        }
+                    }
+                    none?;
+                }
+                let opened = tryOpenTilesetEditorFromFile(target);
+                if (opened->is_err)
+                    return result::err(opened->unwrap_err);
+                for (let mut i = 0; i < 30; i += 1)
+                {
+                    match (getOpenTilesetEditorState())
+                    {
+                        value(state)? return result::ok(state);
+                        none?;
+                    }
+                    yield!;
+                }
+                match (getOpenTilesetEditorState())
+                {
+                    value(state)? return result::ok(state);
+                    none? return result::err("瓦片图集编辑器未能打开");
+                }
+            }
+        }
+    }
+
+    pub func requireMap(state: EditorState)=> result<tilemap::Tilemap, string>
+    {
+        match (state.m_context)
+        {
+            none? return result::err("当前编辑器不是瓦片地图模式（打开的是图集）");
+            value(ctx)? return result::ok(ctx.m_map);
+        }
+    }
+
+    pub func requireTilesetDoc(state: EditorState)=> result<tilemap::Tileset, string>
+    {
+        match (state.m_tileset_only)
+        {
+            none? return result::err("当前编辑器不是瓦片图集模式");
+            value(ts)? return result::ok(ts);
+        }
+    }
+
+    pub func mapPathText(state: EditorState)=> string
+    {
+        match (state.m_context)
+        {
+            value(ctx)?
+            {
+                if (ctx.m_path->to_string != "")
+                    return ResourcePath::toRuntimeResourcePath(ctx.m_path);
+            }
+            none?;
+        }
+        return "";
+    }
+
+    // 保存地图编辑器内修改过的关联图集（要求每个图集都有文档路径）
+    pub func saveDirtyTilesets(state: EditorState)=> result<array<string>, string>
+    {
+        if (state.m_tileset_dirty->len == 0)
+            return result::ok([]);
+        let docs = state.m_tileset_dirty->to_array;
+        let saved = []mut as vec<string>;
+        for (let ts : docs)
+        {
+            let p = ts->doc_path();
+            if (p == "")
+                return result::err(
+                    "地图编辑器中有尚未保存到文件的图集：请先在图集编辑器保存并指定路径");
+            if (!save_tileset_document(ts, p))
+                return result::err(F"无法写入瓦片图集文件：{p}");
+            saved->add(p);
+        }
+        do state->clear_tileset_dirty();
+        return result::ok(saved->to_array);
+    }
+
+    func saveMapWithContext(
+        state: EditorState, ctx: TilemapContext, dst: path_t)
+        => result<array<string>, string>
+    {
+        if (!ctx->save_to(dst))
+            return result::err(
+                F"无法写入瓦片地图文件：{ResourcePath::toRuntimeResourcePath(dst)}");
+        let ts_res = saveDirtyTilesets(state);
+        if (ts_res->is_err)
+            return result::err(F"地图已保存，但保存关联图集失败：{ts_res->unwrap_err}");
+        state.m_dirty = false;
+        return result::ok(ts_res->unwrap);
+    }
+
+    // 保存当前打开的地图（须已有文档路径）；同时保存地图编辑器中修改过的图集
+    pub func saveMap(state: EditorState)=> result<array<string>, string>
+    {
+        match (state.m_context)
+        {
+            none? return result::err("当前编辑器不是瓦片地图模式");
+            value(ctx)?
+            {
+                if (ctx.m_path->to_string == "")
+                    return result::err(
+                        "地图尚未保存到文件：请使用 editor_tilemap_save_as 指定路径");
+                return saveMapWithContext(state, ctx, ctx.m_path);
+            }
+        }
+    }
+
+    // 另存当前打开的地图到新路径（重绑路径，保留文档与编辑历史）
+    pub func saveMapAs(state: EditorState, dst_path: path_t)
+        => result<array<string>, string>
+    {
+        match (state.m_context)
+        {
+            none? return result::err("当前编辑器不是瓦片地图模式");
+            value(ctx)?
+            {
+                let runtime_path = normalize(
+                    ResourcePath::toRuntimeResourcePath(dst_path));
+                return saveMapWithContext(state, ctx, runtime_path);
+            }
+        }
+    }
+
+    // 保存当前打开的图集（须已有文档路径）
+    pub func saveTileset(state: EditorState)=> result<string, string>
+    {
+        match (state.m_tileset_only)
+        {
+            none? return result::err("当前编辑器不是瓦片图集模式");
+            value(ts)?
+            {
+                let p = ts->doc_path();
+                if (p == "")
+                    return result::err(
+                        "图集尚未保存到文件：请使用 editor_tileset_save_as 指定路径");
+                if (!save_tileset_document(ts, p))
+                    return result::err(F"无法写入瓦片图集文件：{p}");
+                state.m_dirty = false;
+                return result::ok(p);
+            }
+        }
+    }
+
+    // 另存当前打开的图集到新路径
+    pub func saveTilesetAs(state: EditorState, dst_path: path_t)
+        => result<string, string>
+    {
+        match (state.m_tileset_only)
+        {
+            none? return result::err("当前编辑器不是瓦片图集模式");
+            value(ts)?
+            {
+                let runtime_text =
+                    ResourcePath::toRuntimeResourcePath(dst_path);
+                if (!save_tileset_document(ts, runtime_text))
+                    return result::err(
+                        F"无法写入瓦片图集文件：{runtime_text}");
+                state.m_dirty = false;
+                return result::ok(runtime_text);
+            }
+        }
+    }
+}

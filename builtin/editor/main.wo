@@ -30,6 +30,29 @@ import McpServer::Service;
 // 编辑器提供给 MCP 服务的工具，导入即注册
 import Editor::MCPTools::Panic;
 import Editor::MCPTools::Log;
+import Editor::MCPTools::Status;
+import Editor::MCPTools::WindowTools;
+import Editor::MCPTools::Types;
+import Editor::MCPTools::ProjectInfo;
+import Editor::MCPTools::Resource;
+import Editor::MCPTools::World;
+import Editor::MCPTools::WorldEdit;
+import Editor::MCPTools::Presets;
+import Editor::MCPTools::EntityEdit;
+import Editor::MCPTools::MaterialEdit;
+import Editor::MCPTools::ResourceEdit;
+import Editor::MCPTools::PrefabEdit;
+import Editor::MCPTools::AssetProps;
+import Editor::MCPTools::ProjectTools;
+import Editor::MCPTools::Entity;
+import Editor::MCPTools::ViewportEdit;
+import Editor::MCPTools::DebugRunTools;
+import Editor::MCPTools::GameInputTools;
+import Editor::MCPTools::ModuleTools;
+import Editor::MCPTools::AnimationTools;
+import Editor::MCPTools::TilemapTools;
+import Editor::MCPTools::TilesetTools;
+import Editor::MCPTools::WorkflowTools;
 
 import Singleton;
 import Singleton::Universe;
@@ -61,6 +84,11 @@ func main()
     // 开启状态栏的引擎日志通知（WARNING/ERROR/FATAL 以图标 + 彩色文本展示）
     JEEditor::Editor::LogStatebar::start();
     defer JEEditor::Editor::LogStatebar::shutdown();
+
+    // 世界视口意外关闭检查（前置任务）。须先于 MCP 服务注册：前置任务按
+    // 注册顺序在每帧所有窗口之前执行，世界消亡后的那一帧要先回收死世界
+    // 的视口，MCP 工具（随其主线程任务推进）读到的才是清理后的编辑器状态
+    JEEditor::Editor::WorldEditorViewport::registerClosingCheckJob();
 
     // 开启本地 MCP 服务（AI 支持）
     JEEditor::McpServer::Service::start();
@@ -96,9 +124,6 @@ func main()
     JEEditor::GUI::Statebar::start();
     // 开启窗口主协程
     JEEditor::GUI::Windows::start();
-
-    // 此处注册一些确保在其他窗口之前执行的操作
-    JEEditor::Editor::WorldEditorViewport::registerClosingCheckJob();
     
     // 打开项目创建/打开窗口（模态），
     // 用于选择工作目录并切换 cwd。

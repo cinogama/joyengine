@@ -2,30 +2,97 @@ import pkg::std;
 import pkg::interface;
 import pkg::toml;
 import pkg::async;
+import pkg::worst;
 
 import builtin::editor::Singleton;
+import builtin::editor::Editor::WorldEditorViewport;
 
 import Type;
 
 using std;
 using toml;
 using JEEditor::Singleton;
+using JEEditor::Editor::WorldEditorViewport;
 
 namespace JEEditor::McpServer::Tool
 {
-    // 工具响应：给模型看的文本 + 结构化数据（可选）；failed 对应 MCP 的 isError
+    // 工具结果中的图片内容块：data 为图片字节的 base64 编码，mime_type 为 MIME 类型
+    pub type ImageContent: pub struct{
+        pub data: string,
+        pub mime_type: string,
+    }
+    {
+        pub func png(base64_data: string)=> ImageContent
+        {
+            return ImageContent{
+                data = base64_data,
+                mime_type = "image/png",
+            };
+        }
+    }
+
+    func structuredString(structured: option<dynamic>, key: string)=> option<string>
+    {
+        match (structured)
+        {
+            none? return option::none;
+            value(data)?
+            {
+                match (data->trycast:<dict<dynamic, dynamic>>())
+                {
+                    none? return option::none;
+                    value(m)?
+                    {
+                        match (m->get(key as dynamic))
+                        {
+                            none? return option::none;
+                            value(note_d)?
+                            {
+                                match (note_d->trycast:<string>())
+                                {
+                                    value(note_s)? return option::value(note_s);
+                                    none? return option::none;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 给模型看的文本：自动追加结构化结果里的 effect_note（生效时机）与 warning（调试运行热更新提示）
+    func textWithEffect(text: string, structured: option<dynamic>)=> string
+    {
+        let mut out = text;
+        match (structuredString(structured, "effect_note"))
+        {
+            value(note_s)? out += "\n生效时机：" + note_s;
+            none?;
+        }
+        match (structuredString(structured, "warning"))
+        {
+            value(warn_s)? out += "\n注意：" + warn_s;
+            none?;
+        }
+        return out;
+    }
+
+    // 工具响应：给模型看的文本 + 结构化数据（可选）+ 图片内容块（可选）；failed 对应 MCP 的 isError
     pub type Response: pub struct{
         pub text: string,
         pub structured: option<dynamic>,
         pub failed: bool,
+        pub images: vec<ImageContent>,
     }
     {
         pub func success(text: string, structured: option<dynamic>)=> Response
         {
             return Response{
-                text = text,
+                text = textWithEffect(text, structured),
                 structured = structured,
                 failed = false,
+                images = []mut as vec<ImageContent>,
             };
         }
 
@@ -35,22 +102,47 @@ namespace JEEditor::McpServer::Tool
                 text = text,
                 structured = structured,
                 failed = true,
+                images = []mut as vec<ImageContent>,
+            };
+        }
+
+        pub func success_with_image(
+            text: string, structured: option<dynamic>,
+            image: ImageContent)=> Response
+        {
+            let images = []mut: vec<ImageContent>;
+            images->add(image);
+            return Response{
+                text = text,
+                structured = structured,
+                failed = false,
+                images = images,
             };
         }
     }
 
     // 工具调用结果：Ok 为正常返回，Failed 为工具执行失败（isError），Invalid 为参数不合法（协议错误）
-    pub union pub CallOutcome
+    pub union CallOutcome
     {
         Ok(Response),
         Failed(string),
         Invalid(string),
     }
 
+    // 工具对世界/类型上下文的访问策略。未显式分类的注册默认需要反·冻结，
+    // 避免新增工具漏标后与后台 freeze 任务并发。
+    pub enum WorldAccess
+    {
+        NONE,
+        ANTI_FREEZE,
+        FREEZE,
+    }
+
     pub type Entry: pub struct{
         pub name: string,
         pub description: string,
         pub input_schema: map<dynamic, dynamic>,
+        pub access: WorldAccess,
         pub call: (dynamic)=> async<CallOutcome>,
     };
 
@@ -76,17 +168,36 @@ namespace JEEditor::McpServer::Tool
         });
     }
 
+    // 反·冻结工具的整个异步执行期间持有共享租约；成功与 result::err 返回
+    // 都在当前协程退出作用域时释放。
+    async! func call_with_world_access<RequestT>(
+        f: (RequestT)=> async<result<Response, string>>,
+        request: RequestT)=> CallOutcome
+    {
+        await! JEEditor::Editor::WorldEditorViewport::acquireAntiFreeze();
+        defer JEEditor::Editor::WorldEditorViewport::releaseAntiFreeze();
+
+        match (await! f(request))
+        {
+            err(message)? return CallOutcome::Failed(message);
+            ok(response)? return CallOutcome::Ok(response);
+        }
+    }
+
     // 调用任务：参数不合法时立即得到 Invalid；否则等待工具函数完成。
     // 只在主线程上 dispatch。
     async! func invoke<RequestT>(
         f: (RequestT)=> async<result<Response, string>>,
-        arguments: dynamic)=> CallOutcome
+        arguments: dynamic, access: WorldAccess)=> CallOutcome
     {
         match (Type::parse:<RequestT>(arguments))
         {
             err(message)? return CallOutcome::Invalid(message);
             ok(request)?
             {
+                if (access == WorldAccess::ANTI_FREEZE)
+                    return await! call_with_world_access:<RequestT>(f, request);
+
                 match (await! f(request))
                 {
                     err(message)? return CallOutcome::Failed(message);
@@ -106,10 +217,22 @@ namespace JEEditor::McpServer::Tool
     // 参数 RequestT 的字段元数据由 mcp_object! 宏生成，用于构造 inputSchema 与解析 arguments。
     // 工具函数在主线程上执行：可以 yield! 等待编辑器运行若干帧，或 await! 其他的 async 任务；
     // 它返回之后，结果才回给客户端。
+    // 未指定访问策略的工具默认需要反·冻结，与 freeze 任务互斥。
     pub func register<RequestT>(
         f: (RequestT)=> async<result<Response, string>>,
         name: string,
         description: string)=> (RequestT)=> async<result<Response, string>>
+        where Type::type_traits::is_mcp_object:<RequestT>;
+    {
+        return register_with_access:<RequestT>(
+            f, name, description, WorldAccess::ANTI_FREEZE);
+    }
+
+    pub func register_with_access<RequestT>(
+        f: (RequestT)=> async<result<Response, string>>,
+        name: string,
+        description: string,
+        access: WorldAccess)=> (RequestT)=> async<result<Response, string>>
         where Type::type_traits::is_mcp_object:<RequestT>;
     {
         let input_schema = Type::object_schema:<RequestT>();
@@ -117,9 +240,10 @@ namespace JEEditor::McpServer::Tool
             name = name,
             description = description,
             input_schema = input_schema,
+            access = access,
             call = func(arguments: dynamic)=> async<CallOutcome>
             {
-                return invoke:<RequestT>(f, arguments);
+                return invoke:<RequestT>(f, arguments, access);
             },
         };
         add_entry(entry);

@@ -252,6 +252,15 @@ namespace jeecs
             je_ecs_world_enable_set(handle(), able);
         }
 
+        void set_update_stage_mask(uint32_t stage_mask) const noexcept
+        {
+            je_ecs_world_update_stage_mask_set(handle(), stage_mask);
+        }
+        uint32_t get_update_stage_mask() const noexcept
+        {
+            return je_ecs_world_update_stage_mask_get(handle());
+        }
+
         inline game_universe get_universe() const noexcept;
     };
 

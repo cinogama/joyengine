@@ -45,7 +45,7 @@ void jegui_init_gl330(
     ImGui_ImplOpenGL3_Init(nullptr);
 }
 
-void jegui_update_gl330()
+void jegui_logic_gl330()
 {
 #ifdef JE_GL_USE_EGL_INSTEAD_GLFW
 #if JE4_CURRENT_PLATFORM == JE4_PLATFORM_ANDROID
@@ -76,10 +76,15 @@ void jegui_update_gl330()
     ImGui_ImplGlfw_NewFrame();
 #endif
 
+    je_gui_backend_logic_update();
+}
+
+void jegui_render_gl330()
+{
 #ifndef JE_GL_USE_EGL_INSTEAD_GLFW
     GLFWwindow *backup_current_context = glfwGetCurrentContext();
 #endif
-    je_gui_backend_update(
+    je_gui_backend_render_update(
         [](void *)
         { ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData()); },
         nullptr);

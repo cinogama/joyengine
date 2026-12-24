@@ -59,6 +59,44 @@ namespace jeecs::graphic::gui
     }
 }
 
+#ifndef NDEBUG
+namespace jeecs::graphic
+{
+    namespace
+    {
+        // 图形同步线程当前所处的帧阶段，用于校验图形后端遵守 GUI 两阶段协议
+        thread_local FramePhase _jegui_frame_phase = FramePhase::NONE;
+        // 本图形线程是否已通过 je_gui_backend_init 启用 GUI 后端
+        thread_local bool _jegui_backend_inited = false;
+        // 本帧逻辑阶段内是否已执行 je_gui_backend_logic_update
+        thread_local bool _jegui_logic_updated = false;
+    }
+}
+#endif
+
+namespace jeecs::graphic
+{
+    void set_frame_phase(FramePhase phase)
+    {
+#ifndef NDEBUG
+        if (phase == FramePhase::LOGIC)
+        {
+            _jegui_logic_updated = false;
+        }
+        else
+        {
+            // 逻辑门随 frame_logic 返回而释放：已启用 GUI 的图形实现必须
+            // 已在该接口内完成本帧 GUI 逻辑，否则 GUI 协程会与世界逻辑并发
+            assert(!_jegui_backend_inited || _jegui_logic_updated);
+        }
+
+        _jegui_frame_phase = phase;
+#else
+        (void)phase;
+#endif
+    }
+}
+
 
 ////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -67,6 +105,10 @@ void je_gui_backend_init(
     je_gui_user_image_loader_t get_img_res,
     je_gui_user_sampler_loader_t apply_shader_sampler)
 {
+#ifndef NDEBUG
+    _jegui_backend_inited = true;
+#endif
+
     _je_gui_tls_ctx._jegl_context = gl_context;
     _je_gui_tls_ctx._jegl_get_native_texture = get_img_res;
     _je_gui_tls_ctx._jegl_bind_shader_sampler_state = apply_shader_sampler;
@@ -212,6 +254,10 @@ void je_gui_backend_init(
                 {
                     0x200D,
                     0x200D, // Zero Width Joiner (零宽)
+                    0x2300,
+                    0x23FF, // Miscellaneous Technical (⏸ ⏭ ⏹ ...)
+                    0x25A0,
+                    0x25FF, // Geometric Shapes (▶ ◀ ...)
                     0x2600,
                     0x26FF, // Misc Symbols (☀ ⚠ ...)
                     0x2700,
@@ -412,10 +458,15 @@ namespace
 }
 #endif
 
-void je_gui_backend_update(
-    je_gui_platform_draw_callback_t platform_draw_callback,
-    /* OPTIONAL */ void* data)
+void je_gui_backend_logic_update(void)
 {
+#ifndef NDEBUG
+    // 必须在 frame_logic（逻辑阶段）内调用：该接口返回后逻辑门即被释放，
+    // 此后恢复 GUI 协程会与下一帧世界逻辑并发
+    assert(_jegui_frame_phase == FramePhase::LOGIC);
+    _jegui_logic_updated = true;
+#endif
+
     je_gl_shader_t* imgui_shader =
         _je_gui_tls_ctx._jegl_rend_texture_shader.value()->resource();
     const auto prepare_result = prepare_shader_resource(imgui_shader);
@@ -495,6 +546,17 @@ void je_gui_backend_update(
     }
 
     ImGui::Render();
+}
+
+void je_gui_backend_render_update(
+    je_gui_platform_draw_callback_t platform_draw_callback,
+    /* OPTIONAL */ void* data)
+{
+    assert(platform_draw_callback != nullptr);
+#ifndef NDEBUG
+    // 绘制属于渲染阶段：frame_logic 返回之后才可提交本帧 GUI 绘制数据
+    assert(_jegui_frame_phase == FramePhase::RENDER);
+#endif
 
 #ifdef JEGUI_LINEARIZE_VERTEX_COLORS
     _jegui_install_linearize_hooks();

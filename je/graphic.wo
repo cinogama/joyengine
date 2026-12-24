@@ -12,7 +12,7 @@ namespace je
         // 图片纹理颜色空间：sRGB（默认，颜色贴图）或 Linear（法线/遮罩等
         // 非颜色数据）。属性保存在 <图片路径>.je4texture（TOML）中，引擎
         // 把它与解码后的像素一同写入图片纹理缓存 <图片路径>.je4cache。
-        pub enum pub texture_color_space
+        pub enum texture_color_space
         {
             SRGB = 0,
             LINEAR = 1,
@@ -22,7 +22,7 @@ namespace je
 
         pub type vertex: pub gchandle
         {
-            pub enum pub vertex_type
+            pub enum vertex_type
             {
                 LINESTRIP = 0,
                 TRIANGLES,
@@ -135,7 +135,7 @@ namespace je
                 pub func path(self: shader)=> option<string>;
                 
             // 顺序必须与 jeecs.hpp 的 je_gl_shader_script_uniform_variant_t 一致。
-            pub union pub uniform_variable
+            pub union uniform_variable
             {
                 integer(int),
                 integer2((int, int)),
@@ -220,9 +220,63 @@ namespace je
             }
         }
         
+        // 帧缓冲区 / 屏幕异步像素回读回执；由 framebuffer::readback_request 或
+        // glcontext::screen_readback_request 创建。反复调用 try_fetch，直到结果不再是 pending。
+        pub type readback: pub gchandle
+        {
+            // try_fetch 的结果：pending 尚未完成，ready((宽, 高, RGBA8 像素)) 已取到，failed 回读失败。
+            // 变体顺序必须与 jeecs/graphic.hpp 的 je_gl_readback_state_t 一致。
+            pub union state
+            {
+                pending,
+                ready((int, int, buffer)),
+                failed,
+            }
+
+            namespace state
+            {
+                pub func is_pending(self: state)=> bool
+                {
+                    match (self)
+                    {
+                        pending? return true;
+                        _? return false;
+                    }
+                }
+
+                pub func is_ready(self: state)=> bool
+                {
+                    match (self)
+                    {
+                        ready(_)? return true;
+                        _? return false;
+                    }
+                }
+
+                // 取出 ready 携带的 (宽, 高, RGBA8 像素)；其余状态下 panic。
+                pub func unwrap(self: state)=> (int, int, buffer)
+                {
+                    match (self)
+                    {
+                        ready(fetched)? return fetched;
+                        _? return std::panic("`unwrap` called on a `readback::state` that is not `ready`.");
+                    }
+                }
+            }
+
+            pub func close(self: readback)=> bool
+            {
+                return self as gchandle->close();
+            }
+
+            // 取出回读结果（见 state）。像素自底向上行序，是回执内像素的拷贝（close 之后仍可使用）。
+            extern("libjoyecs", "wojeapi_readback_try_fetch")
+                pub func try_fetch(self: readback)=> state;
+        }
+
         pub type framebuffer: pub gchandle
         {
-            pub enum pub color_format
+            pub enum color_format
             {
                 MONO = 1,
                 RGBA = 4,
@@ -241,6 +295,9 @@ namespace je
 
             extern("libjoyecs", "wojeapi_framebuffer_get_size")
                 pub func size(self: framebuffer)=> (int, int);
+
+            extern("libjoyecs", "wojeapi_framebuffer_readback_request")
+                pub func readback_request(self: framebuffer, attachment_index: int)=> option<readback>;
         }
         
         pub type uniformbuffer: pub gchandle
@@ -382,6 +439,14 @@ namespace je
         }
         
         pub type glcontext: pub handle;
+        namespace glcontext
+        {
+            // 为该图形上下文的屏幕后备缓冲区发起异步像素回读：截取下一个被渲染的帧呈递到
+            // 窗口的完整画面（世界画面与 GUI），图形上下文正在关闭时返回 none。
+            // 回执的轮询与读取方式同 framebuffer::readback_request。
+            extern("libjoyecs", "wojeapi_screen_readback_request")
+                pub func screen_readback_request(self: glcontext)=> option<readback>;
+        }
         
         pub type graphic_uhost: pub handle;
         namespace graphic_uhost

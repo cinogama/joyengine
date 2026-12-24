@@ -1,0 +1,1037 @@
+// Workflow 编辑器文件级 MCP 工具：集内 workflow 列表、读取原始图数据、
+// 新建、保存与结构化图编辑（节点删除/复制、连线/断线、输入/节点数据/位置）。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::toml;
+import pkg::worst;
+import pkg::iterator;
+import pkg::guid;
+
+import je;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::Browser;
+
+import Shared;
+
+using std;
+using fsys;
+using toml;
+using iterator;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::Browser;
+
+namespace JEEditor::Editor::MCPTools::WorkflowTools
+{
+    // ---- TOML ↔ JSON 辅助 ----
+
+    func tomlValueToJson(v: Toml)=> dynamic
+    {
+        if (v->is_table)
+        {
+            let obj = Shared::object();
+            for (let (k, sub) : v->as_table->or({}))
+                Shared::put(obj, k, tomlValueToJson(sub));
+            return obj as dynamic;
+        }
+        if (v->is_array)
+        {
+            let arr = []mut as vec<dynamic>;
+            for (let item : v->as_array->or([]))
+                arr->add(tomlValueToJson(item));
+            return arr as dynamic;
+        }
+        if (v->is_string)
+            return v->as_string->or("") as dynamic;
+        if (v->is_int)
+            return v->as_int->or(0) as dynamic;
+        if (v->is_float)
+            return v->as_float->or(0.) as dynamic;
+        if (v->is_bool)
+            return v->as_bool->or(false) as dynamic;
+        return nil as dynamic;
+    }
+
+    func setTomlValue(tbl: Toml, key: string, v: dynamic)=> result<void, string>
+    {
+        if (v is nil)
+            return result::err(F"TOML 不支持 null 值（键 {key}）");
+        if (v is bool)
+        {
+            tbl->set(key, v as bool);
+            return_ok!;
+        }
+        if (v is int)
+        {
+            tbl->set(key, v as int);
+            return_ok!;
+        }
+        if (v is real)
+        {
+            tbl->set(key, v as real);
+            return_ok!;
+        }
+        if (v is string)
+        {
+            tbl->set(key, v as string);
+            return_ok!;
+        }
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(arr)?
+            {
+                let sub_arr = toml::new_array();
+                for (let elem : arr)
+                {
+                    let res = appendTomlValue(sub_arr, elem);
+                    if (res->is_err)
+                        return result::err(res->unwrap_err);
+                }
+                tbl->set(key, sub_arr);
+                return_ok!;
+            }
+            none?;
+        }
+        match (v->trycast:<dict<dynamic, dynamic>>())
+        {
+            value(d)?
+            {
+                let sub_tbl = toml::new_table();
+                for (let (k, sub) : d)
+                {
+                    let res = setTomlValue(sub_tbl, k as string, sub);
+                    if (res->is_err)
+                        return result::err(res->unwrap_err);
+                }
+                tbl->set(key, sub_tbl);
+                return_ok!;
+            }
+            none?;
+        }
+        return result::err(F"不支持的 JSON 值类型（键 {key}）");
+    }
+
+    func appendTomlValue(arr: Toml, v: dynamic)=> result<void, string>
+    {
+        if (v is nil)
+            return result::err("TOML 数组不支持 null 元素");
+        if (v is bool)
+        {
+            arr->push(v as bool);
+            return_ok!;
+        }
+        if (v is int)
+        {
+            arr->push(v as int);
+            return_ok!;
+        }
+        if (v is real)
+        {
+            arr->push(v as real);
+            return_ok!;
+        }
+        if (v is string)
+        {
+            arr->push(v as string);
+            return_ok!;
+        }
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(sub_arr)?
+            {
+                let new_arr = toml::new_array();
+                for (let elem : sub_arr)
+                {
+                    let res = appendTomlValue(new_arr, elem);
+                    if (res->is_err)
+                        return result::err(res->unwrap_err);
+                }
+                arr->push(new_arr);
+                return_ok!;
+            }
+            none?;
+        }
+        match (v->trycast:<dict<dynamic, dynamic>>())
+        {
+            value(d)?
+            {
+                let sub_tbl = toml::new_table();
+                for (let (k, sub) : d)
+                {
+                    let res = setTomlValue(sub_tbl, k as string, sub);
+                    if (res->is_err)
+                        return result::err(res->unwrap_err);
+                }
+                arr->push(sub_tbl);
+                return_ok!;
+            }
+            none?;
+        }
+        return result::err("不支持的 JSON 数组元素类型");
+    }
+
+    func jsonObjectToToml(v: dynamic)=> result<Toml, string>
+    {
+        let tbl = toml::new_table();
+        match (v->trycast:<dict<dynamic, dynamic>>())
+        {
+            value(d)?
+            {
+                for (let (k, sub) : d)
+                {
+                    let res = setTomlValue(tbl, k as string, sub);
+                    if (res->is_err)
+                        return result::err(res->unwrap_err);
+                }
+                return result::ok(tbl);
+            }
+            none?;
+        }
+        return result::err("需要 JSON 对象");
+    }
+
+    // ---- 路径与加载辅助 ----
+
+    func resolveWorkflowFile(path_input: string, append_suffix: bool)
+        => result<path_t, string>
+    {
+        let trimmed = path_input->trim;
+        if (trimmed->len == 0)
+            return result::err("path 不能为空");
+        let mut p = Shared::resolveResourcePath(trimmed);
+        if (string::lower(extension(p)) != ".je4workflow")
+        {
+            if (append_suffix)
+                p = normalize(p->to_string + ".je4workflow");
+            else
+                return result::err(F"不是 .je4workflow 文件：{path_input}");
+        }
+        return result::ok(p);
+    }
+
+    func loadWorkflowRoot(path: path_t)=> result<Toml, string>
+    {
+        match (toml::load(path))
+        {
+            err(e)? return result::err(
+                F"无法解析 Workflow 文件 {path->to_string}：{e}");
+            ok(root)? return result::ok(root);
+        }
+    }
+
+    func saveWorkflowRoot(root: Toml, path: path_t)=> result<void, string>
+    {
+        match (toml::save(root, path))
+        {
+            ok(_)? return_ok!;
+            err(e)? return result::err(
+                F"无法保存 Workflow 文件 {path->to_string}：{e}");
+        }
+    }
+
+    func workflowCounts(root: Toml)=> (int, int)
+    {
+        let mut node_count = 0;
+        let mut link_count = 0;
+        match (root->get("graph"))
+        {
+            value(g)?
+            {
+                match (g->get("nodes"))
+                {
+                    value(n)?
+                        if (n->is_array)
+                            node_count = n->len;
+                    none?;
+                }
+                match (g->get("links"))
+                {
+                    value(l)?
+                        if (l->is_array)
+                            link_count = l->len;
+                    none?;
+                }
+            }
+            none?;
+        }
+        return (node_count, link_count);
+    }
+
+    func nodeArray(root: Toml)=> result<(Toml, array<Toml>, array<Toml>), string>
+    {
+        let mut graph = toml::new_table();
+        match (root->get("graph"))
+        {
+            value(g)?
+                if (g->is_table)
+                    graph = g;
+            none?;
+        }
+        if (!graph->is_table)
+            return result::err("Workflow 文件缺少 graph 表");
+        let mut nodes = [] as array<Toml>;
+        match (graph->get("nodes"))
+        {
+            value(n)?
+                if (n->is_array)
+                    nodes = n->as_array->or([]);
+            none?;
+        }
+        let mut links = [] as array<Toml>;
+        match (graph->get("links"))
+        {
+            value(l)?
+                if (l->is_array)
+                    links = l->as_array->or([]);
+            none?;
+        }
+        return result::ok((graph, nodes, links));
+    }
+
+    func nodeUidText(node: Toml)=> string
+    {
+        match (node->get("uid"))
+        {
+            value(u)?
+                match (u->as_string)
+                {
+                    value(s)? return s;
+                    none?;
+                }
+            none?;
+        }
+        return "";
+    }
+
+    func findNodeIndex(nodes: array<Toml>, uid_text: string)=> int
+    {
+        let target = uid_text->trim->lower;
+        for (let mut i = 0; i < nodes->len; i += 1)
+        {
+            if (nodeUidText(nodes[i])->lower == target)
+                return i;
+        }
+        return -1;
+    }
+
+    func nodeIoUids(node: Toml)=> array<string>
+    {
+        let out = []mut as vec<string>;
+        for (let part : ["inputs", "outputs"])
+        {
+            match (node->get(part))
+            {
+                value(sec)?
+                {
+                    match (sec->as_table)
+                    {
+                        value(tbl)?
+                        {
+                            for (let (k, entry) : tbl)
+                            {
+                                do k;
+                                match (entry->get("uid"))
+                                {
+                                    value(u)?
+                                        match (u->as_string)
+                                        {
+                                            value(s)? out->add(s->lower);
+                                            none?;
+                                        }
+                                    none?;
+                                }
+                            }
+                        }
+                        none?;
+                    }
+                }
+                none?;
+            }
+        }
+        return out->to_array;
+    }
+
+    func vecToLowerSet(items: array<string>)=> map<string, bool>
+    {
+        let m = {}mut: map<string, bool>;
+        for (let s : items)
+            m->set(s->lower, true);
+        return m;
+    }
+
+    func linkPair(link: Toml)=> (string, string, string, string)
+    {
+        let mut a = "";
+        let mut b = "";
+        match (link->as_array)
+        {
+            value(arr)?
+            {
+                if (arr->len >= 1)
+                    match (arr[0]->as_string) { value(s)? a = s; none?; }
+                if (arr->len >= 2)
+                    match (arr[1]->as_string) { value(s)? b = s; none?; }
+            }
+            none?;
+        }
+        return (a, b, a->lower, b->lower);
+    }
+
+    func extraTable(root: Toml)=> Toml
+    {
+        match (root->get("extra"))
+        {
+            value(e)?
+                if (e->is_table)
+                    return e;
+            none?;
+        }
+        let t = toml::new_table();
+        root->set("extra", t);
+        return t;
+    }
+
+    // ---- list ----
+
+    mcp_object! WorkflowListRequest
+    {
+        path: string: "Workflow 集目录路径（*.je4workflows，@/ 或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_workflow_list", "列出 Workflow 集内的 .je4workflow 文件：返回 path（@/ 运行时路径）、name、node_count / link_count、对应的 .dispatch.wo 是否存在，以及解析错误（如有）。目录不存在或不是目录时报错。")]
+    async! func editor_workflow_list(
+        req: WorkflowListRequest)=> result<Tool::Response, string>
+    {
+        let dir = Shared::resolveResourcePath(req.path->trim);
+        if (!isdir(dir))
+            throw! F"Workflow 集目录不存在：{req.path}";
+        let found_files = []mut as vec<path_t>;
+        for (let p : walk(dir)->iter_result)
+        {
+            if (isfile(p)
+                && string::lower(extension(p)) == ".je4workflow")
+                found_files->add(p);
+        }
+        let files = std::sort(found_files->to_array,
+            \l, r = l->to_string() < r->to_string(););
+
+        let items = []mut as vec<dynamic>;
+        let mut text = F"Workflow 集 {Shared::runtimeResourcePath(dir)} 共 {files->len} 个 workflow 文件：";
+        for (let file : files)
+        {
+            let item = Shared::object();
+            Shared::put(item, "path", Shared::runtimeResourcePath(file) as dynamic);
+            Shared::put(item, "name", filename(file) as dynamic);
+            let dispatch_path = parent(file) / F"{purename(file)}.dispatch.wo";
+            Shared::put(item, "dispatch_wo", isfile(dispatch_path) as dynamic);
+            let mut node_count = 0;
+            let mut link_count = 0;
+            match (loadWorkflowRoot(file))
+            {
+                ok(root)?
+                {
+                    let (nc, lc) = workflowCounts(root);
+                    node_count = nc;
+                    link_count = lc;
+                    Shared::put(item, "node_count", node_count as dynamic);
+                    Shared::put(item, "link_count", link_count as dynamic);
+                    Shared::put_null(item, "error");
+                }
+                err(e)?
+                {
+                    Shared::put(item, "node_count", 0 as dynamic);
+                    Shared::put(item, "link_count", 0 as dynamic);
+                    Shared::put(item, "error", e as dynamic);
+                }
+            }
+            items->add(item as dynamic);
+            text += F"\n- {filename(file)}（{node_count} 节点 / {link_count} 连线）";
+        }
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(dir) as dynamic);
+        Shared::put(r, "count", files->len as dynamic);
+        Shared::put(r, "workflows", items as dynamic);
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- get ----
+
+    mcp_object! WorkflowGetRequest
+    {
+        path: string: "Workflow 文件路径（.je4workflow，@/ 或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_workflow_get", "读取 .je4workflow 文件的原始图数据：返回 graph（nodes：typename/uid/inputs/outputs/node_data；links：[输出引脚uid, 输入引脚uid] 对）与 extra（节点位置等附加数据）的 JSON 表示，以及 node_count / link_count。读取不依赖当前进程注册的节点类型，可读任意 workflow 文件。")]
+    async! func editor_workflow_get(
+        req: WorkflowGetRequest)=> result<Tool::Response, string>
+    {
+        let path_res = resolveWorkflowFile(req.path, false);
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let path = path_res->unwrap;
+        if (!isfile(path))
+            throw! F"Workflow 文件不存在：{req.path}";
+        let root_res = loadWorkflowRoot(path);
+        if (root_res->is_err)
+            throw! root_res->unwrap_err;
+        let root = root_res->unwrap;
+        let (node_count, link_count) = workflowCounts(root);
+
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+        match (root->get("graph"))
+        {
+            value(g)? Shared::put(r, "graph", tomlValueToJson(g));
+            none? Shared::put_null(r, "graph");
+        }
+        match (root->get("extra"))
+        {
+            value(e)? Shared::put(r, "extra", tomlValueToJson(e));
+            none? Shared::put(r, "extra", Shared::object() as dynamic);
+        }
+        Shared::put(r, "node_count", node_count as dynamic);
+        Shared::put(r, "link_count", link_count as dynamic);
+        return_ok! Tool::Response::success(
+            F"Workflow {Shared::runtimeResourcePath(path)}：{node_count} 个节点，{link_count} 条连线。",
+            option::value(r as dynamic));
+    }
+
+    // ---- create ----
+
+    mcp_object! WorkflowCreateRequest
+    {
+        path: string: "新 Workflow 文件路径（@/ 或绝对路径，未带后缀时补 .je4workflow）",
+        overwrite: bool?: "目标已存在时是否覆盖（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_workflow_create", "创建新的空 .je4workflow 文件（graph.nodes=[]、graph.links=[]、extra={}），可被 Workflow 编辑器直接打开编辑。目标已存在须 overwrite=true；父目录必须存在。不修改 nodes.wo 节点清单。返回路径。")]
+    async! func editor_workflow_create(
+        req: WorkflowCreateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let path_res = resolveWorkflowFile(req.path, true);
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let path = path_res->unwrap;
+        if (isdir(path))
+            throw! F"目标路径是目录：{Shared::runtimeResourcePath(path)}";
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        if (isfile(path) && !overwrite)
+            throw! F"目标文件已存在：{Shared::runtimeResourcePath(path)}；传 overwrite=true 可覆盖";
+        if (!isdir(parent(path)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(path))}";
+
+        let root = toml::new_table();
+        let graph = toml::new_table();
+        graph->set("nodes", toml::new_array());
+        graph->set("links", toml::new_array());
+        root->set("graph", graph);
+        root->set("extra", toml::new_table());
+        let saved = saveWorkflowRoot(root, path);
+        if (saved->is_err)
+            throw! saved->unwrap_err;
+        do Browser::notifyFileSystemChanged();
+
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+        Shared::put(r, "node_count", 0 as dynamic);
+        Shared::put(r, "link_count", 0 as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 文件已写入（不刷新已打开的编辑器窗口）");
+        return_ok! Tool::Response::success(
+            F"已创建 Workflow 文件：{Shared::runtimeResourcePath(path)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- save ----
+
+    mcp_object! WorkflowSaveRequest
+    {
+        path: string: "Workflow 文件路径（.je4workflow）",
+        graph: dynamic?: "可选：完整替换 graph 表（对象，须含 nodes 数组与 links 数组；格式同 editor_workflow_get 返回的 graph）",
+        extra: dynamic?: "可选：完整替换 extra 表（对象）",
+    }
+
+    decorator![Tool::register("editor_workflow_save", "把修改后的原始图数据写回 .je4workflow 文件：可传入完整 graph 对象（必须含 nodes 数组与 links 数组）和/或 extra 对象，省略的一项保持文件原值；至少指定一项。文件必须已存在。注意：这直接写盘，不会刷新已打开的 Workflow 编辑器窗口内存里的图（重新打开窗口后生效）。返回节点/连线计数。")]
+    async! func editor_workflow_save(
+        req: WorkflowSaveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.graph->is_none && req.extra->is_none)
+            throw! "至少需要指定 graph 或 extra 之一";
+        let path_res = resolveWorkflowFile(req.path, false);
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let path = path_res->unwrap;
+        if (!isfile(path))
+            throw! F"Workflow 文件不存在：{req.path}";
+        let root_res = loadWorkflowRoot(path);
+        if (root_res->is_err)
+            throw! root_res->unwrap_err;
+        let root = root_res->unwrap;
+
+        match (req.graph)
+        {
+            value(g_json)?
+            {
+                let g_res = jsonObjectToToml(g_json);
+                if (g_res->is_err)
+                    throw! F"graph 无效：{g_res->unwrap_err}";
+                let g_toml = g_res->unwrap;
+                match (g_toml->get("nodes"))
+                {
+                    value(n)?
+                        if (!n->is_array)
+                            throw! "graph.nodes 必须为数组";
+                    none? throw! "graph 缺少 nodes 数组";
+                }
+                match (g_toml->get("links"))
+                {
+                    value(l)?
+                        if (!l->is_array)
+                            throw! "graph.links 必须为数组";
+                    none? throw! "graph 缺少 links 数组";
+                }
+                root->set("graph", g_toml);
+            }
+            none?;
+        }
+        match (req.extra)
+        {
+            value(e_json)?
+            {
+                let e_res = jsonObjectToToml(e_json);
+                if (e_res->is_err)
+                    throw! F"extra 无效：{e_res->unwrap_err}";
+                root->set("extra", e_res->unwrap);
+            }
+            none?;
+        }
+        let saved = saveWorkflowRoot(root, path);
+        if (saved->is_err)
+            throw! saved->unwrap_err;
+        let (node_count, link_count) = workflowCounts(root);
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+        Shared::put(r, "node_count", node_count as dynamic);
+        Shared::put(r, "link_count", link_count as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 文件已写入（不刷新已打开的编辑器窗口）");
+        return_ok! Tool::Response::success(
+            F"已保存 Workflow 文件：{Shared::runtimeResourcePath(path)}（{node_count} 节点 / {link_count} 连线）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- graph edit ----
+
+    mcp_object! WorkflowGraphEditRequest
+    {
+        path: string: "Workflow 文件路径（.je4workflow）",
+        op: string: "操作：remove_node | clone_node | connect | disconnect | set_input_data | set_node_data | set_position",
+        node_uid: string?: "节点 GUID（remove_node / clone_node / set_input_data / set_node_data / set_position 使用）",
+        from_uid: string?: "输出引脚 UID（connect / disconnect 使用）",
+        to_uid: string?: "输入引脚 UID（connect / disconnect 使用）",
+        input: string?: "输入引脚名（set_input_data 使用）",
+        value: dynamic?: "输入值（set_input_data 使用；按 JSON 基础类型/数组序列化写入 saved_data；省略且未给 saved_data 时清除 saved_data 使用节点默认值）",
+        saved_data: string?: "输入值序列化原文（set_input_data 使用；与 value 二选一，优先使用）",
+        node_data: string?: "节点自有数据序列化原文（set_node_data 使用；省略/传空清除）",
+        position: array<real>?: "节点编辑器坐标 [x, y]（set_position 使用）",
+    }
+
+    decorator![Tool::register("editor_workflow_graph_edit", "对 .je4workflow 原始图数据做结构化编辑（直接写盘；不刷新已打开的 Workflow 编辑器窗口）：remove_node 删除节点及其相关连线；clone_node 复制一个现有节点（同名同输入输出，生成全新 GUID 与引脚 UID，位置取原位置偏移 (40,40) 或 position 指定）；connect 在已存在的输出引脚与输入引脚间添加连线（类型兼容性由引擎重新打开时校验，不兼容连线会被丢弃）；disconnect 移除 between from_uid/to_uid 的连线；set_input_data 设置节点某个输入的 saved_data（value 按 JSON 基础类型/数组经 json_to_serialized 写入，或用 saved_data 给原文，均省略则清除）；set_node_data 设置/清除节点 node_data 原文；set_position 设置节点在编辑器 extra 中的位置。返回更新后的节点/连线计数；clone_node 另返回 new_node_uid。")]
+    async! func editor_workflow_graph_edit(
+        req: WorkflowGraphEditRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let path_res = resolveWorkflowFile(req.path, false);
+        if (path_res->is_err)
+            throw! path_res->unwrap_err;
+        let path = path_res->unwrap;
+        if (!isfile(path))
+            throw! F"Workflow 文件不存在：{req.path}";
+        let root_res = loadWorkflowRoot(path);
+        if (root_res->is_err)
+            throw! root_res->unwrap_err;
+        let root = root_res->unwrap;
+        let parsed = nodeArray(root);
+        if (parsed->is_err)
+            throw! parsed->unwrap_err;
+        let (graph, nodes, links) = parsed->unwrap;
+        let op = req.op->trim->lower;
+        let mut new_node_uid_text = "";
+
+        if (op == "remove_node")
+        {
+            let uid_text = req.node_uid->or("")->trim;
+            if (uid_text->len == 0)
+                throw! "remove_node 需要 node_uid";
+            let idx = findNodeIndex(nodes, uid_text);
+            if (idx < 0)
+                throw! F"找不到节点：{uid_text}";
+            let io_set = vecToLowerSet(nodeIoUids(nodes[idx]));
+            io_set->set(uid_text->lower, true);
+            let new_links = toml::new_array();
+            for (let mut i = 0; i < links->len; i += 1)
+            {
+                let (_, _, a, b) = linkPair(links[i]);
+                if (!io_set->contains(a) && !io_set->contains(b))
+                    new_links->push(links[i]);
+            }
+            let new_nodes = toml::new_array();
+            for (let mut i = 0; i < nodes->len; i += 1)
+                if (i != idx)
+                    new_nodes->push(nodes[i]);
+            graph->set("nodes", new_nodes);
+            graph->set("links", new_links);
+            root->set("graph", graph);
+        }
+        else if (op == "clone_node")
+        {
+            let uid_text = req.node_uid->or("")->trim;
+            if (uid_text->len == 0)
+                throw! "clone_node 需要 node_uid";
+            let idx = findNodeIndex(nodes, uid_text);
+            if (idx < 0)
+                throw! F"找不到节点：{uid_text}";
+            let src = nodes[idx];
+            let source_uid = nodeUidText(src);
+            // 在替换 graph.nodes 前读取源位置：替换后旧节点句柄失效
+            let extra_tbl = extraTable(root);
+            let mut px = 0.;
+            let mut py = 0.;
+            match (extra_tbl->get(source_uid))
+            {
+                value(p)?
+                    match (p->as_array)
+                    {
+                        value(arr)?
+                        {
+                            if (arr->len >= 1) px = arr[0]->as_float->or(0.);
+                            if (arr->len >= 2) py = arr[1]->as_float->or(0.);
+                        }
+                        none?;
+                    }
+                none?;
+            }
+            match (req.position)
+            {
+                value(arr)?
+                {
+                    if (arr->len != 2)
+                        throw! F"position 需要 2 个数值 [x, y]，收到 {arr->len} 个";
+                    px = arr[0];
+                    py = arr[1];
+                }
+                none?
+                {
+                    px += 40.;
+                    py += 40.;
+                }
+            }
+            let new_node = toml::new_table();
+            match (src->get("typename"))
+            {
+                value(t)?
+                    match (t->as_string)
+                    {
+                        value(s)? new_node->set("typename", s);
+                        none?;
+                    }
+                none?;
+            }
+            let new_uid = guid::GUID::gen() as string;
+            new_node->set("uid", new_uid);
+            for (let part : ["inputs", "outputs"])
+            {
+                let new_section = toml::new_table();
+                match (src->get(part))
+                {
+                    value(sec)?
+                    {
+                        match (sec->as_table)
+                        {
+                            value(tbl)?
+                            {
+                                for (let (name, entry) : tbl)
+                                {
+                                    let new_entry = toml::new_table();
+                                    new_entry->set("name", name);
+                                    new_entry->set("uid", guid::GUID::gen() as string);
+                                    match (entry->get("saved_data"))
+                                    {
+                                        value(sd)?
+                                            match (sd->as_string)
+                                            {
+                                                value(text)? new_entry->set("saved_data", text);
+                                                none?;
+                                            }
+                                        none?;
+                                    }
+                                    new_section->set(name, new_entry);
+                                }
+                            }
+                            none?;
+                        }
+                    }
+                    none?;
+                }
+                new_node->set(part, new_section);
+            }
+            match (src->get("node_data"))
+            {
+                value(nd)?
+                    match (nd->as_string)
+                    {
+                        value(text)? new_node->set("node_data", text);
+                        none?;
+                    }
+                none?;
+            }
+            let new_nodes = toml::new_array();
+            for (let mut i = 0; i < nodes->len; i += 1)
+                new_nodes->push(nodes[i]);
+            new_nodes->push(new_node);
+            graph->set("nodes", new_nodes);
+            root->set("graph", graph);
+
+            // 写入副本位置到 extra
+            let pos_arr = toml::new_array();
+            pos_arr->push(px);
+            pos_arr->push(py);
+            extra_tbl->set(new_uid, pos_arr);
+            root->set("extra", extra_tbl);
+            new_node_uid_text = new_uid;
+        }
+        else if (op == "connect")
+        {
+            let from_uid = req.from_uid->or("")->trim;
+            let to_uid = req.to_uid->or("")->trim;
+            if (from_uid->len == 0 || to_uid->len == 0)
+                throw! "connect 需要 from_uid 与 to_uid";
+            let from_low = from_uid->lower;
+            let to_low = to_uid->lower;
+            let mut from_owner = "";
+            let mut to_owner = "";
+            for (let mut i = 0; i < nodes->len; i += 1)
+            {
+                let node_uid = nodeUidText(nodes[i])->lower;
+                for (let part : ["outputs", "inputs"])
+                {
+                    match (nodes[i]->get(part))
+                    {
+                        value(sec)?
+                        {
+                            match (sec->as_table)
+                            {
+                                value(tbl)?
+                                {
+                                    for (let (name, entry) : tbl)
+                                    {
+                                        do name;
+                                        match (entry->get("uid"))
+                                        {
+                                            value(u)?
+                                                match (u->as_string)
+                                                {
+                                                    value(s)?
+                                                    {
+                                                        if (s->lower == from_low && part == "outputs")
+                                                            from_owner = node_uid;
+                                                        if (s->lower == to_low && part == "inputs")
+                                                            to_owner = node_uid;
+                                                    }
+                                                    none?;
+                                                }
+                                            none?;
+                                        }
+                                    }
+                                }
+                                none?;
+                            }
+                        }
+                        none?;
+                    }
+                }
+            }
+            if (from_owner->len == 0)
+                throw! F"from_uid 不是任何节点的输出引脚：{from_uid}";
+            if (to_owner->len == 0)
+                throw! F"to_uid 不是任何节点的输入引脚：{to_uid}";
+            if (from_owner == to_owner)
+                throw! "不能连接同一节点的输出与输入";
+            for (let mut i = 0; i < links->len; i += 1)
+            {
+                let (_, _, a, b) = linkPair(links[i]);
+                if (a == from_low && b == to_low)
+                    throw! "该连线已存在";
+            }
+            let new_links = toml::new_array();
+            for (let mut i = 0; i < links->len; i += 1)
+                new_links->push(links[i]);
+            let pair = toml::new_array();
+            pair->push(from_uid);
+            pair->push(to_uid);
+            new_links->push(pair);
+            graph->set("links", new_links);
+            root->set("graph", graph);
+        }
+        else if (op == "disconnect")
+        {
+            let from_uid = req.from_uid->or("")->trim->lower;
+            let to_uid = req.to_uid->or("")->trim->lower;
+            if (from_uid->len == 0 || to_uid->len == 0)
+                throw! "disconnect 需要 from_uid 与 to_uid";
+            let new_links = toml::new_array();
+            let mut removed = 0;
+            for (let mut i = 0; i < links->len; i += 1)
+            {
+                let (_, _, a, b) = linkPair(links[i]);
+                if ((a == from_uid && b == to_uid)
+                    || (a == to_uid && b == from_uid))
+                    removed += 1;
+                else
+                    new_links->push(links[i]);
+            }
+            if (removed == 0)
+                throw! F"找不到连线：{from_uid} -> {to_uid}";
+            graph->set("links", new_links);
+            root->set("graph", graph);
+        }
+        else if (op == "set_input_data")
+        {
+            let uid_text = req.node_uid->or("")->trim;
+            let input_name = req.input->or("")->trim;
+            if (uid_text->len == 0 || input_name->len == 0)
+                throw! "set_input_data 需要 node_uid 与 input";
+            let idx = findNodeIndex(nodes, uid_text);
+            if (idx < 0)
+                throw! F"找不到节点：{uid_text}";
+            let node = nodes[idx];
+            match (node->get("inputs"))
+            {
+                value(inputs)?
+                {
+                    match (inputs->get(input_name))
+                    {
+                        value(entry)?
+                        {
+                            match (req.saved_data)
+                            {
+                                value(raw_text)?
+                                {
+                                    if (raw_text->len == 0)
+                                        entry->erase_key("saved_data");
+                                    else
+                                        entry->set("saved_data", raw_text);
+                                }
+                                none?
+                                {
+                                    match (req.value)
+                                    {
+                                        value(v)?
+                                        {
+                                            let ser = Shared::json_to_serialized(v);
+                                            if (ser->is_err)
+                                                throw! F"输入值无法序列化：{ser->unwrap_err}";
+                                            entry->set("saved_data", ser->unwrap);
+                                        }
+                                        none? entry->erase_key("saved_data");
+                                    }
+                                }
+                            }
+                            node->set("inputs", inputs);
+                        }
+                        none? throw! F"节点 {uid_text} 没有输入引脚：{input_name}";
+                    }
+                }
+                none? throw! F"节点 {uid_text} 没有 inputs 表";
+            }
+        }
+        else if (op == "set_node_data")
+        {
+            let uid_text = req.node_uid->or("")->trim;
+            if (uid_text->len == 0)
+                throw! "set_node_data 需要 node_uid";
+            let idx = findNodeIndex(nodes, uid_text);
+            if (idx < 0)
+                throw! F"找不到节点：{uid_text}";
+            let node = nodes[idx];
+            match (req.node_data)
+            {
+                value(nd)?
+                {
+                    if (nd->len == 0)
+                        node->erase_key("node_data");
+                    else
+                        node->set("node_data", nd);
+                }
+                none? node->erase_key("node_data");
+            }
+        }
+        else if (op == "set_position")
+        {
+            let uid_text = req.node_uid->or("")->trim;
+            if (uid_text->len == 0)
+                throw! "set_position 需要 node_uid";
+            let idx = findNodeIndex(nodes, uid_text);
+            if (idx < 0)
+                throw! F"找不到节点：{uid_text}";
+            match (req.position)
+            {
+                value(arr)?
+                {
+                    if (arr->len != 2)
+                        throw! F"position 需要 2 个数值 [x, y]，收到 {arr->len} 个";
+                    let extra_tbl = extraTable(root);
+                    let pos_arr = toml::new_array();
+                    pos_arr->push(arr[0]);
+                    pos_arr->push(arr[1]);
+                    extra_tbl->set(nodeUidText(nodes[idx]), pos_arr);
+                    root->set("extra", extra_tbl);
+                }
+                none? throw! "set_position 需要 position [x, y]";
+            }
+        }
+        else
+            throw! F"未知操作：{req.op}（支持 remove_node / clone_node / connect / disconnect / set_input_data / set_node_data / set_position）";
+
+        let saved = saveWorkflowRoot(root, path);
+        if (saved->is_err)
+            throw! saved->unwrap_err;
+        let (node_count, link_count) = workflowCounts(root);
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+        Shared::put(r, "op", op as dynamic);
+        Shared::put(r, "node_count", node_count as dynamic);
+        Shared::put(r, "link_count", link_count as dynamic);
+        if (new_node_uid_text->len > 0)
+            Shared::put(r, "new_node_uid", new_node_uid_text as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 文件已写入（不刷新已打开的编辑器窗口）");
+        return_ok! Tool::Response::success(
+            F"已执行 Workflow 图编辑 {op}：{node_count} 节点 / {link_count} 连线。",
+            option::value(r as dynamic));
+    }
+}

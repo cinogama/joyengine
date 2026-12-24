@@ -15,7 +15,7 @@ namespace JEEditor::McpServer
 {
     // 求值结果：Evaluated 为成功（带表达式的回显，可能没有）；
     // Failed 为失败（种类 + 原因）。
-    pub union pub Outcome
+    pub union Outcome
     {
         Evaluated(option<string>),
         Failed((string, string)),

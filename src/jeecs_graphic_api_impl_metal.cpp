@@ -243,9 +243,9 @@ namespace jeecs::graphic::api::metal
             }
 
             m_command_queue->release();
-            m_metal_device->release();
             if (m_main_depth_texture_target != nullptr)
                 m_main_depth_texture_target->release();
+            m_metal_device->release();
             m_metal_layer->release();
         }
     };
@@ -553,6 +553,34 @@ namespace jeecs::graphic::api::metal
             }
         }
     };
+    // 回读源的像素布局：离屏附件是自底向上的 RGBA8；屏幕 drawable 是自顶向下的 BGRA8。
+    enum class metal_readback_source : uint8_t
+    {
+        OFFSCREEN_ATTACHMENT,
+        SCREEN_DRAWABLE,
+    };
+    struct metal_readback
+    {
+        JECS_DISABLE_MOVE_AND_COPY(metal_readback);
+
+        MTL::Buffer* m_buffer;
+        MTL::CommandBuffer* m_command_buffer;
+        size_t m_bytes_per_row;
+        metal_readback_source m_source;
+
+        metal_readback(
+            MTL::Buffer* buffer,
+            MTL::CommandBuffer* command_buffer,
+            size_t bytes_per_row,
+            metal_readback_source source)
+            : m_buffer(buffer)
+            , m_command_buffer(command_buffer)
+            , m_bytes_per_row(bytes_per_row)
+            , m_source(source)
+        {
+        }
+        ~metal_readback() = default;
+    };
 
     metal_resource_shader_blob::shared_state::~shared_state()
     {
@@ -659,7 +687,7 @@ namespace jeecs::graphic::api::metal
         delete metal_context;
     }
 
-    je_gl_update_action_t pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_metal_context* metal_context =
             static_cast<jegl_metal_context*>(ctx);
@@ -670,41 +698,8 @@ namespace jeecs::graphic::api::metal
         // Update frame counter.
         ++metal_context->m_render_states.m_frame_counter;
 
-        // 准备本帧的瞬态存储槽位（等待上一次使用者完成）
-        metal_context->begin_stream_ring_frame();
-
-        // Reset render target states.
-        metal_context->m_render_states.m_current_target_framebuffer_may_null = nullptr;
-        metal_context->m_render_states.m_current_target_shader = nullptr;
-
-        metal_context->m_render_states.m_main_this_frame_drawable =
-            metal_context->m_metal_layer->nextDrawable();
-
-        metal_context->m_render_states.m_main_render_pass_descriptor =
-            MTL::RenderPassDescriptor::renderPassDescriptor();
-
-        metal_context->m_render_states.m_main_render_pass_descriptor
-            ->colorAttachments()
-            ->object(0)
-            ->setTexture(
-                metal_context->m_render_states.m_main_this_frame_drawable->texture());
-        metal_context->m_render_states.m_main_render_pass_descriptor
-            ->depthAttachment()
-            ->setTexture(metal_context->m_main_depth_texture_target);
-
-        metal_context->m_render_states.m_current_command_buffer = nullptr;
-        metal_context->m_render_states.m_current_command_encoder = nullptr;
-
-        // If glfw enabled.
-        switch (metal_context->m_interface->update())
+        const auto action = jegl_poll_frame_action(metal_context->m_interface, [metal_context]
         {
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            goto _label_jegl_metal_normal_job;
-        case basic_interface::update_result::PAUSE:
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-        case basic_interface::update_result::RESIZE:
             je_io_window_size_load(
                 &metal_context->m_render_states.m_screen_width,
                 &metal_context->m_render_states.m_screen_height);
@@ -715,11 +710,10 @@ namespace jeecs::graphic::api::metal
             metal_context->recreate_main_depth_texture(
                 metal_context->m_render_states.m_screen_width,
                 metal_context->m_render_states.m_screen_height);
-            [[fallthrough]];
-        case basic_interface::update_result::NORMAL:
-        _label_jegl_metal_normal_job:
-            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        }
+        });
+
+        jegui_logic_metal();
+        return action;
     }
 
     void bind_framebuffer(
@@ -728,29 +722,94 @@ namespace jeecs::graphic::api::metal
         const int32_t(*viewport_xywh)[4],
         const je_gl_frame_buffer_clear_operation_t* clear_operations);
 
-    je_gl_update_action_t commit_update(
-        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+    je_gl_update_action_t render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         jegl_metal_context* metal_context =
             static_cast<jegl_metal_context*>(ctx);
 
-        // 渲染工作结束，检查，结束当前编码器，提交命令缓冲区，然后切换到默认帧缓冲
-        bind_framebuffer(ctx, nullptr, nullptr, nullptr);
+        // 准备本帧的瞬态存储槽位（等待上一次使用者完成）
+        metal_context->begin_stream_ring_frame();
 
-        jegui_update_metal(
-            metal_context->m_render_states.m_main_render_pass_descriptor,
-            metal_context->m_render_states.m_current_command_buffer,
-            metal_context->m_render_states.m_current_command_encoder);
+        // Reset render target states.
+        metal_context->m_render_states.m_current_target_framebuffer_may_null = nullptr;
+        metal_context->m_render_states.m_current_target_shader = nullptr;
+        metal_context->m_render_states.m_current_command_buffer = nullptr;
+        metal_context->m_render_states.m_current_command_encoder = nullptr;
+        metal_context->m_render_states.m_main_this_frame_drawable = nullptr;
+        metal_context->m_render_states.m_main_render_pass_descriptor = nullptr;
 
-        metal_context->m_render_states.m_current_command_encoder->endEncoding();
-        metal_context->m_render_states.m_current_command_buffer->presentDrawable(
-            metal_context->m_render_states.m_main_this_frame_drawable);
-        metal_context->note_stream_ring_commit(
-            metal_context->m_render_states.m_current_command_buffer);
-        metal_context->m_render_states.m_current_command_buffer->commit();
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            metal_context->m_render_states.m_main_this_frame_drawable =
+                metal_context->m_metal_layer->nextDrawable();
+
+            // nextDrawable 超时（如 drawable 尺寸为 0、呈现被系统挂起）时返回 nullptr：
+            // 本帧降级为跳过渲染，避免对空 drawable 解引用
+            if (metal_context->m_render_states.m_main_this_frame_drawable == nullptr)
+                return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+
+            metal_context->m_render_states.m_main_render_pass_descriptor =
+                MTL::RenderPassDescriptor::renderPassDescriptor();
+
+            metal_context->m_render_states.m_main_render_pass_descriptor
+                ->colorAttachments()
+                ->object(0)
+                ->setTexture(
+                    metal_context->m_render_states.m_main_this_frame_drawable->texture());
+            metal_context->m_render_states.m_main_render_pass_descriptor
+                ->depthAttachment()
+                ->setTexture(metal_context->m_main_depth_texture_target);
+
+            // ImGui 的 Metal NewFrame 只读取附件格式与 sampleCount 来备好管线状态，
+            // 不依赖 ImGui 帧状态，因此在这里拿到真实渲染通道后调用即可；
+            // 被跳过的帧不会执行 ImGui_ImplMetal_RenderDrawData，无需调用
+            jegui_render_begin_metal(
+                metal_context->m_render_states.m_main_render_pass_descriptor);
+        }
+        return action;
+    }
+
+    je_gl_update_action_t render_end(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_metal_context* metal_context =
+            static_cast<jegl_metal_context*>(ctx);
+
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            // 渲染工作结束：切回默认帧缓冲绘制 GUI，然后结束当前编码器；
+            // 命令缓冲区的呈递与提交由 present 负责
+            bind_framebuffer(ctx, nullptr, nullptr, nullptr);
+
+            jegui_render_metal(
+                metal_context->m_render_states.m_current_command_buffer,
+                metal_context->m_render_states.m_current_command_encoder);
+
+            metal_context->m_render_states.m_current_command_encoder->endEncoding();
+        }
+
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
+
+    je_gl_update_action_t present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_metal_context* metal_context =
+            static_cast<jegl_metal_context*>(ctx);
+
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            metal_context->m_render_states.m_current_command_buffer->presentDrawable(
+                metal_context->m_render_states.m_main_this_frame_drawable);
+            metal_context->note_stream_ring_commit(
+                metal_context->m_render_states.m_current_command_buffer);
+            metal_context->m_render_states.m_current_command_buffer->commit();
+        }
 
         // 帧结束后释放自动释放池
         metal_context->m_frame_auto_release->release();
+        metal_context->m_frame_auto_release = nullptr;
 
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
@@ -1325,7 +1384,7 @@ namespace jeecs::graphic::api::metal
             // 创建起有定义；同队列命令缓冲按提交序执行，先于后续对该纹理的使用。
             if (is_framebuf || is_msaa)
             {
-                // init_texture 只在图形线程命令回放期执行（pre_update 建立的帧
+                // init_texture 只在图形线程命令回放期执行（logic_update 建立的帧
                 // autorelease 池内），autorelease 对象随帧池释放。
                 MTL::RenderPassDescriptor* clear_desc =
                     MTL::RenderPassDescriptor::renderPassDescriptor();
@@ -1717,6 +1776,162 @@ namespace jeecs::graphic::api::metal
     {
         delete static_cast<metal_framebuffer*>(fbuffer->m_handle.m_ptr);
     }
+
+    je_gl_readback_state_t framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        jegl_metal_context* metal_context =
+            static_cast<jegl_metal_context*>(ctx);
+
+        // 回读源：帧缓冲区附件，或本帧的屏幕 drawable（尺寸此时才确定）
+        MTL::Texture* source = nullptr;
+        metal_readback_source source_kind =
+            metal_readback_source::OFFSCREEN_ATTACHMENT;
+        if (framebuffer == nullptr)
+        {
+            source = metal_context->m_render_states.m_main_this_frame_drawable->texture();
+            source_kind = metal_readback_source::SCREEN_DRAWABLE;
+
+            readback->m_width = source->width();
+            readback->m_height = source->height();
+            readback->m_pixels.resize(readback->m_width * readback->m_height * 4);
+        }
+        else
+        {
+            auto* attachments =
+                reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                    framebuffer->m_output_attachments);
+            auto& attachment = attachments[attachment_index];
+            auto* metal_tex = static_cast<metal_texture*>(
+                attachment->resource()->m_handle.m_ptr);
+            if (metal_tex == nullptr || metal_tex->m_texture == nullptr)
+                return je_gl_readback_state_t::FAILED;
+            source = metal_tex->m_texture;
+        }
+
+        const size_t width = readback->m_width;
+        const size_t height = readback->m_height;
+        const size_t row_bytes = width * 4;
+        // Metal 的 texture -> buffer 拷贝要求行跨度按 256 字节对齐。
+        const size_t aligned_row_bytes = (row_bytes + 255) & ~size_t(255);
+        const size_t buffer_size = aligned_row_bytes * height;
+
+        MTL::Buffer* buffer = metal_context->m_metal_device->newBuffer(
+            (NS::UInteger)buffer_size, MTL::ResourceStorageModeShared);
+        if (buffer == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        // 屏幕回读的 blit 必须录在呈递本帧 drawable 的命令缓冲上（由 render_end 稍后提交）；
+        // 离屏回读使用独立命令缓冲并立即提交
+        MTL::CommandBuffer* command_buffer = nullptr;
+        if (source_kind == metal_readback_source::SCREEN_DRAWABLE)
+            command_buffer = metal_context->m_render_states.m_current_command_buffer;
+        else
+            command_buffer = metal_context->m_command_queue->commandBuffer();
+        if (command_buffer == nullptr)
+        {
+            buffer->release();
+            return je_gl_readback_state_t::FAILED;
+        }
+        command_buffer->retain();
+
+        MTL::BlitCommandEncoder* blit = command_buffer->blitCommandEncoder();
+        if (blit == nullptr)
+        {
+            command_buffer->release();
+            buffer->release();
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        blit->copyFromTexture(
+            source,
+            0, 0,
+            MTL::Origin(0, 0, 0),
+            MTL::Size((NS::UInteger)width, (NS::UInteger)height, 1),
+            buffer,
+            0,
+            (NS::UInteger)aligned_row_bytes,
+            (NS::UInteger)buffer_size);
+        blit->endEncoding();
+        if (source_kind == metal_readback_source::OFFSCREEN_ATTACHMENT)
+            command_buffer->commit();
+
+        readback->m_backend_data = new metal_readback(
+            buffer, command_buffer, aligned_row_bytes, source_kind);
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    je_gl_readback_state_t framebuf_readback_poll(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        auto* state = static_cast<metal_readback*>(readback->m_backend_data);
+        if (state == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        const MTL::CommandBufferStatus status =
+            state->m_command_buffer->status();
+        if (status == MTL::CommandBufferStatusCompleted)
+        {
+            const size_t row_bytes = readback->m_width * 4;
+            const uint8_t* src =
+                static_cast<const uint8_t*>(state->m_buffer->contents());
+            // 回读契约要求第 0 行为画面底部的 RGBA8：屏幕 drawable 自顶向下存储且为 BGRA，
+            // 需翻转行序并交换 R/B；离屏附件直接按行拷贝
+            const bool from_screen =
+                state->m_source == metal_readback_source::SCREEN_DRAWABLE;
+            for (size_t y = 0; y < readback->m_height; ++y)
+            {
+                const size_t src_y = from_screen ? readback->m_height - 1 - y : y;
+                const uint8_t* row = src + src_y * state->m_bytes_per_row;
+                uint8_t* dst = readback->m_pixels.data() + y * row_bytes;
+                if (from_screen)
+                    for (size_t x = 0; x < row_bytes; x += 4)
+                    {
+                        dst[x] = row[x + 2];
+                        dst[x + 1] = row[x + 1];
+                        dst[x + 2] = row[x];
+                        dst[x + 3] = row[x + 3];
+                    }
+                else
+                    memcpy(dst, row, row_bytes);
+            }
+
+            state->m_command_buffer->release();
+            state->m_buffer->release();
+            delete state;
+            readback->m_backend_data = nullptr;
+            return je_gl_readback_state_t::READY;
+        }
+        if (status == MTL::CommandBufferStatusError)
+        {
+            state->m_command_buffer->release();
+            state->m_buffer->release();
+            delete state;
+            readback->m_backend_data = nullptr;
+            return je_gl_readback_state_t::FAILED;
+        }
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    void framebuf_readback_abort(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+        auto* state = static_cast<metal_readback*>(readback->m_backend_data);
+        if (state != nullptr)
+        {
+            state->m_command_buffer->waitUntilCompleted();
+            state->m_command_buffer->release();
+            state->m_buffer->release();
+            delete state;
+            readback->m_backend_data = nullptr;
+        }
+    }
+
     void close_ubuffer(je_graphic_impl_context_t, je_gl_uniform_buffer_t* ubuffer)
     {
         delete static_cast<metal_uniform_buffer*>(ubuffer->m_handle.m_ptr);
@@ -2544,8 +2759,10 @@ void je_graphic_using_metal_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = pre_shutdown;
     write_to_apis->interface_shutdown = shutdown;
 
-    write_to_apis->update_frame_ready = pre_update;
-    write_to_apis->update_draw_commit = commit_update;
+    write_to_apis->frame_logic = logic_update;
+    write_to_apis->frame_render_begin = render_begin;
+    write_to_apis->frame_render_end = render_end;
+    write_to_apis->frame_present = present;
 
     write_to_apis->shader_create_blob = create_shader_blob;
     write_to_apis->texture_2d_create_blob = create_texture_blob<je_gl_texture_2d_t>;
@@ -2577,6 +2794,10 @@ void je_graphic_using_metal_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = update_vertex;
     write_to_apis->framebuffer_update = update_framebuffer;
     write_to_apis->ubuffer_update = update_ubuffer;
+
+    write_to_apis->framebuffer_readback_begin = framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = framebuf_readback_abort;
 
     write_to_apis->shader_close = close_shader;
     write_to_apis->texture_2d_close = close_texture<je_gl_texture_2d_t>;

@@ -745,6 +745,28 @@ static_assert(
     std::is_trivial_v<je_gl_frame_buffer_t> && 0 == offsetof(je_gl_frame_buffer_t, m_handle));
 
 /*
+je_gl_readback_state_t [枚举]
+异步回读的结果状态，即 je_graphic_readback_try_fetch 的返回值
+    * PENDING：回读尚未完成，尚取不到结果
+    * READY：像素数据已就绪，je_graphic_readback_try_fetch 给出宽高与像素
+    * FAILED：回读失败（例如图形上下文关闭或后端不支持）
+*/
+enum class je_gl_readback_state_t : uint8_t
+{
+    PENDING,
+    READY,
+    FAILED,
+};
+
+/*
+je_gl_readback_t [类型]
+异步像素回读的回执句柄；由 je_graphic_framebuf_readback_request（帧缓冲区附件）或
+je_graphic_screen_readback_request（屏幕后备缓冲区）创建，由 je_graphic_readback_close 释放。
+具体定义由引擎内部持有。
+*/
+typedef struct je_gl_readback_t je_gl_readback_t;
+
+/*
 je_gl_uniform_buffer_t [类型]
 一致变量缓冲区原始数据，储存有一致变量的数据和容量等信息
 */
@@ -833,8 +855,11 @@ typedef struct je_gl_viewport_t
 typedef je_graphic_impl_context_t(*je_gl_graphic_api_startup_func_t)(je_gl_context_t*, const je_gl_interface_config_t*, bool);
 typedef void (*je_gl_graphic_api_shutdown_func_t)(je_gl_context_t*, je_graphic_impl_context_t, bool);
 
-typedef je_gl_update_action_t(*je_gl_graphic_api_update_func_t)(je_graphic_impl_context_t);
-typedef je_gl_update_action_t(*je_gl_graphic_api_commit_func_t)(je_graphic_impl_context_t, je_gl_update_action_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_logic_func_t)(je_graphic_impl_context_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_render_begin_func_t)(
+    je_graphic_impl_context_t, je_gl_update_action_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_render_end_func_t)(je_graphic_impl_context_t, je_gl_update_action_t);
+typedef je_gl_update_action_t(*je_gl_graphic_api_frame_present_func_t)(je_graphic_impl_context_t, je_gl_update_action_t);
 
 // 资源创建相关接口
 typedef je_gl_resource_blob_t(*je_gl_graphic_api_shader_create_blob_func_t)(je_graphic_impl_context_t, je_gl_shader_t*);
@@ -889,6 +914,13 @@ typedef void (*je_gl_graphic_api_vertex_close_func_t)(je_graphic_impl_context_t,
 typedef void (*je_gl_graphic_api_framebuffer_init_func_t)(je_graphic_impl_context_t, je_gl_frame_buffer_t*);
 typedef void (*je_gl_graphic_api_framebuffer_update_func_t)(je_graphic_impl_context_t, je_gl_frame_buffer_t*);
 typedef void (*je_gl_graphic_api_framebuffer_close_func_t)(je_graphic_impl_context_t, je_gl_frame_buffer_t*);
+
+typedef je_gl_readback_state_t (*je_gl_graphic_api_framebuffer_readback_begin_func_t)(
+    je_graphic_impl_context_t, je_gl_readback_t*, je_gl_frame_buffer_t*, size_t);
+typedef je_gl_readback_state_t (*je_gl_graphic_api_framebuffer_readback_poll_func_t)(
+    je_graphic_impl_context_t, je_gl_readback_t*);
+typedef void (*je_gl_graphic_api_framebuffer_readback_abort_func_t)(
+    je_graphic_impl_context_t, je_gl_readback_t*);
 
 typedef void (*je_gl_graphic_api_ubuffer_init_func_t)(je_graphic_impl_context_t, je_gl_uniform_buffer_t*);
 typedef void (*je_gl_graphic_api_ubuffer_update_func_t)(
@@ -965,27 +997,71 @@ struct je_gl_graphic_api_t
     je_gl_graphic_api_shutdown_func_t interface_shutdown;
 
     /*
-    je_gl_graphic_api_t::update_frame_ready [成员]
-    图形接口在更新一帧画面的起始位置会调用的接口，图形实现应当在此接口的开头完成前一帧画面的交换以呈现在屏幕上（这样可
-    以获得最佳的画面流畅度），然后做好其他准备：正式的主要渲染任务会在此接口返回后开始。
-        * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染
-            创建图形线程时指示的绘制任务将被跳过，在帧同步工作完成后进入图形线程的退出流程。
+    je_gl_graphic_api_t::frame_logic [成员]
+    图形接口在一帧的逻辑阶段调用的接口（先于渲染阶段）：
+        * 轮询窗口事件、应用窗口状态变化（关闭/最小化/尺寸变化等）；
+        * 完成本帧 GUI 逻辑阶段的准备：调用本后端 ImGui 的 NewFrame，并调用
+            je_gui_backend_logic_update() 构建本帧 GUI 绘制数据；
+            其中 ImGui 渲染后端的 NewFrame 若只依赖附件格式（如 Metal），可以推迟到
+            frame_render_begin 拿到本帧渲染通道之后调用；
+        * 不得在此执行 Present / 交换后备缓冲 / 获取交换链图像等可能阻塞的 GPU 操作。
+    尺寸变化在哪一侧处理，取决于它是否需要重建 ImGui：
+        * 不阻塞的处理在此完成（GL 更新分辨率，Metal 更新 drawable 尺寸并重建深度纹理）；
+        * 可能阻塞的渲染目标/后备缓冲调整延后到 frame_render_begin（DX11 调整交换链缓冲）；
+        * 必须连带重建 ImGui 的是上面禁止项的唯一例外，只能在此完成且必须先于本帧 GUI 逻辑
+          （Vulkan 重建交换链：渲染通道或交换链图像数变化时会销毁并重建整个 ImGui 上下文，
+          其中等待 GPU 空闲的阻塞会直接推迟 GUI 逻辑门的释放）。
+    返回值为本帧动作：
+        * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染。
+            此后的帧渲染任务、frame_render_end 与 frame_present 仍会执行，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，则表示图形实现请求跳过本帧的渲染，
             通常这种情况是由于窗口被切换至后台、最小化等情况导致的，
-            创建图形线程时指示的绘制任务将被跳过，但 **不会** 进入图形线程的退出流程。
-        无论如何，update_draw_commit 都会被执行（目的是能正确执行 gui 的逻辑），update_draw_commit将通过参数
-        获知渲染任务是否被执行
+            本帧的渲染任务不会绘制，但 **不会** 进入图形线程的退出流程；
+            GUI 逻辑阶段仍会执行。
+        * JE_GL_UPDATE_CONTINUE 表示正常渲染。
+    此接口返回后，引擎会释放本帧的 GUI 逻辑门，允许宇宙线程继续下一帧世界逻辑；
+        此后的渲染阶段（frame_render_begin / 帧渲染任务 / frame_render_end / frame_present）不得再访问世界数据。
+    Debug 构建下，引擎会校验已调用 je_gui_backend_init 的图形实现在本接口返回前调用了
+    je_gui_backend_logic_update()，且 je_gui_backend_logic_update() 与
+    je_gui_backend_render_update() 分别只在逻辑阶段、渲染阶段被调用，违反时触发断言。
     */
-    je_gl_graphic_api_update_func_t update_frame_ready;
+    je_gl_graphic_api_frame_logic_func_t frame_logic;
 
     /*
-    je_gl_graphic_api_t::update_draw_commit [成员]
-    图形接口在完成指示的渲染操作之后会调用的接口，图形实现应当在此接口中，将既存的提交任务提交到图形设备中（以最大化利用
-    设备空闲），如果可以，渲染GUI的任务也应当在此处实现，然后一并提交。
+    je_gl_graphic_api_t::frame_render_begin [成员]
+    图形接口在渲染阶段开始前调用的接口（GUI 逻辑门释放之后、帧渲染任务之前），图形实现应当在此
+    完成渲染准备：呈递/交换上一帧或获取本帧后备缓冲、开始命令录制、处理渲染目标尺寸变化等
+    可能阻塞等待 GPU/显示队列的操作。这些操作与下一帧世界逻辑并行执行。
+        * 参数 action 为 frame_logic 返回的帧动作；
+        * 返回值为本帧实际渲染动作，允许图形实现因无法获取后备缓冲等原因将其降级为
+            je_gl_update_action_t::SKIP；降级后的动作会传给帧渲染任务、frame_render_end 与 frame_present；
+        * 在此处理的尺寸变化不得涉及 ImGui 重建（归属规则见 frame_logic）；若此时才发现
+            渲染目标失效且其处理需要重建 ImGui，应将本帧降级为 je_gl_update_action_t::SKIP，
+            把重建留到下一帧的 frame_logic（Vulkan 获取交换链图像返回过期即如此）。
+    */
+    je_gl_graphic_api_frame_render_begin_func_t frame_render_begin;
+
+    /*
+    je_gl_graphic_api_t::frame_render_end [成员]
+    图形接口在帧渲染任务完成后调用的接口，图形实现应当在此完成本帧的全部绘制：将 GUI 绘制数据提交绘制
+    （调用 je_gui_backend_render_update）等。本接口不呈递本帧画面，呈递由其后的 frame_present 负责。
+        * 参数 action 为本帧实际渲染动作（来自 frame_render_begin 的返回值）。
         * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染，在帧同步工作完成后进入图形线程的退出流程。
         * 接口若返回 je_gl_update_action_t::SKIP，由于并没有后续的渲染任务可被跳过，因此事实上如同返回 je_gl_update_action_t::CONTINUE。
     */
-    je_gl_graphic_api_commit_func_t update_draw_commit;
+    je_gl_graphic_api_frame_render_end_func_t frame_render_end;
+
+    /*
+    je_gl_graphic_api_t::frame_present [成员]
+    图形接口在 frame_render_end 之后调用的接口，图形实现应当在此呈递本帧画面（Present/swap/submit）。
+    引擎只在本帧实际渲染时（action 为 je_gl_update_action_t::JE_GL_UPDATE_CONTINUE）于本接口之前截取
+    待处理的屏幕回读（见 je_graphic_screen_readback_request）；后备缓冲区在本接口之后失效。
+        * 参数 action 为本帧实际渲染动作（来自 frame_render_begin 的返回值）；本帧被跳过时没有
+            可呈递的画面，图形实现不应呈递。
+        * 接口若返回 je_gl_update_action_t::STOP，则表示图形实现请求关闭渲染，在帧同步工作完成后进入图形线程的退出流程。
+        * 接口若返回 je_gl_update_action_t::SKIP，由于并没有后续的渲染任务可被跳过，因此事实上如同返回 je_gl_update_action_t::CONTINUE。
+    */
+    je_gl_graphic_api_frame_present_func_t frame_present;
 
     /*
     je_gl_graphic_api_t::shader_create_blob [成员]
@@ -1169,6 +1245,40 @@ struct je_gl_graphic_api_t
     je_gl_graphic_api_framebuffer_close_func_t framebuffer_close;
 
     /*
+    je_gl_graphic_api_t::framebuffer_readback_begin [成员]
+    在图形线程中开始一次异步像素回读，图形实现应当在这里保存原生回读资源到 readback 的
+    m_backend_data，并返回当前状态：
+        * PENDING：回读已发起，后续帧通过 framebuffer_readback_poll 轮询；
+        * READY：像素已写入 readback 的 m_pixels（width * height * 4 字节 RGBA8）；
+        * FAILED：发起失败，不得遗留原生资源。
+    * framebuffer 指向帧缓冲区时回读其 attachment_index 号颜色附件：readback 的 m_width /
+        m_height 与目标附件已由引擎中间层准备好。
+    * framebuffer 为空表示屏幕后备缓冲区（见 je_graphic_screen_readback_request）：引擎在本帧
+        frame_render_end 之后、frame_present 之前调用（时机见 frame_present），此时 readback 的
+        m_width / m_height 为 0，图形实现应当在这里确定后备缓冲区的尺寸写入 m_width / m_height、
+        按尺寸分配 m_pixels，再发起回读；不支持屏幕回读的图形实现返回 FAILED。
+    * 两种来源的像素行序一致：第 0 行为画面底部（见 je_graphic_readback_try_fetch），
+        自顶向下存储的后备缓冲区需要在写入 m_pixels 时翻转行序。
+    */
+    je_gl_graphic_api_framebuffer_readback_begin_func_t framebuffer_readback_begin;
+
+    /*
+    je_gl_graphic_api_t::framebuffer_readback_poll [成员]
+    在后续帧的图形线程中轮询已开始的异步回读：
+        * PENDING：尚未完成，保持现有原生状态；
+        * READY：将 width * height * 4 字节 RGBA8 像素写入 readback->m_pixels 并释放原生资源；
+        * FAILED：回读失败，并释放原生资源。
+    */
+    je_gl_graphic_api_framebuffer_readback_poll_func_t framebuffer_readback_poll;
+
+    /*
+    je_gl_graphic_api_t::framebuffer_readback_abort [成员]
+    图形线程上下文关闭或重启时，放弃尚未完成的回读并释放 begin 分配的原生资源；
+    若尚未开始（m_backend_data 为空）也应当安全处理。
+    */
+    je_gl_graphic_api_framebuffer_readback_abort_func_t framebuffer_readback_abort;
+
+    /*
     je_gl_graphic_api_t::ubuffer_close [成员]
     图形接口关闭一致变量缓冲区资源，当一个一致变量缓冲区资源被释放时，引擎中间层将调用此接口，
     图形实现应当在此接口中完成一致变量缓冲区资源的释放工作。
@@ -1267,7 +1377,7 @@ struct je_gl_graphic_api_t
     /*
     je_gl_graphic_api_t::end_pass [成员]
     结束当前 pass。图形实现应当在此完成该 pass 的收尾工作（例如结束渲染编码、解析附件、结束命令录制段）；
-    屏幕后备缓冲区的呈现仍由 update_draw_commit 负责。
+        屏幕后备缓冲区的呈现仍由 frame_present 负责。
         * 每个 begin_pass 都有且仅有一个配对的 end_pass；若提交时 pass 尚未显式结束，引擎会在
             commit_begin 之前自动补发 end_pass。
     */
@@ -1355,6 +1465,8 @@ typedef je_gl_texture_msaa_t je_GlTextureMsaa;
 typedef je_gl_vertex_t je_GlVertex;
 typedef je_gl_shader_t je_GlShader;
 typedef je_gl_frame_buffer_t je_GlFrameBuffer;
+typedef je_gl_readback_state_t je_GlReadbackState;
+typedef je_gl_readback_t je_GlReadback;
 typedef je_gl_uniform_buffer_t je_GlUniformBuffer;
 typedef je_gl_frame_buffer_clear_operation_t je_GlFrameBufferClearOperation;
 typedef je_gl_pipeline_t je_GlPipeline;
@@ -1391,8 +1503,10 @@ typedef je_gl_frame_buffer_clear_color_attachment_t je_GlFrameBufferClearColorAt
 typedef je_gl_frame_buffer_clear_depth_attachment_t je_GlFrameBufferClearDepthAttachment;
 typedef je_gl_graphic_api_startup_func_t je_GlGraphicApiStartupFunc;
 typedef je_gl_graphic_api_shutdown_func_t je_GlGraphicApiShutdownFunc;
-typedef je_gl_graphic_api_update_func_t je_GlGraphicApiUpdateFunc;
-typedef je_gl_graphic_api_commit_func_t je_GlGraphicApiCommitFunc;
+typedef je_gl_graphic_api_frame_logic_func_t je_GlGraphicApiFrameLogicFunc;
+typedef je_gl_graphic_api_frame_render_begin_func_t je_GlGraphicApiFrameRenderBeginFunc;
+typedef je_gl_graphic_api_frame_render_end_func_t je_GlGraphicApiFrameRenderEndFunc;
+typedef je_gl_graphic_api_frame_present_func_t je_GlGraphicApiFramePresentFunc;
 typedef je_gl_graphic_api_shader_create_blob_func_t je_GlGraphicApiShaderCreateBlobFunc;
 typedef je_gl_graphic_api_shader_close_blob_func_t je_GlGraphicApiShaderCloseBlobFunc;
 typedef je_gl_graphic_api_shader_init_func_t je_GlGraphicApiShaderInitFunc;
@@ -1426,6 +1540,9 @@ typedef je_gl_graphic_api_vertex_close_func_t je_GlGraphicApiVertexCloseFunc;
 typedef je_gl_graphic_api_framebuffer_init_func_t je_GlGraphicApiFrameBufferInitFunc;
 typedef je_gl_graphic_api_framebuffer_update_func_t je_GlGraphicApiFrameBufferUpdateFunc;
 typedef je_gl_graphic_api_framebuffer_close_func_t je_GlGraphicApiFrameBufferCloseFunc;
+typedef je_gl_graphic_api_framebuffer_readback_begin_func_t je_GlGraphicApiFrameBufferReadbackBeginFunc;
+typedef je_gl_graphic_api_framebuffer_readback_poll_func_t je_GlGraphicApiFrameBufferReadbackPollFunc;
+typedef je_gl_graphic_api_framebuffer_readback_abort_func_t je_GlGraphicApiFrameBufferReadbackAbortFunc;
 typedef je_gl_graphic_api_ubuffer_init_func_t je_GlGraphicApiUBufferInitFunc;
 typedef je_gl_graphic_api_ubuffer_update_func_t je_GlGraphicApiUBufferUpdateFunc;
 typedef je_gl_graphic_api_ubuffer_close_func_t je_GlGraphicApiUBufferCloseFunc;
@@ -1570,28 +1687,39 @@ JE_API void je_graphic_thread_terminate(je_gl_context_t* thread_handle);
 je_gl_update_sync_mode_t [类型]
 je_graphic_update 的同步模式
     * JE_GL_WAIT_THIS_FRAME_END 表示阻塞直到当前帧渲染完毕
-    * JE_GL_WAIT_LAST_FRAME_END 表示阻塞直到上一帧渲染完毕
+    * JE_GL_WAIT_LAST_FRAME_END 表示阻塞直到上一帧渲染完毕（请求发出后立即返回）
+    * JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END 表示在上一帧渲染完毕后发出本帧请求，
+        随后阻塞直到当前帧的 GUI 逻辑阶段完成（GUI 协程已执行完毕、ImGui 绘制数据已构建），
+        当前帧的渲染/呈现阶段与下一帧世界逻辑并行执行
+    * 所有模式都会先等待上一帧渲染完毕（若上一帧仍在进行），然后调用回调，再发出本帧请求
 */
 enum je_gl_update_sync_mode_t
 {
     JE_GL_WAIT_THIS_FRAME_END,
     JE_GL_WAIT_LAST_FRAME_END,
+    JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END,
 };
 
 /*
 je_gl_update_sync_callback_t [类型]
-je_graphic_update 完成等待后调用的回调函数类型，参数为注册时传入的 callback_param
+je_graphic_update 在等待上一帧渲染完毕后、发出本帧更新请求前调用的回调函数类型，
+参数为注册时传入的 callback_param
 */
 typedef void (*je_gl_update_sync_callback_t)(void*);
 
 /*
 je_graphic_update [基本接口]
-调度图形线程更新一帧，此函数将阻塞直到一帧的绘制操作完成
-    * mode 用于指示更新的同步模式，其中：
+调度图形线程更新一帧，此函数将在发出本帧更新请求前等待上一帧渲染完毕并调用回调
+    * mode 用于指示发出请求后的同步行为，其中：
         WAIT_THIS_FRAME_END：阻塞直到当前帧渲染完毕
         * 同步更简单，但是绘制时间无法和其他逻辑同步执行
-        WAIT_LAST_FRAME_END：阻塞直到上一帧渲染完毕（绘制信号发出后立即返回）
-        * 更适合CPU密集操作，但需要更复杂的机制以保证数据完整性
+        WAIT_LAST_FRAME_END：发出请求后立即返回，不等待当前帧
+        * 当前帧的渲染与下一帧逻辑完全并行；适用于没有 GUI/主线程脚本访问世界数据的场景，
+            调用方需要自行保证共享数据完整性
+        WAIT_LAST_FRAME_AND_GUI_LOGIC_END：阻塞直到当前帧的 GUI 逻辑阶段完成
+        * 当前帧的 GUI 逻辑（包括 GUI 协程与主线程脚本）与世界逻辑严格串行，保证世界数据
+            访问安全；GUI 逻辑完成后的渲染/呈现阶段仍与下一帧世界逻辑并行
+    * 返回 false 表示图形已终止
 */
 JE_API bool je_graphic_update(
     je_gl_context_t* thread_handle,
@@ -1885,6 +2013,83 @@ je_graphic_framebuf_close [基本接口]
     jegl_share_resource
 */
 JE_API void je_graphic_framebuf_close(je_gl_frame_buffer_t* framebuffer);
+
+/*
+je_graphic_framebuf_readback_request [基本接口]
+为帧缓冲区的一个颜色附件发起异步像素回读，立即返回回执对象
+    * framebuffer 必须已在图形线程初始化（至少被渲染或提交过一次），否则返回 nullptr
+    * attachment_index 是帧缓冲区附件列表下标（颜色附件在前，深度附件在后），指向的
+        附件必须是 8 位 RGBA 格式（可带 SRGB）；传入深度附件、FLOAT16/MONO 附件或
+        越界下标时返回 nullptr
+    * 回读在发起后的图形线程帧中完成；发起后不要依赖具体完成时刻，应轮询回执状态
+    * 回读期间会额外持有 framebuffer 的引用，提前关闭 framebuffer 不影响已发起的回读
+    * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
+        未完成时关闭也是安全的
+请参见：
+    je_graphic_screen_readback_request
+    je_graphic_readback_try_fetch
+    je_graphic_readback_close
+*/
+JE_API /* OPTIONAL: 帧缓冲区未初始化、附件不可回读或图形上下文正在关闭时返回 nullptr */
+je_gl_readback_t* je_graphic_framebuf_readback_request(
+    je_gl_frame_buffer_t* framebuffer,
+    size_t attachment_index);
+
+/*
+je_graphic_screen_readback_request [基本接口]
+为图形上下文的屏幕后备缓冲区发起一次异步像素回读，立即返回回执对象
+    * 截取的是该图形线程下一个被渲染的帧呈递到窗口的完整画面（世界画面与 GUI）；
+        后备缓冲区在呈递后失效，因此引擎在图形线程该帧绘制完成后、呈递之前截取
+    * 被跳过的帧（窗口最小化等）没有可截取的画面，请求顺延到下一个被渲染的帧
+    * context 必须是仍在运行的图形上下文；请求可从任意线程发起
+    * 截取尺寸在截取时才确定（窗口尺寸可能在请求与截取之间变化）：回执就绪前
+        je_graphic_readback_try_fetch 返回 PENDING，取不到宽高
+    * 像素为 RGBA8，行序与帧缓冲区回读一致（第 0 行为画面底部）
+    * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
+        未完成时关闭也是安全的
+    * none 图形实现不支持屏幕回读，回执最终会进入 FAILED 状态
+请参见：
+    je_graphic_framebuf_readback_request
+    je_graphic_readback_try_fetch
+    je_graphic_readback_close
+*/
+JE_API /* OPTIONAL: 图形上下文正在关闭时返回 nullptr */
+je_gl_readback_t* je_graphic_screen_readback_request(je_gl_context_t* context);
+
+/*
+je_graphic_readback_try_fetch [基本接口]
+尝试取出异步回读回执的结果，并用返回值报告回读处于哪种状态（线程安全，可在任意线程调用）
+    * 返回 PENDING：回读尚未完成，没有写入任何输出参数，稍后重试
+    * 返回 READY：取到结果，写入宽高与像素指针
+    * 返回 FAILED：回读失败（例如图形上下文关闭或后端不支持），没有写入任何输出参数
+    * 像素为 RGBA8，按行紧密排列，共 width * height * 4 字节；第 0 行为引擎纹理约定
+        的 V=0 侧（自底向上行序），不包含对齐填充
+    * out_pixels 指向回执内部持有的像素，不做拷贝：它只在 je_graphic_readback_close
+        之前有效，close 之后不得再访问；需要留过 close 使用时由调用方自行拷贝
+    * 结果可以重复取出：回执关闭前，每次返回 READY 时写入的内容相同
+请参见：
+    je_graphic_readback_close
+*/
+JE_API je_gl_readback_state_t je_graphic_readback_try_fetch(
+    const je_gl_readback_t* readback,
+    size_t* out_width,
+    size_t* out_height,
+    const uint8_t** out_pixels);
+
+/*
+je_graphic_readback_close [基本接口]
+释放回执句柄
+    * 每个请求返回的回执必须且只能调用一次本函数
+    * 回读尚未完成时调用也是安全的：图形线程会继续完成或取消回读并回收内部资源，
+        但调用方不得再访问该回执
+    * 回执由此失效：此前经 je_graphic_readback_try_fetch 取得的像素指针一并失效，
+        close 之后不得再访问或解引用
+请参见：
+    je_graphic_framebuf_readback_request
+    je_graphic_screen_readback_request
+    je_graphic_readback_try_fetch
+*/
+JE_API void je_graphic_readback_close(je_gl_readback_t* readback);
 
 ///////////////////////////// UNIFORM BUFFER /////////////////////////////
 

@@ -54,7 +54,7 @@ namespace JEEditor::Editor::Action
         func applySide(
             self: SyncPrefabInstances,
             w: WorldEditorViewport,
-            to_after: bool)=> bool
+            to_after: bool)=> ActionResult
         {
             let selector = w->getWorld()->create_selector(
                 [requirement::contains(Editor::Prefab::meta::typeinfo)]);
@@ -81,16 +81,16 @@ namespace JEEditor::Editor::Action
                         }
                 }
             }
-            return true;
+            return succeed();
         }
 
         pub func redo(
-            self: SyncPrefabInstances, w: WorldEditorViewport)=> bool
+            self: SyncPrefabInstances, w: WorldEditorViewport)=> ActionResult
         {
             return self->applySide(w, true);
         }
         pub func undo(
-            self: SyncPrefabInstances, w: WorldEditorViewport)=> bool
+            self: SyncPrefabInstances, w: WorldEditorViewport)=> ActionResult
         {
             return self->applySide(w, false);
         }

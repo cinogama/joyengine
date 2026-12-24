@@ -47,9 +47,14 @@ struct je_stb_font_data_t
         font->m_board_size_y = board_blank_size_y;
         font->m_updater = char_texture_updater;
 
-        font_initialized =
-            stbtt_InitFont(&font->m_stb_font_data->m_font, font->m_font_file_buf,
-                stbtt_GetFontOffsetForIndex(font->m_font_file_buf, 0)) != 0;
+        // stb_truetype 不校验数据：不是字体时 stbtt_GetFontOffsetForIndex 返回 -1，
+        // 直接传给 stbtt_InitFont 会按无符号偏移越界读取，必须先判定。
+        const int font_offset =
+            stbtt_GetFontOffsetForIndex(font->m_font_file_buf, 0);
+
+        font_initialized = font_offset >= 0
+            && stbtt_InitFont(&font->m_stb_font_data->m_font,
+                font->m_font_file_buf, font_offset) != 0;
 
         if (font_initialized)
         {

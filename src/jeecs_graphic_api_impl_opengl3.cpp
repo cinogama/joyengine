@@ -188,6 +188,24 @@ namespace jeecs::graphic::api::gl3
             glDeleteFramebuffers(1, &m_fbo);
         }
     };
+    struct jegl_gl3_readback
+    {
+        JECS_DISABLE_MOVE_AND_COPY(jegl_gl3_readback);
+
+        GLuint m_fbo;
+#if !defined(JE_ENABLE_WEBGL20_GAPI)
+        GLuint m_pbo;
+        GLsync m_sync;
+#endif
+        jegl_gl3_readback()
+            : m_fbo(0)
+#if !defined(JE_ENABLE_WEBGL20_GAPI)
+            , m_pbo(0)
+            , m_sync(nullptr)
+#endif
+        {}
+        ~jegl_gl3_readback() = default;
+    };
 
     struct jegl_gl3_context
     {
@@ -609,44 +627,46 @@ namespace jeecs::graphic::api::gl3
         return context;
     }
 
-    je_gl_update_action_t gl_pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t gl_logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_gl3_context* context = static_cast<jegl_gl3_context*>(ctx);
 
-        switch (context->m_interface->update())
-        {
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            goto _label_jegl_gl3_normal_job;
-        case basic_interface::update_result::PAUSE:
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-        case basic_interface::update_result::RESIZE:
+        const auto action = jegl_poll_frame_action(context->m_interface, [context]
         {
             int width, height;
             je_io_window_size_load(&width, &height);
 
             context->RESOLUTION_WIDTH = (size_t)width;
             context->RESOLUTION_HEIGHT = (size_t)height;
-        }
-        /*fallthrough*/
-        [[fallthrough]];
-        case basic_interface::update_result::NORMAL:
-        _label_jegl_gl3_normal_job:
-            context->m_interface->swap_for_opengl();
+        });
 
-            // Reset current_active_shader_may_null to make sure bind correctly.
-            context->current_active_shader_may_null = nullptr;
-            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
-        default:
-            abort();
-        }
+        jegui_logic_gl330();
+        return action;
     }
 
-    je_gl_update_action_t gl_commit_update(
-        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+    je_gl_update_action_t gl_render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_gl3_context* context = static_cast<jegl_gl3_context*>(ctx);
+
+        // Reset current_active_shader_may_null to make sure bind correctly.
+        context->current_active_shader_may_null = nullptr;
+
+        return action;
+    }
+
+    je_gl_update_action_t gl_render_end(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
     {
         auto* context = static_cast<jegl_gl3_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+        {
+            // 本帧跳过绘制：仍冲刷已提交的资源更新命令
+            glFlush();
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+        }
+
         const bool encode_pass = context->is_srgb_encode_pass();
 
         // 没有硬件 sRGB 写入控制时，整帧（包括 ImGui）先渲染到线性离屏
@@ -660,7 +680,7 @@ namespace jeecs::graphic::api::gl3
         else
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
-        jegui_update_gl330();
+        jegui_render_gl330();
 
         if (encode_pass)
         {
@@ -668,9 +688,19 @@ namespace jeecs::graphic::api::gl3
             jegui_commit_srgb_encode_pass(_gl_srgb_encode_source(context));
             context->m_encoding_srgb_screen = false;
         }
+        return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+    }
+
+    je_gl_update_action_t gl_present(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
         // 将绘制命令异步地提交给GPU
         glFlush();
+
+        static_cast<jegl_gl3_context*>(ctx)->m_interface->swap_for_opengl();
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
     void gl_pre_shutdown(
@@ -1818,6 +1848,191 @@ namespace jeecs::graphic::api::gl3
         delete static_cast<jegl_gl3_framebuf*>(resource->m_handle.m_ptr);
     }
 
+#if !defined(JE_ENABLE_WEBGL20_GAPI)
+    void _gl3_readback_cleanup(jegl_gl3_readback* state)
+    {
+        if (state == nullptr)
+            return;
+        if (state->m_sync != nullptr)
+        {
+            glDeleteSync(state->m_sync);
+            state->m_sync = nullptr;
+        }
+        if (state->m_pbo != 0)
+        {
+            glDeleteBuffers(1, &state->m_pbo);
+            state->m_pbo = 0;
+        }
+        if (state->m_fbo != 0)
+        {
+            glDeleteFramebuffers(1, &state->m_fbo);
+            state->m_fbo = 0;
+        }
+    }
+#endif
+
+    je_gl_readback_state_t framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        auto* context = static_cast<jegl_gl3_context*>(ctx);
+
+        GLint prev_read_fbo = 0;
+        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &prev_read_fbo);
+
+        // 屏幕回读直接读默认帧缓冲（fbo 为 0）：尺寸取引擎的后备缓冲区分辨率；
+        // 默认帧缓冲的第 0 行在窗口底部，行序已符合回读契约。
+        GLuint fbo = 0;
+        if (framebuffer == nullptr)
+        {
+            readback->m_width = context->RESOLUTION_WIDTH;
+            readback->m_height = context->RESOLUTION_HEIGHT;
+            readback->m_pixels.resize(
+                context->RESOLUTION_WIDTH * context->RESOLUTION_HEIGHT * 4);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+        }
+        else
+        {
+            auto* attachments =
+                reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                    framebuffer->m_output_attachments);
+            auto& attachment = attachments[attachment_index];
+            auto* gl_texture = static_cast<jegl_gl3_texture*>(
+                attachment->resource()->m_handle.m_ptr);
+            if (gl_texture == nullptr || gl_texture->m_target != GL_TEXTURE_2D)
+                return je_gl_readback_state_t::FAILED;
+
+            glGenFramebuffers(1, &fbo);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fbo);
+            glFramebufferTexture2D(
+                GL_READ_FRAMEBUFFER,
+                GL_COLOR_ATTACHMENT0,
+                GL_TEXTURE_2D,
+                gl_texture->m_texture_id,
+                0);
+
+            if (glCheckFramebufferStatus(GL_READ_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev_read_fbo);
+                glDeleteFramebuffers(1, &fbo);
+                return je_gl_readback_state_t::FAILED;
+            }
+        }
+
+        const size_t width = readback->m_width;
+        const size_t height = readback->m_height;
+
+#if defined(JE_ENABLE_WEBGL20_GAPI)
+        glReadPixels(
+            0, 0,
+            (GLsizei)width, (GLsizei)height,
+            GL_RGBA, GL_UNSIGNED_BYTE,
+            readback->m_pixels.data());
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev_read_fbo);
+        glDeleteFramebuffers(1, &fbo);
+        return je_gl_readback_state_t::READY;
+#else
+        const size_t byte_size = width * height * 4;
+
+        GLint prev_pbo = 0;
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prev_pbo);
+
+        auto* state = new jegl_gl3_readback();
+        state->m_fbo = fbo;
+        glGenBuffers(1, &state->m_pbo);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, state->m_pbo);
+        glBufferData(
+            GL_PIXEL_PACK_BUFFER,
+            (GLsizeiptr)byte_size,
+            nullptr,
+            GL_STREAM_READ);
+        glReadPixels(
+            0, 0,
+            (GLsizei)width, (GLsizei)height,
+            GL_RGBA, GL_UNSIGNED_BYTE,
+            nullptr);
+        state->m_sync = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        glFlush();
+
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)prev_pbo);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)prev_read_fbo);
+
+        if (state->m_sync == nullptr)
+        {
+            _gl3_readback_cleanup(state);
+            delete state;
+            return je_gl_readback_state_t::FAILED;
+        }
+
+        readback->m_backend_data = state;
+        return je_gl_readback_state_t::PENDING;
+#endif
+    }
+
+    je_gl_readback_state_t framebuf_readback_poll(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+#if defined(JE_ENABLE_WEBGL20_GAPI)
+        (void)readback;
+        return je_gl_readback_state_t::FAILED;
+#else
+        auto* state = static_cast<jegl_gl3_readback*>(readback->m_backend_data);
+        if (state == nullptr || state->m_sync == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        GLenum wait_result = glClientWaitSync(state->m_sync, 0, 0);
+        if (wait_result == GL_TIMEOUT_EXPIRED)
+            return je_gl_readback_state_t::PENDING;
+
+        bool success = false;
+        if (wait_result == GL_ALREADY_SIGNALED
+            || wait_result == GL_CONDITION_SATISFIED)
+        {
+            GLint prev_pbo = 0;
+            glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &prev_pbo);
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, state->m_pbo);
+
+            const size_t byte_size =
+                readback->m_width * readback->m_height * 4;
+            void* mapped = glMapBufferRange(
+                GL_PIXEL_PACK_BUFFER,
+                0,
+                (GLsizeiptr)byte_size,
+                GL_MAP_READ_BIT);
+            if (mapped != nullptr)
+            {
+                memcpy(readback->m_pixels.data(), mapped, byte_size);
+                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+                success = true;
+            }
+
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, (GLuint)prev_pbo);
+        }
+
+        _gl3_readback_cleanup(state);
+        delete state;
+        readback->m_backend_data = nullptr;
+        return success
+            ? je_gl_readback_state_t::READY
+            : je_gl_readback_state_t::FAILED;
+#endif
+    }
+
+    void framebuf_readback_abort(
+        je_graphic_impl_context_t,
+        je_gl_readback_t* readback)
+    {
+#if !defined(JE_ENABLE_WEBGL20_GAPI)
+        auto* state = static_cast<jegl_gl3_readback*>(readback->m_backend_data);
+        _gl3_readback_cleanup(state);
+        delete state;
+#endif
+        readback->m_backend_data = nullptr;
+    }
+
     void _gl_update_depth_test_method(jegl_gl3_context* ctx, GLenum mode)
     {
         if (ctx->ACTIVE_DEPTH_MODE != mode)
@@ -2447,8 +2662,10 @@ void je_graphic_using_opengl3_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = gl_pre_shutdown;
     write_to_apis->interface_shutdown = gl_shutdown;
 
-    write_to_apis->update_frame_ready = gl_pre_update;
-    write_to_apis->update_draw_commit = gl_commit_update;
+    write_to_apis->frame_logic = gl_logic_update;
+    write_to_apis->frame_render_begin = gl_render_begin;
+    write_to_apis->frame_render_end = gl_render_end;
+    write_to_apis->frame_present = gl_present;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;
     write_to_apis->texture_2d_create_blob = texture_create_resource_blob<je_gl_texture_2d_t>;
@@ -2480,6 +2697,10 @@ void je_graphic_using_opengl3_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = vertex_update;
     write_to_apis->framebuffer_update = framebuffer_update;
     write_to_apis->ubuffer_update = ubuffer_update;
+
+    write_to_apis->framebuffer_readback_begin = framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = framebuf_readback_abort;
 
     write_to_apis->shader_close = shader_close;
     write_to_apis->texture_2d_close = texture_close<je_gl_texture_2d_t>;

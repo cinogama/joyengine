@@ -1,0 +1,654 @@
+// 原生 C++ 模块工具：构建并热重载、新建模块（模板 + 首次构建）、
+// 向模块添加组件/系统类型源文件。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::Project;
+import builtin::editor::Editor::Project::NativeModule;
+import builtin::editor::Editor::ModulePrepare;
+import builtin::editor::Editor::ModuleTypeCreator;
+import builtin::editor::Editor::Browser;
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Singleton;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::Project;
+using JEEditor::Editor::NativeModule;
+using JEEditor::Editor::ModulePrepare;
+using JEEditor::Editor::ModuleTypeCreator;
+using JEEditor::Editor::MemberRow;
+using JEEditor::Editor::Browser;
+using JEEditor::Editor::DebugRun;
+using JEEditor::Editor::WorldEditorViewport;
+using JEEditor::Singleton;
+
+namespace JEEditor::Editor::MCPTools::ModuleTools
+{
+    // 构建日志在响应/错误中最多保留的末尾条数
+    let LOG_TAIL_LIMIT = 200;
+    // 构建失败错误串里附带的最多日志条数
+    let ERROR_LOG_LINES = 40;
+
+    // 合法 C++ 标识符：字母/下划线开头，其后仅字母、数字、下划线
+    func isValidCppIdentifier(text: string)=> bool
+    {
+        if (text->len == 0)
+            return false;
+
+        let chars = text->chars;
+        for (let mut i = 0; i < chars->len; i += 1)
+        {
+            let ch_str = chars[i]->to_string;
+            if (i == 0)
+            {
+                if (!chars[i]->is_alpha && ch_str != "_")
+                    return false;
+            }
+            else
+            {
+                if (!chars[i]->is_alnum && ch_str != "_")
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    // 解析模块名或模块目录路径
+    func resolveModule(module_input: string)=> result<(string, path_t), string>
+    {
+        let trimmed = module_input->trim;
+        if (trimmed->len == 0)
+            return result::err("module 不能为空");
+
+        if (Project::isLoaded())
+        {
+            let declared = Singleton::apply:<Project>(
+                \p = p->getDeclaredModuleEntries(););
+            for (let (name, path) : declared)
+                if (name == trimmed)
+                    return result::ok((name, path));
+            let loaded = Singleton::apply:<Project>(
+                \p = p->getLoadedModuleEntries(););
+            for (let (name, path) : loaded)
+                if (name == trimmed)
+                    return result::ok((name, path));
+        }
+
+        let module_path = Shared::resolveResourcePath(trimmed);
+        if (!isdir(module_path))
+            return result::err(
+                F"找不到模块：{module_input}（既不是已声明/已装载的模块名，也不是存在的模块目录）");
+        return result::ok((purename(module_path), module_path));
+    }
+
+    func tailLines(lines: array<string>, max_count: int)=> array<string>
+    {
+        if (lines->len <= max_count)
+            return lines;
+        let out = []mut: vec<string>;
+        for (let mut i = lines->len - max_count; i < lines->len; i += 1)
+            out->add(lines[i]);
+        return out->to_array;
+    }
+
+    func joinLinesLimited(lines: array<string>, max_count: int)=> string
+    {
+        let tail = tailLines(lines, max_count);
+        let mut text = "";
+        for (let line : tail)
+        {
+            if (text->len > 0)
+                text += "\n";
+            text += line;
+        }
+        return text;
+    }
+
+    func stringsJson(lines: array<string>)=> dynamic
+    {
+        let items = []mut: vec<dynamic>;
+        for (let line : lines)
+            items->add(line as dynamic);
+        return items as dynamic;
+    }
+
+    func putLog(r: map<dynamic, dynamic>, lines: array<string>)=> void
+    {
+        Shared::put(r, "log", stringsJson(tailLines(lines, LOG_TAIL_LIMIT)));
+        Shared::put(r, "log_count", lines->len as dynamic);
+    }
+
+    func currentRuntimeDylib(module_path: path_t, module_name: string)=> option<path_t>
+    {
+        match (NativeModule::getMaxRuntimeDylibPathId(module_path))
+        {
+            none? return option::none;
+            value(latest_id)?
+            {
+                let candidate = module_path / ".runtime" / (latest_id as string)
+                    / ModulePrepare::moduleDylibFilename(module_name);
+                if (isfile(candidate))
+                    return option::value(candidate);
+                return option::none;
+            }
+        }
+    }
+
+    // ---- 构建/热重载流水线 ----
+
+    type ModuleBuildResult: struct{
+        m_ok: bool,
+        m_dylib: path_t,
+        m_error: option<string>,
+        m_log: array<string>,
+        m_progress: ModulePrepare,
+    };
+
+    // 在 ModulePrepare 的隐藏工作线程中编译模块（不显示进度窗口），
+    // 当前协程逐帧让出等待结束，并收集构建日志。
+    async! func compileModule(
+        module_path: path_t, module_name: string,
+        config: ModulePrepare::BuildConfig)=> ModuleBuildResult
+    {
+        let built_dylib = mutable::create(option::none: option<path_t>);
+        let progress = ModulePrepare::create(
+            func(prepare: ModulePrepare){
+                match (ModulePrepare::configureAndBuildCppModuleDir(
+                        prepare, module_path, module_name, config))
+                {
+                    ok(dylib_path)?
+                    {
+                        built_dylib->set(option::value(dylib_path));
+                        return_ok!;
+                    }
+                    err(e)? return result::err(e);
+                }
+            });
+
+        let log_lines = []mut: vec<string>;
+        for (;;)
+        {
+            for (let line : progress->takeMessages())
+                log_lines->add(line);
+            if (progress->isFinished())
+                break;
+            yield!;
+        }
+        for (let line : progress->takeMessages())
+            log_lines->add(line);
+
+        let all_log = log_lines->to_array;
+        match (progress->errorMessage())
+        {
+            value(error_text)?
+                return ModuleBuildResult{
+                    m_ok = false,
+                    m_dylib = normalize(""),
+                    m_error = option::value(error_text),
+                    m_log = all_log,
+                    m_progress = progress,
+                };
+            none?;
+        }
+        if (built_dylib->get->is_none)
+            return ModuleBuildResult{
+                m_ok = false,
+                m_dylib = normalize(""),
+                m_error = option::value("构建进程结束但未取得模块动态库路径"),
+                m_log = all_log,
+                m_progress = progress,
+            };
+        return ModuleBuildResult{
+            m_ok = true,
+            m_dylib = built_dylib->get->unwrap,
+            m_error = option::none: option<string>,
+            m_log = all_log,
+            m_progress = progress,
+        };
+    }
+
+    func reloadModuleWhileFreezed(
+        proj: Project, module_name: string, module_path: path_t,
+        built_path: path_t, progress: ModulePrepare)=> result<void, string>
+    {
+        try! _ = proj->reloadModuleWhileWorldsFreezed(
+            module_name, module_path,
+            func(){
+                return ModulePrepare::installModuleDylib(
+                    progress, module_path, module_name, built_path);
+            });
+        return_ok!;
+    }
+
+    // 在冻结队列的后台任务中执行模块热重载；调用协程等待任务和世界恢复完成
+    async! func reloadModuleAsync(
+        module_name: string, module_path: path_t,
+        built_path: path_t, progress: ModulePrepare)=> result<void, string>
+    {
+        let outcome = mutable::create(
+            option::none: option<result<void, string>>);
+        await! WorldEditorViewport::submitFreezeJob(func(){
+            let res = Singleton::apply:<Project>(
+                func(proj){
+                    return reloadModuleWhileFreezed(
+                        proj, module_name, module_path, built_path, progress);
+                });
+            outcome->set(option::value(res));
+        });
+        return outcome->get->unwrap;
+    }
+
+    type ModuleOutcome: struct{
+        m_ok: bool,
+        m_error: string,
+        m_dylib: option<path_t>,
+        m_log: array<string>,
+        m_reloaded: bool,
+    };
+
+    // 编译模块；成功时（allow_reload）冻结世界并热重载进编辑器，随后恢复世界。
+    async! func buildAndReloadModule(
+        module_name: string, module_path: path_t,
+        config: ModulePrepare::BuildConfig,
+        allow_reload: bool)=> ModuleOutcome
+    {
+        let compiled = await! compileModule(module_path, module_name, config);
+        let log_lines = []mut: vec<string>;
+        for (let line : compiled.m_log)
+            log_lines->add(line);
+
+        if (!compiled.m_ok)
+        {
+            let reason = compiled.m_error->or("未知错误");
+            let tail_text = joinLinesLimited(log_lines->to_array, ERROR_LOG_LINES);
+            let msg = tail_text->len > 0
+                ? F"编译失败：{reason}\n最近构建日志：\n{tail_text}"
+                | F"编译失败：{reason}";
+            return ModuleOutcome{
+                m_ok = false,
+                m_error = msg,
+                m_dylib = option::none: option<path_t>,
+                m_log = log_lines->to_array,
+                m_reloaded = false,
+            };
+        }
+
+        if (!allow_reload)
+            return ModuleOutcome{
+                m_ok = true,
+                m_error = "",
+                m_dylib = option::value(compiled.m_dylib),
+                m_log = log_lines->to_array,
+                m_reloaded = false,
+            };
+
+        let reload_res = await! reloadModuleAsync(
+            module_name, module_path, compiled.m_dylib, compiled.m_progress);
+        for (let line : compiled.m_progress->takeMessages())
+            log_lines->add(line);
+
+        if (reload_res->is_err)
+            return ModuleOutcome{
+                m_ok = false,
+                m_error = F"编译成功，但热重载失败：{reload_res->unwrap_err}",
+                m_dylib = option::value(compiled.m_dylib),
+                m_log = log_lines->to_array,
+                m_reloaded = false,
+            };
+
+        let final_dylib = currentRuntimeDylib(module_path, module_name)
+            ->or(compiled.m_dylib);
+        return ModuleOutcome{
+            m_ok = true,
+            m_error = "",
+            m_dylib = option::value(final_dylib),
+            m_log = log_lines->to_array,
+            m_reloaded = true,
+        };
+    }
+
+    // ---- build ----
+
+    mcp_object! ModuleBuildRequest
+    {
+        module: string: "模块名（项目声明/已装载模块表中的名称）或模块目录路径（@/.../xxx.je4module）",
+        config: string?: "构建配置：debug（缺省，编译后热重载进编辑器）| release（仅编译，供导出使用，不热重载）",
+    }
+
+    decorator![Tool::register_with_access("editor_module_build", "构建项目原生 C++ 模块：在后台线程用 CMake 生成配置并编译（不阻塞编辑器 UI、不弹窗），debug 配置（缺省）编译成功后通过冻结队列把产物安装到 .runtime 并热重载模块进编辑器，随后恢复世界；已有冻结任务时排队等待。release 配置仅编译不装载。等待完成后返回 module / path / config / reloaded / dylib 与构建日志末尾（log、log_count）。失败时返回错误（含最近构建日志）。冻结/恢复过渡期间拒绝；调试运行中允许热重载并提示。", Tool::WorldAccess::FREEZE)]
+    async! func editor_module_build(
+        req: ModuleBuildRequest)=> result<Tool::Response, string>
+    {
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let resolved = resolveModule(req.module);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let (module_name, module_path) = resolved->unwrap;
+        if (!isdir(module_path))
+            throw! F"模块目录不存在：{Shared::runtimeResourcePath(module_path)}";
+
+        let mut config_text = "debug";
+        match (req.config)
+        {
+            value(c)?
+            {
+                let k = c->trim->lower;
+                if (k != "debug" && k != "release")
+                    throw! F"config 只能是 debug / release，收到 {c}";
+                config_text = k;
+            }
+            none?;
+        }
+        let config = config_text == "debug"
+            ? ModulePrepare::BuildConfig::DEBUG
+            | ModulePrepare::BuildConfig::RELEASE;
+        let allow_reload = config_text == "debug";
+        if (!allow_reload)
+        {
+            match (Shared::freezeReason())
+            {
+                value(reason)? throw! reason;
+                none?;
+            }
+        }
+
+        do Browser::notifyFileSystemChanged();
+        let outcome = await! buildAndReloadModule(
+            module_name, module_path, config, allow_reload);
+        if (!outcome.m_ok)
+            throw! outcome.m_error;
+
+        let r = Shared::object();
+        Shared::put(r, "module", module_name as dynamic);
+        Shared::put(r, "path", Shared::runtimeResourcePath(module_path) as dynamic);
+        Shared::put(r, "config", config_text as dynamic);
+        Shared::put(r, "reloaded", outcome.m_reloaded as dynamic);
+        match (outcome.m_dylib)
+        {
+            value(dylib)?
+                Shared::put(r, "dylib", Shared::runtimeResourcePath(dylib) as dynamic);
+            none? Shared::put_null(r, "dylib");
+        }
+        putLog(r, outcome.m_log);
+        if (outcome.m_reloaded)
+            Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
+                "模块已构建并热重载（未保存世界句柄可能变化）");
+        else
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                F"模块已构建（{config_text} 配置，未热重载）");
+        if (outcome.m_reloaded)
+            Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
+
+        let text = outcome.m_reloaded
+            ? F"已构建并热重载模块 {module_name}（{config_text}）。"
+            | F"已构建模块 {module_name}（{config_text}，未热重载）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    // ---- create ----
+
+    mcp_object! ModuleCreateRequest
+    {
+        name: string: "新模块名称：合法 C++ 标识符，同时作为 .je4module 目录名、C++ 命名空间与 CMake 工程名",
+        directory: string?: "放置模块目录的父目录（@/ 项目内路径或绝对路径）；缺省为项目根目录",
+        build: bool?: "创建后是否立即执行 DEBUG 构建并装载（缺省 true）",
+    }
+
+    decorator![Tool::register_with_access("editor_module_create", "新建原生 C++ 模块（等价资源管理器“新建 C++ 模块”）：在目标目录创建 <name>.je4module 目录并生成模板文件（main.cpp、.gitignore、systems/components/sources 目录），默认紧接着 DEBUG 构建并热重载进编辑器（build=false 可只创建文件）。模块名须为合法 C++ 标识符；目标目录已存在时报错。失败时返回原因（若目录/模板已创建会注明）。", Tool::WorldAccess::FREEZE)]
+    async! func editor_module_create(
+        req: ModuleCreateRequest)=> result<Tool::Response, string>
+    {
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let mut build_module = true;
+        match (req.build)
+        {
+            value(v)? build_module = v;
+            none?;
+        }
+        if (!build_module)
+        {
+            match (Shared::freezeReason())
+            {
+                value(reason)? throw! reason;
+                none?;
+            }
+        }
+
+        let module_name = req.name->trim;
+        if (!isValidCppIdentifier(module_name))
+            throw! F"模块名 “{req.name}” 不是合法的 C++ 标识符（需字母/下划线开头，仅含字母、数字、下划线）";
+
+        let mut base = workpath();
+        match (req.directory)
+        {
+            value(dir_text)?
+            {
+                let trimmed = dir_text->trim;
+                if (trimmed->len == 0)
+                    throw! "directory 不能为空";
+                base = Shared::resolveResourcePath(trimmed);
+            }
+            none?;
+        }
+        if (!isdir(base))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(base)}";
+
+        let module_path = base / F"{module_name}.je4module";
+        if (exist(module_path))
+            throw! F"模块目录已存在：{Shared::runtimeResourcePath(module_path)}";
+
+        match (mkdir(module_path))
+        {
+            ok(_)?;
+            err(e)? throw! F"创建模块目录失败：{e}";
+        }
+        match (ModulePrepare::initNewCppModuleDir(module_path))
+        {
+            ok(_)?;
+            err(e)?
+                throw! F"模块目录已创建，但初始化模板文件失败：{e}";
+        }
+
+        do Browser::notifyFileSystemChanged();
+
+        let r = Shared::object();
+        Shared::put(r, "module", module_name as dynamic);
+        Shared::put(r, "path", Shared::runtimeResourcePath(module_path) as dynamic);
+
+        if (!build_module)
+        {
+            Shared::put(r, "built", false as dynamic);
+            Shared::put(r, "reloaded", false as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                "模块目录与模板文件已创建（未构建）");
+            return_ok! Tool::Response::success(
+                F"已创建模块目录与模板文件：{Shared::runtimeResourcePath(module_path)}（未构建）。",
+                option::value(r as dynamic));
+        }
+
+        let outcome = await! buildAndReloadModule(
+            module_name, module_path, ModulePrepare::BuildConfig::DEBUG, true);
+        if (!outcome.m_ok)
+            throw! F"模块目录与模板文件已创建，但首次构建/装载失败：{outcome.m_error}";
+
+        Shared::put(r, "built", true as dynamic);
+        Shared::put(r, "reloaded", outcome.m_reloaded as dynamic);
+        match (outcome.m_dylib)
+        {
+            value(dylib)?
+                Shared::put(r, "dylib", Shared::runtimeResourcePath(dylib) as dynamic);
+            none? Shared::put_null(r, "dylib");
+        }
+        putLog(r, outcome.m_log);
+        Shared::putEffect(r,
+            outcome.m_reloaded ? Shared::EFFECT_FREEZE_REBUILD
+                | Shared::EFFECT_APPLIED,
+            outcome.m_reloaded
+                ? "模块已创建并构建热重载（未保存世界句柄可能变化）"
+                | "模块已创建并构建（未热重载）");
+        if (outcome.m_reloaded)
+            Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
+        return_ok! Tool::Response::success(
+            F"已创建并构建模块 {module_name}：{Shared::runtimeResourcePath(module_path)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- type create ----
+
+    mcp_object! ModuleMemberSpec
+    {
+        name: string: "成员名（合法 C++ 标识符）",
+        type_name: string: "成员类型名：float / int32 / uint32 / bool / string / vec2 / vec3 / vec4 / quat",
+        default: string?: "可选的 C++ 字面量初始值表达式（省略或空串使用默认构造；string 类型会自动补引号）",
+    }
+
+    mcp_object! ModuleTypeCreateRequest
+    {
+        module: string: "模块名或模块目录路径（@/.../xxx.je4module）",
+        kind: string: "类型种类：component（生成 components/<Name>.hpp）或 system（生成 systems/<Name>.hpp 与 .cpp）",
+        name: string: "类型名（合法 C++ 标识符，模块内不重名）",
+        members: array<ModuleMemberSpec>?: "组件成员列表（仅 component 可用；每项含 name / type_name / 可选 default）",
+        build: bool?: "创建后是否立即 DEBUG 构建并热重载进编辑器（缺省 true；false 只写文件）",
+    }
+
+    decorator![Tool::register_with_access("editor_module_type_create", "向原生 C++ 模块添加类型源文件（等价检视对话框“向模块添加类型”，无窗口不弹窗）：kind=component 生成 components/<name>.hpp（可按 members 声明成员与初始值）；kind=system 生成 systems/<name>.hpp 和 .cpp 骨架。类型名/成员名校验与既有头文件重名检查与对话框同规则。默认创建后立即 DEBUG 构建并热重载（build=false 仅写文件，之后可调用 editor_module_build）。返回 module / kind / name / files（写入的 @/ 路径）/ built / reloaded 与构建日志。", Tool::WorldAccess::FREEZE)]
+    async! func editor_module_type_create(
+        req: ModuleTypeCreateRequest)=> result<Tool::Response, string>
+    {
+        if (!Project::isLoaded())
+            throw! "项目尚未打开";
+
+        let mut build_module = true;
+        match (req.build)
+        {
+            value(v)? build_module = v;
+            none?;
+        }
+        if (!build_module)
+        {
+            match (Shared::freezeReason())
+            {
+                value(reason)? throw! reason;
+                none?;
+            }
+        }
+
+        let resolved = resolveModule(req.module);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let (module_name, module_path) = resolved->unwrap;
+        if (!isdir(module_path))
+            throw! F"模块目录不存在：{Shared::runtimeResourcePath(module_path)}";
+
+        let kind_text = req.kind->trim->lower;
+        if (kind_text != "component" && kind_text != "system")
+            throw! F"kind 只能是 component / system，收到 {req.kind}";
+        let kind = kind_text;
+        let mut kind_enum = ModuleTypeCreator::TypeKind::COMPONENT;
+        if (kind == "system")
+            kind_enum = ModuleTypeCreator::TypeKind::SYSTEM;
+
+        let type_name = req.name->trim;
+        let members = []mut as vec<MemberRow>;
+        match (req.members)
+        {
+            value(specs)?
+            {
+                if (kind == "system" && specs->len > 0)
+                    throw! "system 类型不接受 members（仅 component 可声明成员）";
+                for (let spec : specs)
+                {
+                    let member_name = spec.name->trim;
+                    if (member_name->len == 0)
+                        throw! "members 中的成员名不能为空";
+                    let type_index_may = ModuleTypeCreator::memberTypeIndex(spec.type_name);
+                    if (type_index_may->is_none)
+                        throw! F"未知成员类型：{spec.type_name}（支持 float / int32 / uint32 / bool / string / vec2 / vec3 / vec4 / quat）";
+                    let mut default_expr = "";
+                    match (spec.default)
+                    {
+                        value(d)? default_expr = d;
+                        none?;
+                    }
+                    members->add(MemberRow::createWithDefault(
+                            member_name, type_index_may->unwrap, default_expr));
+                }
+            }
+            none?;
+        }
+
+        let created = ModuleTypeCreator::createTypeFiles(
+            module_path, kind_enum, type_name, members);
+        if (created->is_err)
+            throw! created->unwrap_err;
+        let file_paths = created->unwrap;
+        do Browser::notifyFileSystemChanged();
+
+        let file_items = []mut: vec<dynamic>;
+        for (let file_path : file_paths)
+            file_items->add(Shared::runtimeResourcePath(file_path) as dynamic);
+
+        let r = Shared::object();
+        Shared::put(r, "module", module_name as dynamic);
+        Shared::put(r, "path", Shared::runtimeResourcePath(module_path) as dynamic);
+        Shared::put(r, "kind", kind as dynamic);
+        Shared::put(r, "name", type_name as dynamic);
+        Shared::put(r, "files", file_items as dynamic);
+
+        if (!build_module)
+        {
+            Shared::put(r, "built", false as dynamic);
+            Shared::put(r, "reloaded", false as dynamic);
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                F"{kind} 源文件已创建（未构建）");
+            return_ok! Tool::Response::success(
+                F"已创建 {kind} 源文件 {type_name}（{file_items->len} 个文件，未构建）。",
+                option::value(r as dynamic));
+        }
+
+        let outcome = await! buildAndReloadModule(
+            module_name, module_path, ModulePrepare::BuildConfig::DEBUG, true);
+        if (!outcome.m_ok)
+            throw! F"{kind} 源文件已创建（{file_paths->len} 个），但构建/装载失败：{outcome.m_error}";
+
+        Shared::put(r, "built", true as dynamic);
+        Shared::put(r, "reloaded", outcome.m_reloaded as dynamic);
+        match (outcome.m_dylib)
+        {
+            value(dylib)?
+                Shared::put(r, "dylib", Shared::runtimeResourcePath(dylib) as dynamic);
+            none? Shared::put_null(r, "dylib");
+        }
+        putLog(r, outcome.m_log);
+        Shared::putEffect(r,
+            outcome.m_reloaded ? Shared::EFFECT_FREEZE_REBUILD
+                | Shared::EFFECT_APPLIED,
+            outcome.m_reloaded
+                ? "类型源文件已创建并构建热重载（未保存世界句柄可能变化）"
+                | "类型源文件已创建并构建（未热重载）");
+        if (outcome.m_reloaded)
+            Shared::warnIfDebugRun(r, "将触发模块热重载/冻结重建；组件数据会保留，但系统实例与 Context 会重建，请保持系统无状态/弱状态");
+        return_ok! Tool::Response::success(
+            F"已创建并构建 {kind} {type_name}（模块 {module_name}）。",
+            option::value(r as dynamic));
+    }
+}

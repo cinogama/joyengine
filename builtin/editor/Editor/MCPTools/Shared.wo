@@ -1,0 +1,1435 @@
+// 编辑器 MCP 工具共用设施：JSON 值构造、dynamic_parser 序列化文本解码、
+// 运行时路径 / 世界句柄 / 实体 EUID 解析与忙碌守卫。
+// 只放不依赖具体工具的通用逻辑；工具按领域各自放在同目录的 <Domain>.wo。
+
+import pkg::std;
+import pkg::try;
+import pkg::worst;
+import pkg::async;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::graphic;
+import je::typeinfo;
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::Practice;
+import builtin::editor::Editor::Action::IAction;
+import builtin::editor::Editor::DebugRun;
+
+using std;
+using fsys;
+using je;
+using je::towoo;
+using JEEditor::Editor::ResourcePath;
+
+namespace JEEditor::Editor::MCPTools::Shared
+{
+    // 新建一个空 JSON 对象（可变 map，直接 set 字段后 as dynamic 即可序列化）
+    pub func object()=> map<dynamic, dynamic>
+    {
+        return {}mut: map<dynamic, dynamic>;
+    }
+
+    pub func put(target: map<dynamic, dynamic>, key: string, value: dynamic)=> void
+    {
+        target->set(key as dynamic, value);
+    }
+
+    pub func put_null(target: map<dynamic, dynamic>, key: string)=> void
+    {
+        target->set(key as dynamic, nil as dynamic);
+    }
+
+    pub func vec2_json(v: vec2)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v[0] as dynamic);
+        arr->add(v[1] as dynamic);
+        return arr as dynamic;
+    }
+
+    pub func vec3_json(v: vec3)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v[0] as dynamic);
+        arr->add(v[1] as dynamic);
+        arr->add(v[2] as dynamic);
+        return arr as dynamic;
+    }
+
+    pub func vec4_json(v: vec4)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(v[0] as dynamic);
+        arr->add(v[1] as dynamic);
+        arr->add(v[2] as dynamic);
+        arr->add(v[3] as dynamic);
+        return arr as dynamic;
+    }
+
+    pub func quat_json(q: quat)=> dynamic
+    {
+        let arr = []mut: vec<dynamic>;
+        arr->add(q[0] as dynamic);
+        arr->add(q[1] as dynamic);
+        arr->add(q[2] as dynamic);
+        arr->add(q[3] as dynamic);
+        return arr as dynamic;
+    }
+
+    // ---- dynamic_parser 序列化文本 ↔ JSON 值 ----
+
+    // 十进制整数字符串 → int：可带正负号，其余须全为数字，否则返回 none。
+    // 不要对数字串直接 `as int`：Woolang 对带前导零的数字串按八进制 / 老式 C
+    // 语义解析（"09" 得 0、"010" 得 8）。
+    pub func parseDecimal(text: string)=> option<int>
+    {
+        let mut begin = 0;
+        let mut negative = false;
+        if (text->len > 0 && (text[0] == '-' || text[0] == '+'))
+        {
+            negative = text[0] == '-';
+            begin = 1;
+        }
+        if (begin >= text->len)
+            return option::none;
+        let mut result = 0;
+        for (let mut i = begin; i < text->len; i += 1)
+        {
+            let c = text[i];
+            if (!char::is_number(c))
+                return option::none;
+            result = result * 10 + (c->to_string as int);
+        }
+        return option::value(negative ? -result | result);
+    }
+
+    func isRealLiteral(s: string)=> bool
+    {
+        if (s->len == 0)
+            return false;
+        let mut begin = 0;
+        if (s[0] == '-' || s[0] == '+')
+        {
+            if (s->len == 1)
+                return false;
+            begin = 1;
+        }
+
+        let mut dots = 0;
+        let mut has_digit = false;
+        let mut i = begin;
+        while (i < s->len)
+        {
+            let c = s[i];
+            if (char::is_number(c))
+                has_digit = true;
+            else if (c == '.')
+            {
+                dots += 1;
+                if (dots > 1)
+                    return false;
+            }
+            else if (c == 'e' || c == 'E')
+            {
+                if (!has_digit)
+                    return false;
+                i += 1;
+                if (i >= s->len)
+                    return false;
+                if (s[i] == '+' || s[i] == '-')
+                    i += 1;
+                if (i >= s->len)
+                    return false;
+                for (let mut j = i; j < s->len; j += 1)
+                    if (!char::is_number(s[j]))
+                        return false;
+                return true;
+            }
+            else
+                return false;
+            i += 1;
+        }
+        return dots > 0 && has_digit;
+    }
+
+    // dynamic_parser 的序列化文本 → JSON 动态值。
+    // 序列化格式约定：bool 为 true/false，整数/浮点为十进制文本（浮点带 . 或指数），
+    // 向量与多种结构体为 JSON 数组（[x,y,z] 等）。字符串等文本类型的序列化
+    // 就是原文（"123" 仍是字符串），解析组件成员时用 serialized_member_to_json
+    // 按成员类型绕过这里的数值猜测。
+    pub func serialized_to_json(text: string)=> dynamic
+    {
+        let s = text->trim;
+        if (s == "true")
+            return true as dynamic;
+        if (s == "false")
+            return false as dynamic;
+        match (parseDecimal(s))
+        {
+            value(n)? return n as dynamic;
+            none?;
+        }
+        if (isRealLiteral(s))
+            return (s as real) as dynamic;
+        if (s->len >= 2 && s[0] == '[' && s[s->len - 1] == ']')
+        {
+            match (array::deserialize(s))
+            {
+                value(arr)? return arr as dynamic;
+                none?;
+            }
+        }
+        return text as dynamic;
+    }
+
+    // 按成员类型的脚本名解码序列化文本：string / uuid / file_resource 保持字符串，
+    // 其余按序列化格式解码（把枚举的整数字符串还原成整数，向量还原成数组等）。
+    pub func serialized_member_to_json(member_type: typeinfo, serialized: string)=> dynamic
+    {
+        let script_name = member_type->script_name->or(member_type->name);
+        if (script_name == "string" || script_name == "file_resource" || script_name == "uuid")
+            return serialized as dynamic;
+        return serialized_to_json(serialized);
+    }
+
+    // 数组/嵌套结构内的元素序列化：字符串必须带引号并转义（enstring 产出
+    // 双引号字面量，与 array::serialize / woort 反序列化格式一致；如
+    // Animation::Animator::animation 的 ["path", "action"]）。
+    func json_element_to_serialized(v: dynamic)=> result<string, string>
+    {
+        if (v is string)
+            return result::ok((v as string)->enstring);
+        return json_to_serialized(v);
+    }
+
+    // JSON 动态值 → dynamic_parser 序列化文本（写组件成员等场合使用）。
+    // 支持 bool / int / real / string / array<dynamic>；顶层字符串原样返回
+    //（普通 string 成员直接存原文）。
+    pub func json_to_serialized(v: dynamic)=> result<string, string>
+    {
+        if (v is bool)
+            return result::ok((v as bool) ? "true" | "false");
+        if (v is int)
+            return result::ok(F"{v as int}");
+        if (v is real)
+            return result::ok(F"{v as real}");
+        if (v is string)
+            return result::ok(v as string);
+
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(arr)?
+            {
+                let mut out = "[";
+                for (let mut i = 0; i < arr->len; i += 1)
+                {
+                    if (i > 0)
+                        out += ",";
+                    match (json_element_to_serialized(arr[i]))
+                    {
+                        err(e)? return result::err(e);
+                        ok(s)? out += s;
+                    }
+                }
+                out += "]";
+                return result::ok(out);
+            }
+            none?;
+        }
+        return result::err("只支持 JSON 的 bool / int / real / string / array 值");
+    }
+
+    // ---- 颜色空间 ----
+
+    // 组件成员/uniform 类型是否为线性 color（脚本名 color）
+    pub func isColorMemberType(mtype: typeinfo)=> bool
+    {
+        let tn = mtype->script_name->or(mtype->name);
+        return tn == "color";
+    }
+
+    func colorDynReal(v: dynamic)=> option<real>
+    {
+        if (v is int)
+            return option::value((v as int) as real);
+        if (v is real)
+            return option::value(v as real);
+        return option::none;
+    }
+
+    func colorComponentsFromJsonArray(v: dynamic)=> result<array<real>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err("需要 3 或 4 个数值组成的数组");
+            value(arr)?
+            {
+                if (arr->len != 3 && arr->len != 4)
+                    return result::err(F"需要 3 或 4 个分量，收到 {arr->len} 个");
+                let out = []mut: vec<real>;
+                for (let item : arr)
+                {
+                    match (colorDynReal(item))
+                    {
+                        value(x)? out->add(x);
+                        none? return result::err("分量必须是数值");
+                    }
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    // 解析颜色 JSON 值为线性 RGBA：
+    //  - 数值数组 [r,g,b] / [r,g,b,a]：直接作为线性分量（alpha 缺省 1）
+    //  - 对象 {"srgb": [...]}：sRGB 输入并转换到线性；RGB 任一分量大于 1
+    //    时按 0..255 解释（否则按 0..1），alpha 省略为 1、大于 1 时按
+    //    0..255 解释
+    //  - 字符串 "#RRGGBB" / "#RRGGBBAA"：sRGB 十六进制
+    pub func color_json_to_linear(v: dynamic)
+        => result<(real, real, real, real), string>
+    {
+        if (v is string)
+        {
+            let text = (v as string)->trim;
+            if (text->len < 2 || text[0] != '#')
+                return result::err("color 字符串只支持 #RRGGBB 或 #RRGGBBAA 十六进制形式");
+            let hex = text->sub(1);
+            if (hex->len != 6 && hex->len != 8)
+                return result::err("color 十六进制须为 #RRGGBB 或 #RRGGBBAA");
+            let comps = []mut: vec<real>;
+            for (let mut i = 0; i < hex->len; i += 2)
+            {
+                let hi = hex[i];
+                let lo = hex[i + 1];
+                if (!char::is_hex(hi) || !char::is_hex(lo))
+                    return result::err("color 十六进制包含非十六进制字符");
+                comps->add(
+                    ((char::hex_int(hi) * 16 + char::hex_int(lo)) as real) / 255.0);
+            }
+            let a = comps->len == 4 ? comps[3] | 1.0;
+            let linear = color::from_srgb(
+                (comps[0], comps[1], comps[2], a) as vec4)->to_linear;
+            return result::ok((linear.0, linear.1, linear.2, linear.3));
+        }
+
+        match (v->trycast:<dict<dynamic, dynamic>>())
+        {
+            value(marker)?
+            {
+                match (marker->get("srgb" as dynamic))
+                {
+                    none?
+                        return result::err(
+                            "不支持的 color 对象标记；sRGB 颜色请用 srgb 标记对象或 #RRGGBB/#RRGGBBAA 字符串");
+                    value(raw_comps)?
+                    {
+                        let parsed = colorComponentsFromJsonArray(raw_comps);
+                        if (parsed->is_err)
+                            return result::err("srgb 标记：" + parsed->unwrap_err);
+                        let vals = parsed->unwrap;
+                        let r_in = vals[0];
+                        let g_in = vals[1];
+                        let b_in = vals[2];
+                        let alpha_in = vals->len == 4 ? vals[3] | 1.0;
+                        if (r_in < 0. || g_in < 0. || b_in < 0. || alpha_in < 0.)
+                            return result::err("sRGB 分量不能为负数");
+                        let byte_scale = r_in > 1. || g_in > 1. || b_in > 1.;
+                        let mut r = r_in;
+                        let mut g = g_in;
+                        let mut b = b_in;
+                        let mut a = alpha_in;
+                        if (byte_scale)
+                        {
+                            if (r_in > 255. || g_in > 255. || b_in > 255.)
+                                return result::err("sRGB 8 位分量须在 0..255 之间");
+                            r = r_in / 255.;
+                            g = g_in / 255.;
+                            b = b_in / 255.;
+                        }
+                        if (a > 1.)
+                        {
+                            if (a > 255.)
+                                return result::err("sRGB alpha 须在 0..1 或 0..255 之间");
+                            a /= 255.;
+                        }
+                        let linear = color::from_srgb((r, g, b, a) as vec4)->to_linear;
+                        return result::ok((linear.0, linear.1, linear.2, linear.3));
+                    }
+                }
+            }
+            none?;
+        }
+
+        let parsed = colorComponentsFromJsonArray(v);
+        if (parsed->is_err)
+            return result::err(
+                "color 需要 3/4 个线性数值数组，或 sRGB 标记对象/十六进制字符串："
+                + parsed->unwrap_err);
+        let arr = parsed->unwrap;
+        let a = arr->len == 4 ? arr[3] | 1.0;
+        return result::ok((arr[0], arr[1], arr[2], a));
+    }
+
+    pub func color_json_to_serialized(v: dynamic)=> result<string, string>
+    {
+        let linear = color_json_to_linear(v);
+        if (linear->is_err)
+            return result::err(linear->unwrap_err);
+        let (r, g, b, a) = linear->unwrap;
+        return result::ok(vec4_to_serialized((r, g, b, a) as vec4));
+    }
+
+    // 线性 RGBA → 归一化 sRGB RGBA
+    pub func linear_color_to_srgb(r: real, g: real, b: real, a: real)
+        => (real, real, real, real)
+    {
+        let srgb = ((r, g, b, a) as color)->to_srgb;
+        return (srgb.0, srgb.1, srgb.2, srgb.3);
+    }
+
+    func colorByteHex(v: real)=> string
+    {
+        let mut n = 0;
+        if (v >= 1.)
+            n = 255;
+        else if (v > 0.)
+            n = (v * 255.0 + 0.5) as int;
+        let text = int::to_hex(n);
+        if (text->len < 2)
+            return "0" + text;
+        return text;
+    }
+
+    // 线性 RGBA → "#RRGGBB"（alpha < 1 时为 "#RRGGBBAA"）的 sRGB 十六进制
+    pub func linear_color_to_srgb_hex(r: real, g: real, b: real, a: real)=> string
+    {
+        let srgb = linear_color_to_srgb(r, g, b, a);
+        let mut text = "#" + colorByteHex(srgb.0)
+            + colorByteHex(srgb.1) + colorByteHex(srgb.2);
+        if (srgb.3 < 0.999)
+            text += colorByteHex(srgb.3);
+        return text;
+    }
+
+    // 在结构化结果里写入 sRGB 预览：srgb_value（0..1 归一化 RGBA）与 srgb_hex
+    pub func putSrgbPreview(
+        target: map<dynamic, dynamic>,
+        r: real, g: real, b: real, a: real)=> void
+    {
+        let srgb = linear_color_to_srgb(r, g, b, a);
+        put(target, "srgb_value",
+            vec4_json((srgb.0, srgb.1, srgb.2, srgb.3) as vec4));
+        put(target, "srgb_hex", linear_color_to_srgb_hex(r, g, b, a) as dynamic);
+    }
+
+    // 组件成员序列化文本（线性 color）→ 线性 RGBA
+    pub func serialized_color_to_linear(serialized: string)
+        => option<(real, real, real, real)>
+    {
+        let decoded = serialized_to_json(serialized);
+        let parsed = colorComponentsFromJsonArray(decoded);
+        if (parsed->is_err)
+            return option::none;
+        let arr = parsed->unwrap;
+        let a = arr->len == 4 ? arr[3] | 1.0;
+        return option::value((arr[0], arr[1], arr[2], a));
+    }
+
+    // ---- UI 布局与枚举可读名 ----
+
+    // 对齐位掩码（UserInterface::Element::alignment）：LEFT=1 RIGHT=2 TOP=4 BOTTOM=8
+    pub func uiAlignmentFlags(bits: int)=> array<string>
+    {
+        let flags = []mut: vec<string>;
+        if ((bits->band(1)) != 0)
+            flags->add("LEFT");
+        if ((bits->band(2)) != 0)
+            flags->add("RIGHT");
+        if ((bits->band(4)) != 0)
+            flags->add("TOP");
+        if ((bits->band(8)) != 0)
+            flags->add("BOTTOM");
+        return flags->to_array;
+    }
+
+    // 对齐位掩码的可读名：0 -> CENTER，5 -> LEFT_TOP，9 -> LEFT_BOTTOM 等
+    pub func uiAlignmentName(bits: int)=> string
+    {
+        if (bits == 0)
+            return "CENTER";
+        let flags = uiAlignmentFlags(bits);
+        if (flags->empty)
+            return F"MASK_{bits}";
+        let mut name = "";
+        for (let mut i = 0; i < flags->len; i += 1)
+        {
+            if (i > 0)
+                name += "_";
+            name += flags[i];
+        }
+        return name;
+    }
+
+    pub func uiRatioUnitName(v: int)=> string
+    {
+        if (v == 0)
+            return "HEIGHT_UNIT";
+        if (v == 1)
+            return "WIDTH_UNIT";
+        if (v == 2)
+            return "PER_AXIS";
+        return F"MASK_{v}";
+    }
+
+    pub func uiWrapModeName(v: int)=> string
+    {
+        if (v == 0)
+            return "NONE";
+        if (v == 1)
+            return "WORD";
+        return F"MASK_{v}";
+    }
+
+    // 解析可读对齐名（CENTER 或 LEFT/RIGHT/TOP/BOTTOM 以 _ | + 空格组合）
+    pub func uiAlignmentParse(text: string)=> result<int, string>
+    {
+        let s = text->trim->upper;
+        if (s == "CENTER" || s == "NONE" || s == "0")
+            return result::ok(0);
+
+        let normalized = s->replace("|", "_")->replace("+", "_")
+            ->replace(",", "_")->replace(" ", "_");
+        let sp = normalized->split("_");
+        let mut bits = 0;
+        let mut count = 0;
+        for (;;)
+        {
+            match (sp->next())
+            {
+                none? break;
+                value(tok)?
+                {
+                    if (tok->len == 0)
+                        continue;
+                    count += 1;
+                    if (tok == "LEFT" || tok == "L")
+                        bits = bits->bor(1);
+                    else if (tok == "RIGHT" || tok == "R")
+                        bits = bits->bor(2);
+                    else if (tok == "TOP" || tok == "T")
+                        bits = bits->bor(4);
+                    else if (tok == "BOTTOM" || tok == "B")
+                        bits = bits->bor(8);
+                    else
+                        return result::err(
+                            "无效的 UI 对齐名 " + tok
+                            + "；可用 CENTER 或 LEFT/RIGHT/TOP/BOTTOM 组合（如 LEFT_TOP、RIGHT_BOTTOM）");
+                }
+            }
+        }
+        if (count == 0)
+            return result::err("UI 对齐名不能为空（可用 CENTER 或 LEFT_TOP 等）");
+        if ((bits->band(3)) == 3)
+            return result::err("UI 对齐名不能同时包含 LEFT 与 RIGHT");
+        if ((bits->band(12)) == 12)
+            return result::err("UI 对齐名不能同时包含 TOP 与 BOTTOM");
+        return result::ok(bits);
+    }
+
+    pub func uiRatioUnitParse(text: string)=> result<int, string>
+    {
+        let s = text->trim->upper;
+        if (s == "HEIGHT_UNIT" || s == "HEIGHT")
+            return result::ok(0);
+        if (s == "WIDTH_UNIT" || s == "WIDTH")
+            return result::ok(1);
+        if (s == "PER_AXIS" || s == "PERAXIS")
+            return result::ok(2);
+        return result::err(
+            "无效的 unit_kind：" + text
+            + "；可用 HEIGHT_UNIT、WIDTH_UNIT 或 PER_AXIS");
+    }
+
+    pub func uiWrapModeParse(text: string)=> result<int, string>
+    {
+        let s = text->trim->upper;
+        if (s == "NONE")
+            return result::ok(0);
+        if (s == "WORD" || s == "WRAP")
+            return result::ok(1);
+        return result::err("无效的 wrap 模式：" + text + "；可用 NONE（不自动换行）或 WORD（按元素宽度换行）");
+    }
+
+    // 按类型名取已知 UI 枚举的可读名（editor_entity_get 展示用）
+    pub func uiEnumNameFor(mtype: typeinfo, value: int)=> option<string>
+    {
+        let tn = mtype->script_name->or(mtype->name);
+        if (tn == "UserInterface::Element::alignment")
+            return option::value(uiAlignmentName(value));
+        if (tn == "UserInterface::Element::ratio_unit")
+            return option::value(uiRatioUnitName(value));
+        if (tn == "UserInterface::Text::wrap_mode")
+            return option::value(uiWrapModeName(value));
+        return option::none: option<string>;
+    }
+
+    // 已知 UI 枚举的 JSON 输入 -> 序列化整数字符串（支持可读名称或整数）；
+    // 非已知 UI 枚举返回 none，由调用方走通用分支。
+    pub func uiEnumParseToSerialized(tn: string, v: dynamic)
+        => option<result<string, string>>
+    {
+        if (tn == "UserInterface::Element::alignment")
+        {
+            if (v is string)
+            {
+                let parsed = uiAlignmentParse(v as string);
+                if (parsed->is_err)
+                    return option::value(result::err(parsed->unwrap_err));
+                return option::value(result::ok(F"{parsed->unwrap}"));
+            }
+            if (v is int)
+            {
+                let n = v as int;
+                if (n < 0 || n > 15)
+                    return option::value(result::err(
+                        F"alignment 位掩码须在 0..15 之间（LEFT=1 RIGHT=2 TOP=4 BOTTOM=8），收到 {n}"));
+                return option::value(result::ok(F"{n}"));
+            }
+            return option::value(result::err(
+                "alignment 需要一个可读名称（如 CENTER、LEFT_TOP）或 0..15 的整数位掩码"));
+        }
+        if (tn == "UserInterface::Element::ratio_unit")
+        {
+            if (v is string)
+            {
+                let parsed = uiRatioUnitParse(v as string);
+                if (parsed->is_err)
+                    return option::value(result::err(parsed->unwrap_err));
+                return option::value(result::ok(F"{parsed->unwrap}"));
+            }
+            if (v is int)
+            {
+                let n = v as int;
+                if (n < 0 || n > 2)
+                    return option::value(result::err(
+                        F"unit_kind 须为 0..2（HEIGHT_UNIT/WIDTH_UNIT/PER_AXIS），收到 {n}"));
+                return option::value(result::ok(F"{n}"));
+            }
+            return option::value(result::err(
+                "unit_kind 需要 HEIGHT_UNIT、WIDTH_UNIT、PER_AXIS 或 0..2 的整数"));
+        }
+        if (tn == "UserInterface::Text::wrap_mode")
+        {
+            if (v is string)
+            {
+                let parsed = uiWrapModeParse(v as string);
+                if (parsed->is_err)
+                    return option::value(result::err(parsed->unwrap_err));
+                return option::value(result::ok(F"{parsed->unwrap}"));
+            }
+            if (v is int)
+            {
+                let n = v as int;
+                if (n < 0 || n > 1)
+                    return option::value(result::err(
+                        F"wrap 须为 0..1（NONE/WORD），收到 {n}"));
+                return option::value(result::ok(F"{n}"));
+            }
+            return option::value(result::err(
+                "wrap 需要 NONE、WORD 或 0/1 整数"));
+        }
+        return option::none: option<result<string, string>>;
+    }
+
+    func uiHasComponent(e: entity, typename_: string)=> bool
+    {
+        match (typeinfo::load(typename_))
+        {
+            none? return false;
+            value(ctype)? return e->get_component(ctype)->is_value;
+        }
+    }
+
+    pub func uiDisplayRange(vp: WorldEditorViewport)=> option<vec2>
+    {
+        match (vp.m_editor_walk_camera_frame_buffer)
+        {
+            value(fb)?
+            {
+                let (fw, fh) = fb->size;
+                if (fw > 0 && fh > 0)
+                    return option::value((fw as real, fh as real) as vec2);
+            }
+            none?;
+        }
+        return option::none: option<vec2>;
+    }
+
+    func uiSystemActive(w: world, sysname: string)=> bool
+    {
+        for (let t : w->impl::get_all_systems)
+            if (t->name == sysname)
+                return true;
+        return false;
+    }
+
+    func uiSystemInPlay(vp: WorldEditorViewport, sysname: string)=> bool
+    {
+        for (let t : vp->getPlaySystems)
+            if (t->name == sysname)
+                return true;
+        return false;
+    }
+
+    // 世界级 UI 配置警告（UI 管线/变换系统/摄像机/Rendqueue；没有 UI 元素时返回空）
+    pub func uiWorldWarnings(vp: WorldEditorViewport)=> array<string>
+    {
+        let w = vp->getWorld;
+        let mut ui_element_count = 0;
+        let mut camera_count = 0;
+        let mut hidden_camera_count = 0;
+        let missing_queue = []mut: vec<int>;
+        for (let e : w->impl::get_all_entities)
+        {
+            let is_cam = uiHasComponent(e, "Camera::Projection");
+            let hidden = isHiddenEntity(e);
+            if (hidden)
+            {
+                if (is_cam)
+                    hidden_camera_count += 1;
+                continue;
+            }
+            if (uiHasComponent(e, "UserInterface::Element"))
+                ui_element_count += 1;
+            if (is_cam)
+            {
+                camera_count += 1;
+                if (e->towoo::get_component:<Renderer::Rendqueue>()->is_none)
+                {
+                    match (euidNumber(e))
+                    {
+                        value(n)? missing_queue->add(n);
+                        none? missing_queue->add(-1);
+                    }
+                }
+            }
+        }
+
+        let warnings = []mut: vec<string>;
+        if (ui_element_count <= 0)
+            return warnings->to_array;
+
+        let has_ui_always =
+            uiSystemActive(w, "Graphic::UserInterfaceGraphicPipelineSystem");
+        let has_ui_play =
+            uiSystemInPlay(vp, "Graphic::UserInterfaceGraphicPipelineSystem");
+        if (!has_ui_always)
+        {
+            if (has_ui_play)
+                warnings->add("UI 管线 Graphic::UserInterfaceGraphicPipelineSystem 只在启动系统（play）中：编辑态不会渲染 UI，开始调试运行/导出后可见；要在编辑器立即看到请加入常驻系统（group=always）");
+            else
+                warnings->add("世界缺少 UI 管线 Graphic::UserInterfaceGraphicPipelineSystem：UI 元素不会被绘制；可用 editor_world_system_add 添加（group=always 编辑态生效，或 group=play 仅调试运行/导出）");
+        }
+        if (!uiSystemActive(w, "Translation::TranslationUpdatingSystem"))
+            warnings->add("世界缺少 Translation::TranslationUpdatingSystem（常驻系统）：UserInterface::WorldLayout 不会更新，UI 布局不会生效");
+        if (camera_count == 0)
+        {
+            if (hidden_camera_count > 0)
+                warnings->add("世界没有非内部的 UI 摄像机（Camera::Projection），只有编辑器调试摄像机：编辑器可预览，但导出/调试运行时 UI 无人渲染；请添加 UI 摄像机（预设「基本UI摄像机」）");
+            else
+                warnings->add("世界没有带 Camera::Projection 的摄像机，UI 元素不会被绘制；请添加 UI 摄像机（预设「基本UI摄像机」）");
+        }
+        else if (!missing_queue->empty)
+        {
+            let mut ids = "";
+            for (let mut i = 0; i < missing_queue->len; i += 1)
+            {
+                if (i > 0)
+                    ids += ", ";
+                let n = missing_queue[i];
+                if (n < 0)
+                    ids += "?";
+                else
+                    ids += F"{n}";
+            }
+            warnings->add(F"UI 摄像机缺少 Renderer::Rendqueue（EUID: {ids}）：与其他相机/清屏同屏时队列为 0，UI 可能被清屏或其他相机覆盖；建议添加 Renderer::Rendqueue 并设较大的 rend_queue（如 100），可用预设「基本UI摄像机」");
+        }
+        return warnings->to_array;
+    }
+
+    pub func isUiElement(e: entity)=> bool
+    {
+        return uiHasComponent(e, "UserInterface::Element");
+    }
+
+    // 实体自身（组件完整性）的 UI 配置警告，不含世界级警告
+    pub func uiEntityLocalWarnings(e: entity)=> array<string>
+    {
+        let warnings = []mut: vec<string>;
+        if (!uiHasComponent(e, "UserInterface::Element"))
+            return warnings->to_array;
+        if (!uiHasComponent(e, "UserInterface::WorldLayout"))
+            warnings->add("缺少 UserInterface::WorldLayout：元素不参与布局与渲染（请用 editor_component_add 添加）");
+        if (!uiHasComponent(e, "Renderer::Shaders"))
+            warnings->add("缺少 Renderer::Shaders：UI 管线不会绘制该元素（文本也需要 Renderer::Shaders，如 UIText.shader）");
+        let has_shape = uiHasComponent(e, "Renderer::Shape");
+        let has_text = uiHasComponent(e, "UserInterface::Text");
+        if (!has_shape && !has_text)
+            warnings->add("缺少 Renderer::Shape 与 UserInterface::Text：没有可绘制内容（作为不可见热区时可忽略）");
+        if (has_text)
+        {
+            match (e->towoo::get_component:<UserInterface::Text>())
+            {
+                value(text)?
+                {
+                    let font_res = text.font->get;
+                    if (font_res.path->or("")->len == 0)
+                        warnings->add("UserInterface::Text 未设置 font：没有字体不会渲染文本（请设置 UserInterface::Text.font）");
+                }
+                none?;
+            }
+        }
+        return warnings->to_array;
+    }
+
+    // 实体级 UI 配置警告（实体自身 + 世界级）
+    pub func uiEntityWarnings(vp: WorldEditorViewport, e: entity)=> array<string>
+    {
+        let warnings = []mut: vec<string>;
+        if (!uiHasComponent(e, "UserInterface::Element"))
+            return warnings->to_array;
+        for (let emsg : uiEntityLocalWarnings(e))
+            warnings->add(emsg);
+        for (let wmsg : uiWorldWarnings(vp))
+            warnings->add(wmsg);
+        return warnings->to_array;
+    }
+
+    // 世界 UI 诊断信息与配置警告（editor_world_get 用）。警告既写进结构化对象，
+    // 也要写进文本，随对象一并返回，调用方不必为取文本再扫描一遍世界
+    pub func uiWorldDiagnostics(vp: WorldEditorViewport)
+        => (map<dynamic, dynamic>, array<string>)
+    {
+        let w = vp->getWorld;
+        let warnings = uiWorldWarnings(vp);
+        let cameras = []mut: vec<dynamic>;
+        let mut ui_element_count = 0;
+        for (let e : w->impl::get_all_entities)
+        {
+            let hidden = isHiddenEntity(e);
+            if (!hidden && uiHasComponent(e, "UserInterface::Element"))
+                ui_element_count += 1;
+            if (!uiHasComponent(e, "Camera::Projection"))
+                continue;
+            let item = object();
+            match (euidNumber(e))
+            {
+                value(n)? put(item, "euid", n as dynamic);
+                none? put_null(item, "euid");
+            }
+            put(item, "name", e->impl::name as dynamic);
+            put(item, "hidden", hidden as dynamic);
+            let has_rq = e->towoo::get_component:<Renderer::Rendqueue>()->is_value;
+            put(item, "has_rendqueue", has_rq as dynamic);
+            let mut rq = 0;
+            match (e->towoo::get_component:<Renderer::Rendqueue>())
+            {
+                value(r)? rq = r.rend_queue->get;
+                none?;
+            }
+            put(item, "rend_queue", rq as dynamic);
+            cameras->add(item as dynamic);
+        }
+        let diag = object();
+        put(diag, "ui_pipeline_active",
+            uiSystemActive(w, "Graphic::UserInterfaceGraphicPipelineSystem") as dynamic);
+        put(diag, "ui_pipeline_in_play_systems",
+            uiSystemInPlay(vp, "Graphic::UserInterfaceGraphicPipelineSystem") as dynamic);
+        put(diag, "translation_system_active",
+            uiSystemActive(w, "Translation::TranslationUpdatingSystem") as dynamic);
+        put(diag, "ui_element_count", ui_element_count as dynamic);
+        put(diag, "cameras", cameras->to_array as dynamic);
+        put(diag, "warnings", warnings as dynamic);
+        return (diag, warnings);
+    }
+
+    // 警告列表 → 文本（分号分隔，空列表返回空串）
+    pub func joinWarnings(items: array<string>)=> string
+    {
+        let mut out = "";
+        for (let item : items)
+        {
+            if (out->len > 0)
+                out += "；";
+            out += item;
+        }
+        return out;
+    }
+
+    // ---- 资源类型校验 ----
+
+    // 模型文件扩展名（与材质面板的模型文件过滤一致）
+    pub func isModelFileExt(ext: string)=> bool
+    {
+        let e = ext->lower;
+        return e == ".obj" || e == ".fbx" || e == ".gltf" || e == ".glb"
+            || e == ".dae" || e == ".3ds" || e == ".stl" || e == ".ply"
+            || e == ".blend" || e == ".x" || e == ".ms3d" || e == ".lwo"
+            || e == ".md2" || e == ".md3" || e == ".md5mesh" || e == ".bvh"
+            || e == ".ac" || e == ".ase";
+    }
+
+    // 图片文件扩展名（与材质面板的图片文件过滤一致）
+    pub func isImageFileExt(ext: string)=> bool
+    {
+        let e = ext->lower;
+        return e == ".png" || e == ".jpg" || e == ".jpeg" || e == ".bmp"
+            || e == ".tga" || e == ".tif" || e == ".tiff" || e == ".gif"
+            || e == ".webp" || e == ".hdr" || e == ".exr" || e == ".dds"
+            || e == ".ico" || e == ".pvr" || e == ".ktx" || e == ".psd";
+    }
+
+    // ---- 路径 ----
+
+    // 解析资源路径输入：空 / @ / @/ 为项目根，@/ 相对项目根，!/ 相对宿主数据目录，
+    // 其他按当前工作目录（项目根）或绝对路径解析。
+    pub func resolveResourcePath(path_input: string)=> path_t
+    {
+        let trimmed = path_input->trim;
+        if (trimmed == "" || trimmed == "@" || trimmed == "@/")
+            return normalize(workpath()->to_string);
+        if (trimmed->begin_with("@/"))
+            return normalize((workpath() / trimmed->sub(2))->to_string);
+        if (trimmed->begin_with("!/"))
+            return normalize((normalize(std::host_path()) / trimmed->sub(2))->to_string);
+        return normalize(trimmed);
+    }
+
+    // 本地路径 → 运行时资源路径：项目内 @/，宿主数据目录内 !/，否则绝对路径。
+    pub func runtimeResourcePath(path: path_t)=> string
+    {
+        let mut abs_text = normalize(path->to_string)->to_string;
+        while (abs_text->len > 1
+            && (abs_text->end_with("/") || abs_text->end_with("\\")))
+            abs_text = abs_text->sub_len(0, abs_text->len - 1);
+        let abs = normalize(abs_text);
+        let work_root = normalize(workpath()->to_string);
+        if (abs->to_string == work_root->to_string)
+            return "@/";
+        match (relative(abs, work_root))
+        {
+            ok(rel)?
+            {
+                if (rel->len > 0 && rel != "." && !rel->begin_with(".."))
+                    return "@/" + rel;
+            }
+            err(_)?;
+        }
+        let host_root = normalize(std::host_path());
+        if (abs->to_string == host_root->to_string)
+            return "!/";
+        match (relative(abs, host_root))
+        {
+            ok(rel)?
+            {
+                if (rel->len > 0 && rel != "." && !rel->begin_with(".."))
+                    return "!/" + rel;
+            }
+            err(_)?;
+        }
+        return abs->to_string;
+    }
+
+    // ---- 忙碌守卫 ----
+
+    // 仅世界冻结/恢复流程期间拒绝（允许调试运行中的资源写入与脚本/着色器/模块热更新）
+    pub func freezeReason()=> option<string>
+    {
+        if (WorldEditorViewport::isWorldsFrozen())
+            return option::value("当前世界处于冻结/恢复流程中（会触发冻结重建的写操作已拒绝），暂时无法编辑，请稍后再试");
+        return option::none;
+    }
+
+    // 世界被冻结（含恢复过渡）、或调试运行停止过渡中返回原因；
+    // 直接编辑世界/实体/组件/材质/预设体的工具在入口检查。
+    // 调试运行中（running）允许直接编辑运行期临时视口（session:<n> 句柄）。
+    pub func busyReason()=> option<string>
+    {
+        match (freezeReason())
+        {
+            value(reason)? return option::value(reason);
+            none?;
+        }
+        if (DebugRun::isDebugRunActive() && !DebugRun::isDebugRunning())
+            return option::value("当前正处于调试运行停止过渡中，世界正在关闭/重建，暂时无法编辑，请稍后再试");
+        return option::none;
+    }
+
+    // 调试运行中的热更新/资源写入操作：写入结构化 warning 字段，供文本追加“注意：…”
+    pub func warnIfDebugRun(r: map<dynamic, dynamic>, detail: string)=> void
+    {
+        if (DebugRun::isDebugRunActive())
+            Shared::put(r, "warning",
+                ("当前处于调试运行中：" + detail) as dynamic);
+    }
+
+    // ---- 世界句柄 ----
+
+    let mut s_session_world_serial = 0;
+
+    func resolveWorldByPath(path: path_t, handle: string)=> result<WorldEditorViewport, string>
+    {
+        let path_str = path->to_string;
+        let matches = []mut: vec<WorldEditorViewport>;
+        for (let vp : WorldEditorViewport::getAllViewports())
+        {
+            match (vp->getSavingPath)
+            {
+                value(opened_path)?
+                    if (opened_path->to_string == path_str)
+                        matches->add(vp);
+                none?;
+            }
+        }
+        if (matches->len > 1)
+            return result::err(
+                F"世界路径 \"{handle}\" 对应多个已打开世界实例（路径在运行期不再唯一），请使用 editor_world_list 返回的 session:<n> 句柄");
+        if (matches->empty)
+        {
+            if (DebugRun::isDebugRunActive())
+                return result::err(
+                    F"找不到世界句柄 \"{handle}\"：调试运行中的世界路径不再作为句柄，请使用 editor_world_list 返回的 session:<n> 句柄");
+            return result::err(
+                F"找不到世界句柄 \"{handle}\"：世界可能已关闭，可用 editor_world_list 查看当前打开的世界");
+        }
+        return result::ok(matches[0]);
+    }
+
+    // 世界句柄：
+    // - 编辑态（未在调试运行）且非运行期临时视口的已保存世界：@/ 运行时路径；
+    // - 运行期世界（调试运行中/临时视口）与未保存世界：每个视口实例分配唯一会话句柄
+    //   session:<n>（同一路径在运行期可能打开多个世界实例，不能再用路径标识）。
+    // 会话句柄缓存于视口对象并随重命名/另存重建迁移，世界关闭即失效。
+    pub func worldHandle(vp: WorldEditorViewport)=> string
+    {
+        if (!vp.m_is_runtime_editing && !DebugRun::isDebugRunActive())
+        {
+            match (vp->getSavingPath)
+            {
+                value(path)? return runtimeResourcePath(path);
+                none?;
+            }
+        }
+        let cached = vp->getSessionHandle();
+        if (cached->len > 0)
+            return cached;
+        s_session_world_serial += 1;
+        let handle = F"session:{s_session_world_serial}";
+        vp->setSessionHandle(handle);
+        return handle;
+    }
+
+    pub func resolveWorld(handle: string)=> result<WorldEditorViewport, string>
+    {
+        let trimmed = handle->trim;
+        if (trimmed->len == 0)
+            return result::err("世界句柄不能为空");
+
+        // 路径句柄（编辑态已保存世界）
+        if (trimmed->begin_with("@/") || trimmed->begin_with("!/"))
+        {
+            let path = ResourcePath::toLocalResourcePath(trimmed);
+            return resolveWorldByPath(path, trimmed);
+        }
+
+        // 会话句柄（运行期世界/临时视口/未保存世界）：按视口缓存唯一匹配
+        for (let vp : WorldEditorViewport::getAllViewports())
+            if (vp->getSessionHandle() == trimmed)
+                return result::ok(vp);
+
+        // 容错：直接传入项目内路径或绝对路径（同样按唯一的保存路径匹配）
+        let local_path = ResourcePath::toLocalResourcePath(trimmed);
+        return resolveWorldByPath(local_path, trimmed);
+    }
+
+    pub func findWorldByHandle(handle: string)=> option<WorldEditorViewport>
+    {
+        match (resolveWorld(handle))
+        {
+            ok(vp)? return option::value(vp);
+            err(_)? return option::none;
+        }
+    }
+
+    // ---- 实体 EUID ----
+
+    pub func euidNumber(e: entity)=> option<int>
+    {
+        match (e->impl::get_entity_uid)
+        {
+            none? return option::none;
+            value(euid)? return option::value(euid as handle as int);
+        }
+    }
+
+    // 按调试 EUID 数值在世界的全部实体（含编辑器内部实体）中反查实体；
+    // 工具内不跨 yield! 持有 entity 句柄，每次都重新查询。
+    pub func findEntityByEuid(w: world, euid_num: int)=> option<entity>
+    {
+        for (let e : w->impl::get_all_entities)
+        {
+            match (euidNumber(e))
+            {
+                value(n)?
+                    if (n == euid_num)
+                        return option::value(e);
+                none?;
+            }
+        }
+        return option::none;
+    }
+
+    pub func isHiddenEntity(e: entity)=> bool
+    {
+        return e->towoo::get_component:<Editor::Invisible>->is_value;
+    }
+
+    pub func entityComponentNames(e: entity, include_internal: bool)=> array<string>
+    {
+        let names = []mut: vec<string>;
+        for (let ctype : e->impl::get_components_types)
+        {
+            let name = ctype->name;
+            if (!include_internal && name->begin_with("Editor::"))
+                continue;
+            names->add(name);
+        }
+        return names->to_array;
+    }
+
+    pub func euidJson(e: entity)=> dynamic
+    {
+        match (euidNumber(e))
+        {
+            value(n)? return n as dynamic;
+            none? return nil as dynamic;
+        }
+    }
+
+    // ---- 写操作辅助 ----
+
+    // 工具结果里的生效时机标记：
+    //   applied        已生效（返回时可直接读回确认）
+    //   next_frame     下一帧生效（已提交的命令/结构性变更由引擎下一帧应用）
+    //   freeze_rebuild 世界已重建（调用处都在冻结重建完成之后才写，未保存世界
+    //                  句柄可能变化）
+    pub let EFFECT_APPLIED = "applied";
+    pub let EFFECT_NEXT_FRAME = "next_frame";
+    pub let EFFECT_FREEZE_REBUILD = "freeze_rebuild";
+
+    // 把生效时机写入结构化结果；Tool::Response::success 会据此在文本末尾追加“生效时机：…”。
+    // effect_note 写成“<时机>，<detail>”：detail 只陈述返回时已经成立的事实，
+    // 不解释引擎何时应用变更（那是时机标签的事），也不再整体套一层括号——
+    // detail 里常有括号补充说明，套起来会嵌套。
+    pub func putEffect(r: map<dynamic, dynamic>, effect: string, detail: string)=> void
+    {
+        let mut timing = "";
+        if (effect == EFFECT_APPLIED)
+            timing = "已生效，";
+        else if (effect == EFFECT_NEXT_FRAME)
+            timing = "下一帧生效，";
+        else if (effect == EFFECT_FREEZE_REBUILD)
+            timing = "世界已重建，";
+        Shared::put(r, "effect", effect as dynamic);
+        Shared::put(r, "effect_note", (timing + detail) as dynamic);
+    }
+
+    // 空值检查：busyReason 有值时返回其作为工具失败原因
+    pub func requireWritable()=> option<string>
+    {
+        return busyReason();
+    }
+
+    // 等待动作凭据完成，同时检查视口是否已关闭（避免视口被关闭时一直等下去）
+    pub async! func waitActionOnViewport(
+        vp: WorldEditorViewport, ticket: ActionTicket)=> result<dynamic, string>
+    {
+        for (;;)
+        {
+            match (ticket->poll())
+            {
+                value(outcome)? return outcome;
+                none?;
+            }
+            if (!vp->isCurrentViewportAvailable)
+                return result::err("世界视口已关闭，操作结果未知");
+            yield!;
+        }
+    }
+
+    // action 成功结果为 EUID 整数时取出；否则返回错误
+    pub func actionResultEuid(outcome: result<dynamic, string>)=> result<int, string>
+    {
+        match (outcome)
+        {
+            err(e)? return result::err(e);
+            ok(v)?
+            {
+                match (v->trycast:<int>())
+                {
+                    value(n)? return result::ok(n);
+                    none? return result::err("操作成功但未返回有效的实体 EUID");
+                }
+            }
+        }
+    }
+
+    pub func entityUid(e: entity)=> option<entity::impl::euid_t>
+    {
+        return e->impl::get_entity_uid;
+    }
+
+    pub async! func waitViewportAppear(w: world, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (WorldEditorViewport::findWorldEditorViewport(w)->is_value)
+                return;
+            yield!;
+        }
+    }
+
+    pub async! func waitViewportGone(w: world, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (WorldEditorViewport::findWorldEditorViewport(w)->is_none)
+                return;
+            yield!;
+        }
+    }
+
+    pub async! func waitEntityPresent(w: world, euid_num: int, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (findEntityByEuid(w, euid_num)->is_value)
+                return;
+            yield!;
+        }
+    }
+
+    pub async! func waitEntityGone(w: world, euid_num: int, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            if (findEntityByEuid(w, euid_num)->is_none)
+                return;
+            yield!;
+        }
+    }
+
+    // 等待实体组件出现/消失（ECS 命令缓冲可能延迟到下一次世界更新）
+    pub async! func waitComponentPresent(
+        w: world, euid_num: int, ctype: typeinfo,
+        present: bool, max_frames: int)
+    {
+        for (let mut i = 0; i < max_frames; i += 1)
+        {
+            match (findEntityByEuid(w, euid_num))
+            {
+                none?
+                    if (!present)
+                        return;
+                value(e)?
+                {
+                    let has = e->get_component(ctype)->is_value;
+                    if (has == present)
+                        return;
+                }
+            }
+            yield!;
+        }
+    }
+
+    // 校验 array<real> 形状并转换为 vec3 / vec4
+    pub func parseVec3Arg(values: array<real>, what: string)=> result<vec3, string>
+    {
+        if (values->len != 3)
+            return result::err(F"{what} 需要 3 个数值，收到 {values->len} 个");
+        return result::ok((values[0], values[1], values[2]) as vec3);
+    }
+
+    pub func parseVec4Arg(values: array<real>, what: string)=> result<vec4, string>
+    {
+        if (values->len != 4)
+            return result::err(F"{what} 需要 4 个数值，收到 {values->len} 个");
+        return result::ok((values[0], values[1], values[2], values[3]) as vec4);
+    }
+
+    // 数值向量 → dynamic_parser 序列化文本（与 types.wo 的 JSON 数组格式一致）
+    pub func vec2_to_serialized(v: vec2)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(v[0]);
+        arr->add(v[1]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0]");
+    }
+
+    pub func vec3_to_serialized(v: vec3)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(v[0]);
+        arr->add(v[1]);
+        arr->add(v[2]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0, 0.0]");
+    }
+
+    pub func vec4_to_serialized(v: vec4)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(v[0]);
+        arr->add(v[1]);
+        arr->add(v[2]);
+        arr->add(v[3]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0, 0.0, 0.0]");
+    }
+
+    pub func quat_to_serialized(q: quat)=> string
+    {
+        let arr = []mut: vec<real>;
+        arr->add(q[0]);
+        arr->add(q[1]);
+        arr->add(q[2]);
+        arr->add(q[3]);
+        return array::serialize(arr->to_array)->or("[0.0, 0.0, 0.0, 1.0]");
+    }
+
+    func arrayLen(v: dynamic)=> option<int>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            value(arr)? return option::value(arr->len);
+            none? return option::none;
+        }
+    }
+
+    // 按组件成员类型把 JSON 值转换为 dynamic_parser 序列化文本：
+    // bool / 整数 / 浮点 / string / uuid / file_resource 做基本类型校验，
+    // 向量校验分量数，枚举与扁平结构/数组交给通用 json_to_serialized。
+    pub func json_to_serialized_for_type(
+        member_type: typeinfo, v: dynamic)=> result<string, string>
+    {
+        let tn = member_type->script_name->or(member_type->name);
+
+        if (tn == "bool")
+        {
+            if (!(v is bool))
+                return result::err("该成员是 bool，需要一个 JSON 布尔值");
+            return result::ok((v as bool) ? "true" | "false");
+        }
+        if (tn == "int8" || tn == "int16" || tn == "int32" || tn == "int64"
+            || tn == "uint8" || tn == "uint16" || tn == "uint32" || tn == "uint64")
+        {
+            if (!(v is int))
+                return result::err(F"该成员类型是 {tn}，需要一个 JSON 整数");
+            return result::ok(F"{v as int}");
+        }
+        if (tn == "float" || tn == "real")
+        {
+            if (v is int)
+                return result::ok(F"{v as int}.0");
+            if (v is real)
+                return result::ok(F"{v as real}");
+            return result::err("该成员是浮点类型，需要一个 JSON 数值");
+        }
+        if (tn == "string" || tn == "file_resource" || tn == "uuid")
+        {
+            if (!(v is string))
+                return result::err(F"该成员类型是 {tn}，需要一个 JSON 字符串");
+            return result::ok(v as string);
+        }
+        if (tn == "color")
+        {
+            let conv = color_json_to_serialized(v);
+            if (conv->is_err)
+                return result::err(conv->unwrap_err);
+            return result::ok(conv->unwrap);
+        }
+        if (tn == "vec2" || tn == "ivec2" || tn == "vec3" || tn == "vec4"
+            || tn == "quat")
+        {
+            let expected = (tn == "vec3") ? 3
+                | (tn == "vec2" || tn == "ivec2") ? 2
+                | 4;
+            let len_may = arrayLen(v);
+            if (len_may->is_none)
+                return result::err(F"该成员类型是 {tn}，需要一个长度 {expected} 的数值数组");
+            if (len_may->unwrap != expected)
+                return result::err(F"该成员类型是 {tn}，需要 {expected} 个数值，收到 {len_may->unwrap} 个");
+            return json_to_serialized(v);
+        }
+        if (tn == "Physics2D::vertex_list" || tn == "Light2D::BlockShadow::block_mesh"
+            || tn == "Light2D::Range::light_shape" || tn == "Particle::color_gradient"
+            || tn == "Particle::scalar_curve")
+        {
+            let len_may = arrayLen(v);
+            if (len_may->is_none)
+                return result::err(F"该成员类型是 {tn}，需要一个数值数组（扁平序列化）");
+            return json_to_serialized(v);
+        }
+        // 已知 UI 枚举支持可读名称（如 LEFT_TOP / HEIGHT_UNIT / WORD）或整数
+        match (uiEnumParseToSerialized(tn, v))
+        {
+            value(conv)? return conv;
+            none?;
+        }
+        // 枚举（脚本类型、无成员）与自定义结构：整数或数组等通用 JSON 值
+        return json_to_serialized(v);
+    }
+
+    func normalizedPathTextForCompare(path: path_t)=> string
+    {
+        let mut text = normalize(path->to_string)->to_string->lower;
+        while (text->len > 1 && text->end_with("/"))
+            text = text->sub_len(0, text->len - 1);
+        return text;
+    }
+
+    // 路径是否位于项目根目录（workpath）内（含项目根自身）
+    pub func isWithinProject(path: path_t)=> bool
+    {
+        let p_str = normalizedPathTextForCompare(path);
+        let root = normalizedPathTextForCompare(workpath());
+        if (p_str == root)
+            return true;
+        let prefix = root + "/";
+        return p_str->begin_with(prefix);
+    }
+
+    // 路径是否就是项目根目录
+    pub func isProjectRoot(path: path_t)=> bool
+    {
+        return normalizedPathTextForCompare(path) == normalizedPathTextForCompare(workpath());
+    }
+
+    // 把裸世界路径补全 .je4world 后缀并解析为本地 path_t
+    pub func resolveWorldFilePath(path_input: string, add_suffix: bool)=> path_t
+    {
+        let trimmed = path_input->trim;
+        let resolved = resolveResourcePath(trimmed);
+        let text = resolved->to_string;
+        if (add_suffix && string::lower(extension(resolved)) != ".je4world")
+            return normalize(text + ".je4world");
+        return resolved;
+    }
+}

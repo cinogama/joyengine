@@ -1,0 +1,1644 @@
+// 动画编辑器 MCP 工具：文档读取、状态、动作/轨道/关键帧/事件编辑、切片生成与保存。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::worst;
+import pkg::math;
+
+import je;
+import je::animation;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::Animation;
+import builtin::editor::Editor::ResourcePath;
+
+import Shared;
+
+using std;
+using fsys;
+using math;
+using je;
+using JEEditor::McpServer;
+using JEEditor::Editor::Animation;
+using JEEditor::Editor::ResourcePath;
+
+namespace JEEditor::Editor::MCPTools::AnimationTools
+{
+    // ---- 通用辅助 ----
+
+    async! func resolveState(req_path: option<string>)=> result<Animation::EditorState, string>
+    {
+        let mut path_arg = option::none: option<path_t>;
+        match (req_path)
+        {
+            value(p)?
+            {
+                let trimmed = p->trim;
+                if (trimmed->len > 0)
+                    path_arg = option::value(Shared::resolveResourcePath(trimmed));
+            }
+            none?;
+        }
+        let res = await! Animation::resolveEditState(path_arg);
+        return res;
+    }
+
+    func optionString(opt: option<string>)=> string
+    {
+        match (opt)
+        {
+            value(s)? return s;
+            none? return "";
+        }
+    }
+
+    func requireActionName(
+        state: Animation::EditorState, action_opt: option<string>)
+        => result<string, string>
+    {
+        let resolved = Animation::resolveAction(state, optionString(action_opt));
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (name, _) = resolved->unwrap;
+        return result::ok(name);
+    }
+
+    func stateFields(state: Animation::EditorState)=> map<dynamic, dynamic>
+    {
+        let r = Shared::object();
+        Shared::put(r, "path",
+            Shared::runtimeResourcePath(state.m_context.m_path) as dynamic);
+        Shared::put(r, "selected_action",
+            state.m_context.m_selected_action as dynamic);
+        Shared::put(r, "dirty", state->is_dirty() as dynamic);
+        Shared::put(r, "can_undo", state->can_undo() as dynamic);
+        Shared::put(r, "can_redo", state->can_redo() as dynamic);
+        return r;
+    }
+
+    func loopName(mode: Animation::LoopMode)=> string
+    {
+        if (mode == Animation::LoopMode::REPEAT) return "loop";
+        if (mode == Animation::LoopMode::PINGPONG) return "pingpong";
+        return "none";
+    }
+    func interpName(mode: Animation::InterpMode)=> string
+    {
+        if (mode == Animation::InterpMode::CONSTANT) return "constant";
+        if (mode == Animation::InterpMode::HERMITE) return "hermite";
+        return "linear";
+    }
+    func tangentName(mode: Animation::TangentMode)=> string
+    {
+        if (mode == Animation::TangentMode::FREE) return "free";
+        if (mode == Animation::TangentMode::LINEAR) return "linear";
+        return "auto";
+    }
+
+    func parseLoopMode(text: string)=> result<Animation::LoopMode, string>
+    {
+        let k = text->trim->lower;
+        if (k == "none") return result::ok(Animation::LoopMode::NONE);
+        if (k == "loop" || k == "repeat")
+            return result::ok(Animation::LoopMode::REPEAT);
+        if (k == "pingpong") return result::ok(Animation::LoopMode::PINGPONG);
+        return result::err(F"loop 只能是 none / loop / pingpong，收到 {text}");
+    }
+    func parseInterpMode(text: string)=> result<Animation::InterpMode, string>
+    {
+        let k = text->trim->lower;
+        if (k == "constant") return result::ok(Animation::InterpMode::CONSTANT);
+        if (k == "linear") return result::ok(Animation::InterpMode::LINEAR);
+        if (k == "hermite") return result::ok(Animation::InterpMode::HERMITE);
+        return result::err(F"interp 只能是 constant / linear / hermite，收到 {text}");
+    }
+    func parseTangentMode(text: string)=> result<Animation::TangentMode, string>
+    {
+        let k = text->trim->lower;
+        if (k == "auto") return result::ok(Animation::TangentMode::AUTO);
+        if (k == "linear") return result::ok(Animation::TangentMode::LINEAR);
+        if (k == "free") return result::ok(Animation::TangentMode::FREE);
+        return result::err(F"tangent 只能是 auto / linear / free，收到 {text}");
+    }
+
+    func dynamicInteger(v: dynamic)=> result<int, string>
+    {
+        if (v is int)
+            return result::ok(v as int);
+        if (v is real)
+        {
+            let r = v as real;
+            if (r == math::floorf(r))
+                return result::ok(r as int);
+        }
+        return result::err("需要整数");
+    }
+
+    func parseRealArray(
+        v: dynamic, expected_len: int, what: string)=> result<array<real>, string>
+    {
+        match (v->trycast:<array<dynamic>>())
+        {
+            none? return result::err(
+                F"{what} 需要由 {expected_len} 个数值组成的数组");
+            value(arr)?
+            {
+                if (arr->len != expected_len)
+                    return result::err(
+                        F"{what} 需要 {expected_len} 个数值，收到 {arr->len} 个");
+                let out = []mut as vec<real>;
+                for (let elem : arr)
+                {
+                    if (elem is real)
+                        out->add(elem as real);
+                    else if (elem is int)
+                        out->add((elem as int) as real);
+                    else
+                        return result::err(F"{what} 的元素必须是数值");
+                }
+                return result::ok(out->to_array);
+            }
+        }
+    }
+
+    // 按目标值类型解析 JSON 值（数字或数值数组）
+    func parseDataValue(
+        v: dynamic, expected: Animation::DataValueType)
+        => result<Animation::DataValue, string>
+    {
+        if (expected == Animation::DataValueType::INT)
+        {
+            let n = dynamicInteger(v);
+            if (n->is_err)
+                return result::err(F"值类型为 int：{n->unwrap_err}");
+            return result::ok(Animation::DataValue::make_int(n->unwrap));
+        }
+        if (expected == Animation::DataValueType::FLOAT)
+        {
+            if (v is real)
+                return result::ok(Animation::DataValue::make_float(v as real));
+            if (v is int)
+                return result::ok(Animation::DataValue::make_float(
+                    (v as int) as real));
+            return result::err("值类型为 float：需要一个数值");
+        }
+        if (expected == Animation::DataValueType::VEC2)
+        {
+            let arr = parseRealArray(v, 2, "vec2 值");
+            if (arr->is_err)
+                return result::err(arr->unwrap_err);
+            let a = arr->unwrap;
+            return result::ok(Animation::DataValue::make_vec2(a[0], a[1]));
+        }
+        if (expected == Animation::DataValueType::VEC3)
+        {
+            let arr = parseRealArray(v, 3, "vec3 值");
+            if (arr->is_err)
+                return result::err(arr->unwrap_err);
+            let a = arr->unwrap;
+            return result::ok(Animation::DataValue::make_vec3(a[0], a[1], a[2]));
+        }
+        if (expected == Animation::DataValueType::VEC4)
+        {
+            let arr = parseRealArray(v, 4, "vec4 值");
+            if (arr->is_err)
+                return result::err(arr->unwrap_err);
+            let a = arr->unwrap;
+            return result::ok(Animation::DataValue::make_vec4(
+                a[0], a[1], a[2], a[3]));
+        }
+        let arr = parseRealArray(v, 3, "quat4 值（欧拉角）");
+        if (arr->is_err)
+            return result::err(arr->unwrap_err);
+        let a = arr->unwrap;
+        return result::ok(Animation::DataValue::make_quat4(a[0], a[1], a[2]));
+    }
+
+    func trackValueType(
+        state: Animation::EditorState, action_text: string,
+        track_index: int)=> result<Animation::DataValueType, string>
+    {
+        let resolved = Animation::resolveAction(state, action_text);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (_, action) = resolved->unwrap;
+        if (track_index < 0 || track_index >= action.m_tracks->len)
+            return result::err(
+                F"轨道下标越界：{track_index}（共 {action.m_tracks->len} 条）");
+        let vt = action.m_tracks[track_index]->value_type();
+        if (vt->is_none)
+            return result::err(
+                F"轨道 {track_index} 没有关键帧，无法确定值类型");
+        return result::ok(vt->unwrap);
+    }
+
+    func valueTypeJson(track: Animation::Track)=> dynamic
+    {
+        match (track->value_type())
+        {
+            value(t)? return Animation::value_type_name(t) as dynamic;
+            none? return nil as dynamic;
+        }
+    }
+
+    func keyJson(k: Animation::Keyframe, index: int)=> dynamic
+    {
+        let o = Shared::object();
+        Shared::put(o, "index", index as dynamic);
+        Shared::put(o, "time", k.m_time as dynamic);
+        Shared::put(o, "value", k.m_value->to_json());
+        Shared::put(o, "interp", interpName(k.m_interp) as dynamic);
+        Shared::put(o, "tangent", tangentName(k.m_tangent_mode) as dynamic);
+        let tin = []mut as vec<dynamic>;
+        for (let x : k.m_free_in->to_array)
+            tin->add(x as dynamic);
+        let tout = []mut as vec<dynamic>;
+        for (let x : k.m_free_out->to_array)
+            tout->add(x as dynamic);
+        Shared::put(o, "tangent_in", tin as dynamic);
+        Shared::put(o, "tangent_out", tout as dynamic);
+        return o as dynamic;
+    }
+
+    func trackJson(
+        track: Animation::Track, index: int,
+        max_keys_opt: option<int>)=> dynamic
+    {
+        let o = Shared::object();
+        Shared::put(o, "index", index as dynamic);
+        match (track.m_target)
+        {
+            Member((cname, mname))?
+            {
+                Shared::put(o, "target_type", "component" as dynamic);
+                Shared::put(o, "component", cname as dynamic);
+                Shared::put(o, "member", mname as dynamic);
+                Shared::put_null(o, "uniform");
+            }
+            Uniform(uname)?
+            {
+                Shared::put(o, "target_type", "uniform" as dynamic);
+                Shared::put_null(o, "component");
+                Shared::put_null(o, "member");
+                Shared::put(o, "uniform", uname as dynamic);
+            }
+        }
+        Shared::put(o, "label",
+            Animation::TrackTarget::label(track.m_target) as dynamic);
+        Shared::put(o, "additive", track.m_additive as dynamic);
+        Shared::put(o, "value_type", valueTypeJson(track));
+
+        let total_keys = track.m_keys->len;
+        let mut limit = total_keys;
+        match (max_keys_opt)
+        {
+            value(limit_opt)?
+            {
+                if (limit_opt >= 0 && limit_opt < limit)
+                    limit = limit_opt;
+            }
+            none?;
+        }
+        let keys = []mut as vec<dynamic>;
+        for (let mut ki = 0; ki < limit; ki += 1)
+            keys->add(keyJson(track.m_keys[ki], ki));
+        Shared::put(o, "key_count", total_keys as dynamic);
+        Shared::put(o, "keys_truncated", (limit < total_keys) as dynamic);
+        Shared::put(o, "keys", keys as dynamic);
+        return o as dynamic;
+    }
+
+    func actionJson(
+        name: string, action: Animation::ActionData,
+        max_keys_opt: option<int>)=> dynamic
+    {
+        let o = Shared::object();
+        Shared::put(o, "name", name as dynamic);
+        Shared::put(o, "loop", loopName(action.m_loop_mode) as dynamic);
+        Shared::put(o, "duration", action.m_duration as dynamic);
+        Shared::put(o, "effective_duration", action->duration() as dynamic);
+        Shared::put(o, "track_count", action.m_tracks->len as dynamic);
+        Shared::put(o, "event_count", action.m_events->len as dynamic);
+        let tracks = []mut as vec<dynamic>;
+        for (let mut ti = 0; ti < action.m_tracks->len; ti += 1)
+            tracks->add(trackJson(action.m_tracks[ti], ti, max_keys_opt));
+        Shared::put(o, "tracks", tracks as dynamic);
+        let events = []mut as vec<dynamic>;
+        for (let mut ei = 0; ei < action.m_events->len; ei += 1)
+        {
+            let ev = action.m_events[ei];
+            let eo = Shared::object();
+            Shared::put(eo, "index", ei as dynamic);
+            Shared::put(eo, "time", ev.m_time as dynamic);
+            Shared::put(eo, "name", ev.m_name as dynamic);
+            events->add(eo as dynamic);
+        }
+        Shared::put(o, "events", events as dynamic);
+        return o as dynamic;
+    }
+
+    // 解析关键帧定位（track_index + key_index 或 time）
+    func resolveKeyLocator(
+        state: Animation::EditorState, action_text: string,
+        track_index: int, key_index_opt: option<int>,
+        time_opt: option<real>, what: string)=> result<(int, int), string>
+    {
+        let resolved = Animation::resolveAction(state, action_text);
+        if (resolved->is_err)
+            return result::err(resolved->unwrap_err);
+        let (_, action) = resolved->unwrap;
+        if (track_index < 0 || track_index >= action.m_tracks->len)
+            return result::err(
+                F"{what}: 轨道下标越界：{track_index}（共 {action.m_tracks->len} 条）");
+        let track = action.m_tracks[track_index];
+        if (key_index_opt->is_value)
+        {
+            let ki = key_index_opt->unwrap;
+            if (ki < 0 || ki >= track.m_keys->len)
+                return result::err(
+                    F"{what}: 关键帧下标越界：轨道 {track_index} 的第 {ki} 个关键帧不存在（共 {track.m_keys->len} 个）");
+            return result::ok((track_index, ki));
+        }
+        if (time_opt->is_value)
+        {
+            let target_time = time_opt->unwrap;
+            for (let mut ki = 0; ki < track.m_keys->len; ki += 1)
+            {
+                if (math::abs(track.m_keys[ki].m_time - target_time) <= 0.0001)
+                    return result::ok((track_index, ki));
+            }
+            return result::err(
+                F"{what}: 轨道 {track_index} 在时间 {target_time} 处没有关键帧");
+        }
+        return result::err(F"{what}: 需要 key_index 或 time 之一");
+    }
+
+    // ---- get / status ----
+
+    mcp_object! AnimationGetRequest
+    {
+        path: string?: "动画文件路径（@/ 或绝对路径）；省略则读取当前打开的动画编辑器（含未保存修改）",
+        action: string?: "只返回指定名称的动作；省略返回全部动作",
+        max_keys_per_track: int?: "每条轨道最多返回的关键帧数（截断用，>=0；省略返回全部）；截断时 keys_truncated=true",
+    }
+
+    decorator![Tool::register("editor_animation_get", "读取动画文档：source=file 时从 path 指定 .je4animation 文件读取；source=editor 时读取当前打开的动画编辑器（省略 path，含未保存修改与 dirty/can_undo/can_redo）。返回 actions 列表（按名称排序），每个动作含 name、loop（none/loop/pingpong）、duration（显式时长，0=自动）、effective_duration、tracks 与 events；轨道含 index、target_type（component/uniform）、component/member 或 uniform、label、additive、value_type、key_count、keys（index/time/value/interp/tangent/tangent_in/tangent_out，可用 max_keys_per_track 截断并标 keys_truncated）；事件含 index/time/name。可用 action 只过滤单个动作。")]
+    async! func editor_animation_get(
+        req: AnimationGetRequest)=> result<Tool::Response, string>
+    {
+        let mut max_keys_opt = option::none: option<int>;
+        match (req.max_keys_per_track)
+        {
+            value(limit)?
+            {
+                if (limit < 0)
+                    throw! F"max_keys_per_track 不能为负，收到 {limit}";
+                max_keys_opt = option::value(limit);
+            }
+            none?;
+        }
+
+        let mut source = "editor";
+        let mut ctx_opt = option::none: option<Animation::AnimationContext>;
+        let mut state_opt = option::none: option<Animation::EditorState>;
+
+        match (req.path)
+        {
+            value(p)?
+            {
+                let path_arg = Shared::resolveResourcePath(p->trim);
+                if (!isfile(path_arg))
+                    throw! F"动画文件不存在：{p}";
+                source = "file";
+                match (Animation::AnimationContext::open(path_arg))
+                {
+                    ok(ctx)? ctx_opt = option::value(ctx);
+                    err(e)? throw! F"无法打开动画文件 {p}：{e}";
+                }
+            }
+            none?
+            {
+                match (Animation::getOpenAnimationEditorState())
+                {
+                    value(state)?
+                    {
+                        state_opt = option::value(state);
+                        ctx_opt = option::value(state.m_context);
+                    }
+                    none? throw! "动画编辑器未打开：请指定 path 或先打开动画文件";
+                }
+            }
+        }
+        let ctx = ctx_opt->unwrap;
+
+        let mut filter_name = "";
+        match (req.action)
+        {
+            value(a)? filter_name = a->trim;
+            none?;
+        }
+
+        let names = []mut as vec<string>;
+        for (let name : ctx.m_actions->keys)
+        {
+            if (filter_name->len > 0 && name != filter_name)
+                continue;
+            names->add(name);
+        }
+        let sorted = std::sort(names->to_array, \a, b = a < b;);
+        if (filter_name->len > 0 && sorted->len == 0)
+            throw! F"找不到动作：{filter_name}";
+
+        let action_items = []mut as vec<dynamic>;
+        let mut text = F"动画 {source == "file" ? "文件" | "编辑器"}（{Shared::runtimeResourcePath(ctx.m_path)}）共 {sorted->len} 个动作：";
+        for (let name : sorted)
+        {
+            let action = ctx.m_actions->get(name)->unwrap;
+            action_items->add(actionJson(name, action, max_keys_opt));
+            text += F" {name}（{action.m_tracks->len} 轨/{action.m_events->len} 事件）";
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "source", source as dynamic);
+        Shared::put(r, "path",
+            Shared::runtimeResourcePath(ctx.m_path) as dynamic);
+        match (state_opt)
+        {
+            value(state)?
+            {
+                Shared::put(r, "selected_action",
+                    state.m_context.m_selected_action as dynamic);
+                Shared::put(r, "dirty", state->is_dirty() as dynamic);
+                Shared::put(r, "can_undo", state->can_undo() as dynamic);
+                Shared::put(r, "can_redo", state->can_redo() as dynamic);
+            }
+            none?;
+        }
+        Shared::put(r, "action_count", sorted->len as dynamic);
+        Shared::put(r, "actions", action_items as dynamic);
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationStatusGetRequest
+    {
+    }
+
+    decorator![Tool::register("editor_animation_status_get", "查询动画编辑器窗口状态：open（是否打开）、当前文件 path、选中动作 selected_action、dirty、can_undo / can_redo 与动作数量 action_count。未打开时 open=false 且其余字段为空值/0。")]
+    async! func editor_animation_status_get(
+        req: AnimationStatusGetRequest)=> result<Tool::Response, string>
+    {
+        do req;
+        let r = Shared::object();
+        match (Animation::getOpenAnimationEditorState())
+        {
+            value(state)?
+            {
+                Shared::put(r, "open", true as dynamic);
+                Shared::put(r, "path",
+                    Shared::runtimeResourcePath(state.m_context.m_path) as dynamic);
+                Shared::put(r, "selected_action",
+                    state.m_context.m_selected_action as dynamic);
+                Shared::put(r, "dirty", state->is_dirty() as dynamic);
+                Shared::put(r, "can_undo", state->can_undo() as dynamic);
+                Shared::put(r, "can_redo", state->can_redo() as dynamic);
+                Shared::put(r, "action_count",
+                    state.m_context.m_actions->len as dynamic);
+                return_ok! Tool::Response::success(
+                    F"动画编辑器已打开：{Shared::runtimeResourcePath(state.m_context.m_path)}（动作 {state.m_context.m_actions->len} 个{state->is_dirty() ? "，有未保存修改" | ""}）。",
+                    option::value(r as dynamic));
+            }
+            none?;
+        }
+        Shared::put(r, "open", false as dynamic);
+        Shared::put_null(r, "path");
+        Shared::put_null(r, "selected_action");
+        Shared::put(r, "dirty", false as dynamic);
+        Shared::put(r, "can_undo", false as dynamic);
+        Shared::put(r, "can_redo", false as dynamic);
+        Shared::put(r, "action_count", 0 as dynamic);
+        return_ok! Tool::Response::success(
+            "动画编辑器当前未打开。", option::value(r as dynamic));
+    }
+
+    // ---- action tools ----
+
+    mcp_object! AnimationActionCreateRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        name: string: "新动作名称（非空且不重名）",
+        loop: string?: "循环方式：none（缺省）/ loop / pingpong",
+        duration: real?: "动作时长（秒，0 表示自动取内容最大时间；缺省 0）",
+    }
+
+    decorator![Tool::register("editor_animation_action_create", "新建动画动作（名称非空且不重名，可选 loop=none/loop/pingpong 与 duration 秒，0=自动），并像界面一样选中新动作（清空撤销栈）。动作级操作不在撤销栈内。")]
+    async! func editor_animation_action_create(
+        req: AnimationActionCreateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+
+        let mut loop_mode = Animation::LoopMode::NONE;
+        match (req.loop)
+        {
+            value(text)?
+            {
+                let parsed = parseLoopMode(text);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                loop_mode = parsed->unwrap;
+            }
+            none?;
+        }
+        let mut duration = 0.;
+        match (req.duration)
+        {
+            value(d)? duration = d;
+            none?;
+        }
+        let res = Animation::actionCreate(state, req.name, loop_mode, duration);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", req.name->trim as dynamic);
+        Shared::put(r, "loop", loopName(loop_mode) as dynamic);
+        Shared::put(r, "duration", duration as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已创建动作 {req.name->trim}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationActionDeleteRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string: "要删除的动作名",
+    }
+
+    decorator![Tool::register("editor_animation_action_delete", "删除指定动画动作。删除当前选中动作时会清空选中动作、选区与撤销栈；动作级操作不在撤销栈内（不可撤销）。")]
+    async! func editor_animation_action_delete(
+        req: AnimationActionDeleteRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let res = Animation::actionDelete(state, req.action);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "deleted", req.action->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已删除动作 {req.action->trim}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationActionRenameRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string: "旧动作名",
+        new_name: string: "新动作名（非空且不重名）",
+    }
+
+    decorator![Tool::register("editor_animation_action_rename", "重命名动画动作（新名非空且不重名）。若重命名的是当前选中动作会同步更新选中名；撤销快照按动作名记录，改名后清空撤销栈。动作级操作不可撤销。")]
+    async! func editor_animation_action_rename(
+        req: AnimationActionRenameRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let res = Animation::actionRename(state, req.action, req.new_name);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "old_action", req.action->trim as dynamic);
+        Shared::put(r, "new_action", req.new_name->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已将动作 {req.action->trim} 重命名为 {req.new_name->trim}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationActionUpdateRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        loop: string?: "新的循环方式：none / loop / pingpong",
+        duration: real?: "新的动作时长（秒，0=自动取内容最大时间，不能为负）",
+    }
+
+    decorator![Tool::register("editor_animation_action_update", "修改动作的循环方式 loop（none/loop/pingpong）和/或时长 duration（秒，0=自动，不能为负）；至少指定一项。该修改记录快照撤销。返回更新后的动作属性。")]
+    async! func editor_animation_action_update(
+        req: AnimationActionUpdateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let mut loop_opt = option::none: option<Animation::LoopMode>;
+        match (req.loop)
+        {
+            value(text)?
+            {
+                let parsed = parseLoopMode(text);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                loop_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        if (loop_opt->is_none && req.duration->is_none)
+            throw! "至少需要指定 loop 或 duration 之一";
+
+        let res = Animation::actionUpdate(
+            state, target_action, loop_opt, req.duration);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        match (state.m_context.m_actions->get(target_action))
+        {
+            value(action)?
+            {
+                Shared::put(r, "loop", loopName(action.m_loop_mode) as dynamic);
+                Shared::put(r, "duration", action.m_duration as dynamic);
+                Shared::put(r, "effective_duration", action->duration() as dynamic);
+            }
+            none?;
+        }
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已更新动作 {target_action} 的属性。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationActionDuplicateRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string: "要复制的源动作名",
+        new_name: string?: "副本动作名；省略用 源名称_副本",
+    }
+
+    decorator![Tool::register("editor_animation_action_duplicate", "复制动画动作（名称为源动作名加 _副本，或 new_name 指定）；目标已存在或为空时报错。动作级操作不可撤销。返回新动作名。")]
+    async! func editor_animation_action_duplicate(
+        req: AnimationActionDuplicateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let res = Animation::actionDuplicate(state, req.action, req.new_name);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let new_name = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "source_action", req.action->trim as dynamic);
+        Shared::put(r, "new_action", new_name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已复制动作 {req.action->trim} 为 {new_name}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationActionImportRequest
+    {
+        path: string?: "目标动画文件；省略使用当前打开的动画编辑器",
+        file: string: "要导入的 .je4animation 文件路径（@/ 或绝对路径）",
+    }
+
+    decorator![Tool::register("editor_animation_action_import", "从另一个 .je4animation 文件导入全部动作到目标文档：与现有动作重名的自动改名为 源名_导入；动作级操作不可撤销。返回导入后的动作名列表 imported 与数量。")]
+    async! func editor_animation_action_import(
+        req: AnimationActionImportRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+
+        let src_path = Shared::resolveResourcePath(req.file->trim);
+        if (!isfile(src_path))
+            throw! F"导入文件不存在：{req.file}";
+        let imported_res = Animation::actionImport(state, src_path);
+        if (imported_res->is_err)
+            throw! imported_res->unwrap_err;
+        let imported = imported_res->unwrap;
+        let items = []mut as vec<dynamic>;
+        for (let name : imported)
+            items->add(name as dynamic);
+
+        let r = stateFields(state);
+        Shared::put(r, "imported", items as dynamic);
+        Shared::put(r, "count", imported->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已从 {Shared::runtimeResourcePath(src_path)} 导入 {imported->len} 个动作。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationActionExportRequest
+    {
+        path: string?: "源动画文件；省略使用当前打开的动画编辑器",
+        action: string?: "要导出的动作名；省略使用当前选中动作",
+        output: string: "目标 .je4animation 文件路径（@/ 或绝对路径；已存在会被覆盖）",
+    }
+
+    decorator![Tool::register("editor_animation_action_export", "把单个动作导出到新的 .je4animation 文件（仅含该动作的 v2 文档；已存在会被覆盖；不改变源文档 dirty 状态）。返回导出目标路径。")]
+    async! func editor_animation_action_export(
+        req: AnimationActionExportRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let dst_path = Shared::resolveResourcePath(req.output->trim);
+        let res = Animation::actionExport(state, target_action, dst_path);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "output", Shared::runtimeResourcePath(dst_path) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已导出动作 {target_action} 到 {Shared::runtimeResourcePath(dst_path)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- track tools ----
+
+    mcp_object! AnimationTrackAddComponentRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        component: string: "组件类型全名（不能是 Editor::* 内部组件）",
+        member: string: "组件成员名（类型须可动画：int/float/vec2/float3/vec4/color/quat）",
+        value: dynamic?: "时刻 0 初始关键帧值（按成员类型提供：数值或数值数组）；省略用该类型零值",
+    }
+
+    decorator![Tool::register("editor_animation_track_add_component", "为动作添加组件成员轨道：校验组件类型存在、成员存在且类型可动画（int/float/float2/float3/float4/color/quat），并在时刻 0 插入初始关键帧；value 按成员类型提供（省略为类型零值）。记录快照撤销。返回新轨道下标（追加在末尾）。")]
+    async! func editor_animation_track_add_component(
+        req: AnimationTrackAddComponentRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let expected_res = Animation::componentMemberValueType(
+            req.component, req.member);
+        if (expected_res->is_err)
+            throw! expected_res->unwrap_err;
+        let expected = expected_res->unwrap;
+
+        let mut initial = Animation::DataValue::zero_of(expected);
+        match (req.value)
+        {
+            value(v_json)?
+            {
+                let parsed = parseDataValue(v_json, expected);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                initial = parsed->unwrap;
+            }
+            none?;
+        }
+        let res = Animation::addComponentTrack(
+            state, target_action, req.component, req.member, initial);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let track_index = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "track_index", track_index as dynamic);
+        Shared::put(r, "label",
+            F"{req.component->trim}.{req.member->trim}" as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已在动作 {target_action} 添加组件成员轨道 {req.component->trim}.{req.member->trim}（下标 {track_index}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationTrackAddUniformRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        uniform: string: "uniform 变量名（非空）",
+        type_name: string: "轨道值类型：int / float / vec2 / vec3 / vec4（不支持 quat4）",
+        value: dynamic?: "时刻 0 初始关键帧值（按 type_name 提供数值或数值数组）；省略用零值",
+    }
+
+    decorator![Tool::register("editor_animation_track_add_uniform", "为动作添加 uniform 轨道：uniform 名非空，type_name 为 int/float/vec2/vec3/vec4（不支持 quat4），并在时刻 0 插入初始关键帧（value 省略为零值）。记录快照撤销。返回新轨道下标。")]
+    async! func editor_animation_track_add_uniform(
+        req: AnimationTrackAddUniformRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let type_may = Animation::value_type_from_name(req.type_name);
+        if (type_may->is_none)
+            throw! F"未知 uniform 轨道类型：{req.type_name}（支持 int / float / vec2 / vec3 / vec4）";
+        let expected = type_may->unwrap;
+        if (expected == Animation::DataValueType::QUAT4)
+            throw! "uniform 轨道不支持 quat4 类型";
+
+        let mut initial = Animation::DataValue::zero_of(expected);
+        match (req.value)
+        {
+            value(v_json)?
+            {
+                let parsed = parseDataValue(v_json, expected);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                initial = parsed->unwrap;
+            }
+            none?;
+        }
+        let res = Animation::addUniformTrack(
+            state, target_action, req.uniform, req.type_name, initial);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let track_index = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "track_index", track_index as dynamic);
+        Shared::put(r, "uniform", req.uniform->trim as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已在动作 {target_action} 添加 uniform 轨道 {req.uniform->trim}（下标 {track_index}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationTrackRefRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        track_index: int: "轨道下标（从 0 起）",
+    }
+
+    decorator![Tool::register("editor_animation_track_remove", "删除动作的指定轨道（从 0 起下标）。记录快照撤销，并清空关键帧/事件选区（若目标动作是当前选中动作）。")]
+    async! func editor_animation_track_remove(
+        req: AnimationTrackRefRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let res = Animation::removeTrack(state, target_action, req.track_index);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "track_index", req.track_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已删除动作 {target_action} 的轨道 {req.track_index}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationTrackSetAdditiveRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        track_index: int: "轨道下标（从 0 起）",
+        additive: bool: "true 开启叠加模式（additive），false 关闭",
+    }
+
+    decorator![Tool::register("editor_animation_track_set_additive", "设置/取消指定轨道的叠加模式（additive）。值有变化时记录快照撤销并返回 changed=true；值未变时 changed=false 且不产生撤销记录。")]
+    async! func editor_animation_track_set_additive(
+        req: AnimationTrackSetAdditiveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let res = Animation::setTrackAdditive(
+            state, target_action, req.track_index, req.additive);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let changed = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "track_index", req.track_index as dynamic);
+        Shared::put(r, "additive", req.additive as dynamic);
+        Shared::put(r, "changed", changed as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"动作 {target_action} 轨道 {req.track_index} 的叠加模式已设为 {req.additive ? "开启" | "关闭"}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- key tools ----
+
+    mcp_object! AnimationKeyAddRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        track_index: int: "轨道下标（从 0 起）",
+        time: real: "关键帧时间（秒，不能为负）",
+        value: dynamic?: "关键帧值（按轨道值类型提供数值或数值数组）；省略则按轨道当前曲线在该时刻采样",
+    }
+
+    decorator![Tool::register("editor_animation_key_add", "向指定轨道在 time 时刻添加关键帧：time 不能为负；value 按轨道值类型提供（int 整数、float 数值、vec2/vec3/vec4 数值数组、quat4 三个欧拉角），省略则采样轨道当前值。按时间排序插入（默认 LINEAR 插值/AUTO 切线），记录快照撤销。返回新关键帧下标。")]
+    async! func editor_animation_key_add(
+        req: AnimationKeyAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let mut value_opt = option::none: option<Animation::DataValue>;
+        match (req.value)
+        {
+            value(v_json)?
+            {
+                let vt_res = trackValueType(state, target_action, req.track_index);
+                if (vt_res->is_err)
+                    throw! vt_res->unwrap_err;
+                let parsed = parseDataValue(v_json, vt_res->unwrap);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                value_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        let res = Animation::addKey(
+            state, target_action, req.track_index, req.time, value_opt);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let key_index = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "track_index", req.track_index as dynamic);
+        Shared::put(r, "key_index", key_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已在动作 {target_action} 轨道 {req.track_index} 的时间 {req.time} 添加关键帧（下标 {key_index}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationKeyAddAllRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        time: real: "关键帧时间（秒，不能为负）",
+    }
+
+    decorator![Tool::register("editor_animation_key_add_all", "在 time 时刻为动作的所有轨道各补一个关键帧（值为该轨道在该时刻的采样值），相当于工具栏“+关键帧”。记录快照撤销（有轨道被添加时）。返回新增关键帧数量。")]
+    async! func editor_animation_key_add_all(
+        req: AnimationKeyAddAllRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let res = Animation::addKeysAllTracks(state, target_action, req.time);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let added = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "added", added as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已在动作 {target_action} 的时间 {req.time} 为 {added} 条轨道添加关键帧。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationKeySetRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        track_index: int: "轨道下标（从 0 起）",
+        key_index: int: "关键帧下标（从 0 起）",
+        time: real?: "新的关键帧时间（秒，不能为负）；修改后关键帧重排并返回新下标",
+        value: dynamic?: "新的关键帧值（按轨道值类型提供）",
+        interp: string?: "插值模式：constant / linear / hermite（HERMITE 仅支持 float/vec2/vec3/vec4）",
+        tangent: string?: "切线模式：auto / linear / free（free 需要/初始化手动切线）",
+        tangent_in: array<real>?: "FREE 手动切线入导数数组（每通道一个值；须与 tangent_out 同时提供）",
+        tangent_out: array<real>?: "FREE 手动切线出导数数组（每通道一个值；须与 tangent_in 同时提供）",
+    }
+
+    decorator![Tool::register("editor_animation_key_set", "修改关键帧属性（至少指定一项）：time（非负，修改后按时间重排并返回新 key_index）、value（按轨道值类型）、interp（constant/linear/hermite，校验值类型是否支持 HERMITE）、tangent（auto/linear/free）、tangent_in/tangent_out（FREE 手动切线，每通道一个导数，须成对提供；切到 FREE 且未提供时按当前计算切线初始化）。记录快照撤销。返回可能的 new_key_index。")]
+    async! func editor_animation_key_set(
+        req: AnimationKeySetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        if (req.time->is_none && req.value->is_none && req.interp->is_none
+            && req.tangent->is_none && req.tangent_in->is_none
+            && req.tangent_out->is_none)
+            throw! "至少需要指定一个要修改的字段（time/value/interp/tangent/tangent_in/tangent_out）";
+
+        let mut value_opt = option::none: option<Animation::DataValue>;
+        match (req.value)
+        {
+            value(v_json)?
+            {
+                let vt_res = trackValueType(state, target_action, req.track_index);
+                if (vt_res->is_err)
+                    throw! vt_res->unwrap_err;
+                let parsed = parseDataValue(v_json, vt_res->unwrap);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                value_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        let mut interp_opt = option::none: option<Animation::InterpMode>;
+        match (req.interp)
+        {
+            value(text)?
+            {
+                let parsed = parseInterpMode(text);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                interp_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+        let mut tangent_mode_opt = option::none: option<Animation::TangentMode>;
+        match (req.tangent)
+        {
+            value(text)?
+            {
+                let parsed = parseTangentMode(text);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                tangent_mode_opt = option::value(parsed->unwrap);
+            }
+            none?;
+        }
+
+        let res = Animation::setKey(
+            state, target_action, req.track_index, req.key_index,
+            req.time, value_opt, interp_opt, tangent_mode_opt,
+            req.tangent_in, req.tangent_out);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let new_key_index = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "track_index", req.track_index as dynamic);
+        Shared::put(r, "key_index", new_key_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已修改动作 {target_action} 轨道 {req.track_index} 的关键帧（当前下标 {new_key_index}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationKeyRef
+    {
+        track_index: int: "轨道下标（从 0 起）",
+        key_index: int?: "关键帧下标（与 time 二选一；同时给出时以 key_index 为准）",
+        time: real?: "关键帧时间（匹配 |t - time| <= 0.0001 的第一个关键帧）",
+    }
+
+    mcp_object! AnimationKeyDeleteRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        track_index: int?: "单条删除时的轨道下标（省略 targets 时必填）",
+        key_index: int?: "单条删除时的关键帧下标（与 time 二选一）",
+        time: real?: "单条删除时按时间匹配关键帧（与 key_index 二选一）",
+        targets: array<AnimationKeyRef>?: "批量删除定位列表；提供时忽略单条字段。所有定位按删除前的原始下标解析",
+    }
+
+    decorator![Tool::register("editor_animation_key_delete", "删除一个或多个关键帧：可给 targets 数组（每项含 track_index 与 key_index 或 time），或单条给出 track_index 加 key_index/time。time 定位匹配 |t - time| <= 0.0001 的第一个关键帧；所有定位按删除前原始下标解析，同轨道按降序删除。记录一条快照撤销并清理选区（若目标为当前选中动作）。返回删除数量。")]
+    async! func editor_animation_key_delete(
+        req: AnimationKeyDeleteRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let pairs = []mut as vec<(int, int)>;
+        let mut used_targets = false;
+        match (req.targets)
+        {
+            value(targets)?
+            {
+                if (targets->len == 0)
+                    throw! "targets 不能为空";
+                used_targets = true;
+                for (let mut i = 0; i < targets->len; i += 1)
+                {
+                    let t = targets[i];
+                    let r = resolveKeyLocator(
+                        state, target_action, t.track_index,
+                        t.key_index, t.time, F"targets[{i}]");
+                    if (r->is_err)
+                        throw! r->unwrap_err;
+                    pairs->add(r->unwrap);
+                }
+            }
+            none?;
+        }
+        if (!used_targets)
+        {
+            if (req.track_index->is_none)
+                throw! "需要提供 targets，或给出 track_index 与 key_index/time";
+            let r = resolveKeyLocator(
+                state, target_action, req.track_index->unwrap,
+                req.key_index, req.time, "key");
+            if (r->is_err)
+                throw! r->unwrap_err;
+            pairs->add(r->unwrap);
+        }
+        let res = Animation::deleteKeys(state, target_action, pairs->to_array);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let deleted = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "deleted", deleted as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已从动作 {target_action} 删除 {deleted} 个关键帧。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationKeysCopyRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        keys: array<AnimationKeyRef>?: "要复制到关键帧剪贴板的定位列表；省略则复制当前选中的关键帧（要求目标动作是当前选中动作）",
+    }
+
+    decorator![Tool::register("editor_animation_keys_copy", "复制关键帧到编辑器内置关键帧剪贴板（记录轨道标签、相对复制组最早时刻的偏移与关键帧副本），供 editor_animation_keys_paste 粘贴。keys 省略时复制当前动作选中的关键帧；否则按 key_index/time 定位。返回复制数量。")]
+    async! func editor_animation_keys_copy(
+        req: AnimationKeysCopyRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let pairs = []mut as vec<(int, int)>;
+        match (req.keys)
+        {
+            value(keys)?
+            {
+                for (let mut i = 0; i < keys->len; i += 1)
+                {
+                    let t = keys[i];
+                    let r = resolveKeyLocator(
+                        state, target_action, t.track_index,
+                        t.key_index, t.time, F"keys[{i}]");
+                    if (r->is_err)
+                        throw! r->unwrap_err;
+                    pairs->add(r->unwrap);
+                }
+            }
+            none?;
+        }
+        let res = Animation::copyKeys(state, target_action, pairs->to_array);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let copied = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "copied", copied as dynamic);
+        return_ok! Tool::Response::success(
+            F"已复制 {copied} 个关键帧到关键帧剪贴板。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationKeysPasteRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        time: real: "粘贴锚点时间（秒；各关键帧按剪贴板相对偏移放置，负时间钳到 0）",
+    }
+
+    decorator![Tool::register("editor_animation_keys_paste", "把关键帧剪贴板内容粘贴到动作中：按轨道标签匹配目标轨道（找不到匹配轨道的条目跳过），关键帧时间 = max(0, time + 相对偏移) 并按时间重排。记录快照撤销（有粘贴时）。返回粘贴数量。")]
+    async! func editor_animation_keys_paste(
+        req: AnimationKeysPasteRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let res = Animation::pasteKeys(state, target_action, req.time);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let pasted = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "pasted", pasted as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已粘贴 {pasted} 个关键帧到动作 {target_action}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationSpriteSheetRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        cols: int: "网格列数（>= 1）",
+        rows: int: "网格行数（>= 1）",
+        frame_time: real?: "每帧时间（秒，>= 0；缺省 0.1）",
+    }
+
+    decorator![Tool::register("editor_animation_spritesheet_generate", "按 cols × rows 网格生成精灵表动画：清空当前动作的全部轨道，创建 Renderer::Textures2D.offset 与 tiling 两条 constant 插值轨道（从上到下、左到右，每帧时间递增）。记录快照撤销并重置播放头。返回生成的帧数。")]
+    async! func editor_animation_spritesheet_generate(
+        req: AnimationSpriteSheetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let mut frame_time = 0.1;
+        match (req.frame_time)
+        {
+            value(v)? frame_time = v;
+            none?;
+        }
+        let res = Animation::generateSpriteSheet(
+            state, target_action, req.cols, req.rows, frame_time);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "frames", (req.cols * req.rows) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已为动作 {target_action} 生成 {req.cols} x {req.rows} 帧精灵表轨道。",
+            option::value(r as dynamic));
+    }
+
+    // ---- event tools ----
+
+    mcp_object! AnimationEventAddRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        time: real: "事件时间（秒，不能为负）",
+        name: string: "事件名称（去除空白后不能为空）",
+    }
+
+    decorator![Tool::register("editor_animation_event_add", "在动作中添加动画事件（time 不能为负，name 去除空白后不能为空）。记录快照撤销。返回新事件下标。")]
+    async! func editor_animation_event_add(
+        req: AnimationEventAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let res = Animation::addEvent(
+            state, target_action, req.time, req.name);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let event_index = res->unwrap;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "event_index", event_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已在动作 {target_action} 添加事件 {req.name}（下标 {event_index}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationEventSetRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        event_index: int: "事件下标（从 0 起）",
+        time: real?: "新事件时间（秒，不能为负）",
+        name: string?: "新事件名称（去除空白后不能为空）",
+    }
+
+    decorator![Tool::register("editor_animation_event_set", "修改事件的时间和/或名称（至少指定一项；time 不能为负，name 去除空白后不能为空）。记录快照撤销。")]
+    async! func editor_animation_event_set(
+        req: AnimationEventSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+        if (req.time->is_none && req.name->is_none)
+            throw! "至少需要指定 time 或 name 之一";
+
+        let res = Animation::setEvent(
+            state, target_action, req.event_index, req.time, req.name);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "event_index", req.event_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已修改动作 {target_action} 的事件 {req.event_index}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! AnimationEventRefRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+        action: string?: "目标动作名；省略使用当前选中动作",
+        event_index: int: "事件下标（从 0 起）",
+    }
+
+    decorator![Tool::register("editor_animation_event_delete", "删除指定动画事件。记录快照撤销；若删除的是当前选中事件则清除事件选区。")]
+    async! func editor_animation_event_delete(
+        req: AnimationEventRefRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let action_res = requireActionName(state, req.action);
+        if (action_res->is_err)
+            throw! action_res->unwrap_err;
+        let target_action = action_res->unwrap;
+
+        let res = Animation::deleteEvent(state, target_action, req.event_index);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "action", target_action as dynamic);
+        Shared::put(r, "event_index", req.event_index as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已删除动作 {target_action} 的事件 {req.event_index}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- save / undo / redo ----
+
+    mcp_object! AnimationDocumentPathRequest
+    {
+        path: string?: "动画文件路径；省略使用当前打开的动画编辑器",
+    }
+
+    decorator![Tool::register("editor_animation_save", "保存动画文档（先 flush 正在进行的连续值编辑，再写回 .je4animation 源文件并清除 dirty 标记；不生成缓存）。省略 path 保存当前打开窗口的文档；给出 path 会切换/打开该文件后保存（另一个文件有未保存修改时报错）。返回保存路径与状态。")]
+    async! func editor_animation_save(
+        req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+
+        let res = Animation::saveDocument(state);
+        if (res->is_err)
+            throw! res->unwrap_err;
+
+        let r = stateFields(state);
+        Shared::put(r, "saved", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已保存动画文档：{Shared::runtimeResourcePath(state.m_context.m_path)}。",
+            option::value(r as dynamic));
+    }
+
+    decorator![Tool::register("editor_animation_undo", "撤销当前动画编辑器文档的上一次快照操作（动作级操作不在撤销栈内）；没有可撤销操作时返回错误。返回撤销后的 dirty/can_undo/can_redo。")]
+    async! func editor_animation_undo(
+        req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        if (!state->can_undo())
+            throw! "没有可撤销的动画操作";
+        state->undo();
+        let r = stateFields(state);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            "已撤销动画编辑操作。", option::value(r as dynamic));
+    }
+
+    decorator![Tool::register("editor_animation_redo", "重做当前动画编辑器文档的上一次被撤销操作；没有可重做操作时返回错误。返回重做后的 dirty/can_undo/can_redo。")]
+    async! func editor_animation_redo(
+        req: AnimationDocumentPathRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! resolveState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        if (!state->can_redo())
+            throw! "没有可重做的动画操作";
+        state->redo();
+        let r = stateFields(state);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "动画文档/文件已更新");
+        return_ok! Tool::Response::success(
+            "已重做动画编辑操作。", option::value(r as dynamic));
+    }
+}

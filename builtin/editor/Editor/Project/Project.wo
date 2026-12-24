@@ -121,6 +121,14 @@ namespace JEEditor::Editor
         
         pub let SINGLETON_LABEL = "project";
         pub let PROJECT_FILE_NAME = "project.je4project";
+
+        // 项目是否已创建（Project 单例尚未经 ProjectOpen 创建时为 false）。
+        // 只读标记：MCP 工具据此判断项目是否就绪，避免误触发单例创建。
+        let mut s_loaded = false;
+        pub func isLoaded()=> bool
+        {
+            return s_loaded;
+        }
         
         func startUpEditorGUI()
         {
@@ -387,6 +395,7 @@ namespace JEEditor::Editor
         pub func createAndLoad(toml: option<Toml>)=> Project
             where require!(Project: ISingleton);
         {
+            s_loaded = true;
             startUpEditorGUI();
             
             setupWoolyVSCodeConfig();
@@ -442,7 +451,7 @@ namespace JEEditor::Editor
             
             /* ToWoo 更新检查持续运行：调试运行期间模块/ToWoo 依然可以经
             冻结机制（FreezeWorldsTodo）更新世界，冻结与运行各持独立的
-            世界上下文快照互不覆盖，恢复时重挂运行时系统继续运行
+            世界上下文快照互不覆盖，恢复时重挂启动系统继续运行
             （见 WorldEditorViewport::FreezeWorlds / Editor::DebugRun） */
             launch_coroutine(checkToWooUpdated);
             
@@ -499,7 +508,7 @@ namespace JEEditor::Editor
                     -> or(new_table())
                     );
         }
-        func updateEditorTypesDuringFreeze(self: Project)
+        pub func updateEditorTypesDuringFreeze(self: Project)
         {
             let mut result = true;
             let editor_script_path = self.m_working_path / "resource" / "editor";
@@ -575,6 +584,35 @@ namespace JEEditor::Editor
         {
             return self.m_towoo_collection->getAllSystemNameAndPath;
         }
+        /* MCP 工具用：已注册 ToWoo 组件的名称、路径、编译状态与最后编译时间。 */
+        pub func getAllToWooComponentStatuses(self: Project)
+        {
+            return self.m_towoo_collection->getAllComponentStatuses;
+        }
+        pub func getAllToWooSystemStatuses(self: Project)
+        {
+            return self.m_towoo_collection->getAllSystemStatuses;
+        }
+        /* 路径是否已注册为 ToWoo 脚本（供 rescan 跳过已注册项）。 */
+        pub func isToWooScriptRegistered(path: path_t)=> bool
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->hasScriptPath(path););
+        }
+        /* 项目文件（project.je4project）中声明的模块表，未经本次会话装载合并。 */
+        pub func getDeclaredModuleEntries(self: Project)=> array<(string, path_t)>
+        {
+            let mut entries = []mut: vec<(string, path_t)>;
+            for (let (name, path) : self.m_declared_modules)
+                entries->add((name, path));
+
+            return entries->unsafe::asarray;
+        }
+        /* 本次会话已装载的原生模块。 */
+        pub func getLoadedModuleEntries(self: Project)=> array<(string, path_t)>
+        {
+            return self.m_native_modules->getAllLoadedModuleNameAndPath;
+        }
         pub func dumpTombs()
         {
             apply:<Project>(
@@ -623,16 +661,41 @@ namespace JEEditor::Editor
         }
         /* 浏览器中新建 ToWoo 组件/系统文件落盘后调用：把文件注册进
         ToWoo 收集器（编译并装载）。同名冲突（项目内已有同名组件/系统）、
-        编译失败等注册失败原因由收集器侧弹 MsgBox::err 提示。 */
+        编译失败等注册失败原因由收集器侧弹 MsgBox::err 提示。
+        确认覆盖的若是已注册的脚本，等同于一次脚本更新：转交 recompileToWoo
+        在世界冻结期间重编译（直接重编译会使存活世界持有的类型失效）。 */
         pub func appendTowooComponent(path: path_t)=> void
         {
+            if (isToWooScriptRegistered(path))
+            {
+                recompileToWoo(path);
+                return;
+            }
             do apply:<Project>(
                 \p = p.m_towoo_collection->appendComponent(path););
         }
         pub func appendTowooSystem(path: path_t)=> void
         {
+            if (isToWooScriptRegistered(path))
+            {
+                recompileToWoo(path);
+                return;
+            }
             do apply:<Project>(
                 \p = p.m_towoo_collection->appendSystem(path););
+        }
+        /* 无 UI 版 ToWoo 注册（供 MCP 等程序化入口使用）：只注册全新脚本，
+        失败原因以 result 返回。已注册脚本的重编译须由调用方在世界冻结
+        期间调用 recompileToWooDuringFreeze。 */
+        pub func tryAppendTowooComponent(path: path_t)=> result<void, string>
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->tryAppendComponent(path););
+        }
+        pub func tryAppendTowooSystem(path: path_t)=> result<void, string>
+        {
+            return apply:<Project>(
+                \p = p.m_towoo_collection->tryAppendSystem(path););
         }
         pub func updateEditorTypes()
         {
@@ -643,20 +706,33 @@ namespace JEEditor::Editor
                         });
                 });
         }
-        /* 菜单“编辑→重新编译 ToWoo”入口：与 checkToWooUpdated 的增量热更不同，
-        无论文件是否变更都强制重编译全部已注册的 ToWoo 组件与系统，用于自动
-        热更失效时的手动兜底。有脚本编译失败时弹 MsgBox 提示，编译错误详情
-        由更新器记入日志浏览器。 */
-        pub func recompileAllToWoo()
+        /* ToWoo 重编译（无 UI 版）：必须在世界冻结期间调用——重注册会卸载
+        旧类型，存活世界持有的 typeinfo 随之失效；调用方负责冻结/解冻。
+        recompileAllToWooDuringFreeze 强制重编译全部已注册脚本；
+        recompileToWooDuringFreeze 只重编译指定路径的脚本（组件变更后连同
+        全部系统一起重编译）。返回是否全部编译成功，编译错误由更新器记入日志。 */
+        pub func recompileAllToWooDuringFreeze(self: Project)=> bool
+        {
+            return self.m_towoo_collection->updateAll();
+        }
+        pub func recompileToWooDuringFreeze(self: Project, path: path_t)=> bool
+        {
+            return self.m_towoo_collection->update(path);
+        }
+        /* 带“请稍等”窗口的 ToWoo 重编译入口（菜单 / 浏览器）：经
+        FreezeWorldsTodo 冻结全部世界执行 recompile（无 UI 版冻结重编译），
+        编译结束后有脚本失败时弹 MsgBox 提示，编译错误详情由更新器记入
+        日志浏览器。 */
+        func recompileToWooWithFreezeTodo(msg: string, recompile: (Project)=> bool)
         {
             let finished = mutable::create(false);
             let all_ok = mutable::create(true);
             
-            FreezeWorldsTodo::show("正在重新编译 ToWoo...", func(){
+            FreezeWorldsTodo::show(msg, func(){
                     let proj = apply:<Project>(\p = p;);
                     
                     /* 此处直接绕开锁是完全OK 的，因为编辑器正处于冻结状态 */
-                    all_ok->set <| proj.m_towoo_collection->updateAll();
+                    all_ok->set <| recompile(proj);
                     
                     finished->set <| true;
                 });
@@ -671,6 +747,20 @@ namespace JEEditor::Editor
                             "重新编译 ToWoo",
                             "部分 ToWoo 组件/系统编译失败，详情请查看日志浏览器。");
                 });
+        }
+        /* 菜单“编辑→重新编译 ToWoo”入口：与 checkToWooUpdated 的增量热更不同，
+        无论文件是否变更都强制重编译全部已注册的 ToWoo 组件与系统，用于自动
+        热更失效时的手动兜底。 */
+        pub func recompileAllToWoo()
+        {
+            recompileToWooWithFreezeTodo("正在重新编译 ToWoo...",
+                \proj = proj->recompileAllToWooDuringFreeze(););
+        }
+        /* 浏览器原位覆盖已注册的 ToWoo 脚本后的单脚本重编译入口 */
+        pub func recompileToWoo(path: path_t)
+        {
+            recompileToWooWithFreezeTodo("正在重新编译 ToWoo...",
+                \proj = proj->recompileToWooDuringFreeze(path););
         }
     }
 }

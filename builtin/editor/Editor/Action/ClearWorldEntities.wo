@@ -1,0 +1,57 @@
+import pkg::std;
+
+import je;
+import je::ecs;
+import je::impl;
+import je::towoo;
+import je::towoo::components;
+
+import pkg::interface;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import IAction;
+import AddAlwaysSystem;
+
+using je;
+
+namespace JEEditor::Editor::Action
+{
+    // 清空世界中全部非编辑器内部实体（带 Editor::Invisible 的调试摄像机等
+    // 隐藏实体保留），世界系统配置不变。创建时保存完整世界快照，undo 按
+    // 快照销毁/还原实体（沿用原 EUID，见 FullWorldContent::restore_to）。
+    pub type ClearWorldEntities: pub struct{
+        m_world_content: FullWorldContent,
+    }
+    {
+        pub func create(w: world)=> ClearWorldEntities
+            where require!(ClearWorldEntities: IAction);
+        {
+            return ClearWorldEntities{
+                m_world_content = FullWorldContent::try_create(w),
+            };
+        }
+
+        pub func redo(_: ClearWorldEntities, w: WorldEditorViewport)=> ActionResult
+        {
+            let world_instance = w->getWorld;
+            let destroying = world_instance->impl::get_all_entities()
+                ->forall(\e = e->towoo::get_component:<Editor::Invisible>->is_none;);
+            for (let e : destroying)
+                e->close;
+            w->setSelectedEntityId(option::none: option<entity::impl::euid_t>);
+            return succeed_with(destroying->len as dynamic);
+        }
+
+        pub func undo(self: ClearWorldEntities, w: WorldEditorViewport)=> ActionResult
+        {
+            self.m_world_content->restore_to(w->getWorld);
+            return succeed_with(self.m_world_content->count() as dynamic);
+        }
+
+        pub func describe(self: ClearWorldEntities)=> string
+        {
+            return F"清空世界实体（{self.m_world_content->count()} 个）";
+        }
+    }
+}

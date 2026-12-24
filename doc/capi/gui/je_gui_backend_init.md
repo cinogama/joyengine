@@ -59,5 +59,6 @@ je_gui_backend_init(gl_context, my_image_loader, my_sampler_loader);
 
 ## 相关接口
 
-- [je_gui_backend_update](je_gui_backend_update.md) - 更新 ImGUI
+- [je_gui_backend_logic_update](je_gui_backend_logic_update.md) - GUI 逻辑阶段（构建绘制数据）
+- [je_gui_backend_render_update](je_gui_backend_render_update.md) - GUI 渲染阶段（绘制）
 - [je_gui_backend_shutdown](je_gui_backend_shutdown.md) - 关闭 ImGUI

@@ -41,6 +41,12 @@ namespace JEEditor::Editor
 
         internal m_world_instance: mut world,
 
+        // 所属世界是否已被观察到列入 universe 的世界列表：启动时若已在列表
+        // 即置位，否则由意外关闭检查在其列入后置位。刚创建的世界要到下一次
+        // 逻辑更新才进入列表，在此之前 get_all_worlds 看不到它，不能据此
+        // 判定世界已消亡
+        internal m_world_listed: mut bool,
+
         // 运行期临时编辑视口标记：调试运行期间由 ClosingWorldChecker 为
         // 无视口的世界创建（见 createRuntimeEditingViewport），停止运行时
         // 统一关闭回收。此类视口使用独立的编辑历史（创建时全新，不迁移
@@ -53,8 +59,14 @@ namespace JEEditor::Editor
         // World context:
         internal m_name: string,
         
-        internal m_runtime_systems: vec<typeinfo>,
+        // 启动系统（play）：仅点击开始调试运行/导出游戏启动时才装载，
+        // 编辑器编辑态不 add_system（另一组是直接加入世界的常驻系统）。
+        internal m_play_systems: vec<typeinfo>,
         internal m_saving_path: option<path_t>,
+        // 供编辑器工具使用的会话句柄缓存（运行期/未保存世界；保存路径在
+        // 运行期可能不唯一，因此这些视口一律使用 session:<n> 标识具体实例）。
+        // 视口重建（重命名/另存）时由 reopenWith 保留。
+        internal m_session_handle: mut string,
         
         // Project 单例保存的编辑器状态（调试摄像机位姿 / 视口编辑模式）。
         // 视口创建时注入，待调试摄像机在 run 首帧可解析后应用一次。
@@ -376,6 +388,11 @@ namespace JEEditor::Editor
         
         // ---- 摄像机游走参数（跨文件共享的部分） ----
         internal let CAMERA_DEFAULT_ORBIT_DISTANCE = 10.;
+        // 新建调试摄像机的默认位姿：位于 (0, 1, -1)，朝原点（绕过 +X 轴
+        // 旋转 45°，+Z 视线指向 (0, -1, 1)）
+        internal let DEBUG_CAMERA_DEFAULT_POSITION = (0., 1., -1.) as vec3;
+        internal let DEBUG_CAMERA_DEFAULT_ROTATION =
+            quat::axis((1., 0., 0.) as vec3, 45.);
         
         // ---- 变换游标参数 ----
         internal let GIZMO_SIZE_PX = 96.;              // 游标轴在屏幕上的长度（像素）
@@ -614,7 +631,7 @@ namespace JEEditor::Editor
         
         // 碰撞体种类（与 Physics2D::Collider 的四个互斥组件对应；
         // 枚举成员可见性继承声明，跨文件使用的枚举须为 pub）
-        pub enum pub ColliderKind
+        pub enum ColliderKind
         {
             BOX,
             CIRCLE,
@@ -625,7 +642,7 @@ namespace JEEditor::Editor
         // 可编辑形状的 2D 光源组件种类（Light2D::Range / Light2D::BlockShadow
         // 两个互斥的形状编辑目标；枚举成员可见性继承声明，跨文件使用的枚举
         // 须为 pub）
-        pub enum pub LightShapeKind
+        pub enum LightShapeKind
         {
             RANGE,
             BLOCK_SHADOW,
@@ -634,7 +651,7 @@ namespace JEEditor::Editor
         // 粒子发射器的发射形状种类（与 Particle::Emitter 的 shape 对应：
         // 0=点 1=球 2=圆(2D) 3=盒；枚举成员可见性继承声明，跨文件使用的
         // 枚举须为 pub）
-        pub enum pub ParticleShapeKind
+        pub enum ParticleShapeKind
         {
             POINT,
             SPHERE,
@@ -642,34 +659,44 @@ namespace JEEditor::Editor
             BOX,
         }
         
-        pub enum pub CloseRequest
+        pub enum CloseRequest
         {
             NORMALLY,
             CLOSE_AND_DESTROY_WORLD,    // 确认关闭后销毁 world（用户主动关闭）
             CLOSE_BUT_KEEP_WORLD,       // 关闭窗口但保留 world（重命名/另存后重开）
         }
         
+        // 世界视口注册表：每个存活视口自窗口启动（launchViewport）起即在册，
+        // 直到退役（置 m_close：统一回收 / 意外关闭清扫）或窗口关闭时经
+        // unregisterViewport 按身份注销——在册 ⟺ 窗口存活且尚未退役。按世界
+        // 找视口、批量回收 / 清扫 / 采集的路径都以它为准，不要绕过
+        // launchViewport / unregisterViewport 直接增删。
         internal let s_world_viewports = {}mut: map<world, WorldEditorViewport>;
         internal let mut s_last_focusd_world_view = option::none: option<WorldEditorViewport>;
 
-        // 冻结（锁定）状态：请求计数，> 0 期间所有世界视口的创建操作失败
-        //（FreezeWorlds::freezeAllWorlds/restoreAllWorlds）。freezeAllWorlds
-        // 计数 +1，仅首次（0→1）启动冻结协程；restoreAllWorlds 计数 -1，
-        // 仅最后一次（1→0）启动恢复协程，支持嵌套冻结。恢复协程进行期间
-        // 计数虽已归零，isWorldsFrozen 经恢复过渡标志依然为真，各编辑入口
-        // 持续被拒绝直至世界重建完成。冻结时聚焦视口以其在快照中的条目
-        // 下标暂存（s_frozen_last_focused_index / s_play_last_focused_index）
+        // 冻结（锁定）状态：尚未完成的冻结任务数，> 0 期间所有世界视口的
+        // 创建操作失败。submitFreezeJob 投递任务时计数 +1，worker 逐个
+        // 执行任务，完成后计数 -1；仅首个任务启动 worker，最后一个任务
+        // 完成后恢复世界。恢复协程进行期间计数虽已归零，isWorldsFrozen 经
+        // 恢复过渡标志依然为真，各编辑入口持续被拒绝直至世界重建完成。
+        // 恢复期间新投递的任务会开启下一轮冻结。冻结时聚焦视口以其在快照中
+        // 的条目下标暂存（s_frozen_last_focused_index / s_play_last_focused_index）
         // 并置空 s_last_focusd_world_view，避免各编辑面板在无存活视口期间
         // 经 getLastFocused 访问失效的视口；恢复后据此还原聚焦。
         internal let mut s_worlds_frozen = 0;
+
+        // 共享的反·冻结租约数量：MCP 世界/类型访问工具执行期间持有。
+        // freeze worker 开始保存前须等待其归零；freeze 请求受理后，新的
+        // 租约获取须等待整个冻结队列排空并恢复世界。
+        internal let mut s_anti_freeze_users = 0;
         internal let mut s_frozen_last_focused_index =
             option::none: option<int>;
         internal let mut s_play_last_focused_index =
             option::none: option<int>;
 
         // 冻结已切实生效（快照采集完成、世界全部暂停、视口窗口全关，
-        // 随后旧世界在 launchFreezeEngagement 中销毁、job 结束后经
-        // restoreAllWorlds 重建）直至恢复协程结束。与 isWorldsFrozen 的
+        // 随后旧世界在冻结 worker 中销毁、队列任务结束后由同一 worker
+        // 重建）直至恢复协程结束。与 isWorldsFrozen 的
         // “请求已受理”相区别：请求已受理但尚未生效期间，正在进行的停止
         // 运行过渡可先行完成，冻结协程随后再采集其结果（DebugRun 的停止
         // 流程据此等待，避免与冻结协程互相等待的死锁）。
@@ -696,8 +723,8 @@ namespace JEEditor::Editor
             return s_worlds_frozen_engaged;
         }
 
-        // 冻结过渡（受理→采集完成）是否进行中：供 FreezeWorldsTodo
-        // 推迟 job 线程的启动
+        // 冻结过渡（受理→采集完成）是否进行中：供状态查询及需要等待
+        // 世界切实冻结的调用方使用
         pub func isWorldsFreezeTransitionInProgress()=> bool
         {
             return s_worlds_freeze_in_progress;
@@ -840,6 +867,22 @@ namespace JEEditor::Editor
         {
             self.m_action_history->doAction(action);
         }
+
+        // 带结果凭据的编辑操作：成功结果/失败原因写入 ActionTicket，
+        // 供异步调用方（如 MCP 工具）等待并返回给模型
+        pub func doActionTracked<T>(self: WorldEditorViewport, action: T)=> ActionTicket
+            where require!(T: IAction);
+        {
+            return self.m_action_history->doActionTracked(action);
+        }
+        pub func undoTracked(self: WorldEditorViewport)=> ActionTicket
+        {
+            return self.m_action_history->undoTracked();
+        }
+        pub func redoTracked(self: WorldEditorViewport)=> ActionTicket
+        {
+            return self.m_action_history->redoTracked();
+        }
         
         // Donot save document for unsafed world viewport.
         pub func getAttrib(self: WorldEditorViewport)=> WindowsAttribute
@@ -850,6 +893,17 @@ namespace JEEditor::Editor
             if (self.m_saving_path->is_none)
                 return WindowsAttribute::UNSAVED_DOCUMENT;
             return WindowsAttribute::NONE;
+        }
+
+        // 编辑器工具用会话句柄缓存（session:<n>）：运行期世界与未保存世界
+        // 的唯一标识，不能使用可能重复的保存路径。
+        pub func getSessionHandle(self: WorldEditorViewport)=> string
+        {
+            return self.m_session_handle;
+        }
+        pub func setSessionHandle(self: WorldEditorViewport, handle: string)=> void
+        {
+            self.m_session_handle = handle;
         }
     }
 }

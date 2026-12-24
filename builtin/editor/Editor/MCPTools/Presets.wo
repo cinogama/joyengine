@@ -1,0 +1,173 @@
+// 预设与组件组合清单工具：editor_entity_presets_list，以及按名称查找实体预设的公共辅助。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::EntityClipboard;
+import builtin::editor::Editor::ComponentPresets;
+
+import Shared;
+
+using std;
+using JEEditor::McpServer;
+using JEEditor::Editor::EntityClipboard;
+using JEEditor::Editor::ComponentPresets;
+
+namespace JEEditor::Editor::MCPTools::Presets
+{
+    // 按菜单标签（menu_label）或实体名（entity_name）查找快速创建预设。
+    // 标签必须精确匹配；实体名匹配多个（例如两个“摄像机”预设）时要求
+    // 改用 menu_label。
+    pub func findEntityPreset(key: string)=> result<EntityPreset, string>
+    {
+        let trimmed = key->trim;
+        if (trimmed->len == 0)
+            return result::err("preset 不能为空");
+
+        let mut by_label = option::none: option<EntityPreset>;
+        let by_name = []mut: vec<EntityPreset>;
+        for (let group : EntityClipboard::ENTITY_PRESET_GROUPS)
+        {
+            for (let preset : group.presets)
+            {
+                if (preset.menu_label == trimmed)
+                    by_label = option::value(preset);
+                if (preset.entity_name == trimmed)
+                    by_name->add(preset);
+            }
+        }
+        match (by_label)
+        {
+            value(preset)? return result::ok(preset);
+            none?;
+        }
+        if (by_name->len == 1)
+            return result::ok(by_name[0]);
+        if (by_name->len > 1)
+        {
+            let mut labels = "";
+            for (let p : by_name)
+            {
+                if (labels->len > 0)
+                    labels += "、";
+                labels += p.menu_label;
+            }
+            return result::err(
+                F"预设名 \"{trimmed}\" 匹配多个预设，请改用 menu_label 之一：{labels}");
+        }
+        return result::err(F"未知实体预设：{trimmed}（可用 editor_entity_presets_list 查看可用预设）");
+    }
+
+    // 按名称查找常用组件组合的组件列表；group_filter 非空时限定分组标题。
+    pub func findComponentPreset(
+        key: string, group_filter: string)=> result<array<string>, string>
+    {
+        let trimmed = key->trim;
+        if (trimmed->len == 0)
+            return result::err("preset 不能为空");
+
+        let matched = []mut: vec<array<string>>;
+        for (let (group_title, presets) : ComponentPresets::s_component_presets)
+        {
+            if (group_filter->len > 0 && group_title != group_filter)
+                continue;
+            for (let (preset_name, cnames) : presets)
+            {
+                if (preset_name == trimmed)
+                    matched->add(cnames);
+            }
+        }
+        if (matched->empty)
+        {
+            if (group_filter->len > 0)
+                return result::err(F"分组 {group_filter} 中没有组件组合 {trimmed}");
+            return result::err(F"未知组件组合：{trimmed}");
+        }
+        if (matched->len > 1)
+            return result::err(F"组件组合 {trimmed} 在多个分组中匹配，请通过 group 指定分组");
+        return result::ok(matched[0]);
+    }
+
+    mcp_object! EntityPresetsListRequest
+    {
+    }
+
+    decorator![Tool::register("editor_entity_presets_list", "列出编辑器内置的快速创建预设与常用组件组合。entity_presets 按分组给出每组预设的菜单标签 menu_label、默认实体名 entity_name、组件全名列表 components、默认着色器 default_shader（可为 null）与默认成员初值 default_members（每项 component/member/serialized，如「基本UI摄像机」把 Renderer::Rendqueue.rend_queue 设为 100；UI 元素请配合「基本UI/基本UI文本」预设）；可用 editor_entity_create_preset 以 menu_label（或唯一的 entity_name）创建。component_presets 按分组列出组合名 name 与组件列表 components（含「UI变换」「UI文本」「UI摄像机」等）；可用 editor_component_add_preset 整组添加到实体。")]
+    async! func editor_entity_presets_list(req: EntityPresetsListRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let entity_groups = []mut: vec<dynamic>;
+        let mut entity_count = 0;
+        let mut text = "";
+        for (let group : EntityClipboard::ENTITY_PRESET_GROUPS)
+        {
+            let gj = Shared::object();
+            Shared::put(gj, "group", group.title as dynamic);
+            let items = []mut: vec<dynamic>;
+            for (let preset : group.presets)
+            {
+                let item = Shared::object();
+                Shared::put(item, "menu_label", preset.menu_label as dynamic);
+                Shared::put(item, "entity_name", preset.entity_name as dynamic);
+                Shared::put(item, "components", preset.components as dynamic);
+                match (preset.default_shader)
+                {
+                    value(shader_path)?
+                        Shared::put(item, "default_shader", shader_path as dynamic);
+                    none? Shared::put_null(item, "default_shader");
+                }
+                let default_members = EntityClipboard::presetDefaultMembers(preset);
+                let dm_items = []mut: vec<dynamic>;
+                for (let (cname, mname, serialized) : default_members)
+                {
+                    let dm = Shared::object();
+                    Shared::put(dm, "component", cname as dynamic);
+                    Shared::put(dm, "member", mname as dynamic);
+                    Shared::put(dm, "serialized", serialized as dynamic);
+                    dm_items->add(dm as dynamic);
+                }
+                Shared::put(item, "default_members", dm_items->to_array as dynamic);
+                items->add(item as dynamic);
+                entity_count += 1;
+                if (text->len > 0)
+                    text += "、";
+                text += preset.menu_label;
+            }
+            Shared::put(gj, "presets", items as dynamic);
+            entity_groups->add(gj as dynamic);
+        }
+
+        let component_groups = []mut: vec<dynamic>;
+        let mut component_count = 0;
+        for (let (group_title, presets) : ComponentPresets::s_component_presets)
+        {
+            let gj = Shared::object();
+            Shared::put(gj, "group", group_title as dynamic);
+            let items = []mut: vec<dynamic>;
+            for (let (preset_name, cnames) : presets)
+            {
+                let item = Shared::object();
+                Shared::put(item, "name", preset_name as dynamic);
+                Shared::put(item, "components", cnames as dynamic);
+                items->add(item as dynamic);
+                component_count += 1;
+            }
+            Shared::put(gj, "presets", items as dynamic);
+            component_groups->add(gj as dynamic);
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "entity_preset_count", entity_count as dynamic);
+        Shared::put(r, "entity_presets", entity_groups as dynamic);
+        Shared::put(r, "component_preset_count", component_count as dynamic);
+        Shared::put(r, "component_presets", component_groups as dynamic);
+
+        text = F"实体快速创建预设 {entity_count} 个：{text}\n常用组件组合 {component_count} 个（结构化结果中包含分组与组件列表）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

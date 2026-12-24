@@ -66,7 +66,7 @@ namespace JEEditor::Editor::Action
         func applyPrefabState(
             w: WorldEditorViewport,
             eid: entity::impl::euid_t,
-            path: option<string>)=> bool
+            path: option<string>)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -80,17 +80,17 @@ namespace JEEditor::Editor::Action
                         value(p)?
                             e->towoo::add_component:<Editor::Prefab>().path->set <| p;
                     }
-                    return true;
+                    return succeed();
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
         
-        pub func redo(self: ModifyPrefab, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyPrefab, w: WorldEditorViewport)=> ActionResult
         {
             return applyPrefabState(w, self.m_eid, self.m_after);
         }
-        pub func undo(self: ModifyPrefab, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyPrefab, w: WorldEditorViewport)=> ActionResult
         {
             return applyPrefabState(w, self.m_eid, self.m_before);
         }

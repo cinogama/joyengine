@@ -108,37 +108,46 @@ namespace JEEditor::Editor::Action
             };
         }
 
-        pub func redo(self: AttachEntity, w: WorldEditorViewport)=> bool
+        func findListed(
+            w: WorldEditorViewport,
+            eid: entity::impl::euid_t,
+            subject: string)=> result<entity, string>
         {
-            return or(false) <| try!{
-                try! child = w->findListedEntityByEuid(self.m_child_eid);
-                try! parent = w->findListedEntityByEuid(self.m_parent_eid);
-
-                // set_parent 失败（组件补不上等）让 redo 返回 false，
-                // Practice 会推迟一帧重试
-                try! _ = child->impl::set_parent(parent, true)
-                    ? option::value(true)
-                    | option::none: option<bool>;
-
-                // 挂接保持子的世界位置不变：换算到新父局部空间
-                match (self.m_world_pos)
-                {
-                    none?;
-                    value(world_pos)?
-                        keepWorldPosUnderParent(child, parent, world_pos);
-                }
-
-                return_value! true;
-            };
+            match (w->findListedEntityByEuid(eid))
+            {
+                value(e)? return result::ok(e);
+                none? return result::err(F"找不到{subject}实体");
+            }
         }
 
-        pub func undo(self: AttachEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: AttachEntity, w: WorldEditorViewport)=> ActionResult
+        {
+            try! child = findListed(w, self.m_child_eid, "子");
+            try! parent = findListed(w, self.m_parent_eid, "父");
+
+            // set_parent 失败（组件补不上等）让 redo 返回失败，
+            // Practice 会推迟一帧重试
+            if (!child->impl::set_parent(parent, true))
+                return fail("无法建立父子关系");
+
+            // 挂接保持子的世界位置不变：换算到新父局部空间
+            match (self.m_world_pos)
+            {
+                none?;
+                value(world_pos)?
+                    keepWorldPosUnderParent(child, parent, world_pos);
+            }
+
+            return succeed();
+        }
+
+        pub func undo(self: AttachEntity, w: WorldEditorViewport)=> ActionResult
         {
             match (w->findListedEntityByEuid(self.m_child_eid))
             {
                 // 子实体已不在：无从恢复
                 none?
-                    return false;
+                    return fail("找不到子实体");
                 value(child)?
                 {
                     // 恢复原父子关系。挂接与撤销同帧发生时
@@ -163,7 +172,7 @@ namespace JEEditor::Editor::Action
                         }
                     }
                     if (!restored)
-                        return false;
+                        return fail("无法恢复父子关系");
 
                     // 撤销同样保持子的世界位置：恢复后的父为根时局部
                     // 即世界；原父已不在这世界时无从换算，写世界坐标
@@ -209,7 +218,7 @@ namespace JEEditor::Editor::Action
                                 {
                                     // 仍在命令缓冲中未落实 → 推迟重试
                                     none?
-                                        return false;
+                                        return fail("父实体的 Anchor 尚未生效");
                                     value(parent_anchor_uid)?
                                     {
                                         let mut anchor_still_used = false;
@@ -252,7 +261,7 @@ namespace JEEditor::Editor::Action
                         }
                     }
 
-                    return true;
+                    return succeed();
                 }
             }
         }

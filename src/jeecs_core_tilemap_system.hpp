@@ -141,10 +141,17 @@ namespace jeecs::tilemap
 
         // ---- 分片生命周期 ----
 
+        // 根实体的 Anchor（子实体挂接目标）：缺失时补一个并返回其 uid。
+        // add_component 走命令缓冲、当帧 get_component 读不到新组件；同一帧
+        // 创建的全部分片/墙体必须复用这里返回的同一个 uid，否则只有最后一次
+        // 添加的 Anchor 落地，其余子实体的 parent_uid 悬空（不跟随根变换）。
+        typing::uid_t ensure_root_anchor(game_entity root);
+
         game_entity create_part_entity(game_entity root, int32_t layer, float layer_z,
             int32_t layer_rend_queue, je_layer_self_shadow_t layer_selfshadow,
             float selfshadow_factor,
-            const Tilemap::SourceTexture& src, const Tilemap::LayerStyle& style);
+            const Tilemap::SourceTexture& src, const Tilemap::LayerStyle& style,
+            const typing::uid_t& root_anchor_uid);
 
         void rebuild_part(Tilemap::MapDocument& doc, game_entity root,
             const part_key& key, game_entity e);
@@ -153,7 +160,8 @@ namespace jeecs::tilemap
 
         game_entity create_wall_entity(game_entity root, const Tilemap::Wall& wall,
             const Transform::LocalScale* root_scale,
-            int32_t x0, int32_t y0, int32_t x1, int32_t y1);
+            int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+            const typing::uid_t& root_anchor_uid);
 
         // 掩码变化时整体重建：先回收全部旧碰撞体再按合并矩形新建。
         // 墙体属静态数据、编辑频度低，整体重建远比逐矩形差分简单可靠。
@@ -164,7 +172,8 @@ namespace jeecs::tilemap
             const Tilemap::Wall& wall,
             const std::vector<je_game_entity_t>& stale_walls,
             const std::vector<uint8_t>& blocked,
-            int32_t mask_width, int32_t mask_height, bool block_empty);
+            int32_t mask_width, int32_t mask_height, bool block_empty,
+            const typing::uid_t& root_anchor_uid);
 
         // 逐根同步碰撞体墙：Wall 组件离位/文档失效即回收；版本戳变化时
         // 重扫掩码，掩码哈希变化才重建实体；block_empty 开关不计入地图
@@ -172,7 +181,8 @@ namespace jeecs::tilemap
         // live_walls 为当帧 WallPart 查询定位到的本根墙体实体（句柄当帧有效）
         void sync_root_walls(game_entity root, root_state& state,
             Tilemap::Wall* wall_comp, Tilemap::MapDocument* doc, uint64_t stamp,
-            const std::vector<je_game_entity_t>& live_walls);
+            const std::vector<je_game_entity_t>& live_walls,
+            const typing::uid_t& root_anchor_uid);
 
         void StateUpdate();
     };
