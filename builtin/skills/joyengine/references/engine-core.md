@@ -67,7 +67,7 @@
 - 创建返回时组件已在存储中构造完毕（默认值），可以立即写入；但实体下一帧才生效、可被切片选中。
 - 加组件返回的临时实例**不在实体中**：当帧 `get_component` 查不到它（若已有旧组件查到的是旧的）；下一帧搬运完成后临时实例被释放，不要跨帧保存。
 - **句柄有效期**：普通实体句柄只保证当帧有效（组件构成变化/碎片整理会搬动实体；失效句柄的操作不生效、`get_component` 为空，所在世界已销毁时可能崩溃，不要跨世界保存）。跨帧引用做法：每帧通过切片重新找到；或保存稳定标识（如 `Transform::Anchor` 的 uuid）在切片里匹配；或使用持久句柄的预制体。
-- **实体名**：保存在内置组件 `Editor::Name` 中，服务编辑器与调试，不建议游戏逻辑依赖；`je::impl` 的 `e->impl::name()` / `set_name(name)` 读写（无该组件时会添加它，属于结构变更，下一帧生效且句柄失效）。
+- **实体名**：保存在内置组件 `Editor::Name` 中，服务编辑器与调试，不建议游戏逻辑依赖；`je::unsafe` 的 `e->unsafe::name()` / `set_name(name)` 读写（无该组件时会添加它，属于结构变更，下一帧生效且句柄失效）。
 - 实体选择器：`w->create_selector([requirement::contains(T), except(T), anyof([...])])` 创建持久化切片选择器（无视图，遍历得实体，需要组件再自己取）；每次遍历时自动检查原型变化刷新缓存；遍历得到的实体句柄仍只当帧有效。
 - 编辑器相关：`Editor::Name`（名称）、`Editor::EntityId`（调试 EUID，编辑器工具用它定位）、`Editor::Prefab`（预设体路径）、`Editor::Invisible`（不显示、不存档，如调试摄像机/内部实体）。
 
@@ -176,7 +176,7 @@ namespace MyGame
 import pkg::std;
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 using je;
 
 func main()
@@ -188,7 +188,7 @@ func main()
 
     let u = universe::create();
     defer u->close();
-    impl::init_graphic_pipeline_for_editor(u);   // 必须：开启宇宙图形管线（名字里的 editor 是历史遗留）
+    unsafe::init_graphic_pipeline_for_editor(u);   // 必须：开启宇宙图形管线（名字里的 editor 是历史遗留）
 
     let w = world::create(u);
     match (player_system) { value(t)? do w->add_system(t); none? je::logerr("注册系统失败"); }

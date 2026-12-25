@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::types;
@@ -28,12 +28,12 @@ namespace JEEditor::Editor::Action
         m_entity_content: Toml,
     }
     {
-        alias EuidT: entity::impl::euid_t;
+        alias EuidT: entity::unsafe::euid_t;
         
         // 从活的实体做全量快照（销毁实体等需要完整还原内容的场合）
         func try_create(e: entity)
         {
-            try! eid = e->impl::get_entity_uid;
+            try! eid = e->unsafe::get_entity_uid;
             return_value! FullEntityContent{
                 m_eid = mut option::value(eid),
                 m_entity_content = Entity::save(e, false),
@@ -196,7 +196,7 @@ namespace JEEditor::Editor::Action
                 // 与后续重做复用
                 none?
                 {
-                    match (e->impl::get_entity_uid)
+                    match (e->unsafe::get_entity_uid)
                     {
                         none?
                         {
@@ -214,7 +214,7 @@ namespace JEEditor::Editor::Action
                 }
                 // 撤销后的重做：以记录的 EUID 还原，保持实体标识稳定
                 value(eid)?
-                    e->impl::unsafe::set_entity_uid(eid);
+                    e->unsafe::set_entity_uid(eid);
             }
             
             // 生成点（世界坐标）：换算为局部坐标后写入新实体的
@@ -258,7 +258,7 @@ namespace JEEditor::Editor::Action
                 {
                     for (let e : w->getEntitySelector())
                     {
-                        match (e->impl::get_entity_uid)
+                        match (e->unsafe::get_entity_uid)
                         {
                             none?;
                             value(eid)?

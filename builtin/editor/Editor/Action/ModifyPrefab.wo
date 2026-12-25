@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::components;
@@ -23,13 +23,13 @@ namespace JEEditor::Editor::Action
     // 体为 before→after（此前未挂时 before 为 none），解除预设为 路径→none。
     // redo/undo 把实体的 Editor::Prefab 组件调整到对应侧的状态。
     pub type ModifyPrefab: internal struct{
-        m_eid: entity::impl::euid_t,
+        m_eid: entity::unsafe::euid_t,
         m_before: option<string>,
         m_after: option<string>,
     }
     {
         pub func create(
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             before: option<string>,
             after: option<string>)=> ModifyPrefab
             where require!(ModifyPrefab: IAction);
@@ -65,12 +65,12 @@ namespace JEEditor::Editor::Action
         // 静默失败；同类型的重复添加在落实时替换旧实例，无需先移除。
         func applyPrefabState(
             w: WorldEditorViewport,
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             path: option<string>)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
-                if (e->impl::get_entity_uid->> \ueid = ueid == eid;->or(false))
+                if (e->unsafe::get_entity_uid->> \ueid = ueid == eid;->or(false))
                 {
                     match (path)
                     {

@@ -10,7 +10,7 @@ import pkg::iterator;
 import pkg::platform;
 
 import je;
-import je::impl;
+import je::unsafe;
 
 import builtin::editor::McpServer::Tool;
 import builtin::editor::McpServer::Type;
@@ -89,11 +89,11 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
 
         let r = Shared::object();
         let engine = Shared::object();
-        Shared::put(engine, "version", impl::build_version() as dynamic);
-        Shared::put(engine, "commit", impl::build_commit() as dynamic);
-        Shared::put(engine, "version_info", impl::build_version_info() as dynamic);
-        Shared::put(engine, "woolang_version", impl::woolang_version() as dynamic);
-        Shared::put(engine, "woort_version", impl::woort_version() as dynamic);
+        Shared::put(engine, "version", unsafe::build_version() as dynamic);
+        Shared::put(engine, "commit", unsafe::build_commit() as dynamic);
+        Shared::put(engine, "version_info", unsafe::build_version_info() as dynamic);
+        Shared::put(engine, "woolang_version", unsafe::woolang_version() as dynamic);
+        Shared::put(engine, "woort_version", unsafe::woort_version() as dynamic);
         Shared::put(r, "engine", engine as dynamic);
 
         let plat = Shared::object();
@@ -150,8 +150,8 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         }
         Shared::put(r, "declared_modules", module_items as dynamic);
 
-        let mut text = F"JoyEngine {impl::build_version()} ({impl::build_commit()})\n";
-        text += F"构建：{impl::build_version_info()}，Woolang {impl::woolang_version()} / WooRT {impl::woort_version()}\n";
+        let mut text = F"JoyEngine {unsafe::build_version()} ({unsafe::build_commit()})\n";
+        text += F"构建：{unsafe::build_version_info()}，Woolang {unsafe::woolang_version()} / WooRT {unsafe::woort_version()}\n";
         text += F"平台：{osName()} ({archName()}, {platform::bit_width}-bit, {buildTypeName()})\n";
         text += F"项目：{workpath()->to_string}\n";
         text += F"已打开世界 ({viewports->len})：{text_worlds->len > 0 ? text_worlds | "\n  (none)"}\n";
@@ -634,8 +634,8 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         if (!Project::isLoaded())
             throw! "项目尚未打开";
         // 临时日志钩子：收集后台编译期间记入的错误日志，失败时作为错误摘要返回
-        let log_hook = impl::hooklog();
-        defer impl::unhooklog(log_hook);
+        let log_hook = unsafe::hooklog();
+        defer unsafe::unhooklog(log_hook);
 
         let all_ok = mutable::create(true);
         await! WorldEditorViewport::submitFreezeJob(func(){
@@ -650,9 +650,9 @@ namespace JEEditor::Editor::MCPTools::ProjectTools
         {
             let mut detail = "";
             let mut shown = 0;
-            for (let (lvl, msg) : impl::getlogs(log_hook))
+            for (let (lvl, msg) : unsafe::getlogs(log_hook))
             {
-                if (lvl != impl::loglevel::ERROR && lvl != impl::loglevel::FATAL)
+                if (lvl != unsafe::loglevel::ERROR && lvl != unsafe::loglevel::FATAL)
                     continue;
                 if (shown >= 6)
                 {

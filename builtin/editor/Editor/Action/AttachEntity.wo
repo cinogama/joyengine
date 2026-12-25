@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::towoo;
 import je::towoo::types;
 import je::towoo::components;
@@ -19,7 +19,7 @@ using je;
 namespace JEEditor::Editor::Action
 {
     // 挂接实体（建立父子关系）：把子实体挂到父实体之下。组件变更由原生
-    // impl::set_parent(force=true) 一次完成——为子补 LocalToParent 并
+    // unsafe::set_parent(force=true) 一次完成——为子补 LocalToParent 并
     // 写入父的 Anchor.uid、为父补 Anchor、移除子身上与 LocalToParent 互斥
     // 的 LocalToWorld（两个组件同时存在时变换系统不再更新该实体，见
     // jeecs_core_translation_system.hpp 的两个互斥查询）。
@@ -33,8 +33,8 @@ namespace JEEditor::Editor::Action
     pub type AttachEntity: struct{
         // 跨帧只持调试 EUID，落实（redo/undo）时反查实体
         //（entity 句柄不允许跨帧持有）
-        m_child_eid: entity::impl::euid_t,
-        m_parent_eid: entity::impl::euid_t,
+        m_child_eid: entity::unsafe::euid_t,
+        m_parent_eid: entity::unsafe::euid_t,
         // 实体名快照（describe 用，字符串不怕失效）
         m_child_name: string,
         m_parent_name: string,
@@ -59,22 +59,22 @@ namespace JEEditor::Editor::Action
             where require!(AttachEntity: IAction);
         {
             return or(option::none: option<AttachEntity>) <| try!{
-                try! child_eid = child->impl::get_entity_uid;
-                try! parent_eid = parent->impl::get_entity_uid;
+                try! child_eid = child->unsafe::get_entity_uid;
+                try! parent_eid = parent->unsafe::get_entity_uid;
 
                 // 实体同一性按调试 EUID 判定（entity 句柄是 GC 包装
                 // 单元，不同来源的句柄不可用 is_same 比较）
                 if (child_eid == parent_eid
-                    || child->impl::is_child_of(parent)
+                    || child->unsafe::is_child_of(parent)
                     || w->isAncestorOf(child_eid, parent))
                     return_value! option::none: option<AttachEntity>;
 
                 return_value! option::value(AttachEntity{
                     m_child_eid = child_eid,
                     m_parent_eid = parent_eid,
-                    m_child_name = child->impl::name,
-                    m_parent_name = parent->impl::name,
-                    m_old_parent_uid = child->impl::get_parent_anchor_uid,
+                    m_child_name = child->unsafe::name,
+                    m_parent_name = parent->unsafe::name,
+                    m_old_parent_uid = child->unsafe::get_parent_anchor_uid,
                     m_had_local_to_world =
                         child->towoo::get_component:<Transform::LocalToWorld>
                             ->is_value,
@@ -110,7 +110,7 @@ namespace JEEditor::Editor::Action
 
         func findListed(
             w: WorldEditorViewport,
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             subject: string)=> result<entity, string>
         {
             match (w->findListedEntityByEuid(eid))
@@ -127,7 +127,7 @@ namespace JEEditor::Editor::Action
 
             // set_parent 失败（组件补不上等）让 redo 返回失败，
             // Practice 会推迟一帧重试
-            if (!child->impl::set_parent(parent, true))
+            if (!child->unsafe::set_parent(parent, true))
                 return fail("无法建立父子关系");
 
             // 挂接保持子的世界位置不变：换算到新父局部空间
@@ -159,7 +159,7 @@ namespace JEEditor::Editor::Action
                     match (self.m_old_parent_uid)
                     {
                         value(old_uid)?
-                            restored = child->impl::set_parent_with_uid(
+                            restored = child->unsafe::set_parent_with_uid(
                                 old_uid, false);
                         none?
                         {
@@ -214,7 +214,7 @@ namespace JEEditor::Editor::Action
                             // 父实体已不在：无事可做
                             none?;
                             value(parent)?
-                                match (parent->impl::get_anchor_uid)
+                                match (parent->unsafe::get_anchor_uid)
                                 {
                                     // 仍在命令缓冲中未落实 → 推迟重试
                                     none?
@@ -233,7 +233,7 @@ namespace JEEditor::Editor::Action
                                             // parent_uid 仍指向该锚点，
                                             // 必须跳过
                                             let mut is_related_entity = false;
-                                            match (other->impl::get_entity_uid)
+                                            match (other->unsafe::get_entity_uid)
                                             {
                                                 none?;
                                                 value(other_eid)?
@@ -243,7 +243,7 @@ namespace JEEditor::Editor::Action
                                             }
                                             if (is_related_entity)
                                                 continue;
-                                            match (other->impl::get_parent_anchor_uid)
+                                            match (other->unsafe::get_parent_anchor_uid)
                                             {
                                                 none?;
                                                 value(other_parent_uid)?

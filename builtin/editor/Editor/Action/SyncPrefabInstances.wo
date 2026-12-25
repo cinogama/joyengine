@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::towoo::components;
 
 import pkg::toml;
@@ -23,7 +23,7 @@ namespace JEEditor::Editor::Action
     //（save_full + name 的形态，含贴图/着色器/模型）；PrefabSync 模块
     // 跨模块构造，类型与字段均需 pub
     pub type PrefabSyncRecord: pub struct{
-        pub m_euid: entity::impl::euid_t,
+        pub m_euid: entity::unsafe::euid_t,
         pub m_before: Toml,
         pub m_after: Toml,
     };
@@ -61,7 +61,7 @@ namespace JEEditor::Editor::Action
 
             for (let e : selector)
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(euid)?

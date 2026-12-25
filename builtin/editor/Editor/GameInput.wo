@@ -1,4 +1,4 @@
-// 编辑器侧的游戏合成输入：通过 je::input::impl::*_deploy 直接写入引擎
+// 编辑器侧的游戏合成输入：通过 je::input::unsafe::*_deploy 直接写入引擎
 // 观察到的输入状态（不经过操作系统事件），供调试运行中的 MCP 工具驱动游戏。
 // 本模块记录由它按下且尚未抬起的键盘/鼠标/手柄状态；停止或重新开始调试
 // 运行、以及显式 reset 时统一释放，避免残留输入影响下一次运行。
@@ -7,7 +7,7 @@ import pkg::std;
 
 import je;
 import je::input;
-import je::impl;
+import je::unsafe;
 
 using std;
 using je;
@@ -52,7 +52,7 @@ namespace JEEditor::Editor::GameInput
     {
         if (!keyTracked(key))
             s_held_keys->add(key);
-        je::input::impl::key_state_deploy(key, true);
+        je::input::unsafe::key_state_deploy(key, true);
     }
 
     pub func releaseKey(key: keycode)=> void
@@ -64,7 +64,7 @@ namespace JEEditor::Editor::GameInput
             if (s_held_keys[index] == key)
                 do s_held_keys->remove(index);
         }
-        je::input::impl::key_state_deploy(key, false);
+        je::input::unsafe::key_state_deploy(key, false);
     }
 
     func mouseButtonTracked(group: int, code: mousecode)=> bool
@@ -77,7 +77,7 @@ namespace JEEditor::Editor::GameInput
 
     pub func deployMousePos(group: int, x: int, y: int)=> void
     {
-        je::input::impl::mouse_pos_deploy(group, x, y);
+        je::input::unsafe::mouse_pos_deploy(group, x, y);
     }
 
     pub func deployMouseButton(group: int, code: mousecode, down: bool)=> void
@@ -101,7 +101,7 @@ namespace JEEditor::Editor::GameInput
                     do s_held_mouse_buttons->remove(index);
             }
         }
-        je::input::impl::mouse_state_deploy(group, code, down);
+        je::input::unsafe::mouse_state_deploy(group, code, down);
     }
 
     func wheelGroupTracked(group: int)=> bool
@@ -118,7 +118,7 @@ namespace JEEditor::Editor::GameInput
         let (old_x, old_y) = input::wheel(group);
         let new_x = old_x + dx;
         let new_y = old_y + dy;
-        je::input::impl::wheel_deploy(group, new_x, new_y);
+        je::input::unsafe::wheel_deploy(group, new_x, new_y);
         if (!wheelGroupTracked(group))
             s_touched_wheel_groups->add(group);
         return (new_x, new_y);
@@ -152,7 +152,7 @@ namespace JEEditor::Editor::GameInput
                     tracked = true;
             if (!tracked)
                 s_held_gamepad_buttons->add(code);
-            je::input::impl::gamepad_button_state_deploy(pad, code, true);
+            je::input::unsafe::gamepad_button_state_deploy(pad, code, true);
             return pad->button(code);
         }
 
@@ -169,7 +169,7 @@ namespace JEEditor::Editor::GameInput
         {
             value(pad)?
             {
-                je::input::impl::gamepad_button_state_deploy(pad, code, false);
+                je::input::unsafe::gamepad_button_state_deploy(pad, code, false);
                 return pad->button(code);
             }
             none? return false;
@@ -193,7 +193,7 @@ namespace JEEditor::Editor::GameInput
             s_touched_gamepad_sticks->add(HeldGamepadStick{
                 m_stick = stick,
             });
-        je::input::impl::gamepad_stick_deploy(pad, stick, x, y);
+        je::input::unsafe::gamepad_stick_deploy(pad, stick, x, y);
         return pad->axis(stick);
     }
 
@@ -203,18 +203,18 @@ namespace JEEditor::Editor::GameInput
     {
         let keys_released = s_held_keys->len;
         for (let key : s_held_keys)
-            je::input::impl::key_state_deploy(key, false);
+            je::input::unsafe::key_state_deploy(key, false);
         s_held_keys->clear();
 
         let mouse_buttons_released = s_held_mouse_buttons->len;
         for (let button : s_held_mouse_buttons)
-            je::input::impl::mouse_state_deploy(
+            je::input::unsafe::mouse_state_deploy(
                 button.m_group, button.m_code, false);
         s_held_mouse_buttons->clear();
 
         let wheel_groups_reset = s_touched_wheel_groups->len;
         for (let group : s_touched_wheel_groups)
-            je::input::impl::wheel_deploy(group, 0., 0.);
+            je::input::unsafe::wheel_deploy(group, 0., 0.);
         s_touched_wheel_groups->clear();
 
         let gamepad_buttons_released = s_held_gamepad_buttons->len;
@@ -225,10 +225,10 @@ namespace JEEditor::Editor::GameInput
             value(pad)?
             {
                 for (let button : s_held_gamepad_buttons)
-                    je::input::impl::gamepad_button_state_deploy(
+                    je::input::unsafe::gamepad_button_state_deploy(
                         pad, button, false);
                 for (let stick : s_touched_gamepad_sticks)
-                    je::input::impl::gamepad_stick_deploy(
+                    je::input::unsafe::gamepad_stick_deploy(
                         pad, stick.m_stick, 0., 0.);
                 pad->close();
                 s_virtual_gamepad = option::none;

@@ -7,7 +7,7 @@ import pkg::iterator;
 import je;
 import je::ecs;
 import je::typeinfo;
-import je::impl;
+import je::unsafe;
 
 import Entity;
 
@@ -28,8 +28,8 @@ namespace JEGaming::Saving::World
         let invisible_type = je::typeinfo::load("Editor::Invisible");
 
         // Save entities
-        let entities_dat = []mut: vec<mut (entity::impl::euid_t, Toml)>;
-        for (let e : w->impl::get_all_entities())
+        let entities_dat = []mut: vec<mut (entity::unsafe::euid_t, Toml)>;
+        for (let e : w->unsafe::get_all_entities())
         {
             let mut invisible = false;
             match (invisible_type)
@@ -41,7 +41,7 @@ namespace JEGaming::Saving::World
                 continue;
 
             entities_dat->add(mut (
-                    e->impl::get_entity_uid->or(0h as entity::impl::euid_t),
+                    e->unsafe::get_entity_uid->or(0h as entity::unsafe::euid_t),
                     entity_saver(e),
                 ));
         }
@@ -49,7 +49,7 @@ namespace JEGaming::Saving::World
         
         world_dat->set("entities", from(entities_dat->> \(_, edat) = edat;));
         world_dat->set("systems", from(
-                w->impl::get_all_systems->iter
+                w->unsafe::get_all_systems->iter
                     |> map(\tinfo = tinfo->name;)
                     |> filter(\tname = !tname->begin_with("Editor::");)
                     ));

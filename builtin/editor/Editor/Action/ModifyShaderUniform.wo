@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 
 import pkg::interface;
 
@@ -20,7 +20,7 @@ namespace JEEditor::Editor::Action
     // 通过（实体 EUID, 着色器下标, uniform 名）在执行时重新定位目标，
     // 不持有跨帧的着色器句柄。
     pub type ModifyShaderUniform: internal struct{
-        m_eid: entity::impl::euid_t,
+        m_eid: entity::unsafe::euid_t,
         m_shader_index: int,
         m_uniform_name: string,
         m_old_value: shader::uniform_variable,
@@ -28,7 +28,7 @@ namespace JEEditor::Editor::Action
     }
     {
         pub func create(
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             shader_index: int,
             uniform_name: string,
             old_value: shader::uniform_variable,
@@ -75,14 +75,14 @@ namespace JEEditor::Editor::Action
 
         func restoreUniformValue(
             w: WorldEditorViewport,
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             shader_index: int,
             uname: string,
             val: shader::uniform_variable)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

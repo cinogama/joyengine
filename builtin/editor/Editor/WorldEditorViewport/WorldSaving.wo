@@ -8,7 +8,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 
 import je::towoo;
@@ -61,7 +61,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     // typeinfo 句柄不一致。
     pub func hasWorldSystem(self: WorldEditorViewport, systype: typeinfo)=> bool
     {
-        for (let added : self.m_world_instance->impl::get_all_systems)
+        for (let added : self.m_world_instance->unsafe::get_all_systems)
         {
             if (added->name == systype->name)
                 return true;
@@ -75,7 +75,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     pub func getAlwaysSystems(self: WorldEditorViewport)=> array<typeinfo>
     {
         let always = []mut: vec<typeinfo>;
-        for (let added : self.m_world_instance->impl::get_all_systems)
+        for (let added : self.m_world_instance->unsafe::get_all_systems)
         {
             if (!self->hasPlaySystem(added))
                 always->add(added);

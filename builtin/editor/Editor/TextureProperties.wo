@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::gui;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 
 import pkg::fsys;
 import pkg::interface;
@@ -114,7 +114,7 @@ namespace JEEditor::Editor
         func reloadPreview(self: TextureProperties)=> void
         {
             let univ = Singleton::Universe::getUniverse();
-            do univ->impl::mark_shared_glresource_outdated(self.m_runtime_path);
+            do univ->unsafe::mark_shared_glresource_outdated(self.m_runtime_path);
             self.m_preview = texture2d::load(
                 option::value(univ), self.m_runtime_path);
         }

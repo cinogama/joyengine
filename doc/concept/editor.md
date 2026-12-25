@@ -91,7 +91,7 @@
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。编辑器源码位于 `builtin/editor/`（入口 `main.wo`）；编辑器专用的引擎接口集中在 `je/impl.wo`（`je::impl`）与 `je.wo` 中的 `je::towoo::unsafe::dynamic_parser`，后者实现于 `src/jeecs_editor_woolang_api.cpp`。
+> 本部分面向引擎维护者。编辑器源码位于 `builtin/editor/`（入口 `main.wo`）；编辑器专用的引擎接口集中在 `je/unsafe.wo`（`je::unsafe`）与 `je.wo` 中的 `je::towoo::unsafe::dynamic_parser`，后者实现于 `src/jeecs_editor_woolang_api.cpp`。
 
 ### 代码组织
 
@@ -116,7 +116,7 @@ builtin/editor/
 
 除与游戏相同的 `je` 系列模块外，编辑器还依赖两组接口：
 
-* `je::impl`：世界的全部实体与系统、实体 UID / 名字 / 父子关系 / 预制体路径、panic 钩子、运行时路径、窗口尺寸/标题/状态、日志钩子、资源镜像打包器等，实现分散在各 `src/jeecs_*_woolang_api.cpp` 中；
+* `je::unsafe`：世界的全部实体与系统、实体 UID / 名字 / 父子关系 / 预制体路径、panic 钩子、运行时路径、窗口尺寸/标题/状态、日志钩子、资源镜像打包器等，实现分散在各 `src/jeecs_*_woolang_api.cpp` 中；
 * `je::towoo::unsafe::dynamic_parser`：类型扩展脚本的装载与调用。`update_types` / `update_editor` 分别编译 `types.wo` 与 `editor.wo`；`refresh` 遍历全部带脚本解析器的类型，在两份脚本中查找 `<类型名>::parser::saving`、`::restoring` 与 `::edit`；`save` / `restore` / `edit` 借类型的脚本解析器在 C++ 数据与 Woolang 值之间转换后调用它们。检视面板、撤销动作与世界存档都建立在这组接口之上。
 
 引擎核心另外注册了几个编辑器专用组件（`src/jeecs_core_editor_components.hpp`）：`Editor::Name`、`Editor::Invisible`（不在编辑器中显示、不被存档，如调试摄像机）、`Editor::EditorWalker`、`Editor::Prefab`（记录预制体路径）与 `Editor::EntityId`（调试用的实体编号）。
@@ -143,5 +143,5 @@ builtin/editor/
 | 动作与编辑历史 | `builtin/editor/Editor/Action/`、`builtin/editor/Editor/Practice.wo` |
 | 世界存档（编辑器侧 / 游戏侧） | `builtin/editor/Editor/Saving/`、`builtin/gaming/Saving/` |
 | 导出向导、模块构建 | `builtin/editor/Editor/ExportProject.wo`、`builtin/editor/Editor/ModulePrepare.wo` |
-| 编辑器专用接口 | `je/impl.wo`、`src/jeecs_editor_woolang_api.cpp` |
+| 编辑器专用接口 | `je/unsafe.wo`、`src/jeecs_editor_woolang_api.cpp` |
 | 编辑器专用组件 | `src/jeecs_core_editor_components.hpp` |

@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 
 import je::towoo;
 import je::towoo::types;
@@ -28,7 +28,7 @@ namespace JEEditor::Editor::Action
     // 当帧即可写入的暂存实例——再经强类型方法整体恢复，无需等待命令缓冲
     // 刷新。
     pub type RemoveRendererTextures: internal struct{
-        m_eid: entity::impl::euid_t,
+        m_eid: entity::unsafe::euid_t,
         m_saved_tiling: vec2,
         m_saved_offset: vec2,
         m_saved_textures: array<(int, texture2d)>,
@@ -38,7 +38,7 @@ namespace JEEditor::Editor::Action
             where require!(RemoveRendererTextures: IAction);
         {
             return try!{
-                try! eid = e->impl::get_entity_uid;
+                try! eid = e->unsafe::get_entity_uid;
                 try! cinst = e->towoo::get_component:<Renderer::Textures2D>;
 
                 // 纹理通道没有强类型枚举接口，经实体级字典枚举快照
@@ -74,7 +74,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(ueid)?
@@ -94,7 +94,7 @@ namespace JEEditor::Editor::Action
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

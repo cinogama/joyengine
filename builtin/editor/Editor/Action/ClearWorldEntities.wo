@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::towoo;
 import je::towoo::components;
 
@@ -35,11 +35,11 @@ namespace JEEditor::Editor::Action
         pub func redo(_: ClearWorldEntities, w: WorldEditorViewport)=> ActionResult
         {
             let world_instance = w->getWorld;
-            let destroying = world_instance->impl::get_all_entities()
+            let destroying = world_instance->unsafe::get_all_entities()
                 ->forall(\e = e->towoo::get_component:<Editor::Invisible>->is_none;);
             for (let e : destroying)
                 e->close;
-            w->setSelectedEntityId(option::none: option<entity::impl::euid_t>);
+            w->setSelectedEntityId(option::none: option<entity::unsafe::euid_t>);
             return succeed_with(destroying->len as dynamic);
         }
 

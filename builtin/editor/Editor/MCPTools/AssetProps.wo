@@ -9,7 +9,7 @@ import pkg::toml;
 import pkg::image;
 
 import je;
-import je::impl;
+import je::unsafe;
 import je::graphic;
 import je::audio;
 
@@ -171,7 +171,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
 
         let runtime_path = Shared::runtimeResourcePath(local_path);
         let univ = Singleton::Universe::getUniverse();
-        do univ->impl::mark_shared_glresource_outdated(runtime_path);
+        do univ->unsafe::mark_shared_glresource_outdated(runtime_path);
 
         let r = Shared::object();
         Shared::put(r, "path", runtime_path as dynamic);

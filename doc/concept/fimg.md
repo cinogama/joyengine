@@ -82,17 +82,17 @@
 
 ### API 速览
 
-#### Woolang（`je::file`、`je::impl::fimg_writer`）
+#### Woolang（`je::file`、`je::unsafe::fimg_writer`）
 
 | 函数 | 说明 |
 | --- | --- |
 | `je::file::readall(path)` | 读取文件全部内容（`option<string>`），资源路径按上述规则查找真实文件与镜像 |
-| `je::impl::fimg_writer::create(root, shard_size, level, min_size, skip)` | 在已存在的目录 `root` 下创建打包器（导出流程使用的内部接口），`shard_size` 传 0 时为 1 MiB |
+| `je::unsafe::fimg_writer::create(root, shard_size, level, min_size, skip)` | 在已存在的目录 `root` 下创建打包器（导出流程使用的内部接口），`shard_size` 传 0 时为 1 MiB |
 | `packer->pack(file_path, archive_path)` | 把磁盘文件以键 `archive_path` 写入镜像，键重复时失败 |
 | `packer->pack_buffer(buffer, len, archive_path)` | 把内存中的数据作为文件写入镜像 |
 | `packer->finish()` | 关闭最后一个分片并写出清单，成功后镜像才可用 |
 | `packer->abort()` | 释放打包器；无论 `finish` 成功与否都要调用 |
-| `je::impl::fimg_writer::default_skip_extensions()` | 内置的“已压缩扩展名”列表 |
+| `je::unsafe::fimg_writer::default_skip_extensions()` | 内置的“已压缩扩展名”列表 |
 
 读取资源时无需感知镜像：
 
@@ -111,10 +111,10 @@ match (je::file::readall("@/resource/config.toml"))
 
 ```woolang
 import je;
-import je::impl;
+import je::unsafe;
 
-let packer = je::impl::fimg_writer::create(
-    out_dir, 0, 6, 64, je::impl::fimg_writer::default_skip_extensions());
+let packer = je::unsafe::fimg_writer::create(
+    out_dir, 0, 6, 64, je::unsafe::fimg_writer::default_skip_extensions());
 
 if (!packer->pack(real_path, "@/resource/config.toml"))
     je::logerr("打包失败");
@@ -201,7 +201,7 @@ Android 平台借此接入 APK 资源：注册的文件操作把以 `#` 开头�
 | `je_file_*`、路径解析、默认镜像 | `src/jeecs_basic_file_image.cpp` |
 | 底层文件操作与启动时加载默认镜像 | `src/jeecs_basic_file.cpp` |
 | C ABI 与行为注释 | `include/jeecs/file.hpp`（逐项说明见 [doc/capi/file](../capi/file/)） |
-| Woolang 绑定 | `je/je.wo`（`je::file::readall`）、`je/impl.wo`（`fimg_writer`）、`src/jeecs_file_woolang_api.cpp` |
+| Woolang 绑定 | `je/je.wo`（`je::file::readall`）、`je/unsafe.wo`（`fimg_writer`）、`src/jeecs_file_woolang_api.cpp` |
 | 导出流程与打包规则 | `builtin/editor/Editor/ExportProject.wo` |
 | 导出游戏的启动脚本模板 | `builtin/editor/Editor/Template/runtime_main.wo.template` |
 | Android 镜像接入 | `android/app/src/main/cpp/main.cpp` |

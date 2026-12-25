@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::towoo;
 import je::towoo::types;
 import je::towoo::components;
@@ -23,7 +23,7 @@ namespace JEEditor::Editor::Action
     // 撤销时重新挂回原父锚点并恢复世界位置。
     // 跨帧只持调试 EUID 与原父锚点 uid，不持有 entity 句柄。
     pub type DetachEntity: struct{
-        m_child_eid: entity::impl::euid_t,
+        m_child_eid: entity::unsafe::euid_t,
         m_old_parent_uid: string,
         m_world_pos: option<vec3>,
     }
@@ -32,8 +32,8 @@ namespace JEEditor::Editor::Action
             where require!(DetachEntity: IAction);
         {
             return or(option::none: option<DetachEntity>) <| try!{
-                try! child_eid = child->impl::get_entity_uid;
-                try! old_parent_uid = child->impl::get_parent_anchor_uid;
+                try! child_eid = child->unsafe::get_entity_uid;
+                try! old_parent_uid = child->unsafe::get_parent_anchor_uid;
 
                 return_value! option::value(DetachEntity{
                     m_child_eid = child_eid,
@@ -85,7 +85,7 @@ namespace JEEditor::Editor::Action
                         none? return fail("找不到原父实体");
                         value(parent)?
                         {
-                            if (!child->impl::set_parent(parent, true))
+                            if (!child->unsafe::set_parent(parent, true))
                                 return fail("无法恢复父子关系");
 
                             match (self.m_world_pos)

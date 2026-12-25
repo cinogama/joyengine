@@ -43,7 +43,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 
 import je::towoo;
@@ -466,7 +466,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             try! euid = self.m_selected_entity_id;
             for (let e : self.m_ui_element_entity_selector)
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(entity_uid)? if (entity_uid == euid)
@@ -480,12 +480,12 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 按调试 EUID 在 UI 元素选择器范围内反查实体（拖拽期间重取实体用）
     internal func uiFindEntityByEuidInSelector(
         self: WorldEditorViewport,
-        euid: entity::impl::euid_t)=> option<entity>
+        euid: entity::unsafe::euid_t)=> option<entity>
     {
         return or(option::none: option<entity>) <| try!{
             for (let e : self.m_ui_element_entity_selector)
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(entity_uid)? if (entity_uid == euid)
@@ -609,9 +609,9 @@ namespace JEEditor::Editor::WorldEditorViewport
         self: WorldEditorViewport,
         rmin: vec2,
         rsize: vec2,
-        display_range: vec2)=> vec<mut (int, entity::impl::euid_t)>
+        display_range: vec2)=> vec<mut (int, entity::unsafe::euid_t)>
     {
-        let mut hits = []mut: vec<mut (int, entity::impl::euid_t)>;
+        let mut hits = []mut: vec<mut (int, entity::unsafe::euid_t)>;
         let mouse_disp =
             uiScreenToDisplay(GetMousePos() as vec2, rmin, rsize, display_range);
         let tol = uiHitTolerance(rsize, display_range);
@@ -629,7 +629,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     if (mathf::abs(local_pos[0]) <= info.m_size[0] * 0.5 + tol[0]
                         && mathf::abs(local_pos[1]) <= info.m_size[1] * 0.5 + tol[1])
                     {
-                        match (e->impl::get_entity_uid)
+                        match (e->unsafe::get_entity_uid)
                         {
                             none?;
                             value(entity_uid)? hits->add(mut (info.m_depth, entity_uid));
@@ -649,16 +649,16 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func selectUIElementAt(
         self: WorldEditorViewport,
         rmin: vec2,
-        rsize: vec2)=> option<entity::impl::euid_t>
+        rsize: vec2)=> option<entity::unsafe::euid_t>
     {
-        return or(option::none: option<entity::impl::euid_t>) <| try!{
+        return or(option::none: option<entity::unsafe::euid_t>) <| try!{
             try! display_range = self->uiGetDisplayRange();
             // 视口缩放折叠（zoom==1 时即原值；rmin/rsize 为真实视口矩形）
             let (vrmin, vrsize) =
                 self->uiViewScreenRect(rmin, rsize, display_range);
             let hits = self->pickUIElementsAt(vrmin, vrsize, display_range);
             if (hits->empty)
-                return_value! option::none: option<entity::impl::euid_t>;
+                return_value! option::none: option<entity::unsafe::euid_t>;
 
             let mut next_index = 0;
             match (self.m_selected_entity_id)
@@ -688,16 +688,16 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func pickUIElementForContextMenu(
         self: WorldEditorViewport,
         rmin: vec2,
-        rsize: vec2)=> option<entity::impl::euid_t>
+        rsize: vec2)=> option<entity::unsafe::euid_t>
     {
-        return or(option::none: option<entity::impl::euid_t>) <| try!{
+        return or(option::none: option<entity::unsafe::euid_t>) <| try!{
             try! display_range = self->uiGetDisplayRange();
             // 视口缩放折叠（zoom==1 时即原值；rmin/rsize 为真实视口矩形）
             let (vrmin, vrsize) =
                 self->uiViewScreenRect(rmin, rsize, display_range);
             let hits = self->pickUIElementsAt(vrmin, vrsize, display_range);
             if (hits->empty)
-                return_value! option::none: option<entity::impl::euid_t>;
+                return_value! option::none: option<entity::unsafe::euid_t>;
 
             // 已选实体在命中列表中：菜单作用于它。
             match (self.m_selected_entity_id)
@@ -990,7 +990,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     {
         self.m_ui_drag_handle = handle;
         self.m_ui_drag_euid =
-            selected_entity->impl::get_entity_uid->or(0h as entity::impl::euid_t);
+            selected_entity->unsafe::get_entity_uid->or(0h as entity::unsafe::euid_t);
         self.m_ui_drag_start_mouse = uiScreenToDisplay(mouse, rmin, rsize, display_range);
         // 按下时的屏幕坐标与激活标记：位移超过 UI_DRAG_ACTIVATE_PX
         //（屏幕像素）前不写值（ARMED），避免点击抖动误改组件

@@ -4,7 +4,7 @@ import je;
 import je::gui;
 import je::ecs;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 
 import pkg::singleton;
 import pkg::interface;
@@ -59,7 +59,6 @@ import Singleton::Universe;
 
 using std;
 using je;
-using je::impl;
 using JEEditor;
 using JEEditor::Editor;
 
@@ -69,10 +68,10 @@ func main()
     crashhandler::init();
 
     // 设置当前引擎的运行时路径
-    let origin_runtime_path = get_runtime_path();
+    let origin_runtime_path = unsafe::get_runtime_path();
     
-    set_runtime_path(fsys::workpath()->to_string);
-    defer set_runtime_path(origin_runtime_path);
+    unsafe::set_runtime_path(fsys::workpath()->to_string);
+    defer unsafe::set_runtime_path(origin_runtime_path);
     
     // 编辑器脚本退出之前清掉所有单例实例
     defer singleton::unsafe::reset_all_singleton();
@@ -111,10 +110,10 @@ func main()
     
     // 编辑器默认以最大化窗口启动；窗口状态设置在创建图形管线前发出，
     // 图形后端会在创建窗口时应用。
-    impl::set_window_state(impl::windowstate::MAXIMIZED);
+    unsafe::set_window_state(unsafe::windowstate::MAXIMIZED);
 
     // 编辑器，直接初始化图形处理流程。
-    impl::init_graphic_pipeline_for_editor(u);
+    unsafe::init_graphic_pipeline_for_editor(u);
     
     // 注册 Woolang Panic 回调：当脚本运行时发生 panic 时，
     // 弹出 PanicBox 展示错误原因、位置与调用栈。

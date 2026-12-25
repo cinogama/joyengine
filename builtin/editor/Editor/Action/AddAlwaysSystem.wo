@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::components;
@@ -26,20 +26,20 @@ namespace JEEditor::Editor::Action
     // 已启用的系统在运行期间可能修改实体组件数据、增删实体，因此在添加/
     // 移除系统时需要记录快照，撤销时把世界还原回操作之前的样子。
     pub type FullWorldContent: struct{
-        m_entities_content: vec<mut (entity::impl::euid_t, Toml)>,
+        m_entities_content: vec<mut (entity::unsafe::euid_t, Toml)>,
     }
     {
         // 记录当前世界状态；按 euid 排序保证还原时实体重建顺序稳定
         pub func try_create(w: world)=> FullWorldContent
         {
-            let entities_content = []mut: vec<mut (entity::impl::euid_t, Toml)>;
-            for (let e : w->impl::get_all_entities())
+            let entities_content = []mut: vec<mut (entity::unsafe::euid_t, Toml)>;
+            for (let e : w->unsafe::get_all_entities())
             {
                 if (e->towoo::get_component:<Editor::Invisible>->is_value)
                     continue;
                     
                 entities_content->add(mut (
-                        e->impl::get_entity_uid->or(0h as entity::impl::euid_t),
+                        e->unsafe::get_entity_uid->or(0h as entity::unsafe::euid_t),
                         JEEditor::Saving::Entity::save(e, false),));
             }
             std::sort_in_place(entities_content, \(ida, _), (idb, _) = ida < idb;);
@@ -70,7 +70,7 @@ namespace JEEditor::Editor::Action
         pub func restore_to(self: FullWorldContent, w: world)=> void
         {
             // 先收集再销毁，避免在迭代实体的同时修改实体集合
-            let destroying = w->impl::get_all_entities()
+            let destroying = w->unsafe::get_all_entities()
                 ->forall(\e = e->towoo::get_component:<Editor::Invisible>->is_none;);
             for (let e : destroying)
                 e->close;
@@ -81,7 +81,7 @@ namespace JEEditor::Editor::Action
                 {
                     value(e)?
                         // Force apply eid.
-                        e->impl::unsafe::set_entity_uid(eid);
+                        e->unsafe::set_entity_uid(eid);
                     none?;
                 }
                 

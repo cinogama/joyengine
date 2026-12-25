@@ -9,7 +9,7 @@ import je;
 import je::ecs;
 import je::typeinfo;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 
 using std;
 using je;
@@ -37,7 +37,7 @@ namespace JEGaming::Saving::Entity
     func _save_components(e: entity)=> Toml
     {
         let components_dat = new_table();
-        for (let ctype : e->impl::get_components_types()
+        for (let ctype : e->unsafe::get_components_types()
             /* 为了确保顺序，此处始终按照字母序排列 */
             |> sort(\l, r = l->name < r->name;))
         {
@@ -599,7 +599,7 @@ namespace JEGaming::Saving::Entity
         let toml = new_table();
         
         // 0. Save name.
-        toml->set("name", e->impl::name);
+        toml->set("name", e->unsafe::name);
         
         // 1. Walk through all components.
         toml->set("components", _save_components(e));
@@ -628,7 +628,7 @@ namespace JEGaming::Saving::Entity
         let toml = saveFull(e);
         
         // Calc diff by prefab data.
-        match (e->impl::get_prefab_path())
+        match (e->unsafe::get_prefab_path())
         {
             none?
                 return toml;
@@ -761,7 +761,7 @@ namespace JEGaming::Saving::Entity
         {
             none?;
             value(name)?
-                e->impl::set_name(name);
+                e->unsafe::set_name(name);
         }
         
         // 2. Components.

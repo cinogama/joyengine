@@ -10,7 +10,7 @@ import pkg::worst;
 import je;
 import je::ecs;
 import je::gui;
-import je::impl;
+import je::unsafe;
 
 import builtin::editor::Singleton;
 import builtin::editor::Singleton::Universe;
@@ -160,7 +160,7 @@ namespace JEEditor::Editor
             
             let runtime_path = fsys::workpath();
             
-            impl::set_runtime_path(fsys::workpath()->to_string);
+            unsafe::set_runtime_path(fsys::workpath()->to_string);
             
             // 展示第一条信息
             Statebar::showState(3.) <| func(){

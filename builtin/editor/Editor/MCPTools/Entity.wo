@@ -8,7 +8,7 @@ import pkg::fsys;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::graphic;
 import je::typeinfo;
 import je::towoo;
@@ -50,7 +50,7 @@ namespace JEEditor::Editor::MCPTools::Entity
     func buildAnchorToEuid(w: world, include_internal: bool)=> map<string, int>
     {
         let result = map::create:<string, int>(0);
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             if (!include_internal && Shared::isHiddenEntity(e))
                 continue;
@@ -58,7 +58,7 @@ namespace JEEditor::Editor::MCPTools::Entity
             if (euid_may->is_none)
                 continue;
             let euid_num = euid_may->unwrap;
-            match (e->impl::get_anchor_uid)
+            match (e->unsafe::get_anchor_uid)
             {
                 value(anchor_uid)? result->set(anchor_uid, euid_num);
                 none?;
@@ -69,7 +69,7 @@ namespace JEEditor::Editor::MCPTools::Entity
 
     func parentEuidOf(e: entity, anchor_to_euid: map<string, int>)=> option<int>
     {
-        match (e->impl::get_parent_anchor_uid)
+        match (e->unsafe::get_parent_anchor_uid)
         {
             none? return option::none;
             value(parent_uid)? return anchor_to_euid->get(parent_uid);
@@ -650,7 +650,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         let children_map = map::create:<int, vec<int>>(0);
         let candidates = []mut: vec<(int, entity)>;
 
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             if (!include_internal && Shared::isHiddenEntity(e))
                 continue;
@@ -677,7 +677,7 @@ namespace JEEditor::Editor::MCPTools::Entity
             }
 
             if (name_filter->len > 0
-                && e->impl::name->lower->find(name_filter)->is_none)
+                && e->unsafe::name->lower->find(name_filter)->is_none)
                 continue;
             match (comp_type)
             {
@@ -707,7 +707,7 @@ namespace JEEditor::Editor::MCPTools::Entity
 
             let item = Shared::object();
             Shared::put(item, "euid", euid_num as dynamic);
-            Shared::put(item, "name", e->impl::name as dynamic);
+            Shared::put(item, "name", e->unsafe::name as dynamic);
             Shared::put(item, "parent_euid", optionIntJson(parent_euid));
             Shared::put(item, "is_root", parent_euid->is_none as dynamic);
 
@@ -723,7 +723,7 @@ namespace JEEditor::Editor::MCPTools::Entity
 
             let comp_names = Shared::entityComponentNames(e, include_internal);
             Shared::put(item, "components", comp_names as dynamic);
-            match (e->impl::get_prefab_path)
+            match (e->unsafe::get_prefab_path)
             {
                 value(p)?
                     if (p->len > 0)
@@ -735,7 +735,7 @@ namespace JEEditor::Editor::MCPTools::Entity
             Shared::put(item, "hidden", Shared::isHiddenEntity(e) as dynamic);
             items->add(item as dynamic);
 
-            let mut display_name = e->impl::name;
+            let mut display_name = e->unsafe::name;
             if (display_name->len == 0)
                 display_name = "<匿名实体>";
             text += F"\n- #{euid_num} {display_name}";
@@ -814,7 +814,7 @@ namespace JEEditor::Editor::MCPTools::Entity
 
         let item = Shared::object();
         Shared::put(item, "euid", req.euid as dynamic);
-        Shared::put(item, "name", e->impl::name as dynamic);
+        Shared::put(item, "name", e->unsafe::name as dynamic);
         Shared::put(item, "hidden", Shared::isHiddenEntity(e) as dynamic);
 
         let parent_euid = parentEuidOf(e, anchor_to_euid);
@@ -826,7 +826,7 @@ namespace JEEditor::Editor::MCPTools::Entity
                 let parent_found = Shared::findEntityByEuid(w, peid);
                 if (parent_found->is_value)
                     Shared::put(item, "parent_name",
-                        parent_found->unwrap->impl::name as dynamic);
+                        parent_found->unwrap->unsafe::name as dynamic);
                 else
                     Shared::put_null(item, "parent_name");
             }
@@ -834,7 +834,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         }
 
         let child_items = []mut: vec<dynamic>;
-        for (let other : w->impl::get_all_entities)
+        for (let other : w->unsafe::get_all_entities)
         {
             if (!include_internal && Shared::isHiddenEntity(other))
                 continue;
@@ -854,7 +854,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         }
         Shared::put(item, "child_euids", child_items as dynamic);
 
-        match (e->impl::get_prefab_path)
+        match (e->unsafe::get_prefab_path)
         {
             value(p)?
                 if (p->len > 0)
@@ -866,7 +866,7 @@ namespace JEEditor::Editor::MCPTools::Entity
 
         // 组件列表：按类型名排序
         let comp_entries = []mut: vec<(string, dynamic, string)>;
-        for (let ctype : e->impl::get_components_types)
+        for (let ctype : e->unsafe::get_components_types)
         {
             if (!include_internal && ctype->name->begin_with("Editor::"))
                 continue;
@@ -905,7 +905,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         if (!ui_warns->empty)
             Shared::put(item, "warning", Shared::joinWarnings(ui_warns) as dynamic);
 
-        let mut display_name = e->impl::name;
+        let mut display_name = e->unsafe::name;
         if (display_name->len == 0)
             display_name = "<匿名实体>";
         let mut text = F"实体 #{req.euid} {display_name}";

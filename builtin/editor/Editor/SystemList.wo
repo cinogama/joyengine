@@ -1,6 +1,6 @@
 import pkg::std;
 
-import je::impl;
+import je::unsafe;
 import je::ecs;
 import je::gui;
 import je::typeinfo;

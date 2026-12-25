@@ -10,7 +10,7 @@ import pkg::fsys;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::graphic;
 import je::typeinfo;
 import je::towoo;
@@ -676,7 +676,7 @@ namespace JEEditor::Editor::MCPTools::Shared
 
     func uiSystemActive(w: world, sysname: string)=> bool
     {
-        for (let t : w->impl::get_all_systems)
+        for (let t : w->unsafe::get_all_systems)
             if (t->name == sysname)
                 return true;
         return false;
@@ -698,7 +698,7 @@ namespace JEEditor::Editor::MCPTools::Shared
         let mut camera_count = 0;
         let mut hidden_camera_count = 0;
         let missing_queue = []mut: vec<int>;
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             let is_cam = uiHasComponent(e, "Camera::Projection");
             let hidden = isHiddenEntity(e);
@@ -823,7 +823,7 @@ namespace JEEditor::Editor::MCPTools::Shared
         let warnings = uiWorldWarnings(vp);
         let cameras = []mut: vec<dynamic>;
         let mut ui_element_count = 0;
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             let hidden = isHiddenEntity(e);
             if (!hidden && uiHasComponent(e, "UserInterface::Element"))
@@ -836,7 +836,7 @@ namespace JEEditor::Editor::MCPTools::Shared
                 value(n)? put(item, "euid", n as dynamic);
                 none? put_null(item, "euid");
             }
-            put(item, "name", e->impl::name as dynamic);
+            put(item, "name", e->unsafe::name as dynamic);
             put(item, "hidden", hidden as dynamic);
             let has_rq = e->towoo::get_component:<Renderer::Rendqueue>()->is_value;
             put(item, "has_rendqueue", has_rq as dynamic);
@@ -1074,7 +1074,7 @@ namespace JEEditor::Editor::MCPTools::Shared
 
     pub func euidNumber(e: entity)=> option<int>
     {
-        match (e->impl::get_entity_uid)
+        match (e->unsafe::get_entity_uid)
         {
             none? return option::none;
             value(euid)? return option::value(euid as handle as int);
@@ -1085,7 +1085,7 @@ namespace JEEditor::Editor::MCPTools::Shared
     // 工具内不跨 yield! 持有 entity 句柄，每次都重新查询。
     pub func findEntityByEuid(w: world, euid_num: int)=> option<entity>
     {
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             match (euidNumber(e))
             {
@@ -1106,7 +1106,7 @@ namespace JEEditor::Editor::MCPTools::Shared
     pub func entityComponentNames(e: entity, include_internal: bool)=> array<string>
     {
         let names = []mut: vec<string>;
-        for (let ctype : e->impl::get_components_types)
+        for (let ctype : e->unsafe::get_components_types)
         {
             let name = ctype->name;
             if (!include_internal && name->begin_with("Editor::"))
@@ -1193,9 +1193,9 @@ namespace JEEditor::Editor::MCPTools::Shared
         }
     }
 
-    pub func entityUid(e: entity)=> option<entity::impl::euid_t>
+    pub func entityUid(e: entity)=> option<entity::unsafe::euid_t>
     {
-        return e->impl::get_entity_uid;
+        return e->unsafe::get_entity_uid;
     }
 
     pub async! func waitViewportAppear(w: world, max_frames: int)

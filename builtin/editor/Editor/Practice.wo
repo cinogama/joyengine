@@ -8,7 +8,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::impl;
+import je::unsafe;
 
 import pkg::interface;
 import pkg::toml;

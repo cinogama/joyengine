@@ -22,7 +22,7 @@
 import pkg::std;
 
 import je;
-import je::impl;
+import je::unsafe;
 import je::ecs;
 import je::typeinfo;
 

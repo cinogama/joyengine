@@ -4,7 +4,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::types;
@@ -123,11 +123,11 @@ namespace JEEditor::Editor
         
         func findSelectedEntity(
             wctx: WorldEditorViewport,
-            selected_entity_id: entity::impl::euid_t)=> option<entity>
+            selected_entity_id: entity::unsafe::euid_t)=> option<entity>
         {
             for (let e : wctx->getEntitySelector)
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(eeuid)?
@@ -171,7 +171,7 @@ namespace JEEditor::Editor
         func applyShadersChange(
             wctx: WorldEditorViewport, e: entity, new_shaders: array<shader>)=> void
         {
-            match (e->impl::get_entity_uid)
+            match (e->unsafe::get_entity_uid)
             {
                 none?
                     e->set_shaders(new_shaders);
@@ -186,7 +186,7 @@ namespace JEEditor::Editor
             wctx: WorldEditorViewport, e: entity,
             pass: int, new_texture: option<texture2d>)=> void
         {
-            match (e->impl::get_entity_uid)
+            match (e->unsafe::get_entity_uid)
             {
                 none?
                     do e->bind_texture(pass, new_texture);
@@ -202,7 +202,7 @@ namespace JEEditor::Editor
             wctx: WorldEditorViewport, e: entity,
             new_shape: option<vertex>)=> void
         {
-            match (e->impl::get_entity_uid)
+            match (e->unsafe::get_entity_uid)
             {
                 none?
                     do e->set_shape(new_shape);
@@ -223,7 +223,7 @@ namespace JEEditor::Editor
         // uvar 为本帧编辑前的值，手势首帧的它将被留档为撤销点。
         func trackUniformEdit(
             wctx: WorldEditorViewport,
-            eid: option<entity::impl::euid_t>,
+            eid: option<entity::unsafe::euid_t>,
             shader_index: int,
             uname: string,
             tag: string,
@@ -245,7 +245,7 @@ namespace JEEditor::Editor
         // uniform 名字即其在着色器内的名字，不可编辑。
         func showUniformEdit(
             wctx: WorldEditorViewport,
-            eid: option<entity::impl::euid_t>,
+            eid: option<entity::unsafe::euid_t>,
             sinst: shader,
             uname: string,
             uvar: shader::uniform_variable,
@@ -391,7 +391,7 @@ namespace JEEditor::Editor
         
         func showShaderUniformsEdit(
             wctx: WorldEditorViewport,
-            eid: option<entity::impl::euid_t>,
+            eid: option<entity::unsafe::euid_t>,
             sinst: shader, shader_index: int)=> void
         {
             let uniforms = sinst->get_uniforms;
@@ -750,7 +750,7 @@ namespace JEEditor::Editor
 
                 let shaders = e->get_shaders();
                 let univ = option::value(wctx->getWorld->get_universe);
-                let eid = e->impl::get_entity_uid;
+                let eid = e->unsafe::get_entity_uid;
 
                 Indent(8.);
                 defer Unindent(8.);
@@ -1011,7 +1011,7 @@ namespace JEEditor::Editor
                     return;
 
                 // tiling/offset 是反射成员，沿用与检视面板一致的通用值编辑器
-                let eid = e->impl::get_entity_uid;
+                let eid = e->unsafe::get_entity_uid;
 
                 let textures_component =
                     e->get_component(Renderer::Textures2D::meta::typeinfo)->unwrap;
@@ -1105,7 +1105,7 @@ namespace JEEditor::Editor
                         {
                             do beginMemberRow("名称",
                                 option::value(Theme::ACCENT_TEXT), 0.);
-                            Text(e->impl::name);
+                            Text(e->unsafe::name);
 
                             showShapeEdit(wctx, e);
                             showShadersEdit(wctx, e);

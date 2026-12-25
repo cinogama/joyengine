@@ -4,7 +4,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::components;
@@ -148,7 +148,7 @@ namespace JEEditor::Editor
     // 实例并取回暂存内容。
     pub type EntitySavingRequestPayload: struct{
         m_viewport: WorldEditorViewport,
-        m_euid: entity::impl::euid_t,
+        m_euid: entity::unsafe::euid_t,
         m_entity_name: string,
     }
     {
@@ -156,11 +156,11 @@ namespace JEEditor::Editor
         pub let payload_type = "JE_EDITOR_ENTITY_SAVING_REQUEST";
         
         let mut s_pending_dragging =
-            option::none: option<(entity::impl::euid_t, string)>;
+            option::none: option<(entity::unsafe::euid_t, string)>;
             
         pub func create(
             viewport: WorldEditorViewport,
-            euid: entity::impl::euid_t,
+            euid: entity::unsafe::euid_t,
             entity_name: string)=> EntitySavingRequestPayload
             where require!(EntitySavingRequestPayload : Drag::IDragPayload);
         {
@@ -193,7 +193,7 @@ namespace JEEditor::Editor
         }
         
         // 被拖拽实体的调试 EUID（字段私有，供实体列表等接收方读取）
-        pub func dragged_euid(self: EntitySavingRequestPayload)=> entity::impl::euid_t
+        pub func dragged_euid(self: EntitySavingRequestPayload)=> entity::unsafe::euid_t
         {
             return self.m_euid;
         }
@@ -2336,7 +2336,7 @@ namespace JEEditor::Editor
                 ok(_)?
                 {
                     // 文件创建成功：实体自此成为预设体
-                    match (e->impl::get_entity_uid)
+                    match (e->unsafe::get_entity_uid)
                     {
                         none?
                         {
@@ -2347,14 +2347,14 @@ namespace JEEditor::Editor
                         }
                         value(eid)?
                             wctx->doAction(ModifyPrefab::create(
-                                    eid, e->impl::get_prefab_path,
+                                    eid, e->unsafe::get_prefab_path,
                                     option::value(runtime_path)));
                     }
                     
                     dirty->set(true);
                     
                     // 闭包按创建时的值捕获文本，之后每帧由 Statebar 调用绘制
-                    let name = e->impl::name;
+                    let name = e->unsafe::name;
                     let path_str = dst->to_string();
                     Statebar::showState(3.) <| func(){
                         Text(F"预设体 \"{name}\" 已保存到 \"{path_str}\"");

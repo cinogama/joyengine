@@ -96,7 +96,7 @@ h->hp = 100;       // 同理
 
 实体名不是实体的固有属性，而是保存在内置组件 `Editor::Name` 中，主要服务于编辑器与调试，**不建议在游戏逻辑中依赖实体名**。
 
-* Woolang 侧通过 `je::impl` 模块中的 `e->impl::name()` / `e->impl::set_name(name)` 读写；C++ 包装类 `game_entity` 没有提供名字相关的方法；
+* Woolang 侧通过 `je::unsafe` 模块中的 `e->unsafe::name()` / `e->unsafe::set_name(name)` 读写；C++ 包装类 `game_entity` 没有提供名字相关的方法；
 * 实体已有 `Editor::Name` 时，设置立即生效；没有时会先为它添加该组件——这是一次结构变更：新名字下一帧才读得到，当前句柄也会在下一帧失效。
 
 ### API 速览
@@ -113,7 +113,7 @@ h->hp = 100;       // 同理
 | `e->get_component(type)` / `add_component(type)` / `remove_component(type)` | 以类型信息访问、增删组件（得到无类型的 `component` 结构） |
 | `e->get_shape()` / `set_shape()` / `get_shaders()` / `set_shaders()` / `get_textures()` / `bind_texture()` | 读写渲染相关组件的便捷函数（实体须已带对应组件，否则不生效） |
 | `e->chunkinfo()` | 句柄内容的字符串形式，调试用 |
-| `e->impl::name()` / `set_name(name)` | 读写实体名（`je::impl`） |
+| `e->unsafe::name()` / `set_name(name)` | 读写实体名（`je::unsafe`） |
 
 #### C++（`jeecs::game_entity` / `game_world`，头文件 `jeecs/game.hpp`）
 
@@ -205,5 +205,5 @@ C++ 切片、towoo 系统、`entity_selector` 的遍历，以及编辑器枚举�
 | `game_entity` / `game_world` C++ 包装 | `include/jeecs/game.hpp` |
 | `ArchType` / `arch_chunk`、槽位分配、碎片整理 | `src/jeecs_basic_arch_system.cpp` |
 | `CommandBuffer::update`（结构变更落地） | 同上 |
-| Woolang 绑定 | `je/ecs.wo`、`je/towoo/towoo.wo`、`je/impl.wo`；原生侧 `src/jeecs_ecs_woolang_api.cpp` |
+| Woolang 绑定 | `je/ecs.wo`、`je/towoo/towoo.wo`、`je/unsafe.wo`；原生侧 `src/jeecs_ecs_woolang_api.cpp` |
 | 实体名 | `src/jeecs_core_systems_and_components.cpp` |

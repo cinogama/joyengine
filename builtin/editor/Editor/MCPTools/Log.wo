@@ -4,7 +4,7 @@ import pkg::async;
 import pkg::try;
 import pkg::worst;
 
-import je::impl;
+import je::unsafe;
 import je::gui;
 
 import builtin::editor::McpServer::Tool;
@@ -20,7 +20,7 @@ namespace JEEditor::Editor::MCPTools::Log
 {
     // 供 MCP 查询的引擎日志缓冲。
     //
-    // je::impl::getlogs(钩子) 是“排空式”接口：每次调用只返回该钩子自上次调用以来新增的日志。
+    // je::unsafe::getlogs(钩子) 是“排空式”接口：每次调用只返回该钩子自上次调用以来新增的日志。
     // 这里持有一个独立的日志钩子（与日志浏览器、状态栏的钩子互不干扰），
     // 每帧排空并追加进缓冲，超出上限时只保留最近的 MAX_LOGS 条。
     //
@@ -53,7 +53,7 @@ namespace JEEditor::Editor::MCPTools::Log
 
     type LogEntry: struct {
         m_seq: int,
-        m_level: impl::loglevel,
+        m_level: unsafe::loglevel,
         m_message: string,
         m_time_ms: int,
         m_time_text: string,
@@ -118,7 +118,7 @@ namespace JEEditor::Editor::MCPTools::Log
 
     type CompileEvent: struct {
         m_seq: int,
-        m_level: impl::loglevel,
+        m_level: unsafe::loglevel,
         m_time_ms: int,
         m_time_text: string,
         m_kind: CompileKind,
@@ -137,7 +137,7 @@ namespace JEEditor::Editor::MCPTools::Log
             return;
         s_running = true;
 
-        s_hook = impl::hooklog();
+        s_hook = unsafe::hooklog();
         gui::launch_coroutine(func(){
                 for(;;)
                 {
@@ -152,14 +152,14 @@ namespace JEEditor::Editor::MCPTools::Log
             return;
         s_running = false;
 
-        impl::unhooklog(s_hook);
+        unsafe::unhooklog(s_hook);
         s_hook = 0h;
     }
 
     // 主线程：排空钩子里的新增日志，普通日志与编译失败日志分流入缓冲，超限时裁剪
     func drain()=> void
     {
-        for (let (lvl, msg) : impl::getlogs(s_hook))
+        for (let (lvl, msg) : unsafe::getlogs(s_hook))
         {
             s_next_seq += 1;
             let seq = s_next_seq;
@@ -187,15 +187,15 @@ namespace JEEditor::Editor::MCPTools::Log
             s_compiles->copy_from(s_compiles->sub(compile_cur - MAX_COMPILE_EVENTS));
     }
 
-    func levelName(lvl: impl::loglevel)=> string
+    func levelName(lvl: unsafe::loglevel)=> string
     {
-        if (lvl == impl::loglevel::NORMAL)
+        if (lvl == unsafe::loglevel::NORMAL)
             return "NORMAL";
-        if (lvl == impl::loglevel::INFO)
+        if (lvl == unsafe::loglevel::INFO)
             return "INFO";
-        if (lvl == impl::loglevel::WARNING)
+        if (lvl == unsafe::loglevel::WARNING)
             return "WARNING";
-        if (lvl == impl::loglevel::ERROR)
+        if (lvl == unsafe::loglevel::ERROR)
             return "ERROR";
         return "FATAL";
     }
@@ -536,7 +536,7 @@ namespace JEEditor::Editor::MCPTools::Log
         return errors;
     }
 
-    func parseCompileEvent(seq: int, lvl: impl::loglevel, msg: string,
+    func parseCompileEvent(seq: int, lvl: unsafe::loglevel, msg: string,
         time_ms: int, time_text: string)=> option<CompileEvent>
     {
         let (_, _, raw_body) = parseLogTimestamp(msg);
@@ -621,7 +621,7 @@ namespace JEEditor::Editor::MCPTools::Log
     pub func compileSummaryFromMessage(msg: string)=> option<string>
     {
         let (time_ms, time_text, _) = parseLogTimestamp(msg);
-        match (parseCompileEvent(0, impl::loglevel::ERROR, msg, time_ms, time_text))
+        match (parseCompileEvent(0, unsafe::loglevel::ERROR, msg, time_ms, time_text))
         {
             none? return option::none;
             value(ev)?

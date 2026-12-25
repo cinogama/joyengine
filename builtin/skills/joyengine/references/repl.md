@@ -58,10 +58,10 @@
 
 ```text
 woolang_repl_open() -> session
-eval: import je; import je::ecs; import je::typeinfo; import je::impl; import je::towoo; import je::towoo::types;
+eval: import je; import je::ecs; import je::typeinfo; import je::unsafe; import je::towoo; import je::towoo::types;
 eval: je::typeinfo::get_all_components_types()->len        -> value: "..."
 eval: "hello" + " world"                                   -> value: "hello world"
-eval: je::impl::build_version()                            -> value: "..."
+eval: je::unsafe::build_version()                            -> value: "..."
 ```
 
 - 需要 `je` 的某个子模块就 `import je::graphic;` 等。
@@ -93,11 +93,11 @@ eval: file_len("@/resource/editor/types.wo")  -> value: "..."
 
 ### 通过 REPL 写脚本文件
 
-当客户端只有 MCP 工具（没有独立文件编辑工具）时，可用 `pkg::fsys` + `pkg::filestream` 写项目里的 `.wo` 源文件。`filestream` 不解析 `@/` 前缀，使用真实绝对路径（项目根 = `je::impl::get_runtime_path()`）：
+当客户端只有 MCP 工具（没有独立文件编辑工具）时，可用 `pkg::fsys` + `pkg::filestream` 写项目里的 `.wo` 源文件。`filestream` 不解析 `@/` 前缀，使用真实绝对路径（项目根 = `je::unsafe::get_runtime_path()`）：
 
 ```text
-eval: import pkg::fsys; import pkg::filestream; import je; import je::impl;
-eval: let scripts_dir = fsys::normalize(je::impl::get_runtime_path()) / "resource/scripts";
+eval: import pkg::fsys; import pkg::filestream; import je; import je::unsafe;
+eval: let scripts_dir = fsys::normalize(je::unsafe::get_runtime_path()) / "resource/scripts";
 eval: do fsys::mkdir(scripts_dir);
 eval: let path = scripts_dir / "Spin.je4component.wo";
 eval: let text = "import je::towoo::component;\nimport je::towoo::types;\n\ncomponent!\n{\n    speed: float,\n}\n";
@@ -123,12 +123,12 @@ eval: write_text(path, text)  -> value: "true"
 ### 只读信息
 
 ```text
-import je; import je::impl;
+import je; import je::unsafe;
 // 下列表达式各自单独提交以查看回显值（不要加分号）：
-je::impl::get_runtime_path()        // 当前运行时路径（编辑器里是项目根）
-je::impl::get_user_path()           // 用户数据目录
-je::impl::build_version()
-je::impl::build_commit()
+je::unsafe::get_runtime_path()        // 当前运行时路径（编辑器里是项目根）
+je::unsafe::get_user_path()           // 用户数据目录
+je::unsafe::build_version()
+je::unsafe::build_commit()
 je::get_current_platform()          // platform::WINDOWS 等
 je::uid()                           // 生成新 uuid 字符串
 ```

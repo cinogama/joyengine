@@ -9,7 +9,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::input;
 import je::typeinfo;
 
@@ -298,7 +298,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_gizmo_drag_handle = mut GIZMO_HANDLE_NONE,
             m_gizmo_dragging = mut false,
             
-            m_gizmo_drag_euid = mut (0h as entity::impl::euid_t),
+            m_gizmo_drag_euid = mut (0h as entity::unsafe::euid_t),
             m_gizmo_drag_origin = mut ((0., 0., 0.) as vec3),
             m_gizmo_drag_rotation = mut quat::ident,
             m_gizmo_drag_axis = mut ((1., 0., 0.) as vec3),
@@ -321,13 +321,13 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_gizmo_draw_size = mut 1.,
             m_gizmo_draw_center_size = mut 0.1,
             
-            m_icon_gizmo_rects = []mut: vec<mut (entity::impl::euid_t, vec2, real)>,
+            m_icon_gizmo_rects = []mut: vec<mut (entity::unsafe::euid_t, vec2, real)>,
             m_icon_gizmo_hover = mut option::none,
             
             m_collider_hover_handle = mut GIZMO_HANDLE_NONE,
             m_collider_dragging = mut false,
             m_collider_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_collider_drag_euid = mut (0h as entity::impl::euid_t),
+            m_collider_drag_euid = mut (0h as entity::unsafe::euid_t),
             m_collider_drag_kind = mut ColliderKind::BOX,
             m_collider_drag_center = mut ((0., 0., 0.) as vec3),
             m_collider_drag_normal = mut ((0., 0., 1.) as vec3),
@@ -340,7 +340,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_light_hover_handle = mut GIZMO_HANDLE_NONE,
             m_light_dragging = mut false,
             m_light_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_light_drag_euid = mut (0h as entity::impl::euid_t),
+            m_light_drag_euid = mut (0h as entity::unsafe::euid_t),
             m_light_drag_kind = mut LightShapeKind::RANGE,
             m_light_drag_center = mut ((0., 0., 0.) as vec3),
             m_light_drag_normal = mut ((0., 0., 1.) as vec3),
@@ -351,7 +351,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_particle_hover_handle = mut GIZMO_HANDLE_NONE,
             m_particle_dragging = mut false,
             m_particle_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_particle_drag_euid = mut (0h as entity::impl::euid_t),
+            m_particle_drag_euid = mut (0h as entity::unsafe::euid_t),
             m_particle_drag_kind = mut ParticleShapeKind::POINT,
             m_particle_drag_center = mut ((0., 0., 0.) as vec3),
             m_particle_drag_axis = mut ((1., 0., 0.) as vec3),
@@ -365,7 +365,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_audio_hover_handle = mut GIZMO_HANDLE_NONE,
             m_audio_dragging = mut false,
             m_audio_drag_handle = mut GIZMO_HANDLE_NONE,
-            m_audio_drag_euid = mut (0h as entity::impl::euid_t),
+            m_audio_drag_euid = mut (0h as entity::unsafe::euid_t),
             m_audio_drag_component = mut "",
             m_audio_drag_member = mut "",
             m_audio_drag_old_value = mut "",
@@ -378,7 +378,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             m_ui_hover_handle = mut UI_HANDLE_NONE,
             m_ui_dragging = mut false,
             m_ui_drag_handle = mut UI_HANDLE_NONE,
-            m_ui_drag_euid = mut (0h as entity::impl::euid_t),
+            m_ui_drag_euid = mut (0h as entity::unsafe::euid_t),
             m_ui_drag_start_mouse = mut (0., 0.) as vec2,
             m_ui_drag_press_screen = mut (0., 0.) as vec2,
             m_ui_drag_active = mut false,

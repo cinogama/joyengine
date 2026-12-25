@@ -10,7 +10,7 @@ import je;
 import je::ecs;
 import je::graphic;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 
 import je::towoo;
@@ -347,7 +347,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginAudioDrag(
         self: WorldEditorViewport,
         e: entity,
-        euid: entity::impl::euid_t,
+        euid: entity::unsafe::euid_t,
         handle: int,
         frame: (vec3, quat, vec3),
         camera_trans: Transform::Translation)=> void
@@ -1045,7 +1045,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     do try!{
                         try! trans =
                             e->towoo::get_component:<Transform::Translation>();
-                        try! euid = e->impl::get_entity_uid;
+                        try! euid = e->unsafe::get_entity_uid;
 
                         let pos = trans->get_global_pos;
                         if ((pos - cam_pos)->dot(cam_forward) <= 0.)

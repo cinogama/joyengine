@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 import je::gui;
 import je::typeinfo;
 import je::towoo;
@@ -184,7 +184,7 @@ namespace JEEditor::Editor
         // 路径为空，与实体列表的判定一致）返回 none
         func getPrefabRef(e: entity)=> option<PrefabRef>
         {
-            match (e->impl::get_prefab_path)
+            match (e->unsafe::get_prefab_path)
             {
                 none?;
                 value(path)?
@@ -336,7 +336,7 @@ namespace JEEditor::Editor
             match (prefab_name)
             {
                 none?;
-                value(pname)? name_overridden = e->impl::name != pname;
+                value(pname)? name_overridden = e->unsafe::name != pname;
             }
             
             if (name_overridden)
@@ -344,7 +344,7 @@ namespace JEEditor::Editor
                 do beginMemberRow("名称 *",
                     option::value(PREFAB_OVERRIDE_COLOR), 0.);
                 if (IsItemHovered())
-                    do SetTooltip(F"名称与预设体不一致\n预设体: {prefab_name->unwrap}\n当前: {e->impl::name}");
+                    do SetTooltip(F"名称与预设体不一致\n预设体: {prefab_name->unwrap}\n当前: {e->unsafe::name}");
             }
             else
             {
@@ -356,24 +356,24 @@ namespace JEEditor::Editor
             
             let NAME_EDIT_TAG = "##entity_name";
             
-            match (InputText(NAME_EDIT_TAG, e->impl::name))
+            match (InputText(NAME_EDIT_TAG, e->unsafe::name))
             {
                 none?;
                 value(new_name)?
                 {
-                    match (e->impl::get_entity_uid)
+                    match (e->unsafe::get_entity_uid)
                     {
                         none?
                             // 没有 EUID 的实体无法支持撤销
-                            e->impl::set_name(new_name);
+                            e->unsafe::set_name(new_name);
                         value(eid)?
                         {
                             // 手势首帧时新名字尚未写入，此刻的名字即撤销点；
                             // 输入期间的每一步改名立即生效，保证输入框状态连续
                             EditSession::trackRename(
                                 NAME_EDIT_TAG, PANEL_OWNER, wctx, eid,
-                                e->impl::name, new_name);
-                            e->impl::set_name(new_name);
+                                e->unsafe::name, new_name);
+                            e->unsafe::set_name(new_name);
                         }
                     }
                 }
@@ -384,7 +384,7 @@ namespace JEEditor::Editor
             prefab: option<PrefabRef>)
         {
             let cinst = e->get_component(ctype)->unwrap;
-            let eid = e->impl::get_entity_uid;
+            let eid = e->unsafe::get_entity_uid;
             
             // 成员整体缩进到组件标题之下，与标题栏形成从属关系
             Indent(8.);
@@ -494,7 +494,7 @@ namespace JEEditor::Editor
             EditSession::commit();
             
             // 待移除组件必在可见组件之列；可见组件仅剩一个即为它
-            let visible_count = e->impl::get_components_types
+            let visible_count = e->unsafe::get_components_types
                 ->forall(\t = !t->name->begin_with("Editor::");)->len;
             if (visible_count == 1)
             {
@@ -520,13 +520,13 @@ namespace JEEditor::Editor
         {
             EditSession::commit();
             
-            match (e->impl::get_entity_uid)
+            match (e->unsafe::get_entity_uid)
             {
                 none?
                     e->towoo::remove_component:<Editor::Prefab>();
                 value(eid)?
                     wctx->doAction(ModifyPrefab::create(
-                            eid, e->impl::get_prefab_path,
+                            eid, e->unsafe::get_prefab_path,
                             option::none: option<string>));
             }
         }
@@ -549,7 +549,7 @@ namespace JEEditor::Editor
                     logerr("更新到预设：实体未挂预设体");
                 value(dat)?
                 {
-                    let path = e->impl::get_prefab_path->unwrap;
+                    let path = e->unsafe::get_prefab_path->unwrap;
                     // 写盘前快照同源实例直属预设体的旧展开数据
                     let sync_ctx = PrefabSync::beginSync(path);
                     match (toml::save(
@@ -576,8 +576,8 @@ namespace JEEditor::Editor
             wctx: WorldEditorViewport, e: entity, prefab_path: string)=> void
         {
             let confirm_wctx = wctx;
-            let confirm_euid = e->impl::get_entity_uid->unwrap;
-            let confirm_text = F"确认将实体 \"{e->impl::name}\" 的全部组件与数值覆盖写入预设体 \"{prefab_path}\" 吗？\n预设体现有内容将被替换，文件写入不可撤销。\n写盘后各场景中的同源预设体实例（含变体实例）将同步更新；实例改动可在所属世界视口内撤销（撤销只回滚实例数据，不影响预设体文件）。";
+            let confirm_euid = e->unsafe::get_entity_uid->unwrap;
+            let confirm_text = F"确认将实体 \"{e->unsafe::name}\" 的全部组件与数值覆盖写入预设体 \"{prefab_path}\" 吗？\n预设体现有内容将被替换，文件写入不可撤销。\n写盘后各场景中的同源预设体实例（含变体实例）将同步更新；实例改动可在所属世界视口内撤销（撤销只回滚实例数据，不影响预设体文件）。";
             
             do AskBox::show("更新到预设", confirm_text)
                 ->onYes(func() {
@@ -611,7 +611,7 @@ namespace JEEditor::Editor
                 none?;
                 value(dat)?
                 {
-                    let path = e->impl::get_prefab_path->unwrap;
+                    let path = e->unsafe::get_prefab_path->unwrap;
                     // 写盘前快照同源实例直属预设体的旧展开数据
                     let sync_ctx = PrefabSync::beginSync(path);
                     match (toml::save(
@@ -839,7 +839,7 @@ namespace JEEditor::Editor
                         none?;
                         value(old)?
                             if (new_value != old)
-                                match (e->impl::get_entity_uid)
+                                match (e->unsafe::get_entity_uid)
                                 {
                                     none?;
                                     value(eid)?
@@ -1070,7 +1070,7 @@ namespace JEEditor::Editor
             // 的组件（如 towoo 组件）没有命名空间，统一收进单独的组放在
             // 最前；否则它们会按名字散落在命名空间组之间，看起来像属于
             // 相邻的命名空间
-            let visibles = e->impl::get_components_types
+            let visibles = e->unsafe::get_components_types
                 |> sort(\l, r = l->name < r->name;)
                 |> forall(\t = !t->name->begin_with("Editor::"););
                 
@@ -1123,11 +1123,11 @@ namespace JEEditor::Editor
         }
         func showEntityComponentEdit(
             wctx: WorldEditorViewport,
-            selected_entity_id: entity::impl::euid_t)=> bool
+            selected_entity_id: entity::unsafe::euid_t)=> bool
         {
             for (let e : wctx->getEntitySelector)
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(eeuid)?

@@ -1,6 +1,6 @@
 // 游戏输入交互工具：在调试运行中直接向引擎部署键盘/鼠标/手柄输入，
 // 让 AI 无需 OS 级输入模拟即可驱动游戏测试；另提供输入状态查询与清理。
-// 部署接口见 je::impl::input::impl::*_deploy（写入引擎观察到的输入状态，
+// 部署接口见 je::input::unsafe::*_deploy（写入引擎观察到的输入状态，
 // 不影响真实鼠标/键盘，也不会触发编辑器 ImGui 快捷键）。
 
 import pkg::std;
@@ -10,7 +10,7 @@ import pkg::try;
 import pkg::math;
 
 import je;
-import je::impl;
+import je::unsafe;
 import je::input;
 
 import builtin::editor::McpServer::Tool;

@@ -10,7 +10,7 @@ import pkg::buffer;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::graphic;
 import je::input;
 import je::towoo;
@@ -185,7 +185,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
                 let found = Shared::findEntityByEuid(vp->getWorld, euid_num);
                 if (found->is_none)
                     throw! F"找不到 EUID 为 {euid_num} 的实体";
-                let eid_maybe = found->unwrap->impl::get_entity_uid;
+                let eid_maybe = found->unwrap->unsafe::get_entity_uid;
                 if (eid_maybe->is_none)
                     throw! F"实体 #{euid_num} 缺少调试 EUID";
                 vp->setSelectedEntityId(eid_maybe);
@@ -193,7 +193,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
             }
             none?
             {
-                vp->setSelectedEntityId(option::none: option<entity::impl::euid_t>);
+                vp->setSelectedEntityId(option::none: option<entity::unsafe::euid_t>);
             }
         }
 

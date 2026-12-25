@@ -12,7 +12,7 @@ import je::ecs;
 import je::graphic;
 import je::gui;
 import je::typeinfo;
-import je::impl;
+import je::unsafe;
 
 import je::towoo;
 import je::towoo::types;
@@ -79,7 +79,7 @@ namespace JEEditor::Editor
         internal m_fb_pending_size: mut ImVec2,
         internal m_fb_settle_counter: mut int,
         
-        internal m_selected_entity_id: mut option<entity::impl::euid_t>,
+        internal m_selected_entity_id: mut option<entity::unsafe::euid_t>,
         
         // 右键按下起点与“按下发生在视口内”标记：环视以起点为基准延迟到
         // 位移超过阈值后才激活；松开时用于区分“点击实体弹菜单”与“拖拽环视”。
@@ -160,7 +160,7 @@ namespace JEEditor::Editor
         internal m_gizmo_dragging: mut bool,
         
         // 拖拽开始时捕获的快照（世界空间）：
-        internal m_gizmo_drag_euid: mut entity::impl::euid_t,
+        internal m_gizmo_drag_euid: mut entity::unsafe::euid_t,
         internal m_gizmo_drag_origin: mut vec3,
         internal m_gizmo_drag_rotation: mut quat,
         internal m_gizmo_drag_axis: mut vec3,
@@ -187,8 +187,8 @@ namespace JEEditor::Editor
         
         // 实体图标 gizmo（摄像机/2D 光源）的屏幕命中矩形（EUID、屏幕中心、
         // 命中半径px）与当前悬停的实体，每帧由 updateIconGizmos 重建
-        internal m_icon_gizmo_rects: vec<mut (entity::impl::euid_t, vec2, real)>,
-        internal m_icon_gizmo_hover: mut option<entity::impl::euid_t>,
+        internal m_icon_gizmo_rects: vec<mut (entity::unsafe::euid_t, vec2, real)>,
+        internal m_icon_gizmo_hover: mut option<entity::unsafe::euid_t>,
         
         // ---- 碰撞体 gizmo（编辑手柄）状态 ----
         // 选中带碰撞体的实体即显示手柄、可直接拖拽（无需模式开关）
@@ -198,7 +198,7 @@ namespace JEEditor::Editor
         // 拖拽开始时捕获的快照：碰撞体平面（过 drag_center、法线为
         // 实体 Z 轴世界方向，拖拽期间冻结）与撤销记录所需的组件成员旧值；
         // 旋转偏移把手另捕获起始角（冻结平面内，弧度）与起始 degree 值
-        internal m_collider_drag_euid: mut entity::impl::euid_t,
+        internal m_collider_drag_euid: mut entity::unsafe::euid_t,
         internal m_collider_drag_kind: mut ColliderKind,
         internal m_collider_drag_center: mut vec3,
         internal m_collider_drag_normal: mut vec3,
@@ -216,7 +216,7 @@ namespace JEEditor::Editor
         internal m_light_drag_handle: mut int,
         // 拖拽开始时捕获的快照：形状所在平面（过 drag_center、法线为
         // 实体 Z 轴世界方向，拖拽期间冻结）与撤销记录所需的组件成员旧值
-        internal m_light_drag_euid: mut entity::impl::euid_t,
+        internal m_light_drag_euid: mut entity::unsafe::euid_t,
         internal m_light_drag_kind: mut LightShapeKind,
         internal m_light_drag_center: mut vec3,
         internal m_light_drag_normal: mut vec3,
@@ -233,7 +233,7 @@ namespace JEEditor::Editor
         // 拖拽开始时捕获的快照：发射器中心与轴手柄的世界轴（冻结）、
         // 平面手柄（圆半径/方向/散布）的拖拽平面（法线与过点，冻结）、
         // 散布环拖拽的基准箭头长（冻结）与撤销记录所需的组件成员旧值
-        internal m_particle_drag_euid: mut entity::impl::euid_t,
+        internal m_particle_drag_euid: mut entity::unsafe::euid_t,
         internal m_particle_drag_kind: mut ParticleShapeKind,
         internal m_particle_drag_center: mut vec3,
         internal m_particle_drag_axis: mut vec3,
@@ -251,7 +251,7 @@ namespace JEEditor::Editor
         internal m_audio_hover_handle: mut int,
         internal m_audio_dragging: mut bool,
         internal m_audio_drag_handle: mut int,
-        internal m_audio_drag_euid: mut entity::impl::euid_t,
+        internal m_audio_drag_euid: mut entity::unsafe::euid_t,
         internal m_audio_drag_component: mut string,
         internal m_audio_drag_member: mut string,
         internal m_audio_drag_old_value: mut string,
@@ -283,7 +283,7 @@ namespace JEEditor::Editor
         // 尺寸、单位一、祖先累计角与祖先未旋转帧的中心、Rotation 起始
         // 角与起始鼠标方位角）、拖拽是否已激活（ARMED → ACTIVE）与
         // 撤销记录所需的组件成员旧值序列
-        internal m_ui_drag_euid: mut entity::impl::euid_t,
+        internal m_ui_drag_euid: mut entity::unsafe::euid_t,
         internal m_ui_drag_start_mouse: mut vec2,
         internal m_ui_drag_press_screen: mut vec2,
         internal m_ui_drag_active: mut bool,
@@ -370,7 +370,7 @@ namespace JEEditor::Editor
             internal m_editor_state: Toml,
             internal m_saving_path: option<path_t>,
             internal m_action_history: Practice,
-            internal m_selected_entity_id: option<entity::impl::euid_t>,
+            internal m_selected_entity_id: option<entity::unsafe::euid_t>,
         };
 
         // 世界视口的“已保存世界上下文”：世界快照（带 eid，保实体调试 EUID
@@ -777,7 +777,7 @@ namespace JEEditor::Editor
         // 选中实体是否为指定 EUID（图标绘制/命中缩放等无 selected 快照的
         // 循环使用）
         internal func euidIsSelected(
-            self: WorldEditorViewport, euid: entity::impl::euid_t)=> bool
+            self: WorldEditorViewport, euid: entity::unsafe::euid_t)=> bool
         {
             match (self.m_selected_entity_id)
             {

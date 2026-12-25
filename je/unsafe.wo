@@ -1,4 +1,6 @@
 // Joyengine 4.x
+// 引擎内部接口：仅供编辑器与引擎胶水层等内部场景使用，
+// 普通游戏脚本不应导入此模块。
 import pkg::std;
 
 import je::ecs;
@@ -8,7 +10,7 @@ import je::input;
 
 namespace je
 {
-    namespace world::impl
+    namespace world::unsafe
     {
         extern("libjoyecs", "wojeapi_world_get_all_entities")
             pub func get_all_entities(self: world)=> array<entity>;
@@ -16,15 +18,12 @@ namespace je
         extern("libjoyecs", "wojeapi_world_get_all_systems")
             pub func get_all_systems(self: world)=> array<typeinfo>;
     }
-    namespace entity::impl
+    namespace entity::unsafe
     {
         pub type euid_t: pub handle;
         
-        namespace unsafe
-        {
-            extern("libjoyecs", "wojeapi_set_entity_uid")
-                pub func set_entity_uid(self: entity, uid: euid_t)=> void;
-        }
+        extern("libjoyecs", "wojeapi_set_entity_uid")
+            pub func set_entity_uid(self: entity, uid: euid_t)=> void;
 
         extern("libjoyecs", "wojeapi_get_entity_uid")
             pub func get_entity_uid(self: entity)=> option<euid_t>;
@@ -65,7 +64,7 @@ namespace je
         extern("libjoyecs", "wojeapi_is_child_of_entity")
             pub func is_child_of(self: entity, parent: entity)=> bool;
     }
-    namespace impl
+    namespace unsafe
     {
         extern("libjoyecs", "wojeapi_editor_register_panic_hook")
             pub func register_panic_hook(f: (string, int, string, int, string, string)=> void)=> void;
@@ -185,7 +184,7 @@ namespace je
         extern("libjoyecs", "wojeapi_get_all_logs")
             pub func getlogs(i: handle)=> array<(loglevel, string)>;
     }
-    namespace input::impl
+    namespace input::unsafe
     {
         extern("libjoyecs", "wojeapi_input_key_state_deploy")
             pub func key_state_deploy(key: keycode, down: bool)=> void;

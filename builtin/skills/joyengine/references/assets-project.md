@@ -168,7 +168,7 @@ extern "C" {
 - **打包内容**：`.wo` 预编译为二进制（失败则原文打包）；着色器、图片（含 `.je4texture` 属性）、动画、瓦片集、瓦片地图只打包预生成的 `<源>.je4cache`，不打包源文件；启动脚本 `@/builtin/main.wo` 由向导生成；隐藏文件/目录（`.` 开头，`.export`/`.temp`/`.git`）、`.je4project`、`.dmp`、`.je4module` 源码不打包；动态库（`.dll`/`.so`/`.dylib`）以真实文件复制而非进镜像。
 - 镜像分片：`fimg.je4index` 清单 + 若干 `fimg.<N>.je4image`；默认启用 deflate 压缩（等级 6、最小压缩 1 KB、跳过 PNG/JPEG/ZIP/MP3/MP4 等已压缩扩展名列表、分片 128 MB）；压缩设置可在导出向导“镜像分片大小”页调整。
 - 查找顺序：`@/`、`!/` 路径先把前缀替换为根目录尝试真实文件；不存在时再以**原始路径字符串**为键查默认镜像。真实文件优先于镜像。镜像只读；写操作总写磁盘。镜像查找不做路径规范化（用干净的 `/` 分隔）。
-- 运行时入口：可执行文件旁有 `builtin/main.wo`（或镜像里的 `@/builtin/main.wo`）就启动游戏，否则启动内置编辑器（`builtin/editor/main.wo`）。导出入口模板 `runtime_main.wo.template` 依次做：注册 panic 窗口回调 → 装载原生模块（句柄保持到退出）→ `towoo::update_api()` → 注册 ToWoo 组件/系统 → 安装类型序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `impl::init_graphic_pipeline_for_editor(u)` → 加载启动世界 → `u->wait()`。
+- 运行时入口：可执行文件旁有 `builtin/main.wo`（或镜像里的 `@/builtin/main.wo`）就启动游戏，否则启动内置编辑器（`builtin/editor/main.wo`）。导出入口模板 `runtime_main.wo.template` 依次做：注册 panic 窗口回调 → 装载原生模块（句柄保持到退出）→ `towoo::update_api()` → 注册 ToWoo 组件/系统 → 安装类型序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `unsafe::init_graphic_pipeline_for_editor(u)` → 加载启动世界 → `u->wait()`。
 
 ## 6. MCP 服务边界与已知限制
 

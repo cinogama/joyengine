@@ -20,7 +20,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 
 import je::towoo;
@@ -354,7 +354,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func beginLightDrag(
         self: WorldEditorViewport,
         selected_entity: entity,
-        selected_euid: entity::impl::euid_t,
+        selected_euid: entity::unsafe::euid_t,
         kind: LightShapeKind,
         handle: int)=> void
     {

@@ -8,7 +8,7 @@ import pkg::fsys;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 
 import je::towoo;
@@ -315,7 +315,7 @@ namespace JEEditor::Editor::MCPTools::World
     func keyEntitiesSection(r: map<dynamic, dynamic>, w: world)=> string
     {
         let key_candidates = []mut: vec<KeyEntityCandidate>;
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             let euid_may = Shared::euidNumber(e);
             if (euid_may->is_none)
@@ -358,13 +358,13 @@ namespace JEEditor::Editor::MCPTools::World
             let hidden = Shared::isHiddenEntity(e);
             let ke = Shared::object();
             Shared::put(ke, "euid", euid as dynamic);
-            Shared::put(ke, "name", e->impl::name as dynamic);
+            Shared::put(ke, "name", e->unsafe::name as dynamic);
             Shared::put(ke, "hidden", hidden as dynamic);
             Shared::put(ke, "roles", roles_json->to_array as dynamic);
             Shared::put(ke, "components", comp_names as dynamic);
             key_items->add(ke as dynamic);
 
-            let mut ename = e->impl::name;
+            let mut ename = e->unsafe::name;
             if (ename->len == 0)
                 ename = "<匿名实体>";
             key_text += F"\n- #{euid} {ename} [{role_text}]";

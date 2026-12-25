@@ -204,12 +204,12 @@ LATE_UPDATE!
 - 音频：`audio::buffer::load("@/sounds/a.wav")`（`option`）、`audio::play_once_at(buf, x, y)` / `play_once_at_3d(buf, x, y, z)`、`audio::bus::SE->set_gain(0.8)` / `->gain()`。实体音源用组件 `Audio::Source`（`buffer`/`volume`/`pitch`/`play`/`loop`/`bus`）+ 可选 `Audio::Spatial` + `Transform::Translation`；`src->play_oneshot(spatial_option, buf)` 复用实体音源参数播放一次性声音。
 - 瓦片：`je::tilemap::Tilemap::open("@/maps/level1.je4tilemap")` → `map->tile_at_world(lx, ly)`、`map->walkable(cx, cy)`、`map->collect_cells(layer_or_-1, "spawn", true)`、`map->property_int/float/string(...)`；文档编辑接口也在 `je::tilemap`。
 
-### 编辑器侧/内部接口（`import je::impl;`）
+### 编辑器侧/内部接口（`import je::unsafe;`）
 
-- 世界/实体枚举：`w->impl::get_all_entities()`、`w->impl::get_all_systems()`、`e->impl::name()` / `set_name(name)`、`e->impl::get_entity_uid()`、`e->impl::get_prefab_path()`、`e->impl::get_components_types()`。
-- 路径与构建信息：`impl::get_runtime_path()` / `set_runtime_path(path)`、`impl::get_user_path()`、`impl::build_version()`、`impl::crc64file(path)` / `crc64str(s)`、`impl::getlogs()`、`impl::hooklog(...)`。
-- 输入/窗口状态部署：`je::input::impl::key_state_deploy(key, down)`、`mouse_state_deploy(group, key, down)`、`mouse_pos_deploy(group, x, y)`、`wheel_deploy(group, x, y)`、`gamepad_button_state_deploy(pad, code, down)`、`gamepad_stick_deploy(pad, stickid, x, y)`；`je::impl::window_size_deploy(w, h)`、`window_pos_deploy(x, y)`、`window_state_deploy(impl::windowstate::...)`（直接写入引擎观察到的状态，模拟输入须配对按下/抬起）。
-- 仅编辑器/导出内部使用：`impl::init_graphic_pipeline_for_editor(u)`（为宇宙开启图形管线；导出游戏也必须调用）、`fimg_writer` 等。
+- 世界/实体枚举：`w->unsafe::get_all_entities()`、`w->unsafe::get_all_systems()`、`e->unsafe::name()` / `set_name(name)`、`e->unsafe::get_entity_uid()`、`e->unsafe::get_prefab_path()`、`e->unsafe::get_components_types()`。
+- 路径与构建信息：`unsafe::get_runtime_path()` / `set_runtime_path(path)`、`unsafe::get_user_path()`、`unsafe::build_version()`、`unsafe::crc64file(path)` / `crc64str(s)`、`unsafe::getlogs()`、`unsafe::hooklog(...)`。
+- 输入/窗口状态部署：`je::input::unsafe::key_state_deploy(key, down)`、`mouse_state_deploy(group, key, down)`、`mouse_pos_deploy(group, x, y)`、`wheel_deploy(group, x, y)`、`gamepad_button_state_deploy(pad, code, down)`、`gamepad_stick_deploy(pad, stickid, x, y)`；`je::unsafe::window_size_deploy(w, h)`、`window_pos_deploy(x, y)`、`window_state_deploy(unsafe::windowstate::...)`（直接写入引擎观察到的状态，模拟输入须配对按下/抬起）。
+- 仅编辑器/导出内部使用：`unsafe::init_graphic_pipeline_for_editor(u)`（为宇宙开启图形管线；导出游戏也必须调用）、`fimg_writer` 等。
 
 ### 运行库（`builtin::gaming`）
 
@@ -270,7 +270,7 @@ namespace MyModule::MyType
 
 ## 6. 修改脚本文件并生效的流程
 
-1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::impl::get_runtime_path()` 取。
+1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::unsafe::get_runtime_path()` 取。
 2. ToWoo 脚本（`.je4component.wo` / `.je4system.wo`）：
    - 新建脚本请先用 `editor_towoo_register(path)` 注册单个文件，或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（`editor_towoo_recompile()` 不会发现新文件）；
    - 等几秒自动检测**只重编译已注册且变化的脚本**；不同时改系统时组件结构变化可能留下旧系统 → **用 `editor_towoo_recompile()` 强制全重编译**；

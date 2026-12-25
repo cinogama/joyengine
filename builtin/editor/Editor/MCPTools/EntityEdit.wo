@@ -11,7 +11,7 @@ import pkg::toml;
 import je;
 import je::ecs;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::types;
@@ -218,7 +218,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         if (old_value == new_value)
             return result::ok((old_value, new_value));
 
-        let eid_may = e->impl::get_entity_uid;
+        let eid_may = e->unsafe::get_entity_uid;
         if (eid_may->is_none)
             return result::err(F"实体 #{euid_num} 缺少调试 EUID");
         let eid = eid_may->unwrap;
@@ -246,9 +246,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         return result::ok(ctype);
     }
 
-    func entityEuidOf(e: entity)=> result<entity::impl::euid_t, string>
+    func entityEuidOf(e: entity)=> result<entity::unsafe::euid_t, string>
     {
-        match (e->impl::get_entity_uid)
+        match (e->unsafe::get_entity_uid)
         {
             value(eid)? return result::ok(eid);
             none? return result::err("实体缺少调试 EUID");
@@ -958,7 +958,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     func countClearableEntities(w: world)=> int
     {
         let mut count = 0;
-        for (let e : w->impl::get_all_entities)
+        for (let e : w->unsafe::get_all_entities)
         {
             if (!Shared::isHiddenEntity(e))
                 count += 1;
@@ -1052,7 +1052,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         if (eid_res->is_err)
             throw! eid_res->unwrap_err;
         let eid = eid_res->unwrap;
-        let old_name = e->impl::name;
+        let old_name = e->unsafe::name;
 
         let ticket = vp->doActionTracked(
             RenameEntity::create(eid, old_name, req.name));
@@ -1591,7 +1591,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             throw! F"实体 #{req.euid} 没有组件 {ctype->name}";
 
         let mut visible_count = 0;
-        for (let t : e->impl::get_components_types)
+        for (let t : e->unsafe::get_components_types)
         {
             if (!t->name->begin_with("Editor::"))
                 visible_count += 1;

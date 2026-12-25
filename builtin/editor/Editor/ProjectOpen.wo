@@ -4,7 +4,7 @@ import je;
 import je::gui;
 import je::graphic;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 
 import pkg::fsys;
 import pkg::interface;
@@ -35,7 +35,6 @@ using std;
 using je;
 using je::gui;
 using je::graphic;
-using je::impl;
 using fsys;
 using filestream;
 
@@ -73,7 +72,7 @@ namespace JEEditor::Editor
         // "history" 即对应用户数据目录下的 history.je4cache。
         func historyFileBase()=> string
         {
-            return (normalize(impl::get_user_path()) / "history")->to_string;
+            return (normalize(unsafe::get_user_path()) / "history")->to_string;
         }
         
         // 历史记录格式：每行一个绝对路径（路径中不可能包含换行符），

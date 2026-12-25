@@ -3,7 +3,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::graphic;
-import je::impl;
+import je::unsafe;
 
 import pkg::interface;
 
@@ -20,13 +20,13 @@ namespace JEEditor::Editor::Action
     // 以旧/新两个顶点快照保存；顶点句柄由引擎资源系统持有，
     // 被 Action 引用期间不会失效，撤销时可直接恢复绑定。
     pub type ModifyEntityShape: internal struct{
-        m_eid: entity::impl::euid_t,
+        m_eid: entity::unsafe::euid_t,
         m_old_shape: option<vertex>,
         m_new_shape: option<vertex>,
     }
     {
         pub func create(
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             old_shape: option<vertex>,
             new_shape: option<vertex>)=> ModifyEntityShape
             where require!(ModifyEntityShape: IAction);
@@ -40,12 +40,12 @@ namespace JEEditor::Editor::Action
 
         func applyShape(
             w: WorldEditorViewport,
-            eid: entity::impl::euid_t,
+            eid: entity::unsafe::euid_t,
             shape: option<vertex>)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
-                match (e->impl::get_entity_uid)
+                match (e->unsafe::get_entity_uid)
                 {
                     none?;
                     value(ueid)?

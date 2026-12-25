@@ -10,7 +10,7 @@ import pkg::toml;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 import je::towoo;
 import je::towoo::types;
@@ -49,9 +49,9 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         }
     }
 
-    func entityEuid(e: entity)=> result<entity::impl::euid_t, string>
+    func entityEuid(e: entity)=> result<entity::unsafe::euid_t, string>
     {
-        match (e->impl::get_entity_uid)
+        match (e->unsafe::get_entity_uid)
         {
             value(eid)? return result::ok(eid);
             none? return result::err("实体缺少调试 EUID");
@@ -111,7 +111,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         if (found->is_err)
             return result::err(found->unwrap_err);
         let e = found->unwrap;
-        let old_path = e->impl::get_prefab_path;
+        let old_path = e->unsafe::get_prefab_path;
         let eid_res = entityEuid(e);
         if (eid_res->is_err)
             return result::err(eid_res->unwrap_err);
@@ -220,7 +220,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         if (maybe_e->is_err)
             throw! maybe_e->unwrap_err;
         let e = maybe_e->unwrap;
-        let prefab_maybe = e->impl::get_prefab_path;
+        let prefab_maybe = e->unsafe::get_prefab_path;
         if (prefab_maybe->is_none || prefab_maybe->unwrap->len == 0)
             throw! F"实体 #{req.euid} 未挂预设体，无法更新";
         let path = prefab_maybe->unwrap;
@@ -269,7 +269,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         if (maybe_e->is_err)
             throw! maybe_e->unwrap_err;
         let e = maybe_e->unwrap;
-        let prefab_maybe = e->impl::get_prefab_path;
+        let prefab_maybe = e->unsafe::get_prefab_path;
         if (prefab_maybe->is_none || prefab_maybe->unwrap->len == 0)
             throw! F"实体 #{req.euid} 未挂预设体，无法更新";
         let path = prefab_maybe->unwrap;
@@ -320,7 +320,7 @@ namespace JEEditor::Editor::MCPTools::PrefabEdit
         if (maybe_e->is_err)
             throw! maybe_e->unwrap_err;
         let e = maybe_e->unwrap;
-        let prefab_maybe = e->impl::get_prefab_path;
+        let prefab_maybe = e->unsafe::get_prefab_path;
         if (prefab_maybe->is_none || prefab_maybe->unwrap->len == 0)
             throw! F"实体 #{req.euid} 未挂预设体";
         let old_path = prefab_maybe;

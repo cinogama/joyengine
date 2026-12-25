@@ -3,7 +3,7 @@ import pkg::http;
 import pkg::async;
 
 import je;
-import je::impl;
+import je::unsafe;
 
 import Reply;
 import JsonRpc;
@@ -35,7 +35,7 @@ namespace JEEditor::McpServer::Mcp
     {
         let r = object();
         r->set("name" as dynamic, "JoyECS Editor" as dynamic);
-        r->set("version" as dynamic, impl::build_version() as dynamic);
+        r->set("version" as dynamic, unsafe::build_version() as dynamic);
         return r as dynamic;
     }
 

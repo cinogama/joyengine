@@ -9,7 +9,7 @@ import pkg::fsys;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::typeinfo;
 
 import builtin::editor::McpServer::Tool;

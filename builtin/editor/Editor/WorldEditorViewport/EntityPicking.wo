@@ -8,7 +8,7 @@ import pkg::std;
 import je;
 import je::ecs;
 import je::gui;
-import je::impl;
+import je::unsafe;
 
 import je::towoo;
 import je::towoo::types;
@@ -43,7 +43,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func sendMouseClickToChoiceEntityRequest(self: WorldEditorViewport, camera_ray: towoo::ray)
     {
         // 收集所有被射线命中的实体，并记录命中距离。
-        let mut hits = []mut: vec<mut (real, entity::impl::euid_t)>;
+        let mut hits = []mut: vec<mut (real, entity::unsafe::euid_t)>;
 
         for (let e : self.m_selectable_entity_selector)
         {
@@ -62,7 +62,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             {
                 hits->add(mut (
                         (result->unwrap - camera_ray->origin)->length,
-                        e->impl::get_entity_uid->or(0h as entity::impl::euid_t)));
+                        e->unsafe::get_entity_uid->or(0h as entity::unsafe::euid_t)));
             }
         }
 
@@ -102,9 +102,9 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 未命中返回 none 且不改变当前选中（右键空白处不应清空选中）。
     internal func pickEntityForContextMenu(
         self: WorldEditorViewport,
-        camera_ray: towoo::ray)=> option<entity::impl::euid_t>
+        camera_ray: towoo::ray)=> option<entity::unsafe::euid_t>
     {
-        let mut hits = []mut: vec<mut (real, entity::impl::euid_t)>;
+        let mut hits = []mut: vec<mut (real, entity::unsafe::euid_t)>;
 
         for (let e : self.m_selectable_entity_selector)
         {
@@ -123,7 +123,7 @@ namespace JEEditor::Editor::WorldEditorViewport
             {
                 hits->add(mut (
                         (result->unwrap - camera_ray->origin)->length,
-                        e->impl::get_entity_uid->or(0h as entity::impl::euid_t)));
+                        e->unsafe::get_entity_uid->or(0h as entity::unsafe::euid_t)));
             }
         }
 
@@ -158,9 +158,9 @@ namespace JEEditor::Editor::WorldEditorViewport
     internal func pickIconGizmo(
         self: WorldEditorViewport,
         mouse: vec2,
-        cycle: bool)=> option<entity::impl::euid_t>
+        cycle: bool)=> option<entity::unsafe::euid_t>
     {
-        let mut hits = []mut: vec<mut (real, entity::impl::euid_t)>;
+        let mut hits = []mut: vec<mut (real, entity::unsafe::euid_t)>;
 
         for (let (euid, center, half) : self.m_icon_gizmo_rects)
         {
@@ -237,7 +237,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                     do try!{
                         try! trans =
                             e->towoo::get_component:<Transform::Translation>();
-                        try! euid = e->impl::get_entity_uid;
+                        try! euid = e->unsafe::get_entity_uid;
 
                         let pos = trans->get_global_pos;
                         if ((pos - cam_pos)->dot(cam_forward) <= 0.)
@@ -273,7 +273,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 do try!{
                     try! trans =
                         e->towoo::get_component:<Transform::Translation>();
-                    try! euid = e->impl::get_entity_uid;
+                    try! euid = e->unsafe::get_entity_uid;
 
                     let pos = trans->get_global_pos;
                     if ((pos - cam_pos)->dot(cam_forward) <= 0.)
@@ -460,11 +460,11 @@ namespace JEEditor::Editor::WorldEditorViewport
     }
 
     internal func findEntityByEuid(
-        self: WorldEditorViewport, euid: entity::impl::euid_t)=> option<entity>
+        self: WorldEditorViewport, euid: entity::unsafe::euid_t)=> option<entity>
     {
         for (let e : self.m_selectable_entity_selector)
         {
-            match (e->impl::get_entity_uid)
+            match (e->unsafe::get_entity_uid)
             {
                 none?;
                 value(entity_uid)?
@@ -480,14 +480,14 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 范围）不同：供预设体保存这类以实体列表为出发点的流程在跨帧后
     // 重新取得实体实例（entity 句柄不允许跨帧持有）。
     pub func findListedEntityByEuid(
-        self: WorldEditorViewport, euid: entity::impl::euid_t)=> option<entity>
+        self: WorldEditorViewport, euid: entity::unsafe::euid_t)=> option<entity>
     {
         if (!self->isCurrentViewportAvailable)
             return option::none;
 
         for (let e : self.m_all_entity_selector)
         {
-            match (e->impl::get_entity_uid)
+            match (e->unsafe::get_entity_uid)
             {
                 none?;
                 value(entity_uid)?
@@ -552,7 +552,7 @@ namespace JEEditor::Editor::WorldEditorViewport
     {
         for (let e : self.m_anchor_parent_entity_selector)
         {
-            match (e->impl::get_anchor_uid)
+            match (e->unsafe::get_anchor_uid)
             {
                 none?;
                 value(entity_anchor_uid)?
@@ -571,13 +571,13 @@ namespace JEEditor::Editor::WorldEditorViewport
     //（正常挂接经 AttachEntity 防环不会成环）。
     pub func isAncestorOf(
         self: WorldEditorViewport,
-        ancestor_eid: entity::impl::euid_t,
+        ancestor_eid: entity::unsafe::euid_t,
         e: entity)=> bool
     {
         let mut current = e;
         for (let mut i = 0; i < 100000; i += 1)
         {
-            match (current->impl::get_parent_anchor_uid)
+            match (current->unsafe::get_parent_anchor_uid)
             {
                 // 没挂 LocalToParent：到根了
                 none?
@@ -590,7 +590,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                             return false;
                         value(parent)?
                         {
-                            match (parent->impl::get_entity_uid)
+                            match (parent->unsafe::get_entity_uid)
                             {
                                 // 无调试 EUID 的实体无从比对，按不匹配处理
                                 none?;
@@ -629,7 +629,7 @@ namespace JEEditor::Editor::WorldEditorViewport
         }
     }
 
-    pub func setSelectedEntityId(self: WorldEditorViewport, id: option<entity::impl::euid_t>)=> void
+    pub func setSelectedEntityId(self: WorldEditorViewport, id: option<entity::unsafe::euid_t>)=> void
     {
         self.m_selected_entity_id = id;
     }

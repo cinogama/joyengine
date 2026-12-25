@@ -2,7 +2,7 @@ import pkg::std;
 
 import je;
 import je::ecs;
-import je::impl;
+import je::unsafe;
 import je::towoo::components;
 
 import pkg::toml;
@@ -77,7 +77,7 @@ namespace JEEditor::Editor::PrefabSync
                 [requirement::contains(Editor::Prefab::meta::typeinfo)]);
             for (let e : selector)
             {
-                let prefab_path = e->impl::get_prefab_path->or("");
+                let prefab_path = e->unsafe::get_prefab_path->or("");
                 if (prefab_path->len == 0)
                     continue;
                 result->add((e, prefab_path));
@@ -179,11 +179,11 @@ namespace JEEditor::Editor::PrefabSync
                                     JEGaming::Saving::Entity::apply(
                                         after, patch);
 
-                                    match (e->impl::get_entity_uid)
+                                    match (e->unsafe::get_entity_uid)
                                     {
                                         // 没有 EUID 的实体无法支持撤销，跳过
                                         none?
-                                            logerr(F"同步预设体实例：实体 \"{e->impl::name}\" 没有 EUID，不参与本次同步");
+                                            logerr(F"同步预设体实例：实体 \"{e->unsafe::name}\" 没有 EUID，不参与本次同步");
                                         value(euid)?
                                             records->add(
                                                 PrefabSyncRecord{
