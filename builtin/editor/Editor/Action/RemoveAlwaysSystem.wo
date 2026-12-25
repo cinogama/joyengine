@@ -1,0 +1,50 @@
+import pkg::std;
+
+import je;
+import je::ecs;
+import je::typeinfo;
+
+import pkg::interface;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import IAction;
+import AddAlwaysSystem;
+
+using je;
+
+namespace JEEditor::Editor::Action
+{
+    // 从世界移除常驻系统。与 DestroyEntity 相同的范式：作为
+    // AddAlwaysSystem 的反操作实现，redo/undo 交换。创建时系统仍在运行，
+    // 先记录当前世界状态（含该系统运行期间对实体组件的修改）；
+    // redo 移除系统，undo 重新添加系统并按 AddAlwaysSystem 的 redo 逻辑
+    // 刷新快照后再启用，后续再次 redo（移除）时即还原到该状态。
+    pub type RemoveAlwaysSystem: AddAlwaysSystem
+    {
+        pub func create(systype: typeinfo, w: world)=> RemoveAlwaysSystem
+            where require!(RemoveAlwaysSystem: IAction);
+        {
+            let action = AddAlwaysSystem::create(systype)
+                as raw RemoveAlwaysSystem as RemoveAlwaysSystem;
+
+            // 移除操作创建时系统仍在运行：记录当前世界状态，
+            // redo 移除系统后世界即停留在该状态
+            do action.m_world_content->refresh_from(w);
+
+            return action;
+        }
+        pub func redo(self: RemoveAlwaysSystem, w: WorldEditorViewport)=> ActionResult
+        {
+            return self as raw AddAlwaysSystem as AddAlwaysSystem->undo(w);
+        }
+        pub func undo(self: RemoveAlwaysSystem, w: WorldEditorViewport)=> ActionResult
+        {
+            return self as raw AddAlwaysSystem as AddAlwaysSystem->redo(w);
+        }
+        pub func describe(self: RemoveAlwaysSystem)=> string
+        {
+            return F"移除常驻系统 {self.m_system_type_name}";
+        }
+    }
+}

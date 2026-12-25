@@ -207,12 +207,15 @@ struct je_graphic_uhost_t
         {
             constexpr je_gl_update_sync_mode_t SYNC_MODE =
                 je_render_branch_t::BRANCH_CHAIN_POOL_SIZE > 1
-                ? je_gl_update_sync_mode_t::JE_GL_WAIT_LAST_FRAME_END
+                ? je_gl_update_sync_mode_t::JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END
                 : je_gl_update_sync_mode_t::JE_GL_WAIT_THIS_FRAME_END;
 
             // ATTENTION: 注意，由于渲染线程在此处翻转，因此任何其他的绘制操作都不能与此同时发生
             //  由于 _update_frame_universe_job 是一个 universe_after_call_once_job，所以此阶段
             //  同时不能有其他绘制相关操作。
+            //  双缓冲时等待上一帧结束并翻转链缓冲后，请求本帧并阻塞到本帧 GUI 逻辑阶段结束：
+            //  GUI 逻辑（含 GUI 协程与主线程脚本）与世界逻辑串行，而后续的渲染/呈现阶段
+            //  与下一帧世界逻辑并行。
             if (!je_graphic_update(graphic_host->glthread, SYNC_MODE, [](void* p)
                 {
                     auto* graphic_host = static_cast<je_graphic_uhost_t*>(p);

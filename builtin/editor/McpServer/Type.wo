@@ -1,0 +1,329 @@
+import pkg::std;
+import pkg::worst;
+import pkg::try;
+import pkg::interface;
+import pkg::concept;
+import pkg::decorator;
+
+using std;
+using std::type_traits;
+
+#macro mcp_object
+{
+    import pkg::std;
+    import pkg::std::macro;
+    import pkg::worst::macro;
+    import pkg::try;
+
+    /*
+    mcp_object! RequestType
+    {
+        name: type: "描述",
+        optional_name: type?: "类型后带 '?' 的是可选字段",
+    }
+    */
+
+    return or("") <|
+        try!
+        {
+            let (name_token_type, type_name) = lexer->next_token;
+            if (name_token_type != std::token_type::l_identifier)
+                throw! "mcp_object! 后面需要一个类型名。";
+
+            if (lexer->next != "{")
+                throw! "mcp_object! 的字段列表必须以 '{' 开始。";
+
+            // (字段名, 类型, 描述, 是否可选)
+            let fields = []mut: vec<(string, string, string, bool)>;
+            for (;;)
+            {
+                let token = lexer->peek;
+                if (token == "")
+                    throw! "mcp_object! 的字段列表意外结束。";
+                else if (token == "}")
+                {
+                    do lexer->next;
+                    break;
+                }
+                else if (token == ",")
+                {
+                    do lexer->next;
+                    continue;
+                }
+
+                let (field_token_type, field_name) = lexer->next_token;
+                if (field_token_type != std::token_type::l_identifier)
+                    throw! "mcp_object! 的字段名必须是标识符。";
+
+                if (lexer->next != ":")
+                    throw! "mcp_object! 的字段名后应为 ':'。";
+
+                try! field_type = lexer->try_next_type
+                    -> map(\t = t->to_string();)
+                    -> ok_or("mcp_object! 的字段缺少类型。");
+
+                // 类型后的 '?' 表示可选字段
+                let optional = lexer->peek == "?";
+                if (optional)
+                    do lexer->next;
+
+                if (lexer->next != ":")
+                    throw! "mcp_object! 的字段缺少描述字符串。";
+
+                let (description_token_type, _) = lexer->peek_token;
+                if (description_token_type != std::token_type::l_literal_string
+                    && description_token_type != std::token_type::l_literal_raw_string)
+                    throw! "mcp_object! 的字段描述必须是字符串字面量。";
+                let description = lexer->next;
+
+                let separator = lexer->peek;
+                if (separator != "," && separator != "}")
+                    throw! "mcp_object! 的字段描述后应为 ',' 或 '}'。";
+
+                fields->add((field_name, field_type->trim, description, optional));
+            }
+
+            let mut result = "type " + type_name + ": struct{\n";
+            for (let (field_name, field_type, _, optional) : fields)
+            {
+                // 可选字段的类型生成为 option<T>
+                result += "    pub " + field_name + ": "
+                    + (optional ? "option<" + field_type + ">" | field_type) + ",\n";
+            }
+            result += "}\n{\n    pub func parse(dat: dict<string, dynamic>)=> result<" + type_name + ", string>\n    {\n";
+
+            let mut body = "";
+            if (fields->empty)
+                body += "        do dat;\n";
+
+            body += "        return result::ok(" + type_name + "{\n";
+            for (let (field_name, _, _, _) : fields)
+            {
+                body += "            " + field_name + " = v_" + field_name + ",\n";
+            }
+            body += "        });\n";
+
+            let mut i = fields->len;
+            while (i > 0)
+            {
+                i -= 1;
+                let (field_name, field_type, _, optional) = fields[i];
+                // 必填字段缺失即错误（field）；可选字段缺失时为 option::none（optional_field）
+                let reader = optional ? "optional_field" | "field";
+                body = "        match (JEEditor::McpServer::Type::" + reader + ":<" + field_type + ">(dat, " + field_name->enstring + "))\n"
+                    + "        {\n"
+                    + "            err(e)? return result::err(e);\n"
+                    + "            ok(v_" + field_name + ")?\n"
+                    + "            {\n"
+                    + body
+                    + "            }\n"
+                    + "        }\n";
+            }
+            result += body;
+            result += "    }\n";
+
+            result += "    pub func mcp_fields()=> array<JEEditor::McpServer::Type::FieldInfo>\n    {\n";
+            if (fields->empty)
+                result += "        return []: array<JEEditor::McpServer::Type::FieldInfo>;\n";
+            else
+            {
+                result += "        return [\n";
+                let mut first = true;
+                for (let (field_name, field_type, description, optional) : fields)
+                {
+                    if (!first)
+                        result += ",\n";
+                    first = false;
+                    result += "            JEEditor::McpServer::Type::FieldInfo{ name = " + field_name->enstring
+                        + ", type_schema = JEEditor::McpServer::Type::schema_of:<" + field_type
+                        + ">(), description = " + description
+                        + ", optional = " + (optional ? "true" | "false") + " }";
+                }
+                result += "\n        ];\n";
+            }
+            result += "    }\n}";
+
+            return_ok! result;
+        } catch! e {
+            lexer->error(e);
+        };
+}
+
+namespace JEEditor::McpServer::Type
+{
+    // mcp_object 字段的元数据：字段名、类型对应的 JSON Schema、描述、是否可选
+    pub type FieldInfo: pub struct{
+        pub name: string,
+        pub type_schema: map<dynamic, dynamic>,
+        pub description: string,
+        pub optional: bool,
+    };
+    
+    namespace type_traits
+    {
+        pub let is_mcp_object<T> = 
+            concept!{
+                typeof<T>::parse: (dict<string, dynamic>)=> result<T, string>;
+                typeof<T>::mcp_fields: ()=> array<JEEditor::McpServer::Type::FieldInfo>;
+            };
+
+        pub let is_mcp_type<T> =
+            type_traits::is_same:<T, dynamic>
+                || type_traits::is_same:<T, int>
+                || type_traits::is_same:<T, real>
+                || type_traits::is_same:<T, bool>
+                || type_traits::is_same:<T, string>
+                || (is_array:<T>
+                    && !type_traits::is_same:<array::item_t:<T>, T>
+                    && is_mcp_type:<array::item_t:<T>>)
+                || is_mcp_object:<T>
+                ;
+    }
+    
+    pub func field<T>(dat: dict<string, dynamic>, field: string)
+    {
+        try! present = dat->get(field)
+            -> ok_or(F"缺少所需的 {field} 字段");
+            
+        try! data = parse:<T>(present)->or_map(\e = F"字段 {field}: {e}";);
+
+        return_ok! data;
+    }
+
+    // 可选字段：dict 中没有该字段时为 option::none；
+    // 有该字段则必须能解析为 T，类型不符与必填字段一样报错。
+    pub func optional_field<T>(dat: dict<string, dynamic>, field: string)=> result<option<T>, string>
+    {
+        match (dat->get(field))
+        {
+            none? return result::ok(option::none);
+            value(present)?
+            {
+                match (parse:<T>(present))
+                {
+                    err(e)? return result::err(F"字段 {field}: {e}");
+                    ok(data)? return result::ok(option::value(data));
+                }
+            }
+        }
+    }
+    
+    pub func parse<T>(dyn: dynamic)=> result<T, string>
+        where type_traits::is_mcp_type:<T>;
+    {
+        let ERRORMSG = "值的类型与预期不符";
+
+        if (type_traits::is_same:<T, dynamic>)
+            return_ok! dyn;
+        else if (dyn is T)
+            return_ok! dyn: T;
+        else if (type_traits::is_same:<T, int>)
+        {
+            if (dyn is real)
+                return_ok! dyn as int;
+        }
+        else if (type_traits::is_same:<T, real>)
+        {
+            if (dyn is int)
+                return_ok! dyn as real;
+        }
+        else if (type_traits::is_mcp_object:<T>)
+        {
+            try! dat = dyn->trycast:<dict<string, dynamic>>()
+                -> ok_or(ERRORMSG);
+
+            return typeof<T>::parse(dat);
+        }
+        else if (is_array:<T>)
+        {
+            try! arr = dyn->trycast:<array<dynamic>>()
+                -> ok_or(ERRORMSG);
+
+            let parsed = []mut: vec<array::item_t:<T>>;
+            for (let elem : arr)
+            {
+                try! v = parse:<array::item_t:<T>>(elem);
+                parsed->add(v);
+            }
+            return_ok! parsed->to_array()->unsafe::cast:<T>();
+        }
+        
+        throw! ERRORMSG;
+    }
+    
+    // mcp_object 字段元数据 → MCP inputSchema 对象
+    pub func object_schema<T>()=> map<dynamic, dynamic>
+        where type_traits::is_mcp_object:<T>;
+    {
+        let schema = {}mut: map<dynamic, dynamic>;
+        schema->set("type" as dynamic, "object" as dynamic);
+
+        let fields = typeof<T>::mcp_fields();
+        if (!fields->empty)
+        {
+            let properties = {}mut: map<dynamic, dynamic>;
+            let required = []mut: vec<dynamic>;
+            for (let field : fields)
+            {
+                let property = field.type_schema;
+                property->set("description" as dynamic, field.description as dynamic);
+                properties->set(field.name as dynamic, property as dynamic);
+                // 可选字段不列入 required
+                if (!field.optional)
+                    required->add(field.name as dynamic);
+            }
+            schema->set("properties" as dynamic, properties as dynamic);
+            if (!required->empty)
+                schema->set("required" as dynamic, required as dynamic);
+        }
+        schema->set("additionalProperties" as dynamic, false as dynamic);
+        return schema;
+    }
+    
+    pub func schema_of<T>()=> map<dynamic, dynamic>
+        where type_traits::is_mcp_type:<T>;
+    {
+        if (type_traits::is_same:<T, dynamic>)
+        {
+            // 任意 JSON 值（bool / int / real / string / array / object）
+            let schema = {}mut: map<dynamic, dynamic>;
+            return schema;
+        }
+        else if (type_traits::is_same:<T, int>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "integer" as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_same:<T, real>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "number" as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_same:<T, bool>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "boolean" as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_same:<T, string>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "string" as dynamic);
+            return schema;
+        }
+        else if (is_array:<T>)
+        {
+            let schema = {}mut: map<dynamic, dynamic>;
+            schema->set("type" as dynamic, "array" as dynamic);
+            schema->set("items" as dynamic, schema_of:<array::item_t:<T>>() as dynamic);
+            return schema;
+        }
+        else if (type_traits::is_mcp_object:<T>)
+            return object_schema:<T>();
+
+        let schema = {}mut: map<dynamic, dynamic>;
+        return schema;
+    }
+}

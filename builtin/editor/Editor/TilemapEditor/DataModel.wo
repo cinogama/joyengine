@@ -36,9 +36,9 @@ namespace JEEditor::Editor::TilemapEditor
 
     pub type TilemapContext: pub struct{
         // .je4tilemap 文件路径（未保存的新地图为空串）
-        internal m_path: mut fsys::path_t,
+        pub m_path: mut fsys::path_t,
         // 地图文档句柄（构造起恒有效）
-        internal m_map: mut tilemap::Tilemap,
+        pub m_map: mut tilemap::Tilemap,
 
         // 图集解析缓存：与地图 tilesets 引用表平行的图集文档句柄
         //（打开失败的引用以 none 占位）

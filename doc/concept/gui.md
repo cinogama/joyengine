@@ -106,7 +106,7 @@ C++ 没有绘制界面的封装。`jeecs/gui.hpp` 只提供把 ImGui 接入图�
 
 ### 与图形后端的配对
 
-每个图形实现都有一份配套的 ImGui 适配文件，在图形上下文启动、每帧收尾与关闭时分别调用 `jegui_init_*` / `jegui_update_*` / `jegui_shutdown_*`（声明见 `jeecs_graphic_imgui_backend_api.hpp`）：
+每个图形实现都有一份配套的 ImGui 适配文件，在图形上下文启动、每帧逻辑阶段/渲染阶段与关闭时分别调用 `jegui_init_*` / `jegui_logic_*` / `jegui_render_*` / `jegui_shutdown_*`（声明见 `jeecs_graphic_imgui_backend_api.hpp`）：
 
 | 图形实现 | 适配文件 | 平台层 + 渲染层 |
 | --- | --- | --- |
@@ -116,7 +116,14 @@ C++ 没有绘制界面的封装。`jeecs/gui.hpp` 只提供把 ImGui 接入图�
 | `jeecs_graphic_api_impl_metal.cpp` | `..._backend_metal.cpp` | GLFW + Metal |
 | `jeecs_graphic_api_impl_none.cpp` | `..._backend_none.cpp` | 不绘制；固定 1920×1080、每帧 1/60 秒 |
 
-适配文件先调用通用的 `je_gui_backend_init`，再初始化 ImGui 官方的平台/渲染后端；关闭时先调用 `je_gui_backend_shutdown`，再关闭官方后端并 `DestroyContext`（none 后端只调用前者）。以 DX11 为例，`dx11_commit_update` 先切回默认帧缓冲再调用 `jegui_update_dx11()`——GUI 总是在场景绘制完成之后画，因而位于最上层。
+适配文件先调用通用的 `je_gui_backend_init`，再初始化 ImGui 官方的平台/渲染后端；关闭时先调用 `je_gui_backend_shutdown`，再关闭官方后端并 `DestroyContext`（none 后端只调用前者）。图形线程把一帧拆成两个阶段：
+
+* **逻辑阶段**（`frame_logic`）：轮询窗口事件后调用 `jegui_logic_*`，由它调用后端 ImGui 的 `NewFrame` 与 `je_gui_backend_logic_update` 构建本帧绘制数据（Metal 例外：`ImGui_ImplMetal_NewFrame` 只读取附件格式，推迟到 `frame_render_begin` 拿到本帧渲染通道后由 `jegui_render_begin_metal` 调用）；该阶段结束后引擎释放 GUI 逻辑门，宇宙线程才能进入下一帧世界逻辑；
+* **渲染阶段**（`frame_render_begin` → 帧渲染任务 → `frame_render_end` → `frame_present`）：先准备后备缓冲/交换链并开始命令录制，帧渲染任务提交场景命令，`frame_render_end` 切回默认帧缓冲，调用 `jegui_render_*`（`je_gui_backend_render_update`）绘制 GUI，最后 `frame_present` 呈递本帧。
+
+Debug 构建下 `je_graphic_sync_update` 用帧阶段标记校验这一约定：`je_gui_backend_logic_update` 只能在逻辑阶段调用，`je_gui_backend_render_update` 只能在渲染阶段调用，且已初始化 GUI 的图形实现必须在逻辑阶段完成 GUI 逻辑，违反即断言——自定义图形 API 若把 GUI 逻辑放到 `frame_render_end`，不会静默绕过逻辑门。
+
+以 DX11 为例，`dx11_render_end` 先切回默认帧缓冲，再调用 `jegui_render_dx11()` 绘制 GUI，最后 Present——GUI 总是在场景绘制完成之后画，因而位于最上层；Present 位于逻辑门之后，与下一帧世界逻辑并行。
 
 ### 初始化：`je_gui_backend_init`
 
@@ -126,17 +133,23 @@ C++ 没有绘制界面的封装。`jeecs/gui.hpp` 只提供把 ImGui 接入图�
 
 `graphic::gui::specify_font` 只把路径与字号写进静态上下文，由下一次 init 读取——这就是“仅在 init 前调用生效”的原因（图形接口重启时 init 会再次执行）。
 
-### 每帧更新：`je_gui_backend_update`
+### 每帧更新：逻辑阶段 `je_gui_backend_logic_update`
 
 1. 确认 ImGui 图片着色器就绪，`ImGui::NewFrame()`；
 2. 铺一个覆盖主视口的透明宿主窗口 “Main DockSpace”（中央节点穿透），作为所有窗口的停靠空间；
 3. 刷新按键记录（`input::keystate` 首次查询某键时登记，此后每帧滚动“上一帧/本帧”状态）；
 4. 未被停止时恢复全部 GUI 协程：每个协程运行在独立的 VM 上，首次执行为 spawn、之后为 resume；返回 YIELD 的放回队列，其余关闭 VM 并释放；本帧新启动的协程此时才并入队列——所以它们从下一帧开始；
-5. `ImGui::Render()`；ImGui 颜色按 sRGB 书写，而交换链是 sRGB 目标、场景着色器输出线性值，因此先把顶点颜色线性化（主视口直接处理，多视口窗口经 `Renderer_RenderWindow` 钩子处理）；
-6. 调用 `platform_draw_callback(data)`，由适配文件执行真正的 `RenderDrawData`；
-7. 多视口开启时更新并绘制平台窗口。
+5. `ImGui::Render()` 生成本帧绘制数据。
 
-默认帧缓冲不支持硬件 sRGB 写入控制时，后端在 ImGui 绘制结束后调用 `jegui_commit_srgb_encode_pass`，用 `srgb_encode.shader` 把本帧的线性离屏画面编码后画到默认帧缓冲。
+此阶段（以及其中的 GUI 协程、主线程队列任务）访问世界数据是安全的：引擎要在它结束后才释放 GUI 逻辑门，下一帧世界逻辑此时尚未开始。
+
+### 每帧更新：渲染阶段 `je_gui_backend_render_update`
+
+1. ImGui 颜色按 sRGB 书写，而交换链是 sRGB 目标、场景着色器输出线性值，因此先把顶点颜色线性化（主视口直接处理，多视口窗口经 `Renderer_RenderWindow` 钩子处理）；
+2. 调用 `platform_draw_callback(data)`，由适配文件执行真正的 `RenderDrawData`；
+3. 多视口开启时更新并绘制平台窗口。
+
+此阶段不再运行任何 GUI 脚本或访问世界数据，可与下一帧世界逻辑并行。默认帧缓冲不支持硬件 sRGB 写入控制时，后端在 ImGui 绘制结束后调用 `jegui_commit_srgb_encode_pass`，用 `srgb_encode.shader` 把本帧的线性离屏画面编码后画到默认帧缓冲。
 
 ### 引擎纹理如何进入 ImGui
 
@@ -150,7 +163,7 @@ C++ 没有绘制界面的封装。`jeecs/gui.hpp` 只提供把 ImGui 接入图�
 ### 关闭与退出确认
 
 * `je_gui_backend_shutdown(reboot)`：非重启时关闭全部 GUI 协程的 VM；重启图形接口时协程保留，重新 init 后继续执行；
-* `je_gui_backend_shutdown_callback()`：窗口请求关闭时由后端调用（如 DX11 的 `dx11_pre_update` 收到 CLOSE）。未注册退出回调时返回 true；否则在注册时创建的专用 VM 中调用 Woolang 回调，以其返回值决定是否停止图形更新。
+* `je_gui_backend_shutdown_callback()`：窗口请求关闭时由后端在逻辑阶段调用——带窗口的四个后端都经 `jeecs_graphic_api_interface.hpp` 中的 `jegl_poll_frame_action` 轮询窗口事件，它收到 CLOSE 时调用本函数（入口如 DX11 的 `dx11_logic_update`）。未注册退出回调时返回 true；否则在注册时创建的专用 VM 中调用 Woolang 回调，以其返回值决定是否停止图形更新。
 
 ⚠️ 注意 退出回调只能注册一个，重复注册会 panic；需要更换时先 `unregister_exit_callback()`。
 
@@ -158,9 +171,9 @@ C++ 没有绘制界面的封装。`jeecs/gui.hpp` 只提供把 ImGui 接入图�
 
 | 内容 | 位置 |
 | --- | --- |
-| C API 声明（init / update / shutdown / font_set 及回调类型） | `include/jeecs/gui.hpp`（逐项说明见 `doc/capi/gui/`） |
+| C API 声明（init / logic_update / render_update / shutdown / font_set 及回调类型） | `include/jeecs/gui.hpp`（逐项说明见 `doc/capi/gui/`） |
 | 胶水层与协程调度 | `src/jeecs_graphic_imgui_basic_impl.cpp`、`src/jeecs_graphic_imgui_internal.hpp` |
 | 各后端适配 | `src/jeecs_graphic_imgui_backend_{dx11,opengl3,vk120,metal,none,android_api}.cpp` |
-| 后端调用点 | `src/jeecs_graphic_api_impl_*.cpp`（`jegui_init_*` / `jegui_update_*` / `jegui_shutdown_*`） |
+| 后端调用点 | `src/jeecs_graphic_api_impl_*.cpp`（`jegui_init_*` / `jegui_logic_*` / `jegui_render_*` / `jegui_shutdown_*`） |
 | Woolang 绑定 | `src/jeecs_gui_woolang_api.cpp`、`je/gui.wo` |
 | 编辑器窗口框架 | `builtin/editor/GUI/Windows.wo` |

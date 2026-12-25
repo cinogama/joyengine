@@ -1,0 +1,291 @@
+// 调试运行（Play in Editor）控制工具：start / stop / status / set_ui_visible /
+// set_paused / step。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+
+import je::ecs;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::DebugRun;
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Singleton::Universe;
+
+import Shared;
+
+using std;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::DebugRunTools
+{
+    // 开始运行后等待若干帧：让视口窗口关闭、沉浸模式生效、
+    // 暂停/挂载系统命令落地并恢复世界运行（对齐 DebugRun 的 5 帧等待）
+    let START_SETTLE_FRAMES = 8;
+    // 停止过渡的等待上限（帧）：覆盖关闭世界、重建快照与恢复 UI
+    let STOP_SETTLE_MAX_FRAMES = 600;
+
+    func statusJson()=> dynamic
+    {
+        let running = DebugRun::isDebugRunning();
+        let active = DebugRun::isDebugRunActive();
+        let transitioning = active && !running;
+        let ui_visible = DebugRun::isDebugRunUIVisible();
+        let paused = DebugRun::isDebugPaused();
+        let stepping = DebugRun::isDebugStepping();
+        let worlds_frozen = WorldEditorViewport::isWorldsFrozen();
+        let worlds_frozen_engaged = WorldEditorViewport::isWorldsFrozenEngaged();
+        let world_count = Singleton::Universe::getUniverse()->get_all_worlds->len;
+        let viewports = WorldEditorViewport::getAllViewports();
+        let mut runtime_editing_count = 0;
+        for (let vp : viewports)
+            if (vp.m_is_runtime_editing)
+                runtime_editing_count += 1;
+
+        let r = Shared::object();
+        Shared::put(r, "running", running as dynamic);
+        Shared::put(r, "transitioning", transitioning as dynamic);
+        Shared::put(r, "active", active as dynamic);
+        Shared::put(r, "ui_visible", ui_visible as dynamic);
+        Shared::put(r, "paused", paused as dynamic);
+        Shared::put(r, "stepping", stepping as dynamic);
+        Shared::put(r, "worlds_frozen", worlds_frozen as dynamic);
+        Shared::put(r, "worlds_frozen_engaged", worlds_frozen_engaged as dynamic);
+        Shared::put(r, "world_count", world_count as dynamic);
+        Shared::put(r, "viewport_count", viewports->len as dynamic);
+        Shared::put(r, "runtime_editing_world_count", runtime_editing_count as dynamic);
+        return r as dynamic;
+    }
+
+    func statusText(label: string)=> string
+    {
+        let running = DebugRun::isDebugRunning();
+        let active = DebugRun::isDebugRunActive();
+        let ui_visible = DebugRun::isDebugRunUIVisible();
+        let paused = DebugRun::isDebugPaused();
+        if (running)
+            return F"{label}：调试运行中（编辑器 UI 可见：{ui_visible ? "是" | "否"}，游戏逻辑：{paused ? "已暂停" | "运行中"}）。";
+        if (active)
+            return F"{label}：调试运行停止过渡中。";
+        return F"{label}：当前未在调试运行（编辑器 UI 可见：{ui_visible ? "是" | "否"}）。";
+    }
+
+    mcp_object! DebugRunStartRequest
+    {
+    }
+
+    decorator![Tool::register("editor_debug_run_start", "开始调试运行（Play in Editor）：快照所有打开世界、暂停、把各世界的启动系统（play，仅此时装载）加入世界、关闭世界视口并进入沉浸模式，随后延迟恢复世界运行。等待进入运行态后返回调试运行状态。没有世界、世界冻结中或已在调试运行（含停止过渡）时返回错误。")]
+    async! func editor_debug_run_start(
+        req: DebugRunStartRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        if (DebugRun::isDebugRunActive())
+            throw! "调试运行已在进行中（或正在停止过渡），不能重复开始";
+        if (WorldEditorViewport::isWorldsFrozen())
+            throw! "世界正在冻结/恢复中，不能开始调试运行";
+        if (Singleton::Universe::getUniverse()->get_all_worlds->len == 0)
+            throw! "当前没有打开的世界，无法开始调试运行";
+
+        if (!DebugRun::startDebugRun())
+            throw! "开始调试运行失败（状态已变化）";
+
+        for (let mut i = 0; i < START_SETTLE_FRAMES; i += 1)
+            yield!;
+        if (!DebugRun::isDebugRunning())
+            throw! "调试运行启动后未能保持运行状态";
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "已进入调试运行并完成等待帧");
+        return_ok! Tool::Response::success(
+            statusText("已开始调试运行"),
+            option::value(r as dynamic));
+    }
+
+    mcp_object! DebugRunStopRequest
+    {
+    }
+
+    decorator![Tool::register("editor_debug_run_stop", "停止调试运行：关闭运行期间的所有世界与运行期临时编辑视口，用运行前的快照重建世界与视口并恢复编辑 UI。注意：运行期间对世界/实体的所有改动都会随运行世界关闭而丢弃（除非已另行保存），编辑态恢复为开始运行前的快照。等待停止过渡完成后返回状态。当前未在调试运行或世界冻结已生效时返回错误。")]
+    async! func editor_debug_run_stop(
+        req: DebugRunStopRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        if (!DebugRun::isDebugRunActive())
+            throw! "当前未在调试运行";
+        if (WorldEditorViewport::isWorldsFrozenEngaged())
+            throw! "世界冻结已生效，暂时不能停止调试运行，请等待冻结/解冻结束后重试";
+
+        DebugRun::stopDebugRun();
+
+        for (let mut i = 0; i < STOP_SETTLE_MAX_FRAMES; i += 1)
+        {
+            if (!DebugRun::isDebugRunActive())
+                break;
+            yield!;
+        }
+        if (DebugRun::isDebugRunActive())
+            throw! "等待调试运行停止超时（过渡尚未完成）";
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        Shared::putEffect(r, Shared::EFFECT_FREEZE_REBUILD,
+            "运行期世界已关闭，编辑态已按运行前快照恢复（未保存世界句柄可能变化）");
+        return_ok! Tool::Response::success(
+            statusText("已停止调试运行并恢复编辑现场"),
+            option::value(r as dynamic));
+    }
+
+    mcp_object! DebugRunStatusRequest
+    {
+    }
+
+    decorator![Tool::register_with_access("editor_debug_run_status", "查询调试运行状态：running（运行中）、transitioning（停止过渡中）、active（运行中或过渡中）、ui_visible（运行期间编辑器常规 UI 是否可见）、paused（游戏逻辑是否已暂停）、stepping（是否正在逐帧执行）、worlds_frozen / worlds_frozen_engaged、当前世界数 world_count、世界视口数 viewport_count 与运行期临时视口数 runtime_editing_world_count。", Tool::WorldAccess::NONE)]
+    async! func editor_debug_run_status(
+        req: DebugRunStatusRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let r = statusJson();
+        let running = DebugRun::isDebugRunning();
+        let active = DebugRun::isDebugRunActive();
+        let ui_visible = DebugRun::isDebugRunUIVisible();
+        let paused = DebugRun::isDebugPaused();
+        let mut text = "当前未在调试运行。";
+        if (running)
+            text = F"调试运行中（编辑器 UI 可见：{ui_visible ? "是" | "否"}，游戏逻辑：{paused ? "已暂停" | "运行中"}）。";
+        else if (active)
+            text = "调试运行停止过渡中。";
+
+        return_ok! Tool::Response::success(text, option::value(r));
+    }
+
+    mcp_object! DebugRunUIVisibleRequest
+    {
+        visible: bool: "true 显示编辑器常规 UI（主菜单/状态栏/常规窗口），false 进入沉浸模式只留调试运行停止条",
+    }
+
+    decorator![Tool::register("editor_debug_run_set_ui_visible", "设置调试运行期间编辑器常规 UI 的显隐（等价于运行中按 Shift+F6 / 点击停止条按钮切换）：visible=true 显示主菜单/状态栏/常规窗口，visible=false 进入沉浸模式只留常驻的调试运行停止条。仅在调试运行中（非停止过渡）有效；返回更新后的状态。")]
+    async! func editor_debug_run_set_ui_visible(
+        req: DebugRunUIVisibleRequest)=> result<Tool::Response, string>
+    {
+        if (!DebugRun::isDebugRunning())
+            throw! "当前未在调试运行中（或正在停止过渡），无法切换运行期编辑器 UI 显隐";
+
+        if (DebugRun::isDebugRunUIVisible() != req.visible)
+            DebugRun::toggleDebugRunUI();
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "编辑器 UI 显隐已切换");
+        return_ok! Tool::Response::success(
+            statusText(req.visible ? "已显示运行期编辑器 UI" | "已进入运行期沉浸模式"),
+            option::value(r as dynamic));
+    }
+
+    mcp_object! DebugRunSetPausedRequest
+    {
+        paused: bool: "true 暂停游戏逻辑（只停七个逻辑阶段，保留 GraphicUpdate 渲染阶段，画面继续刷新）；false 恢复运行并还原暂停前各世界的阶段掩码",
+    }
+
+    decorator![Tool::register("editor_debug_run_set_paused", "暂停或恢复调试运行中的游戏逻辑：暂停只关闭 pre/state/update/transform/physics/late/commit 七个阶段并保留 GraphicUpdate 渲染阶段，画面继续刷新、编辑器与截图不受影响，可用 editor_debug_run_step 逐帧推进；恢复时按暂停前快照还原各世界阶段掩码。仅在调试运行中（非停止过渡）、未在逐帧执行且世界未冻结时有效；返回更新后的调试运行状态。")]
+    async! func editor_debug_run_set_paused(
+        req: DebugRunSetPausedRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        if (!DebugRun::isDebugRunning())
+            throw! "当前未在调试运行中（或正在停止过渡），无法暂停/恢复游戏逻辑";
+        if (DebugRun::isDebugStepping())
+            throw! "正在逐帧执行中，请等待本次步进完成后再暂停/恢复";
+        if (WorldEditorViewport::isWorldsFrozen() || WorldEditorViewport::isWorldsFrozenEngaged())
+            throw! "世界正在冻结/恢复中，暂时无法暂停/恢复游戏逻辑，请稍后再试";
+
+        if (DebugRun::isDebugPaused() != req.paused)
+        {
+            let mut ok = false;
+            if (req.paused)
+                ok = DebugRun::pauseDebugRun();
+            else
+                ok = DebugRun::resumeDebugRun();
+
+            if (!ok)
+                throw! "暂停/恢复游戏逻辑失败（状态已变化）";
+
+            // 掩码经世界命令缓冲在下一个逻辑帧生效，让出一帧使暂停/恢复落地
+            yield!;
+        }
+        if (!DebugRun::isDebugRunning())
+            throw! "调试运行已在等待期间停止";
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        if (req.paused)
+        {
+            Shared::putEffect(r, Shared::EFFECT_APPLIED,
+                "游戏逻辑已暂停（仅保留 GraphicUpdate 渲染阶段，画面继续刷新）");
+            return_ok! Tool::Response::success(
+                "已暂停调试运行的游戏逻辑（渲染与编辑器继续运行）。",
+                option::value(r as dynamic));
+        }
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "游戏逻辑已恢复运行");
+        return_ok! Tool::Response::success(
+            "已恢复调试运行的游戏逻辑。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! DebugRunStepRequest
+    {
+        frames: int?: "要推进的逻辑帧数（默认 1；必须为正整数）。暂停期间这些逻辑帧完整执行八个系统更新阶段（含渲染录制），随后恢复暂停掩码",
+    }
+
+    decorator![Tool::register("editor_debug_run_step", "在游戏逻辑暂停状态下逐帧运行若干逻辑帧：临时恢复各世界暂停前的阶段掩码，让接下来 frames 个逻辑帧完整执行八阶段（含 GraphicUpdate 重新录制），随后恢复暂停掩码；渲染持续运行，等待步进与渲染收尾后返回。frames 省略为 1。仅在调试运行中且游戏逻辑已暂停、未在步进、世界未冻结时有效；未暂停请先用 editor_debug_run_set_paused(paused=true)。返回推进帧数与更新后的调试运行状态。")]
+    async! func editor_debug_run_step(
+        req: DebugRunStepRequest)=> result<Tool::Response, string>
+    {
+        do req;
+
+        let frames = req.frames->or(1);
+        if (frames <= 0)
+            throw! "逐帧运行的帧数必须为正整数";
+
+        if (!DebugRun::isDebugRunning())
+            throw! "当前未在调试运行中（或正在停止过渡），无法逐帧运行";
+        if (!DebugRun::isDebugPaused())
+            throw! "当前游戏逻辑未暂停，无法逐帧运行；请先用 editor_debug_run_set_paused(paused=true) 暂停";
+        if (DebugRun::isDebugStepping())
+            throw! "正在逐帧执行中，请等待本次步进完成后再试";
+        if (WorldEditorViewport::isWorldsFrozen() || WorldEditorViewport::isWorldsFrozenEngaged())
+            throw! "世界正在冻结/恢复中，暂时无法逐帧运行，请稍后再试";
+
+        if (!DebugRun::stepDebugRunFrames(frames))
+            throw! "开始逐帧运行失败（状态已变化）";
+
+        // 等待步进协程完成（frames 个逻辑帧 + 恢复暂停掩码 + 渲染收尾）
+        let max_wait = frames + 8;
+        let mut waited = 0;
+        while (DebugRun::isDebugStepping() && waited < max_wait)
+        {
+            yield!;
+            waited += 1;
+        }
+        if (DebugRun::isDebugStepping())
+            throw! "等待逐帧运行完成超时";
+        if (WorldEditorViewport::isWorldsFrozen() || WorldEditorViewport::isWorldsFrozenEngaged())
+            throw! "逐帧运行被世界冻结/恢复流程打断，请等待其结束后重试";
+        if (!DebugRun::isDebugRunning() || !DebugRun::isDebugPaused())
+            throw! "逐帧运行未完成（调试运行状态已变化）";
+
+        let r = Shared::object();
+        Shared::put(r, "debug_run", statusJson());
+        Shared::put(r, "frames", frames as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED,
+            F"已推进 {frames} 个逻辑帧并重新暂停（渲染保持运行）");
+        let text = F"已逐帧运行 {frames} 个逻辑帧（游戏逻辑保持暂停，渲染持续运行）。";
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

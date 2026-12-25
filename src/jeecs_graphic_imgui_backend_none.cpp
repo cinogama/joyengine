@@ -19,14 +19,19 @@ void jegui_init_none(
     io.Fonts->GetTexDataAsRGBA32(&tex_pixels, &tex_w, &tex_h);
 }
 
-void jegui_update_none()
+void jegui_logic_none()
 {
     ImGuiIO &io = ImGui::GetIO();
 
     io.DisplaySize = ImVec2(1920, 1080);
     io.DeltaTime = 1.0f / 60.0f;
 
-    je_gui_backend_update([](void *) {}, nullptr);
+    je_gui_backend_logic_update();
+}
+
+void jegui_render_none()
+{
+    je_gui_backend_render_update([](void *) {}, nullptr);
 }
 
 void jegui_shutdown_none(bool reboot)

@@ -8,13 +8,13 @@ import je::towoo::components;
 
 namespace je::towoo::system
 {
-    pub enum pub job_type
+    pub enum job_type
     {
         PRE_UPDATE,
         UPDATE,
         LATE_UPDATE,
     };
-    pub enum pub require_type
+    pub enum require_type
     {
         CONTAINS,        // Must have spcify component
         MAYNOT,         // May have or not have

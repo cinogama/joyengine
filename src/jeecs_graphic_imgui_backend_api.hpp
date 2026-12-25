@@ -23,7 +23,8 @@ void jegui_init_dx11(
     void *d11device,
     void *d11context,
     bool reboot);
-void jegui_update_dx11();
+void jegui_logic_dx11();
+void jegui_render_dx11();
 void jegui_shutdown_dx11(bool reboot);
 #endif
 
@@ -39,7 +40,8 @@ void jegui_init_gl330(
     je_gui_user_sampler_loader_t apply_shader_sampler,
     void *window_handle,
     bool reboot);
-void jegui_update_gl330();
+void jegui_logic_gl330();
+void jegui_render_gl330();
 void jegui_shutdown_gl330(bool reboot);
 #endif
 
@@ -57,7 +59,8 @@ void jegui_init_vk120(
     VkCommandBuffer cmdbuf,
     jegui_vkapi_loader_func_t loader_func_maynull,
     void *user_data);
-void jegui_update_vk120(VkCommandBuffer cmdbuf);
+void jegui_logic_vk120();
+void jegui_render_vk120(VkCommandBuffer cmdbuf);
 void jegui_shutdown_vk120(bool reboot);
 
 #endif
@@ -77,8 +80,10 @@ void jegui_init_metal(
     je_gui_user_sampler_loader_t apply_shader_sampler,
     void* window_handle,
     MTL::Device* device);
-void jegui_update_metal(
-    MTL::RenderPassDescriptor* rend_pass_desc,
+void jegui_logic_metal();
+void jegui_render_begin_metal(
+    MTL::RenderPassDescriptor* rend_pass_desc);
+void jegui_render_metal(
     MTL::CommandBuffer* command_buffer,
     MTL::RenderCommandEncoder* command_encoder);
 void jegui_shutdown_metal(bool reboot);
@@ -89,5 +94,6 @@ void jegui_init_none(
     je_gl_context_t *ctx,
     je_gui_user_image_loader_t get_img_res,
     je_gui_user_sampler_loader_t apply_shader_sampler);
-void jegui_update_none();
+void jegui_logic_none();
+void jegui_render_none();
 void jegui_shutdown_none(bool reboot);

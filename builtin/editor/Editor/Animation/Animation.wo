@@ -18,3 +18,4 @@ export import DataModel;
 export import EditorState;
 export import UI;
 export import Window;
+export import DocumentApi;

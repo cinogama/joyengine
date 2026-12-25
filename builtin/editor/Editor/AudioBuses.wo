@@ -15,6 +15,7 @@ import je::audio;
 import je::gui;
 
 import pkg::interface;
+import pkg::fsys;
 import pkg::toml;
 
 import builtin::editor::GUI::Windows;
@@ -25,6 +26,7 @@ using std;
 using je;
 using je::gui;
 using toml;
+using fsys;
 using JEEditor::GUI;
 using JEEditor::GUI::Windows;
 using JEEditor::GUI::Widgets;
@@ -178,11 +180,93 @@ namespace JEEditor::Editor
         }
     }
 
+    // 一条音频总线的只读快照（供 MCP 工具等程序化入口使用）
+    pub type AudioBusInfo: pub struct{
+        pub key: string,
+        pub name: string,
+        pub desc: string,
+        pub gain: real,
+        pub bus_id: int,
+    };
+
     pub type AudioBuses: struct{
         m_close: mut bool,
     }
     {
         let mut s_audio_buses_window = option::none: option<AudioBuses>;
+
+    pub func audioBusInfos()=> array<AudioBusInfo>
+    {
+        return Singleton::apply:<AudioBusSettings>(
+            func(settings)
+            {
+                let items = []mut: vec<AudioBusInfo>;
+                for (let mut i = 0; i < s_audio_bus_rows->len; i += 1)
+                {
+                    let row = s_audio_bus_rows[i];
+                    items->add(AudioBusInfo{
+                        key = row.m_key,
+                        name = row.m_name,
+                        desc = row.m_desc,
+                        gain = settings.m_gains[i],
+                        bus_id = row.m_bus as int,
+                    });
+                }
+                return items->to_array;
+            });
+    }
+
+    pub func setAudioBusGainByKey(key: string, gain: real)=> result<void, string>
+    {
+        if (gain < 0. || gain > 1.)
+            return result::err(F"总线增益须在 0 ~ 1 之间，收到 {gain}");
+        let k = key->trim->lower;
+        let mut row = -1;
+        for (let mut i = 0; i < s_audio_bus_rows->len; i += 1)
+        {
+            if (s_audio_bus_rows[i].m_key == k)
+                row = i;
+        }
+        if (row < 0)
+            return result::err(F"未知音频总线：{key}（可用键：bgm、bgs、me、se、voice、custom_0..custom_3）");
+        do Singleton::apply:<AudioBusSettings>(
+            func(settings) { settings->setGain(row, gain); });
+        return_ok!;
+    }
+
+    pub func resetAudioBusGainsNow()=> void
+    {
+        do Singleton::apply:<AudioBusSettings>(
+            func(settings) { settings->resetGains(); });
+    }
+
+    pub func saveAudioBusSettingsNow()=> result<void, string>
+    {
+        let data = Singleton::apply:<AudioBusSettings>(
+            func(settings)
+            {
+                match (settings->save())
+                {
+                    value(t)? return t;
+                    none? return new_table();
+                }
+            });
+        let dir = workpath() / ".temp";
+        if (!exist(dir))
+        {
+            match (mkdir(dir))
+            {
+                ok(_)?;
+                err(e)? return result::err(F"无法创建 .temp 目录：{e}");
+            }
+        }
+        match (toml::save(data, dir / "audio_bus_settings.toml"))
+        {
+            ok(_)? return_ok!;
+            err(msg)? return result::err(msg);
+        }
+    }
+
 
         // 恢复上次保存的总线增益。设置文件在项目工作目录的 .temp 下，
         // 必须在 ProjectOpen 切换 cwd 之后调用（见 ProjectOpen::onClose）。

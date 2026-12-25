@@ -629,6 +629,8 @@ struct je_gl_context_notifier_t
     mutex m_update_mx;
     condition_variable m_update_waiter;
     bool m_update_request_flag;
+    uint64_t m_update_request_serial;
+    uint64_t m_logic_done_serial;
 
     promise<void> m_promise;
 
@@ -645,6 +647,14 @@ struct je_gl_context_notifier_t
     cached_resource_blob_t _m_created_resource_blobs;   // 已经创建的资源 blob。
     inited_resource_set_t _m_created_resources;         // 已经初始化的资源集合。
     closing_resource_lock_free_list_t _m_closing_resources; // 等待销毁的资源列表。
+
+    // 异步像素回读队列；受 _m_readbacks_mx 保护。
+    // _m_pending_readbacks 存放尚未开始的请求，_m_active_readbacks 存放已开始、
+    // 等待后端完成的请求；图形线程每帧末尾处理，关闭上下文时全部标记失败。
+    mutex _m_readbacks_mx;
+    bool _m_readbacks_accepting;
+    vector<je_gl_readback_t*> _m_pending_readbacks;
+    vector<je_gl_readback_t*> _m_active_readbacks;
 };
 
 namespace jeecs::graphic
@@ -1543,6 +1553,203 @@ namespace jeecs::graphic
         resource_handle->m_modified = false;
         resource_handle->m_ptr = nullptr;
     }
+
+    namespace
+    {
+        // 把回执排入图形线程的待处理队列；图形上下文正在关闭、不再接收回读时返回 false。
+        bool _jegl_queue_readback(je_gl_context_t* thread, je_gl_readback_t* readback)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+            lock_guard g1(notifier->_m_readbacks_mx);
+            if (!notifier->_m_readbacks_accepting)
+                return false;
+
+            // 一份引用归调用方，一份归图形线程任务。
+            readback->m_ref_count.fetch_add(1, std::memory_order_relaxed);
+            notifier->_m_pending_readbacks.push_back(readback);
+            return true;
+        }
+
+        void _jegl_readback_release(je_gl_readback_t* readback)
+        {
+            assert(readback != nullptr);
+            if (readback->m_ref_count.fetch_sub(1, std::memory_order_acq_rel) == 1)
+            {
+                assert(readback->m_backend_data == nullptr);
+                assert(readback->m_framebuffer == nullptr);
+                delete readback;
+            }
+        }
+
+        void _jegl_readback_complete(
+            je_gl_readback_t* readback, je_gl_readback_state_t state)
+        {
+            assert(readback != nullptr);
+            assert(state == je_gl_readback_state_t::READY
+                || state == je_gl_readback_state_t::FAILED);
+            assert(readback->m_backend_data == nullptr);
+
+            if (readback->m_framebuffer != nullptr)
+            {
+                je_graphic_framebuf_close(readback->m_framebuffer);
+                readback->m_framebuffer = nullptr;
+            }
+
+            readback->m_state.store(state, std::memory_order_release);
+            _jegl_readback_release(readback);
+        }
+
+        // 发起待处理的屏幕回读。只能在图形线程的 frame_render_end 之后、frame_present 之前调用
+        // （见 je_graphic_sync_update）：后备缓冲区呈递后失效，被跳过的帧没有可截取的画面。
+        void _jegl_capture_screen_readbacks(je_gl_context_t* thread)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+            vector<je_gl_readback_t*> screens;
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+
+                // 只取走屏幕回读（m_framebuffer 为空）；离屏回读留给帧末的 _jegl_process_readbacks
+                auto& pending = notifier->_m_pending_readbacks;
+                const auto first_screen = stable_partition(
+                    pending.begin(), pending.end(),
+                    [](const je_gl_readback_t* readback)
+                    {
+                        return readback->m_framebuffer != nullptr;
+                    });
+                screens.assign(first_screen, pending.end());
+                pending.erase(first_screen, pending.end());
+            }
+
+            if (screens.empty())
+                return;
+
+            // 屏幕后备缓冲区由图形实现持有：帧缓冲区为空的回读即屏幕回读
+            vector<je_gl_readback_t*> active;
+            active.reserve(screens.size());
+            for (auto* readback : screens)
+            {
+                const auto state = thread->m_apis->framebuffer_readback_begin(
+                    thread->m_graphic_impl_context, readback, nullptr, 0);
+                if (state == je_gl_readback_state_t::PENDING)
+                    active.push_back(readback);
+                else
+                    _jegl_readback_complete(readback, state);
+            }
+
+            if (!active.empty())
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                for (auto* readback : active)
+                    notifier->_m_active_readbacks.push_back(readback);
+            }
+        }
+
+        void _jegl_process_readbacks(je_gl_context_t* thread)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+
+            vector<je_gl_readback_t*> pending;
+            vector<je_gl_readback_t*> active;
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                if (!notifier->_m_readbacks_accepting)
+                    return;
+                pending.swap(notifier->_m_pending_readbacks);
+                active.swap(notifier->_m_active_readbacks);
+            }
+
+            if (pending.empty() && active.empty())
+                return;
+
+            vector<je_gl_readback_t*> still_active;
+            still_active.reserve(active.size() + pending.size());
+
+            // 已发起的回读：轮询后端，完成后回收。
+            for (auto* readback : active)
+            {
+                const auto state = thread->m_apis->framebuffer_readback_poll(
+                    thread->m_graphic_impl_context, readback);
+                if (state == je_gl_readback_state_t::PENDING)
+                    still_active.push_back(readback);
+                else
+                    _jegl_readback_complete(readback, state);
+            }
+
+            vector<je_gl_readback_t*> screens;
+
+            // 新请求：确保帧缓冲与附件资源已初化后发起回读。
+            // 屏幕回读（m_framebuffer 为空）不在此发起：后备缓冲区已随本帧呈递失效，
+            // 留在队列里，由下一次呈递前的 _jegl_capture_screen_readbacks 截取。
+            for (auto* readback : pending)
+            {
+                if (readback->m_framebuffer == nullptr)
+                {
+                    screens.push_back(readback);
+                    continue;
+                }
+
+                if (!prepare_framebuffer_resource(readback->m_framebuffer))
+                {
+                    _jegl_readback_complete(
+                        readback, je_gl_readback_state_t::FAILED);
+                    continue;
+                }
+
+                readback->m_pixels.resize(
+                    readback->m_width * readback->m_height * 4);
+
+                const auto state = thread->m_apis->framebuffer_readback_begin(
+                    thread->m_graphic_impl_context,
+                    readback,
+                    readback->m_framebuffer,
+                    readback->m_attachment_index);
+                if (state == je_gl_readback_state_t::PENDING)
+                    still_active.push_back(readback);
+                else
+                    _jegl_readback_complete(readback, state);
+            }
+
+            if (!still_active.empty() || !screens.empty())
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                for (auto* readback : still_active)
+                    notifier->_m_active_readbacks.push_back(readback);
+                for (auto* readback : screens)
+                    notifier->_m_pending_readbacks.push_back(readback);
+            }
+        }
+
+        void _jegl_cancel_all_readbacks(je_gl_context_t* thread)
+        {
+            auto* notifier = thread->_m_thread_notifier;
+
+            vector<je_gl_readback_t*> pending;
+            vector<je_gl_readback_t*> active;
+            {
+                lock_guard g1(notifier->_m_readbacks_mx);
+                notifier->_m_readbacks_accepting = false;
+                pending.swap(notifier->_m_pending_readbacks);
+                active.swap(notifier->_m_active_readbacks);
+            }
+
+            for (auto* readback : active)
+            {
+                if (readback->m_backend_data != nullptr)
+                {
+                    thread->m_apis->framebuffer_readback_abort(
+                        thread->m_graphic_impl_context, readback);
+                    readback->m_backend_data = nullptr;
+                }
+                _jegl_readback_complete(
+                    readback, je_gl_readback_state_t::FAILED);
+            }
+            for (auto* readback : pending)
+            {
+                _jegl_readback_complete(
+                    readback, je_gl_readback_state_t::FAILED);
+            }
+        }
+    }
 }
 
 //////////////////////////////////// API /////////////////////////////////////////
@@ -1593,6 +1800,11 @@ void je_graphic_sync_init(je_gl_context_t* thread, bool isreboot)
     thread->m_graphic_impl_context = thread->m_apis->interface_startup(
         thread, &thread->m_config, isreboot);
 
+    {
+        lock_guard g1(thread->_m_thread_notifier->_m_readbacks_mx);
+        thread->_m_thread_notifier->_m_readbacks_accepting = true;
+    }
+
     ++thread->m_version;
 }
 
@@ -1622,34 +1834,60 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
         if (notifier->m_graphic_terminated || notifier->m_graphic_reboot)
             goto is_reboot_or_shutdown;
 
+        // 逻辑阶段：轮询窗口事件并完成本帧 GUI 逻辑（含 GUI 协程）
+        // Debug 下 set_frame_phase 会校验图形实现遵守 GUI 两阶段协议
+        set_frame_phase(FramePhase::LOGIC);
         const auto frame_update_state =
-            thread->m_apis->update_frame_ready(thread->m_graphic_impl_context);
+            thread->m_apis->frame_logic(thread->m_graphic_impl_context);
+        set_frame_phase(FramePhase::RENDER);
 
-        switch (frame_update_state)
-        {
-        case je_gl_update_action_t::JE_GL_UPDATE_STOP:
-            // graphic thread want to exit. mark stop update.
+        if (frame_update_state == je_gl_update_action_t::JE_GL_UPDATE_STOP)
             notifier->m_graphic_terminated = true;
-            break;
-        case je_gl_update_action_t::JE_GL_UPDATE_SKIP:
+
+        // 释放 GUI 逻辑门：此后宇宙线程可以进入下一帧世界逻辑，
+        // 而渲染/呈现阶段（frame_render_begin / 帧渲染任务 / frame_render_end / frame_present）
+        // 与其并行执行，不得再访问世界数据
+        // （请求标志置位期间 m_update_request_serial 不变，此处读取即本帧序号）
+        do
+        {
+            lock_guard g1(notifier->m_update_mx);
+            notifier->m_logic_done_serial = notifier->m_update_request_serial;
+            notifier->m_update_waiter.notify_all();
+        } while (0);
+
+        if (frame_update_state == je_gl_update_action_t::JE_GL_UPDATE_SKIP)
+        {
             if (thread->m_config.m_fps == 0)
                 je_clock_sleep_for(1.0 / (double)60.f);
             else
                 je_clock_sleep_for(1.0 / (double)thread->m_config.m_fps);
-            break;
-        case je_gl_update_action_t::JE_GL_UPDATE_CONTINUE:
-            // do nothing.
-            break;
         }
+
+        // 渲染阶段：准备后备缓冲并开始帧录制（可能阻塞等待 GPU/显示队列）
+        const auto render_action =
+            thread->m_apis->frame_render_begin(
+                thread->m_graphic_impl_context, frame_update_state);
 
         thread->_m_frame_rend_work(
             thread,
             thread->_m_frame_rend_work_arg,
-            frame_update_state);
+            render_action);
 
         if (je_gl_update_action_t::JE_GL_UPDATE_STOP ==
-            thread->m_apis->update_draw_commit(
-                thread->m_graphic_impl_context, frame_update_state))
+            thread->m_apis->frame_render_end(
+                thread->m_graphic_impl_context, render_action))
+        {
+            notifier->m_graphic_terminated = true;
+        }
+
+        // 本帧画面已绘制完毕、尚未呈递：后备缓冲区只在此刻有效，
+        // 待处理的屏幕回读在此截取（被跳过的帧没有可截取的画面，请求顺延）
+        if (render_action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            _jegl_capture_screen_readbacks(thread);
+
+        if (je_gl_update_action_t::JE_GL_UPDATE_STOP ==
+            thread->m_apis->frame_present(
+                thread->m_graphic_impl_context, render_action))
         {
             notifier->m_graphic_terminated = true;
         }
@@ -1697,6 +1935,9 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
                 _waiting_to_free_resource[cur_del_res] = false;
         }
 
+        // 在帧末（渲染命令提交之后）推进异步回读请求。
+        _jegl_process_readbacks(thread);
+
         do
         {
             lock_guard g1(notifier->m_update_mx);
@@ -1728,6 +1969,7 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             notifier->m_graphic_reboot = false;
             return je_gl_sync_state_t::JE_GL_SYNC_REBOOT;
         }
+
         return je_gl_sync_state_t::JE_GL_SYNC_SHUTDOWN;
     }
 
@@ -1736,6 +1978,8 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
 
 bool je_graphic_sync_shutdown(je_gl_context_t* thread, bool isreboot)
 {
+    _jegl_cancel_all_readbacks(thread);
+
     thread->m_apis->interface_shutdown_before_resource_release(
         thread,
         thread->m_graphic_impl_context,
@@ -1847,8 +2091,11 @@ void je_graphic_sync_thread_callback_register(
         thread_handle->m_config = config;
         thread_handle->_m_thread_notifier->m_graphic_terminated = false;
         thread_handle->_m_thread_notifier->m_update_request_flag = false;
+        thread_handle->_m_thread_notifier->m_update_request_serial = 0;
+        thread_handle->_m_thread_notifier->m_logic_done_serial = 0;
         thread_handle->_m_thread_notifier->m_graphic_reboot = false;
         thread_handle->_m_thread_notifier->_m_increased_gpu_memory_size = 0;
+        thread_handle->_m_thread_notifier->_m_readbacks_accepting = false;
         thread_handle->m_universe_instance = universe_instance;
         thread_handle->_m_frame_rend_work = frame_rend_work;
         thread_handle->_m_frame_rend_work_arg = arg;
@@ -1930,20 +2177,24 @@ bool je_graphic_update(
         return false;
 
     unique_lock uq1(thread->_m_thread_notifier->m_update_mx);
-    if (mode == je_gl_update_sync_mode_t::JE_GL_WAIT_LAST_FRAME_END)
-    {
-        // Wait until `last` frame draw end.
-        thread->_m_thread_notifier->m_update_waiter.wait(
-            uq1,
-            [thread]() -> bool
-            {
-                return !thread->_m_thread_notifier->m_update_request_flag;
-            });
 
-        if (nullptr != callback_after_wait_may_null)
-            callback_after_wait_may_null(callback_param);
-    }
+    // 所有模式都先等待上一帧渲染完毕，再调用回调（用于翻转链缓冲），
+    // 最后发出本帧更新请求
+    thread->_m_thread_notifier->m_update_waiter.wait(
+        uq1,
+        [thread]() -> bool
+        {
+            return !thread->_m_thread_notifier->m_update_request_flag
+                || thread->_m_thread_notifier->m_graphic_terminated;
+        });
 
+    if (thread->_m_thread_notifier->m_graphic_terminated)
+        return false;
+
+    if (nullptr != callback_after_wait_may_null)
+        callback_after_wait_may_null(callback_param);
+
+    const uint64_t request_serial = ++thread->_m_thread_notifier->m_update_request_serial;
     thread->_m_thread_notifier->m_update_request_flag = true;
     thread->_m_thread_notifier->m_update_waiter.notify_all();
 
@@ -1954,14 +2205,23 @@ bool je_graphic_update(
             uq1,
             [thread]() -> bool
             {
-                return !thread->_m_thread_notifier->m_update_request_flag;
+                return !thread->_m_thread_notifier->m_update_request_flag
+                    || thread->_m_thread_notifier->m_graphic_terminated;
             });
-
-        if (nullptr != callback_after_wait_may_null)
-            callback_after_wait_may_null(callback_param);
+    }
+    else if (mode == je_gl_update_sync_mode_t::JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END)
+    {
+        // Wait until `this` frame GUI logic phase end.
+        thread->_m_thread_notifier->m_update_waiter.wait(
+            uq1,
+            [thread, request_serial]() -> bool
+            {
+                return thread->_m_thread_notifier->m_logic_done_serial >= request_serial
+                    || thread->_m_thread_notifier->m_graphic_terminated;
+            });
     }
 
-    return true;
+    return !thread->_m_thread_notifier->m_graphic_terminated;
 }
 
 void je_graphic_thread_reboot(je_gl_context_t* thread_handle, /* OPTIONAL: nullptr to keep current config */ const je_gl_interface_config_t* config_may_null)
@@ -2058,6 +2318,115 @@ void je_graphic_framebuf_close(je_gl_frame_buffer_t* framebuf)
         free(attachments);
         _jegl_free_resource_instance(new resource_to_destroy(framebuf));
     }
+}
+
+je_gl_readback_t* je_graphic_framebuf_readback_request(
+    je_gl_frame_buffer_t* framebuffer,
+    size_t attachment_index)
+{
+    assert(framebuffer != nullptr);
+
+    auto* graphic_thread = framebuffer->m_handle.m_graphic_thread;
+    if (graphic_thread == nullptr)
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: framebuffer %p is not initialized on a graphic thread.",
+            framebuffer);
+        return nullptr;
+    }
+
+    if (attachment_index >= framebuffer->m_attachment_count)
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: attachment index %zu is out of range (%zu).",
+            attachment_index, framebuffer->m_attachment_count);
+        return nullptr;
+    }
+
+    auto* attachments =
+        reinterpret_cast<basic::resource<texture2d>*>(
+            framebuffer->m_output_attachments);
+    auto& attachment = attachments[attachment_index];
+    const auto* attachment_texture = attachment->resource();
+    if ((attachment_texture->m_format & JE_GL_TEXTURE_FORMAT_DEPTH)
+        || (attachment_texture->m_format & JE_GL_TEXTURE_FORMAT_COLOR_DEPTH_MASK)
+            != JE_GL_TEXTURE_FORMAT_RGBA
+        || (attachment_texture->m_format & JE_GL_TEXTURE_FORMAT_FLOAT16))
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: only RGBA8 color attachments are supported (index %zu).",
+            attachment_index);
+        return nullptr;
+    }
+
+    auto* readback = new je_gl_readback_t();
+    readback->m_ref_count.store(1, std::memory_order_relaxed);
+    readback->m_state.store(
+        je_gl_readback_state_t::PENDING, std::memory_order_relaxed);
+    readback->m_framebuffer = framebuffer;
+    readback->m_attachment_index = attachment_index;
+    readback->m_width = attachment_texture->m_width;
+    readback->m_height = attachment_texture->m_height;
+    readback->m_backend_data = nullptr;
+
+    je_graphic_resource_handle_share(&framebuffer->m_handle);
+
+    if (!_jegl_queue_readback(graphic_thread, readback))
+    {
+        debug::logerr(
+            "Cannot request framebuffer readback: graphic context is shutting down.");
+        je_graphic_framebuf_close(framebuffer);
+        delete readback;
+        return nullptr;
+    }
+
+    return readback;
+}
+
+je_gl_readback_t* je_graphic_screen_readback_request(je_gl_context_t* context)
+{
+    assert(context != nullptr);
+
+    // 屏幕回读没有帧缓冲区引用：m_framebuffer 为空即屏幕回读，
+    // 宽高与像素由图形实现在呈递前截取时确定。
+    auto* readback = new je_gl_readback_t();
+    if (!_jegl_queue_readback(context, readback))
+    {
+        debug::logerr(
+            "Cannot request screen readback: graphic context is shutting down.");
+        delete readback;
+        return nullptr;
+    }
+
+    return readback;
+}
+
+je_gl_readback_state_t je_graphic_readback_try_fetch(
+    const je_gl_readback_t* readback,
+    size_t* out_width,
+    size_t* out_height,
+    const uint8_t** out_pixels)
+{
+    assert(readback != nullptr);
+    assert(out_width != nullptr);
+    assert(out_height != nullptr);
+    assert(out_pixels != nullptr);
+
+    // 像素由图形线程在置为 READY 之前写入，之后不再改动：就绪后可从任意线程读取
+    const auto state = readback->m_state.load(std::memory_order_acquire);
+    if (state == je_gl_readback_state_t::READY)
+    {
+        *out_width = readback->m_width;
+        *out_height = readback->m_height;
+        *out_pixels = readback->m_pixels.data();
+    }
+    return state;
+}
+
+void je_graphic_readback_close(je_gl_readback_t* readback)
+{
+    assert(readback != nullptr);
+    _jegl_readback_release(readback);
 }
 
 void je_graphic_uniformbuf_close(je_gl_uniform_buffer_t* ubuffer)

@@ -154,6 +154,20 @@ WOORT_API woort_api wojeapi_set_enable_world(void)
     return woort_ret_void();
 }
 
+WOORT_API woort_api wojeapi_set_world_update_stage_mask(void)
+{
+    je_ecs_world_update_stage_mask_set(
+        static_cast<je_game_world_t*>(woort_pointer(0)),
+        (uint32_t)woort_int(1));
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_get_world_update_stage_mask(void)
+{
+    return woort_ret_int((woort_Int)je_ecs_world_update_stage_mask_get(
+        static_cast<je_game_world_t*>(woort_pointer(0))));
+}
+
 WOORT_API woort_api wojeapi_add_system_to_world(void)
 {
     /*

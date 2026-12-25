@@ -809,6 +809,24 @@ WOORT_API woort_api je_gui_is_window_focused_flags(void)
     return woort_ret_bool(ImGui::IsWindowFocused((ImGuiFocusedFlags)woort_int(0)));
 }
 
+WOORT_API woort_api je_gui_set_window_focus(void)
+{
+    if (ImGuiWindow* window = ImGui::FindWindowByName(woort_string(0)))
+    {
+        // 停靠窗口需先把它的 tab 排队为选中项，再聚焦窗口；
+        // 只调用 FocusWindow 不足以让隐藏 tab 恢复渲染
+        if (window->DockNode != nullptr && window->DockNode->TabBar != nullptr)
+            window->DockNode->TabBar->NextSelectedTabId = window->TabId;
+        ImGui::FocusWindow(window);
+    }
+    return woort_ret_void();
+}
+
+WOORT_API woort_api je_gui_is_window_docked(void)
+{
+    return woort_ret_bool(ImGui::IsWindowDocked());
+}
+
 WOORT_API woort_api je_gui_end(void)
 {
     ImGui::End();

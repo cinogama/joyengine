@@ -1,11 +1,16 @@
 // 世界编辑器视口 —— 世界视口意外关闭检查 + 运行期临时编辑视口的补给。
 //
-// 前置任务每帧在所有窗口更新前运行：
+// 前置任务每帧在所有窗口更新前运行，且须先于 MCP 服务的主线程任务推进
+// 注册（main.wo 里先调用 registerClosingCheckJob 再 Service::start，前置
+// 任务按注册顺序执行）——世界消亡后的那一帧先回收死世界的视口，MCP 工具
+// 才不会读到已销毁的世界：
 //   ① 意外关闭检查：发现 m_world_instance 不在编辑器 universe 存活世界
 //      列表中的视口即将其程序化关闭（世界被移出列表的同一逻辑更新里
 //      即已销毁，句柄悬空，故先从 s_world_viewports 注销、使 onClose 不
-//      再对死句柄调用 close），并弹出一个 err 消息框。运行期临时视口的
-//      世界随游戏逻辑生死属正常运行现象，静默关闭即可，不计入名单。
+//      再对死句柄调用 close），并弹出一个 err 消息框。视口自窗口启动起
+//      即在册，而刚创建的世界要到下一次逻辑更新才进入列表，故只对世界
+//      已被观察到列入过的视口（m_world_listed）下结论。运行期临时视口
+//      的世界随游戏逻辑生死属正常运行现象，静默关闭即可，不计入名单。
 //   ② 运行期补给：调试运行期间（开始运行会关闭全部常规视口），为没有
 //      对应视口的存活世界创建临时编辑视口（独立编辑历史、无保存入口；
 //      用户经确认框手动关闭时世界随视口一并关闭），供运行期临场编辑；
@@ -19,6 +24,7 @@ import pkg::std;
 import je;
 import je::impl;
 import je::ecs;
+import je::typeinfo;
 
 import builtin::editor::Singleton::Universe;
 import builtin::editor::GUI::Windows;
@@ -28,6 +34,7 @@ import builtin::editor::Editor::DebugRun;
 
 import Definition;
 import WindowLifecycle;
+import WorldSaving;
 import WorldOpen;
 
 using je;
@@ -43,14 +50,54 @@ namespace JEEditor::Editor::WorldEditorViewport
     //  运行期临时编辑视口
     // ==========================
     
-    // 已创建的临时视口窗口句柄：停止运行时经窗口状态 requestToClose——
-    // 沉浸模式隐藏期间窗口不泵 run、m_close 不生效，关闭请求必须走
-    // requestToClose 的 onPreClose 路径才能在隐藏状态下生效
-    let s_runtime_edit_windows = []mut: vec<IWindows>;
     // 用户手动关闭过临时视口的世界：本次运行期内不再为其重建
     let s_runtime_edit_dismissed = {}mut: map<world, bool>;
-    // 临时视口命名计数（会话内单调递增，保证窗口标题唯一）
-    let mut s_runtime_edit_seq = 0;
+    // 调试运行前各世界的启动系统类型名（运行期临时视口重建时带回，保证运行期
+    // 世界系统工具看到/操作的 play_systems 与原视口一致）。只存类型名：运行期
+    // 模块 / ToWoo 热重载会让 typeinfo 句柄失效，使用时再按名加载。
+    // 条目的存续跟随世界：世界消亡即由前置任务丢弃（world 句柄会被引擎复用，
+    // 残留条目会让之后拿到同一句柄的新世界读到别的世界的启动系统），停止
+    // 运行时整体清空。
+    let s_debug_play_systems = {}mut: map<world, array<string>>;
+
+    // 开始调试运行时调用（关闭常规视口前）：记录各世界现有视口的启动系统
+    pub func cachePlaySystemsForDebugRun()=> void
+    {
+        s_debug_play_systems->clear();
+        for (let vp : getAllViewports())
+        {
+            let names = []mut: vec<string>;
+            for (let systype : vp->getPlaySystems())
+                names->add(systype->name);
+            if (!names->empty)
+                s_debug_play_systems->set(
+                    vp.m_world_instance, names->to_array);
+        }
+    }
+
+    // 世界在调试运行前的启动系统；类型已卸载（模块重载或装载失败）的跳过
+    func debugPlaySystemsOf(w: world)=> array<typeinfo>
+    {
+        let systems = []mut: vec<typeinfo>;
+        match (s_debug_play_systems->get(w))
+        {
+            none?;
+            value(names)?
+            {
+                for (let tname : names)
+                {
+                    match (typeinfo::load(tname))
+                    {
+                        none?
+                            logerr(F"Failed to load play system type `{tname}` of a debug-run world, skipped.");
+                        value(systype)?
+                            systems->add(systype);
+                    }
+                }
+            }
+        }
+        return systems->to_array;
+    }
     
     // 为世界 w 创建运行期临时编辑视口：独立编辑历史（create 全新、不
     // 迁移不保留）、无保存入口（path = none 且各保存路径按
@@ -60,29 +107,11 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 标题（名字 + "##:<unsaved>"）冲突。
     func createRuntimeEditingViewport(w: world)=> void
     {
-        // 确保世界中存在调试摄像机：运行期的世界可能从未有过（游戏逻辑
-        // 运行中新建的世界）或经冻结重建时丢失（调试摄像机带
-        // Editor::Invisible，不随快照保存，裸条目重建不补建），没有它
-        // 视口解析不到摄像机、没有渲染画面。幂等，已有则不重建（与
-        // openWorldEditorViewportFromFile / rebuildWorldsFromSavedEntries
-        // 的做法一致，见 WorldOpen::ensureDebugCamera）
-        ensureDebugCamera(w);
-        
-        s_runtime_edit_seq += 1;
-        let vp = create(
-            w,
-            F"运行编辑 {s_runtime_edit_seq}",
-            option::none,
-            [],
-            option::none);
-        vp.m_is_runtime_editing = true;
-        
-        match (Windows::show(vp))
+        let play_systems = debugPlaySystemsOf(w);
+        match (createRuntimeEditingViewportForWorld(w, "", play_systems))
         {
-            none?
-                logerr(F"创建运行期临时视口失败：\"{vp.m_name}\"");
-            value(iw)?
-                s_runtime_edit_windows->add(iw);
+            none?;
+            value(_)?;
         }
     }
     
@@ -103,17 +132,22 @@ namespace JEEditor::Editor::WorldEditorViewport
     // 下一轮运行中新创建的世界）
     pub func resetRuntimeEditingState()=> void
     {
-        s_runtime_edit_windows->clear();
+        resetRuntimeEditingWindows();
         s_runtime_edit_dismissed->clear();
     }
     
     // 统一关闭回收所有运行期临时视口（停止运行时、关闭世界之前调用）：
-    // 先从注册表注销——世界随后即被停止流程关闭，不注销会被意外关闭
+    // 运行期视口自窗口启动起即全部在册（见 launchViewport），逐个退役并
+    // 从注册表注销——世界随后即被停止流程关闭，不注销会被意外关闭
     // 检查当成“世界意外死亡”弹错误框；再程序化关闭——置 m_close 后经
     // 窗口状态 requestToClose（沉浸模式隐藏期间同样生效；onPreClose 据
     // m_close != NORMALLY 识别为程序化关闭，不弹确认框、不记
     // dismissed）。回收是程序化关闭，世界不随窗口关闭（见 onClose），
-    // 由停止运行流程统一关闭。
+    // 由停止运行流程统一关闭。“已忽略”记录与各世界的启动系统类型名随之
+    // 清空（下一轮运行开始时重新记录）。最后聚焦的视口引用一并摘掉（与
+    // closeAllViewportWindows 同理）：运行期视口全部退役、其世界随即由
+    // 停止流程关闭，引用不能悬空到各窗口的 onClose 才清理；回到编辑态时
+    // 由 restoreAllWorldsFromDebugRun 按运行前快照重新指定聚焦视口。
     pub func closeAllRuntimeEditingViewports()=> void
     {
         for (let vp : getAllViewports())
@@ -121,17 +155,15 @@ namespace JEEditor::Editor::WorldEditorViewport
             if (!vp.m_is_runtime_editing)
                 continue;
                 
-            do s_world_viewports->remove(vp.m_world_instance);
             vp.m_close = CloseRequest::CLOSE_BUT_KEEP_WORLD;
+            unregisterViewport(vp);
         }
         
-        for (let iw : s_runtime_edit_windows)
-            do impl::tryGetWindowState(iw)
-                ->> \state = state->requestToClose();
-                ;
-                
-        s_runtime_edit_windows->clear();
+        s_last_focusd_world_view = option::none;
+        
+        requestCloseRuntimeEditingWindows();
         s_runtime_edit_dismissed->clear();
+        s_debug_play_systems->clear();
     }
     
     // 注册“世界视口意外关闭检查 + 运行期临时视口补给”前置任务
@@ -148,18 +180,32 @@ namespace JEEditor::Editor::WorldEditorViewport
                             return true;
                     return false;
                 }
+
+                // 世界消亡后丢弃其启动系统缓存：world 句柄会被引擎复用，残留
+                // 条目会让之后拿到同一句柄的新世界读到别的世界的启动系统
+                for (let cached_world : s_debug_play_systems->keys)
+                    if (!isAlive(cached_world))
+                        do s_debug_play_systems->remove(cached_world);
                 
                 let mut closed_names = "";
                 for (let viewport : getAllViewports())
                 {
                     if (isAlive(viewport.m_world_instance))
+                    {
+                        viewport.m_world_listed = true;
                         continue;
-                        
-                    do s_world_viewports->remove(viewport.m_world_instance);
+                    }
+
+                    // 世界尚未被观察到列入 universe 的世界列表：刚创建的世界
+                    // 要到下一次逻辑更新才列入，此前无从判定消亡，本次不下结论
+                    if (!viewport.m_world_listed)
+                        continue;
+
                     viewport.m_close = CloseRequest::CLOSE_AND_DESTROY_WORLD;
+                    unregisterViewport(viewport);
                     
                     // 其他面板每帧经 getLastFocused 访问聚焦视口的世界，
-                    // 先摘掉死视口引用（与 freezeAllWorlds 同一理由）
+                    // 先摘掉死视口引用（与冻结 worker 同一理由）
                     match (s_last_focusd_world_view)
                     {
                         none?;

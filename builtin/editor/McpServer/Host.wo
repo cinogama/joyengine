@@ -1,0 +1,168 @@
+import pkg::std;
+import pkg::socket;
+import pkg::list;
+import pkg::try;
+import pkg::thread;
+
+import Shared;
+import Connection;
+
+using std;
+using socket;
+
+namespace JEEditor::McpServer
+{
+    // 登记项：一条连接的处理线程，及其结束标记（连接线程退出前置位）
+    pub type Worker: struct{
+        m_thread: thread,
+        m_finished: Shared<bool>,
+    };
+
+    pub type Host: struct{
+        m_stop: Shared<bool>,
+        m_tcp_ipv4: Tcp::Host<Ipv4Addr>,
+
+        // 连接线程登记表：Host 线程登记与回收；
+        // 退出时由主线程逐个 join，保证没有线程活过引擎关闭。
+        m_workers: list<Worker>,
+        m_workers_mx: thread::mutex,
+    }
+    {
+        let MCP_SERVER_HOST_PORT = 23365;
+        let MCP_SERVER_ACCEPT_TIMEOUT = 500;
+        // 同时服务的连接数上限：超出时新连接被直接关闭
+        let MCP_SERVER_MAX_CONNECTIONS = 32;
+
+        pub func create()
+        {
+            try! host = Tcp::host:<Ipv4Addr>(
+                Ipv4Addr::create(Ipv4::localhost, MCP_SERVER_HOST_PORT),
+                1024);
+
+            return_ok! Host{
+                m_stop = Shared::create(false),
+                m_tcp_ipv4 = host,
+                m_workers = list::create:<Worker>(),
+                m_workers_mx = thread::mutex::create(),
+            };
+        }
+
+        // 停止标记由主线程置位，Host 线程与全部连接线程都会看到
+        pub func stop(self: Host)
+        {
+            self.m_stop->store(true);
+        }
+        pub func stopped(self: Host)=> bool
+        {
+            return self.m_stop->load();
+        }
+        // 停止标记：等待主线程结果的连接线程据此放弃等待
+        pub func stop_flag(self: Host)=> Shared<bool>
+        {
+            return self.m_stop;
+        }
+        func close(self: Host)
+        {
+            do self.m_tcp_ipv4->close();
+        }
+
+        pub func loop(self: Host)
+        {
+            defer self->close;
+
+            do try!
+            {
+                while (!self->stopped())
+                {
+                    self->reap();
+
+                    let r = or_bind(\e = e;) <| try!
+                    {
+                        try! (tcp, _) = self.m_tcp_ipv4->accept(MCP_SERVER_ACCEPT_TIMEOUT);
+
+                        self->spawn(tcp);
+                        return_ok!;
+                    }
+                    catch! e
+                    {
+                        if (e == Error::WouldBlock || e == Error::TimedOut)
+                            return_ok!;
+
+                        throw! e;
+                    };
+
+                    try! _ = r;
+                }
+                return_ok!;
+            };
+        }
+
+        // 退出时由主线程调用：等待全部连接线程结束。
+        // 停止标记已置位，存量连接线程最迟在下一次 recv 超时后退出。
+        pub func join_connections(self: Host)
+        {
+            self.m_workers_mx->lock();
+            defer self.m_workers_mx->unlock();
+
+            while (!self.m_workers->empty)
+                do thread::wait(self.m_workers->pop_front()->unwrap.m_thread);
+        }
+
+        // 为新连接派发线程并登记。
+        // 连接线程退出前把自己的结束标记置位，由 reap 回收。
+        func spawn(self: Host, tcp: Tcp<Ipv4Addr>)
+        {
+            if (self->worker_count() >= MCP_SERVER_MAX_CONNECTIONS)
+            {
+                do tcp->close();
+                return;
+            }
+
+            let connection = Connection::create(self, tcp);
+            let finished = Shared::create(false);
+            let worker = thread::create(func(){
+                do connection->loop();
+                finished->store(true);
+            });
+
+            self.m_workers_mx->lock();
+            defer self.m_workers_mx->unlock();
+
+            do self.m_workers->add(Worker{
+                m_thread = worker,
+                m_finished = finished,
+            });
+        }
+
+        // 回收已结束的连接线程：结束标记已置位的线程 join（立即返回）后移出登记表
+        func reap(self: Host)
+        {
+            self.m_workers_mx->lock();
+            defer self.m_workers_mx->unlock();
+
+            let alive = list::create:<Worker>();
+            while (!self.m_workers->empty)
+            {
+                let worker = self.m_workers->pop_front()->unwrap;
+                if (worker.m_finished->load())
+                    do thread::wait(worker.m_thread);
+                else
+                    do alive->add(worker);
+            }
+
+            // 未结束的放回登记表
+            while (!alive->empty)
+            {
+                do self.m_workers->add(alive->pop_front()->unwrap);
+            }
+        }
+
+        func worker_count(self: Host)=> int
+        {
+            self.m_workers_mx->lock();
+            defer self.m_workers_mx->unlock();
+
+            return self.m_workers->len;
+        }
+    }
+}

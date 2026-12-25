@@ -100,8 +100,10 @@ namespace JEEditor::Editor::Project
         /* 新建文件注册（浏览器“新建→ToWoo 组件/系统”落盘后经
         Project::appendTowooComponent / appendTowooSystem 调用）：
         编译并装载脚本，成功返回 true。项目内其它目录已存在同名
-        组件/系统、或编译失败时弹 MsgBox::err 提示且不予注册；
-        原位覆盖已注册文件（浏览器中已确认覆盖）按一次更新处理。 */
+        组件/系统、或编译失败时弹 MsgBox::err 提示且不予注册。
+        只注册全新脚本：确认覆盖的是已注册文件时等同于一次脚本更新，
+        由 Project::appendTowooComponent 转交 recompileToWoo（重编译会
+        卸载旧类型，必须在世界冻结期间进行）。 */
         pub func appendComponent(self: ToWooCollection, path: path_t)=> bool
         {
             match (self.m_component_collection->append(path))
@@ -113,9 +115,6 @@ namespace JEEditor::Editor::Project
                 }
                 AlreadyExist(info)?
                 {
-                    if (info.m_path == path)
-                        return self->updateComponent(path);
-                        
                     MsgBox::err(
                         "注册 ToWoo 组件失败",
                         F"项目中已存在同名组件 \"{info.m_path->to_string()}\"，"
@@ -137,17 +136,66 @@ namespace JEEditor::Editor::Project
             }
             return false;
         }
+        // 无 UI 版组件注册：只注册全新脚本，成功返回 ok，失败返回原因（不弹
+        // MsgBox）。同路径已注册的脚本不能在此重编译（须在世界冻结期间进行，
+        // 见 update），按注册失败返回。
+        pub func tryAppendComponent(self: ToWooCollection, path: path_t)=> result<void, string>
+        {
+            match (self.m_component_collection->append(path))
+            {
+                Ok(_)?
+                {
+                    do updateAndGenerateVFS();
+                    return_ok!;
+                }
+                AlreadyExist(info)?
+                {
+                    if (info.m_path == path)
+                        throw! F"\"{path->to_string()}\" 已注册，重新编译须经世界冻结";
+                    throw! F"项目中已存在同名组件 \"{info.m_path->to_string()}\"，新建的 \"{path->to_string()}\" 未被注册";
+                }
+                CompileFailed?
+                    throw! F"编译 \"{path->to_string()}\" 失败，该组件未被注册";
+                Invalid?
+                    throw! F"\"{path->to_string()}\" 不是有效的 ToWoo 组件脚本";
+            }
+        }
+        // 无 UI 版系统注册：只注册全新脚本，失败返回原因（不弹 MsgBox）；
+        // 同路径已注册的脚本按注册失败返回，见 tryAppendComponent。
+        pub func tryAppendSystem(self: ToWooCollection, path: path_t)=> result<void, string>
+        {
+            match (self.m_system_collection->append(path))
+            {
+                Ok(_)?
+                {
+                    do updateAndGenerateVFS();
+                    return_ok!;
+                }
+                AlreadyExist(info)?
+                {
+                    if (info.m_path == path)
+                        throw! F"\"{path->to_string()}\" 已注册，重新编译须经世界冻结";
+                    throw! F"项目中已存在同名系统 \"{info.m_path->to_string()}\"，新建的 \"{path->to_string()}\" 未被注册";
+                }
+                CompileFailed?
+                    throw! F"编译 \"{path->to_string()}\" 失败，该系统未被注册";
+                Invalid?
+                    throw! F"\"{path->to_string()}\" 不是有效的 ToWoo 系统脚本";
+            }
+        }
+
+        // 新建文件注册（UI 版，约定同 appendComponent）
         pub func appendSystem(self: ToWooCollection, path: path_t)=> bool
         {
             match (self.m_system_collection->append(path))
             {
                 Ok(_)?
+                {
+                    do updateAndGenerateVFS();
                     return true;
+                }
                 AlreadyExist(info)?
                 {
-                    if (info.m_path == path)
-                        return self->updateSystem(path);
-                        
                     MsgBox::err(
                         "注册 ToWoo 系统失败",
                         F"项目中已存在同名系统 \"{info.m_path->to_string()}\"，"
@@ -169,6 +217,18 @@ namespace JEEditor::Editor::Project
             }
             return false;
         }
+        /* 重编译单个已注册的脚本（按后缀分派给组件/系统收集器）：必须在
+        世界冻结期间调用——重注册会卸载旧类型，存活世界持有的 typeinfo 随之
+        失效。路径未注册或编译失败返回 false。 */
+        pub func update(self: ToWooCollection, path: path_t)=> bool
+        {
+            if (filename(path)->lower->end_with(ToWooComponentCollection::SUFFIX))
+                return self->updateComponent(path);
+            if (filename(path)->lower->end_with(ToWooSystemCollection::SUFFIX))
+                return self->updateSystem(path);
+            return false;
+        }
+        // 组件变更后连同全部系统一起重编译（系统代码按组件声明编译）
         pub func updateComponent(self: ToWooCollection, path: path_t)
         {
             if (self.m_component_collection->update(path)->isOk)
@@ -180,7 +240,12 @@ namespace JEEditor::Editor::Project
         }
         pub func updateSystem(self: ToWooCollection, path: path_t)
         {
-            return self.m_system_collection->update(path)->isOk;
+            if (self.m_system_collection->update(path)->isOk)
+            {
+                do updateAndGenerateVFS();
+                return true;
+            }
+            return false;
         }
         /* 无条件重编译全部已注册的组件与系统（区别于 updateAllUpdated 只处理
         有变更的脚本），返回是否全部编译成功；各失败脚本的编译错误由更新器
@@ -215,6 +280,23 @@ namespace JEEditor::Editor::Project
         pub func getAllSystemNameAndPath(self: ToWooCollection)
         {
             return self.m_system_collection->getAllNameAndPath;
+        }
+
+        // 路径是否已经属于任一已注册 ToWoo 脚本（rescan 用于跳过已注册项）
+        pub func hasScriptPath(self: ToWooCollection, path: path_t)=> bool
+        {
+            return self.m_component_collection->hasPath(path)
+                || self.m_system_collection->hasPath(path);
+        }
+
+        // editor_towoo_list 用：全部已注册组件/系统的名称、路径、状态与编译时间。
+        pub func getAllComponentStatuses(self: ToWooCollection)
+        {
+            return self.m_component_collection->getAllEntryStatuses;
+        }
+        pub func getAllSystemStatuses(self: ToWooCollection)
+        {
+            return self.m_system_collection->getAllEntryStatuses;
         }
     }
 }

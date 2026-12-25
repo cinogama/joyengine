@@ -1,0 +1,229 @@
+import pkg::std;
+import pkg::thread;
+import pkg::guid;
+import pkg::interface;
+import pkg::toml;
+
+import builtin::editor::Singleton;
+
+import Shared;
+import MainQueue;
+import Repl;
+
+using std;
+using toml;
+using JEEditor::Singleton;
+
+namespace JEEditor::McpServer
+{
+    // MCP 会话：一个持久存在的 Woolang REPL 上下文，用不透明句柄指代。
+    // 句柄与连接无关：由客户端在 HTTP 路径或工具参数里显式带回。
+    // REPL 实例由 Repls 单例持有，这里只保存会话生命周期状态。
+    pub type Session: struct{
+        m_serial: int, // 创建序号：会话数达到上限时据此找到最早打开的会话
+        m_closing: Shared<bool>, // 已请求关闭：不再接受求值，只等主线程释放
+    };
+
+    // {"session": "<句柄>"}
+    pub func session_result(id: string)=> dynamic
+    {
+        let r = {}mut: map<dynamic, dynamic>;
+        r->set("session" as dynamic, id as dynamic);
+        return r as dynamic;
+    }
+
+    // 会话表。任意线程都可以打开、查找、请求关闭会话；但对应的 Repl 实例
+    // 由 Repls 单例持有，只在主线程任务里求值/释放。
+    // 求值任务与释放任务都经由 MainQueue 按入队顺序执行，因此不会用到已释放的 Repl：
+    //   - 请求关闭：置 closing 标记（此后运行的求值任务都视同句柄不存在），再入队释放任务；
+    //   - 释放任务：把会话移出表，并释放 Repls 中对应的 Repl 实例；
+    //   - 退出：连接线程全部结束、队列排空后，主线程一次性释放表中剩余会话与 Repl 实例。
+    pub type Sessions: struct{
+        m_map: map<string, Session>,
+        m_mx: thread::mutex,
+        m_next_serial: mut int,
+    }
+    {
+        pub let SINGLETON_LABEL = "mcp_server_sessions";
+
+        // 同时存在的会话上限：超出时回收最早打开的会话
+        let MAX_SESSIONS = 64;
+
+        pub let NOT_FOUND = "会话不存在或已结束";
+
+        pub func createAndLoad(_: option<Toml>)=> Sessions
+            where require!(Sessions: ISingleton);
+        {
+            return Sessions{
+                m_map = map::create:<string, Session>(0),
+                m_mx = thread::mutex::create(),
+                m_next_serial = mut 0,
+            };
+        }
+
+        // 任意线程：打开新会话，返回句柄
+        pub func open()=> string
+        {
+            let id = guid::GUID::gen() as string;
+            Repls::create(id);
+
+            let evicted = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                // 表满时回收最早打开的会话
+                let mut evicted = option::none: option<string>;
+                if (sessions.m_map->len >= MAX_SESSIONS)
+                    evicted = sessions->mark_oldest_closing();
+
+                let serial = sessions.m_next_serial +:= 1;
+                sessions.m_map->set(id, Session{
+                    m_serial = serial,
+                    m_closing = Shared::create(false),
+                });
+                return evicted;
+            });
+
+            match (evicted)
+            {
+                none?;
+                value(session_id)?
+                    release_later(session_id);
+            }
+            return id;
+        }
+
+        // 任意线程：请求关闭会话；句柄不存在（或已在关闭中）返回 false。
+        // 关闭之后运行的求值任务（包括先前已入队的）一律视同句柄不存在。
+        pub func close(id: string)=> bool
+        {
+            let marked = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                return sessions->mark_closing(id);
+            });
+
+            if (marked)
+                release_later(id);
+            return marked;
+        }
+
+        // 仅主线程（在 MainQueue 任务中调用）：在会话中求值。
+        // 句柄不存在或已请求关闭时返回 err。
+        pub func eval(id: string, code: string)=> result<Outcome, string>
+        {
+            let active = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                match (sessions.m_map->get(id))
+                {
+                    none?
+                        return false;
+                    value(found)?
+                    {
+                        if (found.m_closing->load())
+                            return false;
+                        return true;
+                    }
+                }
+            });
+
+            if (!active)
+                return result::err(NOT_FOUND);
+            return Repls::eval(id, code);
+        }
+
+        // 主线程：释放表中全部会话与 REPL 实例（退出时调用，此时连接线程都已结束、队列已排空）
+        pub func closeAll()=> void
+        {
+            apply(func(table: Sessions){
+                table.m_mx->lock();
+                defer table.m_mx->unlock();
+
+                table.m_map->clear();
+            });
+
+            Repls::closeAll();
+        }
+
+        // 锁内调用：把会话标记为关闭；句柄不存在或已在关闭中返回 false
+        func mark_closing(self: Sessions, id: string)=> bool
+        {
+            match (self.m_map->get(id))
+            {
+                none?
+                    return false;
+                value(session)?
+                {
+                    if (session.m_closing->load())
+                        return false;
+                    session.m_closing->store(true);
+                    return true;
+                }
+            }
+        }
+
+        // 锁内调用：把创建序号最小的未关闭会话标记为关闭，返回其句柄。
+        // 全部会话都已在关闭中时不再回收，此时允许暂时超出上限。
+        func mark_oldest_closing(self: Sessions)=> option<string>
+        {
+            let mut oldest = option::none: option<(string, int)>;
+            for (let (id, session) : self.m_map)
+            {
+                if (session.m_closing->load())
+                    continue;
+
+                match (oldest)
+                {
+                    none?
+                        oldest = option::value((id, session.m_serial));
+                    value(oldest_so_far)?
+                        if (session.m_serial < oldest_so_far.1)
+                            oldest = option::value((id, session.m_serial));
+                }
+            }
+
+            match (oldest)
+            {
+                none?
+                    return option::none;
+                value(oldest_so_far)?
+                {
+                    do self->mark_closing(oldest_so_far.0);
+                    return option::value(oldest_so_far.0);
+                }
+            }
+        }
+
+        // 锁内调用：把会话移出表
+        func take(self: Sessions, id: string)=> option<Session>
+        {
+            let session = self.m_map->get(id);
+            do self.m_map->remove(id);
+            return session;
+        }
+    }
+
+    // 向主线程入队释放任务（调用方已置 closing 标记）
+    func release_later(id: string)
+    {
+        MainQueue::post(func(){
+            let session = apply(func(sessions: Sessions){
+                sessions.m_mx->lock();
+                defer sessions.m_mx->unlock();
+
+                return sessions->take(id);
+            });
+
+            match (session)
+            {
+                none?;
+                value(_)?
+                    Repls::close(id);
+            }
+            return true;
+        });
+    }
+}

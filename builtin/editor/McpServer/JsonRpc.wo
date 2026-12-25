@@ -1,0 +1,174 @@
+import pkg::std;
+import pkg::worst;
+
+using std;
+
+namespace JEEditor::McpServer::JsonRpc
+{
+    // JSON-RPC 2.0 标准错误码
+    pub let CODE_PARSE_ERROR = -32700;
+    pub let CODE_INVALID_REQUEST = -32600;
+    pub let CODE_METHOD_NOT_FOUND = -32601;
+    pub let CODE_INVALID_PARAMS = -32602;
+    pub let CODE_INTERNAL_ERROR = -32603;
+
+    // MCP 2026-07-28 定义的错误码
+    pub let CODE_HEADER_MISMATCH = -32020;
+    pub let CODE_UNSUPPORTED_VERSION = -32022;
+
+    // MCP 2026-07-28 的请求头与 _meta 键
+    pub let HEADER_PROTOCOL_VERSION = "MCP-Protocol-Version";
+    pub let HEADER_METHOD = "Mcp-Method";
+    pub let HEADER_NAME = "Mcp-Name";
+    pub let META_PROTOCOL_VERSION = "io.modelcontextprotocol/protocolVersion";
+    pub let META_CLIENT_CAPABILITIES = "io.modelcontextprotocol/clientCapabilities";
+    pub let META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
+
+    // JSON 对象（以 dynamic 持有）的成员；不是对象或没有该成员时为 none
+    pub func member(object: dynamic, key: string)=> option<dynamic>
+    {
+        if (!(object is dict<dynamic, dynamic>))
+            return option::none;
+        return (object as dict<dynamic, dynamic>)->get(key as dynamic);
+    }
+
+    // JSON 对象里的字符串成员
+    pub func text(object: dynamic, key: string)=> option<string>
+    {
+        return member(object, key)->bind(\v = v->trycast:<string>(););
+    }
+
+    // JSON 对象里的对象成员；不存在或不是对象时为 none
+    pub func member_object(object: dynamic, key: string)=> option<dict<dynamic, dynamic>>
+    {
+        match (member(object, key))
+        {
+            none?
+                return option::none;
+            value(member)?
+            {
+                if (!(member is dict<dynamic, dynamic>))
+                    return option::none;
+                return option::value(member as dict<dynamic, dynamic>);
+            }
+        }
+    }
+
+    // 一条收到的 JSON-RPC 消息。
+    // 带 id 的是请求；只有 method 的是通知；只有 id 的是客户端对服务端请求的应答
+    //（本服务不发出请求，收下即可）。
+    pub type Message: struct{
+        pub m_id: option<dynamic>,
+        pub m_method: option<string>,
+        pub m_params: dynamic,
+    };
+
+    pub func parse(body: string)=> result<Message, (int, string)>
+    {
+        // 不支持批量：正文必须是单个 JSON-RPC 消息
+        if (body->trim->begin_with("["))
+            return result::err((CODE_INVALID_REQUEST, "不支持批量请求，正文必须是单个 JSON-RPC 消息"));
+
+        match (dict::deserialize(body))
+        {
+            none?
+                return result::err((CODE_PARSE_ERROR, "正文不是合法的 JSON"));
+            value(message)?
+                return parse_message(message);
+        }
+    }
+
+    func parse_message(message: dict<dynamic, dynamic>)=> result<Message, (int, string)>
+    {
+        match (text(message as dynamic, "jsonrpc"))
+        {
+            none?
+                return invalid();
+            value(jsonrpc)?
+                if (jsonrpc != "2.0")
+                    return invalid();
+        }
+
+        // 没有 method：只能是客户端对服务端请求的应答
+        match (member(message as dynamic, "method"))
+        {
+            none?
+                return result::ok(Message{
+                    m_id = member(message as dynamic, "id"),
+                    m_method = option::none,
+                    m_params = nil as dynamic,
+                });
+            value(method)?
+                if (!(method is string))
+                    return invalid();
+        }
+        return parse_call(message);
+    }
+
+    // 有 method 的消息：带 id 的是请求，不带 id 的是通知
+    func parse_call(message: dict<dynamic, dynamic>)=> result<Message, (int, string)>
+    {
+        let method = member(message as dynamic, "method")->unwrap as string;
+        let id = member(message as dynamic, "id");
+        let params = member(message as dynamic, "params")->or(nil as dynamic);
+
+        // 通知：不应答
+        if (id->is_none)
+            return result::ok(Message{
+                m_id = option::none,
+                m_method = option::value(method),
+                m_params = params,
+            });
+
+        // 请求 id 只能是字符串或数字
+        let request_id = id->unwrap;
+        if (!(request_id is string) && !(request_id is int) && !(request_id is real))
+            return invalid();
+
+        return result::ok(Message{
+            m_id = option::value(request_id),
+            m_method = option::value(method),
+            m_params = params,
+        });
+    }
+
+    func invalid()=> result<Message, (int, string)>
+    {
+        return result::err((CODE_INVALID_REQUEST, "不是合法的 JSON-RPC 消息"));
+    }
+
+    // 结果应答
+    pub func reply_result(id: dynamic, value: dynamic)=> dynamic
+    {
+        let r = {}mut: map<dynamic, dynamic>;
+        r->set("jsonrpc" as dynamic, "2.0" as dynamic);
+        r->set("id" as dynamic, id);
+        r->set("result" as dynamic, value);
+        return r as dynamic;
+    }
+
+    // 错误应答；请求 id 无从得知（正文解析不出来）时传 none，JSON-RPC 规定此时应答里写 null
+    pub func reply_error(id: option<dynamic>, code: int, message: string)=> dynamic
+    {
+        return reply_error_data(id, code, message, option::none);
+    }
+
+    pub func reply_error_data(id: option<dynamic>, code: int, message: string, data: option<dynamic>)=> dynamic
+    {
+        let error = {}mut: map<dynamic, dynamic>;
+        error->set("code" as dynamic, code as dynamic);
+        error->set("message" as dynamic, message as dynamic);
+        match (data)
+        {
+            none?;
+            value(data)?
+                error->set("data" as dynamic, data);
+        }
+
+        let r = {}mut: map<dynamic, dynamic>;
+        r->set("jsonrpc" as dynamic, "2.0" as dynamic);
+        r->set("id" as dynamic, id->or(nil as dynamic));
+        r->set("error" as dynamic, error as dynamic);
+        return r as dynamic;
+    }
+}

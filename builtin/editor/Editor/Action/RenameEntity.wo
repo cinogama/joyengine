@@ -36,7 +36,7 @@ namespace JEEditor::Editor::Action
         func renameEntity(
             w: WorldEditorViewport,
             eid: entity::impl::euid_t,
-            name: string)=> bool
+            name: string)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -47,17 +47,17 @@ namespace JEEditor::Editor::Action
                         if (ueid == eid)
                         {
                             e->impl::set_name(name);
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
-        pub func redo(self: RenameEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: RenameEntity, w: WorldEditorViewport)=> ActionResult
         {
             return renameEntity(w, self.m_eid, self.m_new_name);
         }
-        pub func undo(self: RenameEntity, w: WorldEditorViewport)=> bool
+        pub func undo(self: RenameEntity, w: WorldEditorViewport)=> ActionResult
         {
             return renameEntity(w, self.m_eid, self.m_old_name);
         }

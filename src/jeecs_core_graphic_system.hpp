@@ -265,18 +265,23 @@ namespace jeecs::graphic
         // 字形图集 + 行网格布局引擎（LRU、脏检查细节见 jeecs_graphic_ui_text_renderer.hpp）。
         ui::TextRenderer m_text_renderer;
 
-        // 动态顶点缓冲池：跨帧复用；同一帧内每个运行段独占一块（command buffer
-        // 记录绘制动作后图形线程滞后消费，同帧内重复更新同一缓冲会互相覆盖）。
+        // 动态顶点缓冲池：跨帧复用，按需增长并保留历史峰值。一块缓冲每帧只
+        // 落盘一次内容（更新链先于绘制链整体提交，同帧重复更新会互相覆盖），
+        // 因此一帧的文本运行段依次填充当前缓冲、写满才取下一块；运行段只占
+        // 缓冲内一段连续四边形区间，绘制时经 first_index 引用。
         std::vector<basic::resource<graphic::vertex>> m_text_vb_pool;
-        size_t m_text_vb_used;
-        bool m_warned_text_vb_exhausted;
-        // 当前批（连续同键运行段）状态；发射端逐字追加，键变化/缓冲满/相机
-        // 切换时 flush 成一次 command-buffer draw。
+        size_t m_text_vb_used; // 本帧已取用的缓冲数
+        // 本帧正在填充的缓冲（为空：尚未取用，或已落盘）及其 CPU 暂存区：
+        // 发射端逐字写入暂存区，落盘时整块前缀录制上传。
+        basic::resource<graphic::vertex>* m_text_vb;
+        size_t m_text_vb_quads;
         std::vector<float> m_text_quad_data;
+        // 当前批（连续同键运行段）在当前缓冲中的四边形区间与键；键变化/
+        // 缓冲写满/相机切换时 flush 成一次 command-buffer draw。
+        size_t m_text_batch_first;
+        size_t m_text_batch_quads;
         je_gl_texture_2d_t* m_text_batch_page;
         graphic::shader* m_text_batch_shader;
-        basic::resource<graphic::vertex>* m_text_batch_vb;
-        size_t m_text_batch_quads;
 
         void GraphicUpdate();
 
@@ -322,21 +327,28 @@ namespace jeecs::graphic
             const UserInterface::Element::resolved_rect& rect,
             const ui_renderer_arch& rendentity);
 
-        // 批维护：键（图集页, 着色器）变化或当前缓冲写满时冲刷旧批、
-        // 从池中取下一块顶点缓冲。
+        // 批维护：同键且当前缓冲仍有空位时并入当前批；否则冲刷旧批（缓冲
+        // 写满时顺带落盘并更换），并在缓冲当前写入位置起新批。
         void PrepareTextBatch(
             je_gl_command_buffer_t* chain,
             const float(&view)[4][4],
             je_gl_texture_2d_t* page,
             graphic::shader* shader_res);
 
-        // 冲刷当前批：一次 je_graphic_cmd_update_vertex + 一次 command-buffer draw。
-        // 顶点已烘焙至相机像素空间，M=I、MVP/MV=UI 视图矩阵。
+        // 冲刷当前批：一次 command-buffer draw，经 first_index 引用批在当前
+        // 缓冲内的四边形区间。顶点已烘焙至相机像素空间，M=I、MVP/MV=UI 视图矩阵。
         void FlushTextBatch(je_gl_command_buffer_t* chain, const float(&view)[4][4]);
 
-        // 创建一块文本动态顶点缓冲：静态角点索引一次分配，顶点数据逐帧
-        // 整体重写并收缩激活索引数量（与粒子系统同款机制，见
-        // je_graphic_cmd_update_vertex）。
+        // 落盘当前缓冲：把本帧已写入的四边形前缀录成一次
+        // je_graphic_cmd_update_vertex（更新链先于绘制链提交，可晚于引用它的
+        // 绘制录制），此后不再写入。
+        void SealTextVertexBuffer();
+
+        // 落盘当前缓冲（若有）并从池中取用下一块。
+        void TakeTextVertexBuffer();
+
+        // 创建一块文本动态顶点缓冲：静态角点索引一次分配，顶点数据每帧按
+        // 已用前缀整体重写一次（与粒子系统同款机制，见 je_graphic_cmd_update_vertex）。
         basic::resource<graphic::vertex> CreateTextVertexBuffer();
     };
 

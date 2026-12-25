@@ -67,4 +67,5 @@ je_graphic_framebuf_close(fbo);
 ## 相关接口
 
 - [je_graphic_framebuf_close](je_graphic_framebuf_close.md) - 关闭帧缓冲
+- [je_graphic_framebuf_readback_request](je_graphic_framebuf_readback_request.md) - 发起异步像素回读
 - [je_graphic_cmd_begin_pass](je_graphic_cmd_begin_pass.md) - 以帧缓冲为目标开始 pass

@@ -1,0 +1,161 @@
+import pkg::std;
+import pkg::thread;
+import pkg::interface;
+import pkg::toml;
+import pkg::dumpling;
+
+import builtin::editor::Singleton;
+
+using std;
+using toml;
+using dumpling;
+using JEEditor::Singleton;
+
+namespace JEEditor::McpServer
+{
+    // 求值结果：Evaluated 为成功（带表达式的回显，可能没有）；
+    // Failed 为失败（种类 + 原因）。
+    pub union Outcome
+    {
+        Evaluated(option<string>),
+        Failed((string, string)),
+    }
+    namespace Outcome
+    {
+        // {"status": "ok", "value": "<回显，没有则省略>"}
+        // {"status": "<失败种类>", "message": "<原因>"}
+        pub func to_json(self: Outcome)=> dynamic
+        {
+            let r = {}mut: map<dynamic, dynamic>;
+            match (self)
+            {
+                Evaluated(echo)?
+                {
+                    r->set("status" as dynamic, "ok" as dynamic);
+                    match (echo)
+                    {
+                        none?;
+                        value(text)?
+                            r->set("value" as dynamic, text as dynamic);
+                    }
+                }
+                Failed((status, message))?
+                {
+                    r->set("status" as dynamic, status as dynamic);
+                    r->set("message" as dynamic, message as dynamic);
+                }
+            }
+            return r as dynamic;
+        }
+    }
+
+    // 主线程：在 Repl 实例中求值，并把 dumpling 的结果映射成 MCP 的 Outcome
+    func eval_repl(repl: Repl, code: string)=> Outcome
+    {
+        match (repl->eval(code))
+        {
+            Ok(echo)?
+                return Outcome::Evaluated(echo);
+            CompileError(errs)?
+                return Outcome::Failed(("compile_error", errs->to_string()));
+            Incomplete?
+                return Outcome::Failed(("incomplete", "代码不完整：既不是以分号结尾的语句，也不是一个完整的表达式。结尾不带分号的表达式须单独提交，不能接在语句后面"));
+            RuntimeError?
+                return Outcome::Failed(("runtime_error", "执行过程中发生了严重错误（Panic）"));
+            OutOfMemory?
+                return Outcome::Failed(("out_of_memory", "内存不足"));
+        }
+    }
+
+    // REPL 实例表：由 Singleton 管理所有 MCP 会话的 dumpling::Repl 实例。
+    // 实例按会话句柄读写；映射的增删加锁，求值/关闭只在主线程任务里调用。
+    pub type Repls: struct{
+        m_map: map<string, Repl>,
+        m_mx: thread::mutex,
+    }
+    {
+        pub let SINGLETON_LABEL = "mcp_server_repls";
+
+        pub func createAndLoad(_: option<Toml>)=> Repls
+            where require!(Repls: ISingleton);
+        {
+            return Repls{
+                m_map = map::create:<string, Repl>(0),
+                m_mx = thread::mutex::create(),
+            };
+        }
+
+        // 任意线程：创建并登记一个 REPL 实例
+        pub func create(id: string)=> void
+        {
+            let repl = Repl::create();
+            apply(func(repls: Repls){
+                repls.m_mx->lock();
+                defer repls.m_mx->unlock();
+
+                repls.m_map->set(id, repl);
+            });
+        }
+
+        // 仅主线程（在 MainQueue 任务中调用）：求值；句柄不存在返回 err。
+        pub func eval(id: string, code: string)=> result<Outcome, string>
+        {
+            let repl = apply(func(repls: Repls){
+                repls.m_mx->lock();
+                defer repls.m_mx->unlock();
+
+                return repls.m_map->get(id);
+            });
+
+            match (repl)
+            {
+                none?
+                    return result::err("REPL 上下文不存在或已结束");
+                value(handle)?
+                    return result::ok(eval_repl(handle, code));
+            }
+        }
+
+        // 仅主线程：移除并释放一个 REPL 实例
+        pub func close(id: string)=> void
+        {
+            let repl = apply(func(repls: Repls){
+                repls.m_mx->lock();
+                defer repls.m_mx->unlock();
+
+                return repls->take(id);
+            });
+
+            match (repl)
+            {
+                none?;
+                value(handle)?
+                    do handle->close();
+            }
+        }
+
+        // 仅主线程：释放全部 REPL 实例
+        pub func closeAll()=> void
+        {
+            let repls = apply(func(table: Repls){
+                table.m_mx->lock();
+                defer table.m_mx->unlock();
+
+                let handles = table.m_map->vals;
+                table.m_map->clear();
+                return handles;
+            });
+
+            for (let handle : repls)
+                do handle->close();
+        }
+
+        // 锁内调用：把实例移出表
+        func take(self: Repls, id: string)=> option<Repl>
+        {
+            let repl = self.m_map->get(id);
+            do self.m_map->remove(id);
+            return repl;
+        }
+    }
+}

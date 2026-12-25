@@ -49,7 +49,7 @@ void jegui_init_vk120(
     ImGui_ImplVulkan_CreateFontsTexture(cmdbuf);
 }
 
-void jegui_update_vk120(VkCommandBuffer cmdbuf)
+void jegui_logic_vk120()
 {
 #ifdef JE_GL_USE_EGL_INSTEAD_GLFW
 #   if JE4_CURRENT_PLATFORM == JE4_PLATFORM_ANDROID
@@ -79,7 +79,13 @@ void jegui_update_vk120(VkCommandBuffer cmdbuf)
 #else
     ImGui_ImplGlfw_NewFrame();
 #endif
-    je_gui_backend_update(
+
+    je_gui_backend_logic_update();
+}
+
+void jegui_render_vk120(VkCommandBuffer cmdbuf)
+{
+    je_gui_backend_render_update(
         [](void *p_cmdbuf)
         {
             ImGui_ImplVulkan_RenderDrawData(

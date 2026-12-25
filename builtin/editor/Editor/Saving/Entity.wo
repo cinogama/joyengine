@@ -291,6 +291,49 @@ namespace JEEditor::Saving::Entity
         return option::value(diff_dat);
     }
 
+    // 无 UI 版「更新数据到预设」：失败原因以 result 返回，不弹 MsgBox。
+    pub func update_prefab_data_result(e: entity)=> result<Toml, string>
+    {
+        let prefab_path = e->impl::get_prefab_path()->or("");
+        if (prefab_path->len == 0)
+            throw! "实体未挂预设体";
+
+        let raw_may = try!{
+            try! content = file::readall(prefab_path);
+            try! raw_dat = parse(content)->okay;
+
+            return_value! raw_dat;
+        };
+        if (raw_may->is_none)
+            throw! F"无法读取预设体 \"{prefab_path}\"，更新中止";
+        let raw_dat = raw_may->unwrap;
+        let entity_dat = _prefab_full(e);
+
+        let parent_path_may = raw_dat->get("prefab")=>> \v = v->as_string;;
+        if (parent_path_may->is_none)
+        {
+            _merge_shared_component_values(raw_dat, entity_dat);
+            return_ok! raw_dat;
+        }
+
+        let parent_path = parent_path_may->unwrap;
+        let parent_dat_may = JEGaming::Saving::Entity::load(parent_path);
+        if (parent_dat_may->is_none)
+            throw! F"无法读取父预设体 \"{parent_path}\"，变体 \"{prefab_path}\" 的更新中止";
+
+        let merged_may = JEGaming::Saving::Entity::load(prefab_path);
+        if (merged_may->is_none)
+            throw! F"无法展开预设体 \"{prefab_path}\"，更新中止";
+
+        let merged = merged_may->unwrap;
+        _merge_shared_component_values(merged, entity_dat);
+
+        let diff_dat =
+            JEGaming::Saving::Entity::diff(merged, parent_dat_may->unwrap);
+        diff_dat->set("prefab", parent_path);
+        return_ok! diff_dat;
+    }
+
     pub func restore(w: world, edat: Toml)=> option<entity>
     {
         // 挂预设体的实体保存为相对预设体的差异数据（带 "prefab" 键）：

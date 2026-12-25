@@ -135,11 +135,11 @@ u->set_frame_deltatime(0.);          // 不主动限速
 
 画面呈现工作是图形管线（`je_graphic_uhost_t`）创建时注册的提交时机单独调用工作 `_update_frame_universe_job`：
 
-1. 调用 `je_graphic_update`：置位更新请求并通知图形同步线程（由 `graphic_syncer_host` 驱动，`jedriver` 中即主线程），随后阻塞；同步模式由 `BRANCH_CHAIN_POOL_SIZE` 决定，当前为 1，因此是 `JE_GL_WAIT_THIS_FRAME_END`——**等到图形线程画完本帧**才返回；
-2. 等待结束后回调翻转各渲染分支的链式缓冲；
+1. 调用 `je_graphic_update`：先等待上一帧渲染完毕，回调翻转各渲染分支的链式缓冲，再置位更新请求并通知图形同步线程（由 `graphic_syncer_host` 驱动，`jedriver` 中即主线程）；同步模式由 `BRANCH_CHAIN_POOL_SIZE` 决定，当前为 2，因此是 `JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END`——随后**阻塞直到本帧的 GUI 逻辑阶段完成**（GUI 协程与主线程脚本执行完毕、ImGui 绘制数据已构建）才返回；
+2. 逻辑帧与画面帧一一对应：宇宙线程随后进入下一帧世界逻辑，此时图形线程正在执行本帧的渲染阶段（提交命令、绘制 GUI、Present/swap 等可能等待 GPU 与垂直同步的工作），二者并行；但 GUI 逻辑与世界逻辑（包括命令应用、碎片整理、系统更新与组件写入）严格串行，GUI/主线程脚本可以安全访问世界数据；
 3. 若 `je_graphic_update` 返回 false（图形已终止，例如窗口被关闭），则停止后续呈现，并对宇宙调用一次 `trim()`（见 [universe.md](universe.md#生命计数)）。
 
-于是宇宙线程每帧都在第 3 步与图形线程会合一次，逻辑帧与画面帧一一对应。呈现放在提交任务、即下一帧的世界更新之前完成的原因，见[世界文档](world.md#宇宙主循环中的一帧)。
+双缓冲（`BRANCH_CHAIN_POOL_SIZE = 2`）让下一帧逻辑录制命令时，图形线程仍在读取上一帧的渲染链；GUI 逻辑门确保任何碰世界数据的脚本都在下一帧世界逻辑开始前完成。渲染与呈现放在提交任务、即下一帧的世界更新之前提交的原因，见[世界文档](world.md#宇宙主循环中的一帧)。
 
 帧间隔的改写发生在主线程的 `je_graphic_sync_init`（图形上下文就绪或重启时）：配置的 `m_fps` 为 0 时把宇宙帧间隔设为 0（由垂直同步限速），否则设为 `1.0 / m_fps`。头文件注释约定“不限制帧率请设置为 SIZE_MAX”，此时帧间隔是一个极小的正数，休眠形同虚设。默认图形配置为 640×480 窗口、`m_fps = 0`、MSAA×4。
 

@@ -1,0 +1,186 @@
+// 类型查询工具：editor_type_list、editor_type_get。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+
+import je;
+import je::typeinfo;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import Shared;
+
+using std;
+using je;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::Types
+{
+    func typeKind(t: typeinfo)=> string
+    {
+        if (t->is_component)
+            return "component";
+        if (t->is_system)
+            return "system";
+        return "other";
+    }
+
+    func typeItem(t: typeinfo, kind: string)=> dynamic
+    {
+        let item = Shared::object();
+        Shared::put(item, "name", t->name as dynamic);
+        Shared::put(item, "id", t->id as dynamic);
+        Shared::put(item, "kind", kind as dynamic);
+        match (t->script_name)
+        {
+            value(sn)? Shared::put(item, "script_name", sn as dynamic);
+            none? Shared::put_null(item, "script_name");
+        }
+        Shared::put(item, "editor_internal", t->name->begin_with("Editor::") as dynamic);
+        return item as dynamic;
+    }
+
+    mcp_object! TypeListRequest
+    {
+        kind: string?: "按种类过滤：component（组件）、system（系统）或 all；缺省 all",
+        name_filter: string?: "按类型全名做子串过滤（不区分大小写）",
+    }
+
+    decorator![Tool::register("editor_type_list", "列出引擎当前已注册的组件类型与系统类型（含项目 ToWoo 组件/系统与原生模块注册的类型）。可按 kind（component / system / all，缺省 all）与 name_filter（类型全名子串，不区分大小写）过滤。每个条目包含 type 全名 name、整数 id、kind、脚本类型名 script_name（没有脚本转换器时为 null）以及是否为编辑器内部类型 editor_internal（Editor:: 前缀）。")]
+    async! func editor_type_list(req: TypeListRequest)=> result<Tool::Response, string>
+    {
+        let mut kind = "all";
+        match (req.kind)
+        {
+            none?;
+            value(k)?
+            {
+                let kl = k->trim->lower;
+                if (kl == "" || kl == "all")
+                    kind = "all";
+                else if (kl == "component" || kl == "components")
+                    kind = "component";
+                else if (kl == "system" || kl == "systems")
+                    kind = "system";
+                else
+                    throw! F"kind 只能是 component、system 或 all，收到 {k}";
+            }
+        }
+
+        let mut filter = "";
+        match (req.name_filter)
+        {
+            none?;
+            value(f)? filter = f->trim->lower;
+        }
+
+        let entries = []mut: vec<(string, dynamic)>;
+        if (kind == "all" || kind == "component")
+        {
+            for (let t : typeinfo::get_all_components_types())
+            {
+                if (filter->len > 0 && t->name->lower->find(filter)->is_none)
+                    continue;
+                entries->add((t->name, typeItem(t, "component")));
+            }
+        }
+        if (kind == "all" || kind == "system")
+        {
+            for (let t : typeinfo::get_all_systems_types())
+            {
+                if (filter->len > 0 && t->name->lower->find(filter)->is_none)
+                    continue;
+                entries->add((t->name, typeItem(t, "system")));
+            }
+        }
+
+        let sorted = std::sort(entries->to_array, \(lname, _), (rname, _) = lname < rname;);
+
+        let items = []mut: vec<dynamic>;
+        let mut text = F"共 {sorted->len} 个类型：";
+        for (let (name, item) : sorted)
+        {
+            items->add(item);
+            text += "\n- " + name;
+        }
+        if (sorted->empty)
+            text = "没有符合条件的类型。";
+
+        let r = Shared::object();
+        Shared::put(r, "count", sorted->len as dynamic);
+        Shared::put(r, "types", items as dynamic);
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+
+    mcp_object! TypeGetRequest
+    {
+        name: string: "类型全名，例如 Transform::LocalPosition、Renderer::Shaders",
+    }
+
+    decorator![Tool::register("editor_type_get", "查询某个已注册类型（组件或系统）的详细信息：种类 kind、整数 id、脚本类型名 script_name，以及成员列表 members（成员名 name、成员类型全名 type、成员类型 id type_id、成员类型脚本名 script_name）。组件可写字段即来自这里的成员列表。")]
+    async! func editor_type_get(req: TypeGetRequest)=> result<Tool::Response, string>
+    {
+        let looked_up = typeinfo::load(req.name->trim);
+        if (looked_up->is_none)
+            throw! F"未找到类型：{req.name}";
+        let t = looked_up->unwrap;
+
+        let members = []mut: vec<dynamic>;
+        let mut text = F"类型 {t->name}（{typeKind(t)}，id={t->id}）";
+        match (t->script_name)
+        {
+            value(sn)? text += F"，脚本类型名 {sn}";
+            none?;
+        }
+
+        let member_infos = t->get_members_info;
+        if (member_infos->len == 0)
+        {
+            text += "\n该类型没有反射成员。";
+        }
+        else
+        {
+            text += F"，共 {member_infos->len} 个成员：";
+            for (let (mname, mtype) : member_infos)
+            {
+                let item = Shared::object();
+                Shared::put(item, "name", mname as dynamic);
+                Shared::put(item, "type", mtype->name as dynamic);
+                Shared::put(item, "type_id", mtype->id as dynamic);
+                match (mtype->script_name)
+                {
+                    value(sn)? Shared::put(item, "script_name", sn as dynamic);
+                    none? Shared::put_null(item, "script_name");
+                }
+                members->add(item as dynamic);
+
+                let mut display_type = mtype->name;
+                match (mtype->script_name)
+                {
+                    value(sn)? display_type = sn;
+                    none?;
+                }
+                text += F"\n- {mname}: {display_type}";
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "name", t->name as dynamic);
+        Shared::put(r, "kind", typeKind(t) as dynamic);
+        Shared::put(r, "id", t->id as dynamic);
+        match (t->script_name)
+        {
+            value(sn)? Shared::put(r, "script_name", sn as dynamic);
+            none? Shared::put_null(r, "script_name");
+        }
+        Shared::put(r, "editor_internal", t->name->begin_with("Editor::") as dynamic);
+        Shared::put(r, "member_count", member_infos->len as dynamic);
+        Shared::put(r, "members", members as dynamic);
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

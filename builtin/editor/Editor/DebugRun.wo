@@ -5,7 +5,7 @@
 //      SavedEditorWorldContext 单例的 m_play_saved 槽位（世界保持存活，
 //      区别于冻结的暂停+关闭视口后重建）；
 //   ② set_enable(false) 暂停所有引擎世界实例；
-//   ③ 把各视口“调试执行/导出时才启用”的系统（m_runtime_systems）
+//   ③ 把各视口启动系统（play，m_play_systems；仅开始调试运行/导出时装载）
 //      add_system 进世界——此刻世界处于暂停态，与编辑器建世界的
 //      “先装系统再启用”流程一致；
 //   ④ 关闭全部世界视口窗口（世界实例保留继续运行；关闭请求须在非沉浸
@@ -22,7 +22,8 @@
 //
 // 终止运行（stopDebugRun）：关闭当前宇宙中所有世界（运行中被游戏逻辑
 // 改动的世界与运行期新建的世界一并关闭），用 ① 的快照重建世界，为有
-// 编辑器上下文的条目重建视口窗口（不挂运行时系统，回到编辑态），恢复
+// 编辑器上下文的条目重建视口窗口（不挂启动系统，回到编辑态——常驻系统
+// 随世界快照恢复，启动系统留待下次开始调试运行），恢复
 // 编辑现场与 UI。
 //
 // 注意：调试运行期间模块/ToWoo 依然会经冻结机制（FreezeWorldsTodo）
@@ -41,8 +42,10 @@ import je::gui;
 import builtin::editor::GUI::Windows;
 import builtin::editor::GUI::Menu;
 import builtin::editor::GUI::Statebar;
+import builtin::editor::GUI::Theme;
 
 import WorldEditorViewport;
+import GameInput;
 import builtin::editor::Editor::WorldEditorViewport::ClosingWorldChecker;
 
 import builtin::editor::Singleton::Universe;
@@ -60,10 +63,24 @@ namespace JEEditor::Editor::DebugRun
     // 恢复世界运行前等待的帧数（对齐 FreezeWorldsTodo 的等待帧数）：
     // 让暂停与加系统的命令切实落地后再恢复运行
     let DEBUG_RUN_RESUME_WAIT_FRAMES = 5;
+
+    // 世界系统更新阶段掩码（与 je_ecs_update_stage_mask_t 位序一致）：
+    // 位 0..7 依次对应 pre/state/update/transform/physics/late/commit/graphic，
+    // 1 开 0 关。暂停游戏逻辑只保留最后的 GraphicUpdate 阶段：渲染管线继续
+    // 从冻结的组件状态录制画面，编辑器 GUI/世界编辑与截图不受影响。
+    pub let UPDATE_STAGE_MASK_ALL = 255;
+    pub let UPDATE_STAGE_MASK_GRAPHIC_ONLY = 128;
     
     let mut s_debug_running = false;
     // 停止流程进行中（运行世界已关闭、尚未从运行快照重建完成）
     let mut s_transitioning = false;
+    // 调试运行中游戏逻辑已暂停（只停七个逻辑阶段，渲染阶段继续运行）
+    let mut s_debug_paused = false;
+    // 正在逐帧执行（等待步进帧执行与渲染收尾；期间拒绝再次步进/暂停/恢复）
+    let mut s_debug_stepping = false;
+    // 暂停前各世界的阶段掩码快照：暂停时记录，恢复时按世界还原并清空；
+    // 暂停期间新建/重建的世界由 applyPausedStateToWorld 记录默认掩码并套用暂停掩码
+    let s_paused_original_masks = {}mut: map<world, int>;
     
     pub func isDebugRunning()=> bool
     {
@@ -74,6 +91,142 @@ namespace JEEditor::Editor::DebugRun
     pub func isDebugRunActive()=> bool
     {
         return s_debug_running || s_transitioning;
+    }
+
+    // 调试运行中游戏逻辑是否已暂停（暂停只停逻辑阶段，渲染与编辑器继续运行）
+    pub func isDebugPaused()=> bool
+    {
+        return s_debug_paused;
+    }
+
+    // 是否正在逐帧执行（步进帧执行并恢复暂停掩码完成后复位）
+    pub func isDebugStepping()=> bool
+    {
+        return s_debug_stepping;
+    }
+
+    func setAllWorldsUpdateStageMask(mask: int)=> void
+    {
+        for (let w : Singleton::Universe::getUniverse()->get_all_worlds)
+            do w->set_update_stage_mask(mask);
+    }
+
+    // 恢复各世界暂停前的阶段掩码（没有快照的世界回退全开）
+    func restoreOriginalMasksToAllWorlds()=> void
+    {
+        for (let w : Singleton::Universe::getUniverse()->get_all_worlds)
+        {
+            match (s_paused_original_masks->get(w))
+            {
+                value(mask)? do w->set_update_stage_mask(mask);
+                none? do w->set_update_stage_mask(UPDATE_STAGE_MASK_ALL);
+            }
+        }
+    }
+
+    func applyPauseMaskToAllWorlds()=> void
+    {
+        setAllWorldsUpdateStageMask(UPDATE_STAGE_MASK_GRAPHIC_ONLY);
+    }
+
+    // 暂停中新建/重建的世界（调试运行中新建/打开世界、冻结恢复重建）沿用
+    // 暂停掩码：记录其原掩码并把暂停掩码排入世界命令缓冲，与启用命令同帧落地
+    pub func applyPausedStateToWorld(w: world)=> void
+    {
+        if (!s_debug_running || !s_debug_paused)
+            return;
+
+        s_paused_original_masks->set(w, w->get_update_stage_mask());
+        do w->set_update_stage_mask(UPDATE_STAGE_MASK_GRAPHIC_ONLY);
+    }
+
+    // 暂停游戏逻辑：记录各世界当前阶段掩码并只保留 GraphicUpdate 阶段；
+    // 掩码经世界命令缓冲在下一个逻辑帧生效，返回 false 表示当前不允许暂停
+    pub func pauseDebugRun()=> bool
+    {
+        if (!s_debug_running || s_transitioning || s_debug_paused || s_debug_stepping)
+            return false;
+        if (WorldEditorViewport::isWorldsFrozen() || WorldEditorViewport::isWorldsFrozenEngaged())
+            return false;
+
+        s_debug_paused = true;
+        s_paused_original_masks->clear();
+        for (let w : Singleton::Universe::getUniverse()->get_all_worlds)
+        {
+            s_paused_original_masks->set(w, w->get_update_stage_mask());
+            do w->set_update_stage_mask(UPDATE_STAGE_MASK_GRAPHIC_ONLY);
+        }
+        return true;
+    }
+
+    // 恢复游戏逻辑：按暂停前快照还原各世界阶段掩码（掩码命令下一个逻辑帧生效）
+    pub func resumeDebugRun()=> bool
+    {
+        if (!s_debug_running || s_transitioning || !s_debug_paused || s_debug_stepping)
+            return false;
+        if (WorldEditorViewport::isWorldsFrozen() || WorldEditorViewport::isWorldsFrozenEngaged())
+            return false;
+
+        s_debug_paused = false;
+        restoreOriginalMasksToAllWorlds();
+        s_paused_original_masks->clear();
+        return true;
+    }
+
+    func debugStepStateChanged()=> bool
+    {
+        return !s_debug_running || s_transitioning || !s_debug_paused
+            || WorldEditorViewport::isWorldsFrozen();
+    }
+
+    // 逐帧运行：仅在暂停态下，把接下来 frames 个逻辑帧恢复为暂停前的掩码
+    //（完整八阶段，含 GraphicUpdate 重新录制），随后恢复暂停掩码并等待渲染收尾。
+    // 立即返回；完成（或中途状态变化中止）后 isDebugStepping() 复位。
+    pub func stepDebugRunFrames(frames: int)=> bool
+    {
+        if (frames <= 0 || !s_debug_running || s_transitioning
+            || !s_debug_paused || s_debug_stepping)
+            return false;
+        if (WorldEditorViewport::isWorldsFrozen() || WorldEditorViewport::isWorldsFrozenEngaged())
+            return false;
+
+        s_debug_stepping = true;
+
+        // 恢复暂停前掩码：下一个逻辑帧应用并完整执行八阶段
+        restoreOriginalMasksToAllWorlds();
+
+        launch_coroutine(func(){
+                // 协程首次在下一图形逻辑阶段启动时，第一个步进逻辑帧已执行完毕；
+                // 再等 frames - 1 帧即为共 frames 个完整逻辑帧
+                let mut remaining = frames - 1;
+                let mut ok = true;
+                while (remaining > 0)
+                {
+                    yield();
+                    remaining -= 1;
+                    if (debugStepStateChanged())
+                    {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (ok && debugStepStateChanged())
+                    ok = false;
+
+                // 暂停态仍有效才恢复暂停掩码；若运行已停止/世界冻结，交由对应流程处理
+                if (ok)
+                    applyPauseMaskToAllWorlds();
+
+                yield();
+                s_debug_stepping = false;
+            });
+        return true;
+    }
+
+    // 执行到下一帧（单帧步进）
+    pub func stepDebugRun()=> bool
+    {
+        return stepDebugRunFrames(1);
     }
     
     // 调试运行期间编辑器 UI（常规窗口/主菜单栏/状态栏）是否可见：
@@ -118,16 +271,27 @@ namespace JEEditor::Editor::DebugRun
         if (Singleton::Universe::getUniverse()->get_all_worlds->len == 0)
             return false;
 
+        // 清掉上一次（或编辑器操作残留）的合成输入，避免游戏启动时读到按住状态
+        do GameInput::releaseAll();
+
         // ① 采集运行前所有世界的上下文（有视口的带编辑器上下文）
         WorldEditorViewport::saveAllWorldsForDebugRun();
 
-        // ② 暂停所有引擎世界实例
+        // ② 暂停所有引擎世界实例（同时复位阶段掩码与暂停状态：开始运行总是全阶段）
+        s_debug_paused = false;
+        s_debug_stepping = false;
+        s_paused_original_masks->clear();
+        setAllWorldsUpdateStageMask(UPDATE_STAGE_MASK_ALL);
         for (let w : Singleton::Universe::getUniverse()->get_all_worlds)
             do w->set_enable(false);
 
-        // ③ 把各视口“调试执行”系统加入世界（此刻视口窗口仍在）
+        // ③ 把各视口启动系统加入世界（此刻视口窗口仍在）
         for (let vp : WorldEditorViewport::getAllViewports())
-            vp->addRuntimeSystemsToWorld();
+            vp->addPlaySystemsToWorld();
+
+        // 记录各世界的启动系统列表：常规视口关闭后，运行期临时视口
+        // 重建时带回这些系统，世界系统工具才能在运行期正确管理它们
+        WorldEditorViewport::cachePlaySystemsForDebugRun();
 
         // ④ 关闭全部世界视口窗口（世界实例保留继续运行）
         WorldEditorViewport::closeAllViewportWindows();
@@ -177,9 +341,15 @@ namespace JEEditor::Editor::DebugRun
         if (WorldEditorViewport::isWorldsFrozenEngaged())
             return;
 
+        // 先释放 MCP 等部署的合成输入，游戏关闭过程不残留按住状态
+        do GameInput::releaseAll();
+
         s_transitioning = true;
         // 先落运行标志：等待恢复的协程据此自行中止
         s_debug_running = false;
+        s_debug_paused = false;
+        s_debug_stepping = false;
+        s_paused_original_masks->clear();
 
         DebugRunToolbar::requestClose();
 
@@ -214,7 +384,7 @@ namespace JEEditor::Editor::DebugRun
                 while (WorldEditorViewport::isWorldsFrozenEngaged())
                     yield();
 
-                // 用运行前的快照重建世界与视口（不挂运行时系统，回到编辑态）
+                // 用运行前的快照重建世界与视口（不挂启动系统，回到编辑态）
                 WorldEditorViewport::restoreAllWorldsFromDebugRun();
 
                 // 让选择器/调试摄像机就绪一帧，再恢复编辑 UI
@@ -354,13 +524,77 @@ namespace JEEditor::Editor::DebugRun
         
         pub func run(self: DebugRunToolbar)=> bool
         {
-            TextColored((90, 230, 115, 255), "调试运行中");
+            let paused = isDebugPaused();
+            let stepping = isDebugStepping();
+
+            // 紧凑胶囊工具条：统一内边距、项间距与按钮圆角；状态切换只换
+            // 同宽图标/文字（emoji 与 CJK 宽度一致），窗口宽度保持稳定
+            PushStyleVec2(StyleVar::FRAME_PADDING, (9., 5.));
+            PushStyleVec2(StyleVar::ITEM_SPACING, (6., 4.));
+            PushStyleReal(StyleVar::FRAME_ROUNDING, 9.);
+            defer PopStyleVar(3);
+
+            if (paused)
+                TextColored(Theme::WARNING, "🟡 调试运行中");
+            else
+                TextColored(Theme::SUCCESS, "🟢 调试运行中");
+            if (IsItemHovered())
+                do SetTooltip(paused ? "游戏逻辑已暂停（渲染继续运行）" | "游戏逻辑运行中");
             SameLine();
-            let text_toggle = isDebugRunUIVisible() ? "隐藏编辑器" | "显示编辑器";
-            if (Button(text_toggle))
+
+            let mut pause_clicked = false;
+            BeginDisabled(stepping);
+            if (paused)
+                pause_clicked = Theme::primaryButton("▶ 继续", (0., 0.));
+            else
+                pause_clicked = Theme::ghostButton("⏸ 暂停", (0., 0.));
+            if (IsItemHovered())
+                do SetTooltip(paused ? "恢复游戏逻辑运行" | "暂停游戏逻辑（渲染继续刷新）");
+            EndDisabled();
+            if (pause_clicked)
+            {
+                if (paused)
+                    do resumeDebugRun();
+                else
+                    do pauseDebugRun();
+            }
+            SameLine();
+
+            let mut step_clicked = false;
+            BeginDisabled(!paused || stepping);
+            step_clicked = Theme::ghostButton("⏭ 下一帧", (0., 0.));
+            if (IsItemHovered())
+                do SetTooltip("执行一个完整逻辑帧后重新暂停");
+            EndDisabled();
+            if (step_clicked)
+                do stepDebugRun();
+
+            Theme::toolbarSeparator();
+
+            let mut toggle_clicked = false;
+            if (isDebugRunUIVisible())
+            {
+                toggle_clicked = Theme::ghostButton("🙈 隐藏编辑器", (0., 0.));
+                if (IsItemHovered())
+                    do SetTooltip("隐藏编辑器界面（Shift+F6）");
+            }
+            else
+            {
+                toggle_clicked = Theme::ghostButton("👁 显示编辑器", (0., 0.));
+                if (IsItemHovered())
+                    do SetTooltip("显示编辑器界面（Shift+F6）");
+            }
+            if (toggle_clicked)
                 do toggleDebugRunUI();
             SameLine();
-            if (Button("停止"))
+
+            let mut stop_clicked = false;
+            Theme::pushDangerButtonStyle();
+            stop_clicked = Button("⏹ 停止");
+            Theme::popDangerButtonStyle();
+            if (IsItemHovered())
+                do SetTooltip("停止调试运行并恢复编辑现场（Shift+F5）");
+            if (stop_clicked)
                 do stopDebugRun();
             
             return !self.m_close;

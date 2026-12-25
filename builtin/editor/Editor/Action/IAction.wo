@@ -1,13 +1,33 @@
+import pkg::std;
 import pkg::interface;
 
 import builtin::editor::Editor::WorldEditorViewport;
 
 namespace JEEditor::Editor::Action
 {
+    // 动作落实结果：ok(value) 表示成功，value 是动作的成功结果
+    //（没有结果数据时为 nil）；err(reason) 表示失败原因。
+    pub alias ActionResult: result<dynamic, string>;
+
+    pub func succeed()=> ActionResult
+    {
+        return result::ok(nil as dynamic);
+    }
+
+    pub func succeed_with(value: dynamic)=> ActionResult
+    {
+        return result::ok(value);
+    }
+
+    pub func fail(reason: string)=> ActionResult
+    {
+        return result::err(reason);
+    }
+
     pub interface! IAction
     {
-        pub func redo(self, w: WorldEditorViewport)=> bool;
-        pub func undo(self, w: WorldEditorViewport)=> bool;
+        pub func redo(self, w: WorldEditorViewport)=> ActionResult;
+        pub func undo(self, w: WorldEditorViewport)=> ActionResult;
         pub func describe(self)=> string;
     }
 }

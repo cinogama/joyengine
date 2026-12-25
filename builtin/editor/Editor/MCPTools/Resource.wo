@@ -1,0 +1,214 @@
+// 项目资源查询工具：editor_resource_list。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::worst;
+import pkg::fsys;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import Shared;
+
+using std;
+using fsys;
+using JEEditor::McpServer;
+
+namespace JEEditor::Editor::MCPTools::Resource
+{
+    // 与资源管理器一致的隐藏规则：. 开头的名称，以及引擎从属的
+    // .je4cache / .je4texture / .je4audio / .je4project 文件
+    func isHiddenName(name: string)=> bool
+    {
+        return name->begin_with(".")
+            || name->end_with(".je4cache")
+            || name->end_with(".je4texture")
+            || name->end_with(".je4audio")
+            || name->end_with(".je4project");
+    }
+
+    func satelliteSuffixes()=> array<string>
+    {
+        return [".je4cache", ".je4texture", ".je4audio"];
+    }
+
+    func existingSatellites(p: path_t)=> dynamic
+    {
+        let found = []mut: vec<dynamic>;
+        for (let suffix : satelliteSuffixes())
+        {
+            if (exist(normalize(p->to_string + suffix)))
+                found->add(suffix as dynamic);
+        }
+        return found as dynamic;
+    }
+
+    func assetType(p: path_t, is_dir: bool)=> string
+    {
+        let ext = string::lower(extension(p));
+        if (is_dir)
+        {
+            if (ext == ".je4module")
+                return "module";
+            if (ext == ".je4workflows")
+                return "workflow_set";
+            return "directory";
+        }
+        if (ext == ".je4world") return "world";
+        if (ext == ".je4animation") return "animation";
+        if (ext == ".je4tilemap") return "tilemap";
+        if (ext == ".je4tileset") return "tileset";
+        if (ext == ".je4entity") return "entity";
+        if (ext == ".je4workflow") return "workflow";
+        if (ext == ".je4cache") return "cache";
+        if (ext == ".je4texture") return "texture_config";
+        if (ext == ".je4audio") return "audio_config";
+        if (ext == ".je4project") return "project";
+        if (ext == ".shader") return "shader";
+        if (ext == ".wo") return "woolang";
+        if (ext == ".cpp" || ext == ".cc" || ext == ".cxx" || ext == ".c"
+            || ext == ".h" || ext == ".hpp" || ext == ".hxx")
+            return "cpp";
+        if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".bmp"
+            || ext == ".tga" || ext == ".tif" || ext == ".tiff" || ext == ".gif"
+            || ext == ".webp" || ext == ".hdr" || ext == ".exr" || ext == ".dds"
+            || ext == ".ico" || ext == ".pvr" || ext == ".ktx" || ext == ".psd")
+            return "image";
+        if (ext == ".wav" || ext == ".mp3" || ext == ".ogg" || ext == ".flac"
+            || ext == ".aiff" || ext == ".m4a")
+            return "audio";
+        if (ext == ".ttf" || ext == ".otf" || ext == ".font" || ext == ".fnt")
+            return "font";
+        if (ext == ".obj" || ext == ".fbx" || ext == ".gltf" || ext == ".glb"
+            || ext == ".dae" || ext == ".3ds" || ext == ".stl" || ext == ".ply"
+            || ext == ".blend" || ext == ".x" || ext == ".ms3d" || ext == ".lwo"
+            || ext == ".md2" || ext == ".md3" || ext == ".md5mesh" || ext == ".bvh"
+            || ext == ".ac" || ext == ".ase")
+            return "model";
+        return "file";
+    }
+
+    func entryJson(p: path_t, is_dir: bool, hidden: bool)=> dynamic
+    {
+        let item = Shared::object();
+        let name = filename(p);
+        Shared::put(item, "name", name as dynamic);
+        Shared::put(item, "path", Shared::runtimeResourcePath(p) as dynamic);
+        Shared::put(item, "kind", (is_dir ? "directory" | "file") as dynamic);
+        Shared::put(item, "asset_type", assetType(p, is_dir) as dynamic);
+        Shared::put(item, "hidden", hidden as dynamic);
+        if (is_dir)
+        {
+            Shared::put_null(item, "size");
+            Shared::put(item, "extension", "" as dynamic);
+            let none_satellites = []mut: vec<dynamic>;
+            Shared::put(item, "satellites", none_satellites as dynamic);
+        }
+        else
+        {
+            let mut file_size = 0;
+            match (size(p))
+            {
+                ok(n)? file_size = n;
+                err(_)?;
+            }
+            Shared::put(item, "size", file_size as dynamic);
+            Shared::put(item, "extension",
+                string::lower(extension(p)) as dynamic);
+            Shared::put(item, "satellites", existingSatellites(p));
+        }
+        return item as dynamic;
+    }
+
+    mcp_object! ResourceListRequest
+    {
+        path: string?: "要列出的目录：@/ 开头的项目内路径（缺省 @/，即项目根）、!/ 开头的引擎数据目录，或绝对路径",
+        include_hidden: bool?: "是否列出隐藏条目（以 . 开头的名称，以及 .je4cache / .je4texture / .je4audio / .je4project 附属文件）；缺省 false",
+    }
+
+    decorator![Tool::register("editor_resource_list", "列出项目目录中的条目（不递归）：目录与文件分开排序，每个条目包含名称 name、运行时路径 path（@/ 项目内、!/ 引擎内）、kind（directory / file）、资产种类 asset_type（world、animation、tilemap、tileset、entity、workflow、module、workflow_set、shader、image、audio、font、model、woolang、cpp、cache、texture_config、audio_config、file 等）、hidden、文件大小 size（目录为 null）、扩展名 extension，以及该文件实际存在的伴生文件后缀 satellites（.je4cache / .je4texture / .je4audio）。默认隐藏隐藏条目；include_hidden 为 true 时一并列出（仍带 hidden 标记）。")]
+    async! func editor_resource_list(req: ResourceListRequest)=> result<Tool::Response, string>
+    {
+        let mut path_arg = "@/";
+        match (req.path)
+        {
+            value(v)? path_arg = v;
+            none?;
+        }
+        let mut include_hidden = false;
+        match (req.include_hidden)
+        {
+            value(v)? include_hidden = v;
+            none?;
+        }
+
+        let dir = Shared::resolveResourcePath(path_arg);
+        if (!exist(dir))
+            throw! F"目录不存在：{path_arg}";
+        if (!isdir(dir))
+            throw! F"不是目录：{path_arg}";
+
+        let subpaths_result = subpath(dir);
+        if (subpaths_result->is_err)
+            throw! F"无法读取目录 {path_arg}（错误码 {subpaths_result->unwrap_err}）";
+        let subpaths = subpaths_result->unwrap;
+
+        let dirs = []mut: vec<path_t>;
+        let files = []mut: vec<path_t>;
+        for (let p : subpaths)
+        {
+            if (isdir(p))
+                dirs->add(p);
+            else
+                files->add(p);
+        }
+        let sorted_dirs = std::sort(dirs->to_array,
+            \a, b = filename(a) < filename(b););
+        let sorted_files = std::sort(files->to_array,
+            \a, b = filename(a) < filename(b););
+
+        let entries = []mut: vec<dynamic>;
+        let mut hidden_count = 0;
+        let mut listed_text = "";
+        for (let p : sorted_dirs)
+        {
+            let hidden = isHiddenName(filename(p));
+            if (hidden)
+                hidden_count += 1;
+            if (include_hidden || !hidden)
+            {
+                entries->add(entryJson(p, true, hidden));
+                listed_text += F"\n- {filename(p)} [{assetType(p, true)}]";
+            }
+        }
+        for (let p : sorted_files)
+        {
+            let hidden = isHiddenName(filename(p));
+            if (hidden)
+                hidden_count += 1;
+            if (include_hidden || !hidden)
+            {
+                entries->add(entryJson(p, false, hidden));
+                listed_text += F"\n- {filename(p)} [{assetType(p, false)}]";
+            }
+        }
+
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(dir) as dynamic);
+        Shared::put(r, "include_hidden", include_hidden as dynamic);
+        Shared::put(r, "count", entries->len as dynamic);
+        Shared::put(r, "hidden_count", hidden_count as dynamic);
+        Shared::put(r, "entries", entries as dynamic);
+
+        let mut text = F"目录 {Shared::runtimeResourcePath(dir)}：返回 {entries->len} 个条目";
+        if (!include_hidden && hidden_count > 0)
+            text += F"（另有 {hidden_count} 个隐藏条目未列出）";
+        if (!entries->empty)
+            text += "：" + listed_text;
+        else
+            text += "。";
+
+        return_ok! Tool::Response::success(text, option::value(r as dynamic));
+    }
+}

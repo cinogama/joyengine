@@ -1,0 +1,1215 @@
+// 瓦片图集 MCP 工具：读取、新建、保存/另存、源纹理与附加层、
+// 属性 schema、瓦片元数据批量设置、自动图块变体与瓦片默认属性。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+import pkg::worst;
+
+import je;
+import je::graphic;
+import je::tilemap;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::TilemapEditor;
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::Browser;
+
+import Shared;
+import TilemapCommon;
+
+using std;
+using fsys;
+using je;
+using je::graphic;
+using je::tilemap;
+using JEEditor::McpServer;
+using JEEditor::Editor::TilemapEditor;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::Browser;
+
+namespace JEEditor::Editor::MCPTools::TilesetTools
+{
+    func appendSuffixIfMissing(dst: path_t, suffix: string)=> path_t
+    {
+        if (string::lower(extension(dst)) == suffix)
+            return dst;
+        return normalize(dst->to_string + suffix);
+    }
+
+    func requireTilesetFor(state: TilemapEditor::EditorState)
+        => result<tilemap::Tileset, string>
+    {
+        return TilemapEditor::requireTilesetDoc(state);
+    }
+
+    func validateTileId(ts: tilemap::Tileset, tile_id: int)=> option<string>
+    {
+        let (src, _, _, _) = ts->tile_info(tile_id);
+        if (src < 0)
+            return option::value(F"无效瓦片 id：{tile_id}");
+        return option::none: option<string>;
+    }
+
+    func parseTileKind(text: string)=> result<int, string>
+    {
+        let k = text->trim->lower;
+        if (k == "plain") return result::ok(tilemap::tile_kind::PLAIN as int);
+        if (k == "rpgmaker_xp" || k == "rpgmaker")
+            return result::ok(tilemap::tile_kind::RPGMAKER as int);
+        if (k == "blob47")
+            return result::ok(tilemap::tile_kind::BLOB47 as int);
+        if (k == "rpgmaker_vx")
+            return result::ok(tilemap::tile_kind::RPGMAKER_VX as int);
+        return result::err(
+            F"kind 只能是 plain / rpgmaker_xp / blob47 / rpgmaker_vx，收到 {text}");
+    }
+
+    func addPropertyFor(
+        ts: tilemap::Tileset, name: string, ptype: int,
+        has_default: bool, value: dynamic)=> result<int, string>
+    {
+        let key = name->trim;
+        if (key->len == 0)
+            return result::err("属性名不能为空");
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            let mut opt = option::none: option<bool>;
+            if (has_default)
+            {
+                if (!(value is bool))
+                    return result::err("默认值类型为 bool，需要布尔值");
+                opt = option::value(value as bool);
+            }
+            let added = ts->add_property_bool(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            let mut opt = option::none: option<string>;
+            if (has_default)
+            {
+                if (!(value is string))
+                    return result::err("默认值类型为 string，需要字符串");
+                opt = option::value(value as string);
+            }
+            let added = ts->add_property_string(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            let mut opt = option::none: option<int>;
+            if (has_default)
+            {
+                let parsed = TilemapCommon::dynInt(value);
+                if (parsed->is_err) return result::err(parsed->unwrap_err);
+                opt = option::value(parsed->unwrap);
+            }
+            let added = ts->add_property_int(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            let mut opt = option::none: option<real>;
+            if (has_default)
+            {
+                let parsed = TilemapCommon::dynReal(value);
+                if (parsed->is_err) return result::err(parsed->unwrap_err);
+                opt = option::value(parsed->unwrap);
+            }
+            let added = ts->add_property_real(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            let mut opt = option::none: option<(real, real)>;
+            if (has_default)
+            {
+                let parsed = TilemapCommon::dynRealArray(value, 2, "vec2 默认值");
+                if (parsed->is_err) return result::err(parsed->unwrap_err);
+                let a = parsed->unwrap;
+                opt = option::value((a[0], a[1]));
+            }
+            let added = ts->add_property_vec2(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            let mut opt = option::none: option<(real, real, real)>;
+            if (has_default)
+            {
+                let parsed = TilemapCommon::dynRealArray(value, 3, "vec3 默认值");
+                if (parsed->is_err) return result::err(parsed->unwrap_err);
+                let a = parsed->unwrap;
+                opt = option::value((a[0], a[1], a[2]));
+            }
+            let added = ts->add_property_vec3(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            let mut opt = option::none: option<(real, real, real, real)>;
+            if (has_default)
+            {
+                let parsed = TilemapCommon::dynRealArray(value, 4, "vec4 默认值");
+                if (parsed->is_err) return result::err(parsed->unwrap_err);
+                let a = parsed->unwrap;
+                opt = option::value((a[0], a[1], a[2], a[3]));
+            }
+            let added = ts->add_property_vec4(key, opt);
+            if (added->is_none)
+                return result::err(F"添加属性 '{key}' 失败（重名或无效）");
+            return result::ok(added->unwrap);
+        }
+        return result::err(F"未知属性类型：{ptype}");
+    }
+
+    func setPropertyDefaultFor(
+        ts: tilemap::Tileset, name: string, ptype: int, value: dynamic)
+        => result<void, string>
+    {
+        let key = name->trim;
+        if (ptype == tilemap::property_type::BOOL as int)
+        {
+            if (!(value is bool))
+                return result::err("默认值类型为 bool，需要布尔值");
+            do ts->remove_property(key);
+            if (ts->add_property_bool(key, option::value(value as bool))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::STRING as int)
+        {
+            if (!(value is string))
+                return result::err("默认值类型为 string，需要字符串");
+            do ts->remove_property(key);
+            if (ts->add_property_string(key, option::value(value as string))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::INT as int)
+        {
+            let parsed = TilemapCommon::dynInt(value);
+            if (parsed->is_err) return result::err(parsed->unwrap_err);
+            do ts->remove_property(key);
+            if (ts->add_property_int(key, option::value(parsed->unwrap))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::FLOAT as int)
+        {
+            let parsed = TilemapCommon::dynReal(value);
+            if (parsed->is_err) return result::err(parsed->unwrap_err);
+            do ts->remove_property(key);
+            if (ts->add_property_real(key, option::value(parsed->unwrap))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC2 as int)
+        {
+            let parsed = TilemapCommon::dynRealArray(value, 2, "vec2 默认值");
+            if (parsed->is_err) return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            do ts->remove_property(key);
+            if (ts->add_property_vec2(key, option::value((a[0], a[1])))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC3 as int)
+        {
+            let parsed = TilemapCommon::dynRealArray(value, 3, "vec3 默认值");
+            if (parsed->is_err) return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            do ts->remove_property(key);
+            if (ts->add_property_vec3(key,
+                    option::value((a[0], a[1], a[2])))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        if (ptype == tilemap::property_type::VEC4 as int)
+        {
+            let parsed = TilemapCommon::dynRealArray(value, 4, "vec4 默认值");
+            if (parsed->is_err) return result::err(parsed->unwrap_err);
+            let a = parsed->unwrap;
+            do ts->remove_property(key);
+            if (ts->add_property_vec4(key,
+                    option::value((a[0], a[1], a[2], a[3])))->is_none)
+                return result::err("更新属性默认值失败");
+            return_ok!;
+        }
+        return result::err(F"未知属性类型：{ptype}");
+    }
+
+    // ---- get ----
+
+    mcp_object! TilesetGetRequest
+    {
+        path: string?: "图集文件路径（@/ 或绝对路径）；省略使用当前打开的瓦片图集编辑器",
+        tile_id: int?: "只读取指定瓦片 id 的元数据（忽略 offset/limit）",
+        offset: int?: "tiles 列表分页起始下标（缺省 0；仅列出带稀疏元数据定义的瓦片）",
+        limit: int?: "tiles 列表最多返回条数（缺省 200，范围 1..10000）",
+    }
+
+    decorator![Tool::register("editor_tileset_get", "读取瓦片图集文档：name、next_tile_id、doc_path/dirty 状态、tile_count、sources（每源路径、tile_px、网格列行数、纹理尺寸、逐格瓦片 id 表 cell_ids 与附加层级 extras）、properties（schema：名称/类型/默认值）与 tiles 元数据（带稀疏定义的瓦片列表：id/name/source/ix/iy/walkable/kind/normal/audio_occlusion/audio_muffle/variants/properties；可用 tile_id 过滤单个或 offset/limit 分页，返回 tile_def_count/returned/truncated）。")]
+    async! func editor_tileset_get(
+        req: TilesetGetRequest)=> result<Tool::Response, string>
+    {
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_1 = requireTilesetFor(state);
+        if (ts_res_1->is_err)
+            throw! ts_res_1->unwrap_err;
+        let ts = ts_res_1->unwrap;
+
+        let mut offset = 0;
+        if (req.offset->is_value)
+        {
+            offset = req.offset->unwrap;
+            if (offset < 0)
+                throw! F"offset 不能为负，收到 {offset}";
+        }
+        let mut limit = 200;
+        if (req.limit->is_value)
+        {
+            limit = req.limit->unwrap;
+            if (limit < 1 || limit > 10000)
+                throw! F"limit 须在 1 ~ 10000 之间，收到 {limit}";
+        }
+
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "name", ts->name() as dynamic);
+        Shared::put(r, "next_tile_id", ts->next_tile_id() as dynamic);
+        Shared::put(r, "source_count", ts->source_count() as dynamic);
+        Shared::put(r, "property_count", ts->property_count() as dynamic);
+        Shared::put(r, "tile_count", ts->tile_count() as dynamic);
+
+        let sources = []mut as vec<dynamic>;
+        for (let mut i = 0; i < ts->source_count(); i += 1)
+            sources->add(TilemapCommon::tilesetSourceJson(ts, i));
+        Shared::put(r, "sources", sources as dynamic);
+
+        let properties = []mut as vec<dynamic>;
+        for (let mut i = 0; i < ts->property_count(); i += 1)
+        {
+            let (pname, ptype) = ts->property_info(i);
+            let po = Shared::object();
+            Shared::put(po, "index", i as dynamic);
+            Shared::put(po, "name", pname as dynamic);
+            Shared::put(po, "type", TilemapCommon::propertyTypeName(ptype) as dynamic);
+            Shared::put(po, "default",
+                TilemapCommon::tilesetDefaultPropertyJson(ts, pname, ptype));
+            properties->add(po as dynamic);
+        }
+        Shared::put(r, "properties", properties as dynamic);
+
+        let defs = ts->tile_defs();
+        Shared::put(r, "tile_def_count", defs->len as dynamic);
+        let tile_items = []mut as vec<dynamic>;
+        match (req.tile_id)
+        {
+            value(tid)?
+            {
+                match (validateTileId(ts, tid))
+                {
+                    value(v_err)? throw! v_err;
+                    none?;
+                }
+                tile_items->add(TilemapCommon::tileMetaJson(ts, tid));
+                Shared::put(r, "offset", 0 as dynamic);
+                Shared::put(r, "returned", 1 as dynamic);
+                Shared::put(r, "truncated", false as dynamic);
+            }
+            none?
+            {
+                let mut end = offset + limit;
+                if (end > defs->len)
+                    end = defs->len;
+                for (let mut i = offset; i < end; i += 1)
+                    tile_items->add(TilemapCommon::tileMetaJson(ts, defs[i]));
+                Shared::put(r, "offset", offset as dynamic);
+                Shared::put(r, "returned", tile_items->len as dynamic);
+                Shared::put(r, "truncated", (end < defs->len) as dynamic);
+            }
+        }
+        Shared::put(r, "tiles", tile_items as dynamic);
+
+        return_ok! Tool::Response::success(
+            F"瓦片图集 {ts->name()}：{ts->source_count()} 个源、{ts->tile_count()} 个瓦片、{ts->property_count()} 个属性定义、{defs->len} 条稀疏瓦片定义。",
+            option::value(r as dynamic));
+    }
+
+    // ---- create / save ----
+
+    mcp_object! TilesetCreateRequest
+    {
+        path: string: "目标 .je4tileset 文件路径（@/ 或绝对路径，可省略后缀）",
+        name: string?: "图集名称（缺省 新建图集）",
+        overwrite: bool?: "目标已存在时是否覆盖（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tileset_create", "新建空白瓦片图集源文件 .je4tileset（不可撤销）：可设图集名称 name，目标已存在须 overwrite=true，父目录必须存在。返回创建路径与名称。")]
+    async! func editor_tileset_create(
+        req: TilesetCreateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let trimmed = req.path->trim;
+        if (trimmed->len == 0)
+            throw! "path 不能为空";
+        let dst = appendSuffixIfMissing(
+            Shared::resolveResourcePath(trimmed), ".je4tileset");
+        if (isdir(dst))
+            throw! F"目标路径是目录：{Shared::runtimeResourcePath(dst)}";
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        if (isfile(dst) && !overwrite)
+            throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖";
+        if (!isdir(parent(dst)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(dst))}";
+
+        let mut ts_name = "新建图集";
+        match (req.name)
+        {
+            value(n)?
+            {
+                let t = n->trim;
+                if (t->len > 0)
+                    ts_name = t;
+            }
+            none?;
+        }
+        let ts_maybe = tilemap::Tileset::create(ts_name);
+        if (ts_maybe->is_none)
+            throw! "创建瓦片图集文档失败";
+        let ts = ts_maybe->unwrap;
+        if (isfile(dst))
+            do remove(dst);
+        let runtime_text = Shared::runtimeResourcePath(dst);
+        if (!TilemapEditor::save_tileset_document(ts, runtime_text))
+            throw! F"写入瓦片图集文件失败：{runtime_text}";
+        do Browser::notifyFileSystemChanged();
+
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_text as dynamic);
+        Shared::put(r, "name", ts_name as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已创建瓦片图集：{runtime_text}（{ts_name}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetSaveRequest
+    {
+        path: string?: "图集文件路径；省略保存当前打开的瓦片图集编辑器文档",
+    }
+
+    decorator![Tool::register("editor_tileset_save", "保存当前打开的图集文档（写回 .je4tileset 并重绑路径；不生成缓存）。图集尚未保存到文件时返回错误（请用 editor_tileset_save_as）。返回保存路径与 dirty 状态。")]
+    async! func editor_tileset_save(
+        req: TilesetSaveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let res = TilemapEditor::saveTileset(state);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "saved", true as dynamic);
+        Shared::put(r, "saved_path",
+            ResourcePath::toRuntimeResourcePath(
+                ResourcePath::toLocalResourcePath(res->unwrap)) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已保存瓦片图集：{res->unwrap}。", option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetSaveAsRequest
+    {
+        path: string?: "源图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        output: string: "目标 .je4tileset 路径（@/ 或绝对路径，可省略后缀）",
+        overwrite: bool?: "目标已存在时是否覆盖（缺省 false）",
+    }
+
+    decorator![Tool::register("editor_tileset_save_as", "把当前图集另存为新的 .je4tileset 路径并重绑文档路径。目标已存在须 overwrite=true；父目录必须存在。返回新路径与状态。")]
+    async! func editor_tileset_save_as(
+        req: TilesetSaveAsRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let out_text = req.output->trim;
+        if (out_text->len == 0)
+            throw! "output 不能为空";
+        let dst = appendSuffixIfMissing(
+            Shared::resolveResourcePath(out_text), ".je4tileset");
+        if (isdir(dst))
+            throw! F"目标路径是目录：{Shared::runtimeResourcePath(dst)}";
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        if (isfile(dst) && !overwrite)
+            throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖";
+        if (!isdir(parent(dst)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(dst))}";
+
+        let res = TilemapEditor::saveTilesetAs(state, dst);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "saved", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"瓦片图集已另存为：{res->unwrap}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- sources ----
+
+    mcp_object! TilesetSourceAddRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        texture: string: "源纹理图片路径（@/ 或绝对路径）",
+        tile_px: int?: "瓦片像素尺寸（>0；缺省 32）",
+    }
+
+    decorator![Tool::register("editor_tileset_source_add", "向图集添加源纹理：按纹理尺寸与 tile_px 计算网格并为每格分配新瓦片 id。纹理无法加载或参数不合法时报错。不可撤销；置脏。返回新源下标与该源信息（含 cell_ids 网格）。")]
+    async! func editor_tileset_source_add(
+        req: TilesetSourceAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_2 = requireTilesetFor(state);
+        if (ts_res_2->is_err)
+            throw! ts_res_2->unwrap_err;
+        let ts = ts_res_2->unwrap;
+
+        let mut tile_px = 32;
+        match (req.tile_px)
+        {
+            value(v)? tile_px = v;
+            none?;
+        }
+        if (tile_px <= 0)
+            throw! F"tile_px 必须大于 0，收到 {tile_px}";
+        let local_path = Shared::resolveResourcePath(req.texture->trim);
+        if (!isfile(local_path))
+            throw! F"纹理文件不存在：{req.texture}";
+        let runtime_text = ResourcePath::toRuntimeResourcePath(local_path);
+        let added = ts->add_source(runtime_text, tile_px);
+        if (added->is_none)
+            throw! F"添加源纹理失败：{runtime_text}（无法加载或参数不合法）";
+        let idx = added->unwrap;
+        state->mark_dirty();
+
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "source_index", idx as dynamic);
+        Shared::put(r, "source", TilemapCommon::tilesetSourceJson(ts, idx));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已添加图集源纹理 {runtime_text}（下标 {idx}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetSourceRefRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        source_index: int: "源纹理下标（从 0 起）",
+    }
+
+    decorator![Tool::register("editor_tileset_source_remove", "移除图集源纹理（该源格子上的瓦片 id 将悬空，保留不复用以免地图引用漂移）。不可撤销；置脏。返回剩余源数量与瓦片总数。")]
+    async! func editor_tileset_source_remove(
+        req: TilesetSourceRefRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_3 = requireTilesetFor(state);
+        if (ts_res_3->is_err)
+            throw! ts_res_3->unwrap_err;
+        let ts = ts_res_3->unwrap;
+        let count = ts->source_count();
+        if (req.source_index < 0 || req.source_index >= count)
+            throw! F"源纹理下标越界：{req.source_index}（共 {count} 个源）";
+        if (!ts->remove_source(req.source_index))
+            throw! F"移除源纹理 {req.source_index} 失败";
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "source_count", ts->source_count() as dynamic);
+        Shared::put(r, "tile_count", ts->tile_count() as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已移除源纹理 {req.source_index}。", option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetSourceExtraAddRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        source_index: int: "源纹理下标（从 0 起）",
+        texture: string: "附加层纹理图片路径（法线/遮罩等；@/ 或绝对路径）",
+        pass: int: "通道号（>= 1；通道 0 由主纹理占用）",
+    }
+
+    decorator![Tool::register("editor_tileset_source_extra_add", "为源纹理添加附加层级（pass>=1）：纹理尺寸须与源网格匹配且通道不冲突；同 (路径, 通道) 幂等。不可撤销；置脏。返回更新后的源信息。")]
+    async! func editor_tileset_source_extra_add(
+        req: TilesetSourceExtraAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.pass < 1)
+            throw! F"pass 必须 >= 1（通道 0 由主纹理占用），收到 {req.pass}";
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_4 = requireTilesetFor(state);
+        if (ts_res_4->is_err)
+            throw! ts_res_4->unwrap_err;
+        let ts = ts_res_4->unwrap;
+        let count = ts->source_count();
+        if (req.source_index < 0 || req.source_index >= count)
+            throw! F"源纹理下标越界：{req.source_index}（共 {count} 个源）";
+        let local_path = Shared::resolveResourcePath(req.texture->trim);
+        if (!isfile(local_path))
+            throw! F"附加层纹理文件不存在：{req.texture}";
+        let runtime_text = ResourcePath::toRuntimeResourcePath(local_path);
+        if (!ts->add_source_extra(req.source_index, runtime_text, req.pass))
+            throw! F"添加附加层级失败：{runtime_text} pass={req.pass}（纹理无法加载、尺寸不符或通道冲突）";
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "source_index", req.source_index as dynamic);
+        Shared::put(r, "source",
+            TilemapCommon::tilesetSourceJson(ts, req.source_index));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已为源 {req.source_index} 添加附加层级 pass={req.pass}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetSourceExtraRefRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        source_index: int: "源纹理下标（从 0 起）",
+        extra_index: int: "附加层级序号（从 0 起）",
+    }
+
+    decorator![Tool::register("editor_tileset_source_extra_remove", "移除源纹理的指定附加层级（按 extra_index）。不可撤销；置脏。返回更新后的源信息。")]
+    async! func editor_tileset_source_extra_remove(
+        req: TilesetSourceExtraRefRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_5 = requireTilesetFor(state);
+        if (ts_res_5->is_err)
+            throw! ts_res_5->unwrap_err;
+        let ts = ts_res_5->unwrap;
+        let scount = ts->source_count();
+        if (req.source_index < 0 || req.source_index >= scount)
+            throw! F"源纹理下标越界：{req.source_index}（共 {scount} 个源）";
+        let ecount = ts->source_extra_count(req.source_index);
+        if (req.extra_index < 0 || req.extra_index >= ecount)
+            throw! F"附加层级序号越界：{req.extra_index}（共 {ecount} 个）";
+        if (!ts->remove_source_extra(req.source_index, req.extra_index))
+            throw! F"移除附加层级 {req.extra_index} 失败";
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "source_index", req.source_index as dynamic);
+        Shared::put(r, "source",
+            TilemapCommon::tilesetSourceJson(ts, req.source_index));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已移除源 {req.source_index} 的附加层级 {req.extra_index}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetSourceExtraSetPassRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        source_index: int: "源纹理下标（从 0 起）",
+        extra_index: int: "附加层级序号（从 0 起）",
+        pass: int: "新的通道号（>= 1）",
+    }
+
+    decorator![Tool::register("editor_tileset_source_extra_set_pass", "修改附加层级的通道号（pass>=1；同通道不同路径或同路径不同通道冲突时报错）。不可撤销；置脏。返回更新后的源信息。")]
+    async! func editor_tileset_source_extra_set_pass(
+        req: TilesetSourceExtraSetPassRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.pass < 1)
+            throw! F"pass 必须 >= 1（通道 0 由主纹理占用），收到 {req.pass}";
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_6 = requireTilesetFor(state);
+        if (ts_res_6->is_err)
+            throw! ts_res_6->unwrap_err;
+        let ts = ts_res_6->unwrap;
+        let scount = ts->source_count();
+        if (req.source_index < 0 || req.source_index >= scount)
+            throw! F"源纹理下标越界：{req.source_index}（共 {scount} 个源）";
+        let ecount = ts->source_extra_count(req.source_index);
+        if (req.extra_index < 0 || req.extra_index >= ecount)
+            throw! F"附加层级序号越界：{req.extra_index}（共 {ecount} 个）";
+        if (!ts->set_source_extra_pass(
+                req.source_index, req.extra_index, req.pass))
+            throw! F"设置附加层级通道 {req.pass} 失败（通道冲突）";
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "source_index", req.source_index as dynamic);
+        Shared::put(r, "source",
+            TilemapCommon::tilesetSourceJson(ts, req.source_index));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已把源 {req.source_index} 附加层级 {req.extra_index} 的通道改为 {req.pass}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- property schema ----
+
+    mcp_object! TilesetPropertyAddRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        name: string: "属性名（非空且不重名）",
+        type_name: string: "属性类型：bool / string / int / float / vec2 / vec3 / vec4",
+        default: dynamic?: "默认值（按类型：布尔/字符串/整数/数值/数值数组）；省略按类型零值",
+    }
+
+    decorator![Tool::register("editor_tileset_property_add", "向图集添加属性 schema 定义（名称非空且不重名，类型 bool/string/int/float/vec2/vec3/vec4，可选默认值 default，省略按类型零值）。不可撤销；置脏。返回新属性下标与定义。")]
+    async! func editor_tileset_property_add(
+        req: TilesetPropertyAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_7 = requireTilesetFor(state);
+        if (ts_res_7->is_err)
+            throw! ts_res_7->unwrap_err;
+        let ts = ts_res_7->unwrap;
+
+        let ptype_may =
+            tilemap::property_type_from_toml_name(req.type_name->trim);
+        if (ptype_may->is_none)
+            throw! F"未知属性类型：{req.type_name}（支持 bool / string / int / float / vec2 / vec3 / vec4）";
+        let ptype = ptype_may->unwrap;
+        let has_default = req.default->is_value;
+        let mut default_val = nil as dynamic;
+        match (req.default)
+        {
+            value(d)? default_val = d;
+            none?;
+        }
+        let added = addPropertyFor(ts, req.name, ptype, has_default, default_val);
+        if (added->is_err)
+            throw! added->unwrap_err;
+        let idx = added->unwrap;
+        state->mark_dirty();
+
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "index", idx as dynamic);
+        let po = Shared::object();
+        Shared::put(po, "name", req.name->trim as dynamic);
+        Shared::put(po, "type", TilemapCommon::propertyTypeName(ptype) as dynamic);
+        Shared::put(po, "default",
+            TilemapCommon::tilesetDefaultPropertyJson(
+                ts, req.name->trim, ptype));
+        Shared::put(r, "property", po as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已添加图集属性 {req.name->trim}（{req.type_name}）。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetPropertyRemoveRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        name: string: "要移除的属性名",
+    }
+
+    decorator![Tool::register("editor_tileset_property_remove", "从图集 schema 移除属性定义（不可撤销；置脏）。返回剩余属性数量。")]
+    async! func editor_tileset_property_remove(
+        req: TilesetPropertyRemoveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_8 = requireTilesetFor(state);
+        if (ts_res_8->is_err)
+            throw! ts_res_8->unwrap_err;
+        let ts = ts_res_8->unwrap;
+        let key = req.name->trim;
+        if (key->len == 0)
+            throw! "name 不能为空";
+        if (TilemapCommon::findTilesetPropertyType(ts, key)->is_none)
+            throw! F"找不到属性：{key}";
+        if (!ts->remove_property(key))
+            throw! F"移除属性 {key} 失败";
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "property_count", ts->property_count() as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已移除图集属性 {key}。", option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetPropertySetDefaultRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        name: string: "属性名（须已存在于 schema）",
+        value: dynamic: "新的默认值（按属性类型校验）",
+    }
+
+    decorator![Tool::register("editor_tileset_property_set_default", "修改图集属性的 schema 默认值（属性须存在，值按类型校验）。注意：引擎当前无直接修改默认值的接口，本工具通过移除并重新添加 schema 定义实现，属性顺序会移至末尾（瓦片/逐格同名属性值不受影响）。不可撤销；置脏。")]
+    async! func editor_tileset_property_set_default(
+        req: TilesetPropertySetDefaultRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_9 = requireTilesetFor(state);
+        if (ts_res_9->is_err)
+            throw! ts_res_9->unwrap_err;
+        let ts = ts_res_9->unwrap;
+        let key = req.name->trim;
+        let ptype_may = TilemapCommon::findTilesetPropertyType(ts, key);
+        if (ptype_may->is_none)
+            throw! F"找不到属性：{key}";
+        let ptype = ptype_may->unwrap;
+        let res = setPropertyDefaultFor(ts, key, ptype, req.value);
+        if (res->is_err)
+            throw! res->unwrap_err;
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "name", key as dynamic);
+        Shared::put(r, "type", TilemapCommon::propertyTypeName(ptype) as dynamic);
+        Shared::put(r, "default",
+            TilemapCommon::tilesetDefaultPropertyJson(ts, key, ptype));
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已更新属性 {key} 的默认值。", option::value(r as dynamic));
+    }
+
+    // ---- tiles metadata ----
+
+    mcp_object! TilesetTilesSetRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        tile_ids: array<int>: "要批量设置的瓦片 id 列表（不能为空，均须为有效瓦片）",
+        name: string?: "新的瓦片名称",
+        walkable: bool?: "是否可通行",
+        kind: string?: "自动拼接类型：plain / rpgmaker_xp / blob47 / rpgmaker_vx",
+        normal: array<real>?: "瓦片法线 [x, y, z]（非零向量，按传入归一化）",
+        audio_occlusion: real?: "音频遮挡系数（0..1）",
+        audio_muffle: real?: "音频闷音系数（0..1）",
+    }
+
+    decorator![Tool::register("editor_tileset_tiles_set", "批量设置多个瓦片的元数据（至少指定一项）：name、walkable、kind（plain/rpgmaker_xp/blob47/rpgmaker_vx）、normal（三元非零向量）、audio_occlusion/audio_muffle（0..1，单独指定时另一项保持原值）。先校验全部瓦片 id 与参数再写入。不可撤销；置脏。返回更新数量。")]
+    async! func editor_tileset_tiles_set(
+        req: TilesetTilesSetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.tile_ids->empty)
+            throw! "tile_ids 不能为空";
+        if (req.name->is_none && req.walkable->is_none && req.kind->is_none
+            && req.normal->is_none && req.audio_occlusion->is_none
+            && req.audio_muffle->is_none)
+            throw! "至少需要指定一个要修改的瓦片字段";
+
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_10 = requireTilesetFor(state);
+        if (ts_res_10->is_err)
+            throw! ts_res_10->unwrap_err;
+        let ts = ts_res_10->unwrap;
+
+        let mut kind_value = 0;
+        let mut has_kind = false;
+        match (req.kind)
+        {
+            value(text)?
+            {
+                let parsed = parseTileKind(text);
+                if (parsed->is_err)
+                    throw! parsed->unwrap_err;
+                kind_value = parsed->unwrap;
+                has_kind = true;
+            }
+            none?;
+        }
+        let mut has_normal = false;
+        let mut nx = 0.;
+        let mut ny = 0.;
+        let mut nz = (-1.) as real;
+        match (req.normal)
+        {
+            value(arr)?
+            {
+                if (arr->len != 3)
+                    throw! F"normal 需要 3 个数值 [x, y, z]，收到 {arr->len} 个";
+                nx = arr[0];
+                ny = arr[1];
+                nz = arr[2];
+                if (nx == 0. && ny == 0. && nz == 0.)
+                    throw! "normal 不能为零向量";
+                has_normal = true;
+            }
+            none?;
+        }
+        match (req.audio_occlusion)
+        {
+            value(v)?
+                if (v < 0. || v > 1.)
+                    throw! F"audio_occlusion 须在 0..1 之间，收到 {v}";
+            none?;
+        }
+        match (req.audio_muffle)
+        {
+            value(v)?
+                if (v < 0. || v > 1.)
+                    throw! F"audio_muffle 须在 0..1 之间，收到 {v}";
+            none?;
+        }
+        for (let tile_id : req.tile_ids)
+            match (validateTileId(ts, tile_id))
+            {
+                value(v_err)? throw! v_err;
+                none?;
+            }
+
+        for (let tile_id : req.tile_ids)
+        {
+            match (req.name)
+            {
+                value(n)?
+                    if (!ts->set_tile_name(tile_id, n))
+                        throw! F"设置瓦片 {tile_id} 名称失败";
+                none?;
+            }
+            match (req.walkable)
+            {
+                value(w)?
+                    do ts->set_tile_walkable(tile_id, w ? 1 | 0);
+                none?;
+            }
+            if (has_kind)
+                if (!ts->set_tile_kind(tile_id, kind_value))
+                    throw! F"设置瓦片 {tile_id} 的 kind 失败";
+            if (has_normal)
+                if (!ts->set_tile_normal(tile_id, nx, ny, nz))
+                    throw! F"设置瓦片 {tile_id} 的法线失败";
+            if (req.audio_occlusion->is_value || req.audio_muffle->is_value)
+            {
+                let (cur_occ, cur_muf) = ts->tile_audio(tile_id);
+                let mut occ = cur_occ;
+                let mut muf = cur_muf;
+                match (req.audio_occlusion)
+                {
+                    value(v)? occ = v;
+                    none?;
+                }
+                match (req.audio_muffle)
+                {
+                    value(v)? muf = v;
+                    none?;
+                }
+                if (!ts->set_tile_audio(tile_id, occ, muf))
+                    throw! F"设置瓦片 {tile_id} 的音频系数失败";
+            }
+        }
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "updated", req.tile_ids->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已更新 {req.tile_ids->len} 个瓦片的元数据。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetTileRefRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        tile_id: int: "目标瓦片 id",
+    }
+
+    decorator![Tool::register("editor_tileset_tile_variants_clear", "清除指定瓦片的自动图块显式变体表（恢复默认布局）。不可撤销；置脏。")]
+    async! func editor_tileset_tile_variants_clear(
+        req: TilesetTileRefRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_11 = requireTilesetFor(state);
+        if (ts_res_11->is_err)
+            throw! ts_res_11->unwrap_err;
+        let ts = ts_res_11->unwrap;
+        match (validateTileId(ts, req.tile_id))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+        do ts->tile_clear_variants(req.tile_id);
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "tile_id", req.tile_id as dynamic);
+        Shared::put(r, "variant_count", 0 as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已清除瓦片 {req.tile_id} 的变体表。", option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetTileVariantsAddRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        tile_id: int: "目标瓦片 id（自动图块锚点）",
+        variant_tile_id: int: "作为变体追加的瓦片 id",
+    }
+
+    decorator![Tool::register("editor_tileset_tile_variants_add", "向瓦片的 blob47 显式变体表追加一个变体瓦片 id（两个瓦片 id 均须有效）。不可撤销；置脏。返回变体数量与列表。")]
+    async! func editor_tileset_tile_variants_add(
+        req: TilesetTileVariantsAddRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_12 = requireTilesetFor(state);
+        if (ts_res_12->is_err)
+            throw! ts_res_12->unwrap_err;
+        let ts = ts_res_12->unwrap;
+        match (validateTileId(ts, req.tile_id))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+        match (validateTileId(ts, req.variant_tile_id))
+        {
+            value(v_err)? throw! v_err;
+            none?;
+        }
+        if (!ts->tile_add_variant(req.tile_id, req.variant_tile_id))
+            throw! F"添加变体失败：tile {req.tile_id} <- variant {req.variant_tile_id}";
+        state->mark_dirty();
+        let variants = []mut as vec<dynamic>;
+        for (let mut k = 0; k < ts->tile_variant_count(req.tile_id); k += 1)
+            variants->add(ts->tile_variant(req.tile_id, k) as dynamic);
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "tile_id", req.tile_id as dynamic);
+        Shared::put(r, "variant_count", variants->len as dynamic);
+        Shared::put(r, "variants", variants as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已为瓦片 {req.tile_id} 添加变体 {req.variant_tile_id}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetTilePropertySetRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        tile_ids: array<int>: "要设置的瓦片 id 列表（不能为空）",
+        name: string: "属性名（须已存在于图集 schema）",
+        value: dynamic: "属性默认值（按 schema 属性类型校验）",
+    }
+
+    decorator![Tool::register("editor_tileset_tile_set_property", "批量设置多个瓦片的默认属性值（属性须在 schema 中存在，值按属性类型校验）。先校验全部瓦片 id 与值再写入。不可撤销；置脏。返回更新数量。")]
+    async! func editor_tileset_tile_set_property(
+        req: TilesetTilePropertySetRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.tile_ids->empty)
+            throw! "tile_ids 不能为空";
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_13 = requireTilesetFor(state);
+        if (ts_res_13->is_err)
+            throw! ts_res_13->unwrap_err;
+        let ts = ts_res_13->unwrap;
+        let pname = req.name->trim;
+        let ptype_may = TilemapCommon::findTilesetPropertyType(ts, pname);
+        if (ptype_may->is_none)
+            throw! F"属性不存在于图集 schema：{pname}";
+        let ptype = ptype_may->unwrap;
+        for (let tile_id : req.tile_ids)
+            match (validateTileId(ts, tile_id))
+            {
+                value(v_err)? throw! v_err;
+                none?;
+            }
+        for (let mut i = 0; i < req.tile_ids->len; i += 1)
+        {
+            let tile_id = req.tile_ids[i];
+            let res = TilemapCommon::setTilePropertyValue(
+                ts, tile_id, pname, ptype, req.value);
+            if (res->is_err)
+                throw! F"瓦片 {tile_id}：{res->unwrap_err}";
+        }
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "property", pname as dynamic);
+        Shared::put(r, "updated", req.tile_ids->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已为 {req.tile_ids->len} 个瓦片设置属性 {pname}。",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! TilesetTilePropertyClearRequest
+    {
+        path: string?: "图集文件路径；省略操作当前打开的瓦片图集编辑器",
+        tile_ids: array<int>: "要清除默认属性值的瓦片 id 列表（不能为空）",
+        name: string: "属性名（须已存在于图集 schema）",
+    }
+
+    decorator![Tool::register("editor_tileset_tile_clear_property", "批量清除多个瓦片的默认属性值（恢复取 schema 默认）。先校验全部瓦片 id 与属性名。不可撤销；置脏。返回清除数量。")]
+    async! func editor_tileset_tile_clear_property(
+        req: TilesetTilePropertyClearRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        if (req.tile_ids->empty)
+            throw! "tile_ids 不能为空";
+        let state_res = await! TilemapCommon::resolveTilesetState(req.path);
+        if (state_res->is_err)
+            throw! state_res->unwrap_err;
+        let state = state_res->unwrap;
+        let ts_res_14 = requireTilesetFor(state);
+        if (ts_res_14->is_err)
+            throw! ts_res_14->unwrap_err;
+        let ts = ts_res_14->unwrap;
+        let pname = req.name->trim;
+        let ptype_may = TilemapCommon::findTilesetPropertyType(ts, pname);
+        if (ptype_may->is_none)
+            throw! F"属性不存在于图集 schema：{pname}";
+        let ptype = ptype_may->unwrap;
+        for (let tile_id : req.tile_ids)
+            match (validateTileId(ts, tile_id))
+            {
+                value(v_err)? throw! v_err;
+                none?;
+            }
+        for (let mut i = 0; i < req.tile_ids->len; i += 1)
+        {
+            let tile_id = req.tile_ids[i];
+            let res = TilemapCommon::clearTilePropertyValue(
+                ts, tile_id, pname, ptype);
+            if (res->is_err)
+                throw! F"瓦片 {tile_id}：{res->unwrap_err}";
+        }
+        state->mark_dirty();
+        let r = TilemapCommon::tilesetStateFields(state);
+        Shared::put(r, "property", pname as dynamic);
+        Shared::put(r, "cleared", req.tile_ids->len as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "图集文档/文件已更新");
+        return_ok! Tool::Response::success(
+            F"已清除 {req.tile_ids->len} 个瓦片的属性 {pname}。",
+            option::value(r as dynamic));
+    }
+}

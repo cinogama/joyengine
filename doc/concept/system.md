@@ -31,8 +31,10 @@
 | 4 | `TransformUpdate` | — | 变换结算（见 [transform.md](transform.md)）、UI 布局 |
 | 5 | `PhysicsUpdate` | — | 2D 物理（见 [physics.md](physics.md)） |
 | 6 | `LateUpdate` | `LATE_UPDATE!` | — |
-| 7 | `CommitUpdate` | — | 变换矩阵提交、音频 |
-| 8 | `GraphicUpdate` | — | 渲染管线、粒子（见 [render.md](render.md)） |
+| 7 | `CommitUpdate` | — | 变换矩阵提交、粒子、音频 |
+| 8 | `GraphicUpdate` | — | 渲染管线（见 [render.md](render.md)） |
+
+各内置 C++ 系统具体的切片工作组件集合与用途见 [system-components.md](system-components.md)。
 
 由这张表可以推出几条实用约定：
 
@@ -178,7 +180,8 @@ Woolang 侧的系统类型信息按名字取得：`je::typeinfo::load("Mover")->
 * 帧、工作——系统更新本身就是宇宙中的一项工作（[frame.md](frame.md)）；
 * 差异时间——系统中最常用的时间量（[deltatime.md](deltatime.md)）；
 * 脚本——towoo 宏的全貌（[script.md](script.md)）；
-* 变换——占用变换阶段的内置结算系统（[transform.md](transform.md)）。
+* 变换——占用变换阶段的内置结算系统（[transform.md](transform.md)）；
+* 内置系统的工作组件集合与执行顺序——[system-components.md](system-components.md)。
 
 ---
 

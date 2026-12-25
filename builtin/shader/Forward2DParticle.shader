@@ -7,8 +7,10 @@
 // CPU 端完成自转与尺寸缩放。粒子纹理绑定在 pass 0（Renderer::Textures），
 // 未绑定时使用默认纹理。
 // 注意：G-buffer 各通道共用一份混合状态，半透明粒子会按 alpha 权重渗入
-// 视空间坐标/法线通道（近似插值），因此发射器应保持默认的不透明物体之后
-// 绘制（rend_queue 1000）；发光类粒子请改用 Forward2DParticleSelfGlowing.shader，
+// 视空间坐标/法线通道（近似插值），因此发射器应排在场景中所有不透明物体
+// 之后绘制：Renderer::Rendqueue 的 rend_queue 要大于不透明物体的值（瓦片地图
+// 图层默认 10000+，例如 10100；写成 1000 会先于瓦片绘制）；发光类粒子请改用
+// Forward2DParticleSelfGlowing.shader，
 // 延迟管线下不建议使用加色混合（会持续累加坐标/法线通道导致光照错乱）。
 import pkg::std;
 

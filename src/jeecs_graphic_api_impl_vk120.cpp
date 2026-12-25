@@ -176,6 +176,7 @@ namespace jeecs::graphic::api::vk120
     VK_API_DECL(vkCmdClearDepthStencilImage);               \
     VK_API_DECL(vkCmdBindDescriptorSets);                   \
     VK_API_DECL(vkCmdCopyBufferToImage);                    \
+    VK_API_DECL(vkCmdCopyImageToBuffer);                    \
     VK_API_DECL(vkCmdPipelineBarrier);                      \
     VK_API_DECL(vkCmdPushConstants);                        \
     VK_API_DECL(vkCmdDrawIndexed);                          \
@@ -438,7 +439,7 @@ namespace jeecs::graphic::api::vk120
         }
     };
     // 最大在飞帧数：帧槽位的命令缓冲提交后，直到该槽位下一次复用
-    //（pre_update 中的 fence 等待）前都可能仍在 GPU 上执行。
+    //（render_begin 中的 fence 等待）前都可能仍在 GPU 上执行。
     static constexpr uint32_t FRAMES_IN_FLIGHT = 2;
 
     // 顶点/UBO 的内容模型：
@@ -2308,7 +2309,12 @@ namespace jeecs::graphic::api::vk120
             swapchain_create_info.imageColorSpace = _vk_surface_format.colorSpace;
             swapchain_create_info.imageExtent = used_extent;
             swapchain_create_info.imageArrayLayers = 1;
+
+            // 屏幕回读（je_graphic_screen_readback_request）从交换链图像拷贝，需要传输源用法；
+            // 个别平台的呈现图像不支持该用法，此时交换链不申请，屏幕回读失败。
             swapchain_create_info.imageUsage = VkImageUsageFlagBits::VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+            if (0 != (_vk_surface_capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+                swapchain_create_info.imageUsage |= VkImageUsageFlagBits::VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
 
             uint32_t queueFamilyIndices[] = {
                 _vk_device_queue_graphic_family_index,
@@ -2355,9 +2361,7 @@ namespace jeecs::graphic::api::vk120
 
             swapchain_create_info.oldSwapchain = VK_NULL_HANDLE;
 
-            // 调用方必须保证没有在途的帧；这里再等待一次，避免在录制/提交期间销毁交换链。
-            JE_VK_CHECK(vkDeviceWaitIdle(_vk_logic_device));
-
+            // 调用方必须保证没有在途的帧，避免在录制/提交期间销毁交换链。
             if (_vk_swapchain != VK_NULL_HANDLE)
                 destroy_swap_chain();
 
@@ -3905,6 +3909,7 @@ namespace jeecs::graphic::api::vk120
                     texture,
                     vk_format_for_texture(format),
                     VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                    | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
                     | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
                     | (samples == VK_SAMPLE_COUNT_1_BIT
                         ? VK_IMAGE_USAGE_SAMPLED_BIT
@@ -4878,27 +4883,24 @@ namespace jeecs::graphic::api::vk120
         {
             auto& frame = current_frame();
 
-            for (;;)
+            VkResult acquire_result = vkAcquireNextImageKHR(
+                _vk_logic_device,
+                _vk_swapchain,
+                UINT64_MAX,
+                frame.m_image_available,
+                VK_NULL_HANDLE,
+                &_vk_presenting_swapchain_image_index);
+
+            if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR)
             {
-                VkResult acquire_result = vkAcquireNextImageKHR(
-                    _vk_logic_device,
-                    _vk_swapchain,
-                    UINT64_MAX,
-                    frame.m_image_available,
-                    VK_NULL_HANDLE,
-                    &_vk_presenting_swapchain_image_index);
-
-                if (acquire_result == VK_ERROR_OUT_OF_DATE_KHR)
-                {
-                    recreate_swapchain_and_reinit_imgui();
-                    continue;
-                }
-                if (acquire_result == VK_SUCCESS
-                    || acquire_result == VK_SUBOPTIMAL_KHR)
-                {
-                    break;
-                }
-
+                // 此时本帧的 GUI 逻辑已经构建完毕，不能在此重建 ImGui 上下文：
+                // 标记交换链过期并让本次 acquire 失败，下一帧逻辑阶段再重建。
+                _vk_swapchain_out_of_date = true;
+                return false;
+            }
+            if (acquire_result != VK_SUCCESS
+                && acquire_result != VK_SUBOPTIMAL_KHR)
+            {
                 jeecs::debug::logfatal(
                     "Failed to acquire swap chain image (vkResult=%d).",
                     (int)acquire_result);
@@ -4909,30 +4911,27 @@ namespace jeecs::graphic::api::vk120
             return true;
         }
 
+        // 帧渲染收尾：把 GUI 画到交换链图像上，surface 不支持 sRGB 时再编码到交换链图像。
+        // 命令缓冲区的提交与呈递由 present 钩子负责，引擎在两者之间把屏幕回读录进本帧命令缓冲。
         void late_update()
         {
-            if (!_vk_frame_recording)
+            if (!_vk_frame_recording || !_vk_frame_has_swapchain_image)
                 return;
 
-            if (_vk_frame_has_swapchain_image)
+            cmd_begin_frame_buffer(nullptr, 0, 0, 0, 0);
+            jegui_render_vk120(_vk_current_command_buffer);
+            end_render_pass();
+
+            // Surface has no sRGB format: the whole frame was rendered
+            // into the linear offscreen target; encode it onto the real
+            // swapchain image before presenting.
+            if (_vk_use_srgb_encode_pass)
             {
-                cmd_begin_frame_buffer(nullptr, 0, 0, 0, 0);
-                jegui_update_vk120(_vk_current_command_buffer);
-                end_render_pass();
-
-                // Surface has no sRGB format: the whole frame was rendered
-                // into the linear offscreen target; encode it onto the real
-                // swapchain image before presenting.
-                if (_vk_use_srgb_encode_pass)
-                {
-                    _vk_encoding_srgb_screen = true;
-                    jegui_commit_srgb_encode_pass(
-                        srgb_encode_screen_source());
-                    _vk_encoding_srgb_screen = false;
-                }
+                _vk_encoding_srgb_screen = true;
+                jegui_commit_srgb_encode_pass(
+                    srgb_encode_screen_source());
+                _vk_encoding_srgb_screen = false;
             }
-
-            submit_frame();
         }
 
         /////////////////////////////////////////////////////
@@ -5783,7 +5782,7 @@ namespace jeecs::graphic::api::vk120
         delete context;
     }
 
-    je_gl_update_action_t pre_update(je_graphic_impl_context_t ctx)
+    je_gl_update_action_t logic_update(je_graphic_impl_context_t ctx)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
 
@@ -5792,47 +5791,57 @@ namespace jeecs::graphic::api::vk120
         context->_vk_current_vertex = nullptr;
         context->_vk_current_shader_resource = nullptr;
 
-        // 复用当前帧槽之前，必须先等待它上一次提交完成。
-        context->wait_current_frame_slot();
-
-        switch (context->_vk_jegl_interface->update())
+        const auto action = jegl_poll_frame_action(context->_vk_jegl_interface, [context]
         {
-        case basic_interface::update_result::PAUSE:
-            // 暂停帧不 acquire、不提交、不复用信号量；上一帧的 pending present
-            // 留到恢复后的第一次 NORMAL 帧再处理。
-            context->_vk_frame_recording = false;
-            context->_vk_frame_has_swapchain_image = false;
-            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
-        case basic_interface::update_result::RESIZE:
-            context->present();
+            context->_vk_swapchain_out_of_date = true;
+        });
+
+        // 交换链过期（窗口尺寸变化，或获取/呈现返回过期）：在 GUI 逻辑之前重建，
+        // 因为 ImGui 上下文可能随之重建；跳过帧不处理，留到恢复后的第一个正常帧
+        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE
+            && context->_vk_swapchain_out_of_date)
+        {
             context->recreate_swapchain_and_reinit_imgui();
-            break;
-        case basic_interface::update_result::CLOSE:
-            if (je_gui_backend_shutdown_callback())
-                return je_gl_update_action_t::JE_GL_UPDATE_STOP;
-            [[fallthrough]];
-        case basic_interface::update_result::NORMAL:
-            context->present();
-            if (context->_vk_swapchain_out_of_date)
-            {
-                context->_vk_swapchain_out_of_date = false;
-                context->recreate_swapchain_and_reinit_imgui();
-            }
-            break;
-        default:
-            abort();
         }
 
-        context->acquire_swapchain_image();
+        jegui_logic_vk120();
+        return action;
+    }
+
+    je_gl_update_action_t render_begin(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t action)
+    {
+        jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
+
+        if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
+            return action;
+
+        // 复用当前帧槽之前，必须先等待它上一次提交完成
+        context->wait_current_frame_slot();
+        if (!context->acquire_swapchain_image())
+        {
+            // 交换链已过期：本帧跳过渲染，下一帧逻辑阶段重建交换链与 ImGui
+            return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
+        }
         context->begin_frame_recording(true);
+        return action;
+    }
+
+    je_gl_update_action_t render_end(
+        je_graphic_impl_context_t ctx, je_gl_update_action_t)
+    {
+        static_cast<jegl_vk120_context*>(ctx)->late_update();
+
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
-    je_gl_update_action_t commit_update(
+
+    je_gl_update_action_t present(
         je_graphic_impl_context_t ctx, je_gl_update_action_t)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
 
-        context->late_update();
+        context->submit_frame();
+        context->present();
 
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
@@ -5955,6 +5964,288 @@ namespace jeecs::graphic::api::vk120
 
         fbuffer->m_handle.m_ptr = frame_buffer_instance;
     }
+
+    // 屏幕回读的后端状态：暂存缓冲随截取帧的命令缓冲写入，由该帧的 fence 标记完成。
+    struct jevk12_screen_readback
+    {
+        JECS_DISABLE_MOVE_AND_COPY(jevk12_screen_readback);
+
+        jevk12_screen_readback()
+            : m_staging_buffer(VK_NULL_HANDLE)
+            , m_staging_memory(VK_NULL_HANDLE)
+            , m_memory_offset(0)
+            , m_memory_size(0)
+            , m_mapped(nullptr)
+            , m_fence(VK_NULL_HANDLE)
+        {
+        }
+        ~jevk12_screen_readback() = default;
+
+        VkBuffer m_staging_buffer;
+        VkDeviceMemory m_staging_memory;
+        VkDeviceSize m_memory_offset;
+        VkDeviceSize m_memory_size;
+        void* m_mapped;
+        VkFence m_fence;
+    };
+
+    void release_screen_readback(jegl_vk120_context* context, jevk12_screen_readback* state)
+    {
+        context->vkDestroyBuffer(
+            context->_vk_logic_device, state->m_staging_buffer, nullptr);
+        context->free_vk_memory(
+            state->m_staging_memory,
+            state->m_memory_offset,
+            state->m_memory_size);
+        delete state;
+    }
+
+    // 屏幕回读：把本帧的交换链图像拷贝进暂存缓冲。交换链图像呈递后失效，拷贝必须录在
+    // 本帧命令缓冲内；像素由 framebuffer_readback_poll 在该帧提交完成后读取。
+    je_gl_readback_state_t screen_readback_begin(
+        jegl_vk120_context* context, je_gl_readback_t* readback)
+    {
+        // 创建交换链时只有表面支持才申请了传输源用法；没有它交换链图像不能作为拷贝源
+        if (0 == (context->_vk_surface_capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+            return je_gl_readback_state_t::FAILED;
+
+        // 交换链图像是屏幕 framebuffer 的颜色附件（开启 MSAA 时为 resolve 附件）
+        jevk12_texture* image = context->_vk_current_swapchain_image_content->m_color_attachment;
+        readback->m_width = image->m_width;
+        readback->m_height = image->m_height;
+        readback->m_pixels.resize(readback->m_width * readback->m_height * 4);
+
+        auto* state = new jevk12_screen_readback();
+        context->alloc_vk_device_buffer_memory(
+            readback->m_pixels.size(),
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+            | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            &state->m_staging_buffer,
+            &state->m_staging_memory,
+            &state->m_memory_offset,
+            &state->m_memory_size,
+            &state->m_mapped);
+
+        VkCommandBuffer command_buffer = context->_vk_current_command_buffer;
+
+        // 交换链图像此时处于 render pass 的 finalLayout（PRESENT_SRC_KHR）：
+        // 迁到传输源布局拷贝后再迁回，全部录在本帧命令缓冲内。
+        const VkImageLayout old_layout = image->m_current_layout;
+        context->record_transition_barrier(
+            command_buffer, image,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        image->m_current_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+
+        VkBufferImageCopy region = {};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = { 0, 0, 0 };
+        region.imageExtent = { image->m_width, image->m_height, 1 };
+
+        context->vkCmdCopyImageToBuffer(
+            command_buffer,
+            image->m_vk_texture_image,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            state->m_staging_buffer,
+            1,
+            &region);
+
+        context->record_transition_barrier(command_buffer, image, old_layout);
+        image->m_current_layout = old_layout;
+
+        state->m_fence = context->current_frame().m_fence;
+        readback->m_backend_data = state;
+        return je_gl_readback_state_t::PENDING;
+    }
+
+    je_gl_readback_state_t framebuf_readback_begin(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback,
+        je_gl_frame_buffer_t* framebuffer,
+        size_t attachment_index)
+    {
+        jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
+
+        if (framebuffer == nullptr)
+            return screen_readback_begin(context, readback);
+
+        auto* attachments =
+            reinterpret_cast<jeecs::basic::resource<jeecs::graphic::texture2d>*>(
+                framebuffer->m_output_attachments);
+        auto& attachment = attachments[attachment_index];
+        auto* image = static_cast<jevk12_texture*>(
+            attachment->resource()->m_handle.m_ptr);
+        if (image == nullptr || image->m_vk_texture_image == VK_NULL_HANDLE)
+            return je_gl_readback_state_t::FAILED;
+
+        const size_t byte_size =
+            readback->m_width * readback->m_height * 4;
+
+        // 先等待最近一帧渲染完成，保证拷贝读取到最新的帧内容且布局已落定。
+        {
+            const size_t frame_count = context->_vk_frames.size();
+            const size_t prev_frame_index =
+                (context->_vk_current_frame_index + frame_count - 1) % frame_count;
+            auto& prev_frame = context->_vk_frames[prev_frame_index];
+            if (prev_frame.m_submitted)
+            {
+                JE_VK_CHECK(context->vkWaitForFences(
+                    context->_vk_logic_device,
+                    1,
+                    &prev_frame.m_fence,
+                    VK_TRUE,
+                    UINT64_MAX));
+                prev_frame.m_submitted = false;
+            }
+        }
+
+        VkBuffer staging_buffer = VK_NULL_HANDLE;
+        VkDeviceMemory staging_memory = VK_NULL_HANDLE;
+        VkDeviceSize staging_memory_offset = 0;
+        VkDeviceSize staging_memory_size = 0;
+        void* staging_mapped = nullptr;
+
+        context->alloc_vk_device_buffer_memory(
+            byte_size,
+            VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+            | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
+            &staging_buffer,
+            &staging_memory,
+            &staging_memory_offset,
+            &staging_memory_size,
+            &staging_mapped);
+
+        VkCommandBuffer command_buffer =
+            context->begin_temp_command_buffer_records();
+
+        const VkImageLayout old_layout = image->m_current_layout;
+        const bool need_transition =
+            old_layout != VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        if (need_transition)
+        {
+            context->record_transition_barrier(
+                command_buffer, image,
+                VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+        }
+
+        VkBufferImageCopy region = {};
+        region.bufferOffset = 0;
+        region.bufferRowLength = 0;
+        region.bufferImageHeight = 0;
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.mipLevel = 0;
+        region.imageSubresource.baseArrayLayer = 0;
+        region.imageSubresource.layerCount = 1;
+        region.imageOffset = { 0, 0, 0 };
+        region.imageExtent = {
+            (uint32_t)readback->m_width,
+            (uint32_t)readback->m_height,
+            1 };
+
+        context->vkCmdCopyImageToBuffer(
+            command_buffer,
+            image->m_vk_texture_image,
+            VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+            staging_buffer,
+            1,
+            &region);
+
+        if (need_transition)
+        {
+            image->m_current_layout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+            context->record_transition_barrier(command_buffer, image, old_layout);
+            image->m_current_layout = old_layout;
+        }
+
+        // 在当前图形线程等待回读拷贝完成；调用方立即返回回执，后续通过状态查询读取。
+        context->end_temp_command_buffer_record(command_buffer);
+
+        memcpy(readback->m_pixels.data(), staging_mapped, byte_size);
+
+        context->vkDestroyBuffer(
+            context->_vk_logic_device, staging_buffer, nullptr);
+        context->free_vk_memory(
+            staging_memory,
+            staging_memory_offset,
+            staging_memory_size);
+
+        return je_gl_readback_state_t::READY;
+    }
+
+    je_gl_readback_state_t framebuf_readback_poll(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback)
+    {
+        // 离屏回读在 begin 内已同步完成，没有后端状态
+        auto* state = static_cast<jevk12_screen_readback*>(readback->m_backend_data);
+        if (state == nullptr)
+            return je_gl_readback_state_t::FAILED;
+
+        auto* context = static_cast<jegl_vk120_context*>(ctx);
+
+        // 首次轮询发生在截取帧呈递之后（present 已等过该帧的 render_finished 信号量），
+        // 这里的等待随即返回
+        JE_VK_CHECK(context->vkWaitForFences(
+            context->_vk_logic_device,
+            1,
+            &state->m_fence,
+            VK_TRUE,
+            UINT64_MAX));
+
+        // 交换链图像自顶向下存储，且通常为 BGRA；回读契约要求第 0 行为画面底部的 RGBA8
+        const bool bgra =
+            context->_vk_surface_format.format == VK_FORMAT_B8G8R8A8_SRGB;
+        const size_t row_bytes = readback->m_width * 4;
+        const uint8_t* src = static_cast<const uint8_t*>(state->m_mapped);
+        for (size_t y = 0; y < readback->m_height; ++y)
+        {
+            const uint8_t* row = src + (readback->m_height - 1 - y) * row_bytes;
+            uint8_t* dst = readback->m_pixels.data() + y * row_bytes;
+            if (bgra)
+                for (size_t x = 0; x < row_bytes; x += 4)
+                {
+                    dst[x] = row[x + 2];
+                    dst[x + 1] = row[x + 1];
+                    dst[x + 2] = row[x];
+                    dst[x + 3] = row[x + 3];
+                }
+            else
+                memcpy(dst, row, row_bytes);
+        }
+
+        release_screen_readback(context, state);
+        readback->m_backend_data = nullptr;
+        return je_gl_readback_state_t::READY;
+    }
+
+    void framebuf_readback_abort(
+        je_graphic_impl_context_t ctx,
+        je_gl_readback_t* readback)
+    {
+        // 离屏回读在 begin 内已同步完成，没有后端状态
+        auto* state = static_cast<jevk12_screen_readback*>(readback->m_backend_data);
+        if (state == nullptr)
+            return;
+
+        // 暂存缓冲仍可能被在飞的截取帧写入：等该帧完成后才能释放
+        auto* context = static_cast<jegl_vk120_context*>(ctx);
+        JE_VK_CHECK(context->vkWaitForFences(
+            context->_vk_logic_device,
+            1,
+            &state->m_fence,
+            VK_TRUE,
+            UINT64_MAX));
+        release_screen_readback(context, state);
+        readback->m_backend_data = nullptr;
+    }
+
     void init_ubuffer(je_graphic_impl_context_t ctx, je_gl_uniform_buffer_t* ubuffer)
     {
         jegl_vk120_context* context = static_cast<jegl_vk120_context*>(ctx);
@@ -6459,7 +6750,7 @@ namespace jeecs::graphic::api::vk120
     {
         auto* context = static_cast<jegl_vk120_context*>(ctx);
 
-        // 正常帧已经在 pre_update 中开始录制；暂停帧如果仍然提交了离屏命令，
+        // 正常帧已经在 render_begin 中开始录制；暂停帧如果仍然提交了离屏命令，
         // 这里惰性开启一个不参与 present 的帧命令缓冲。
         if (!context->_vk_frame_recording)
             context->begin_frame_recording(false);
@@ -6467,7 +6758,7 @@ namespace jeecs::graphic::api::vk120
 
     void render_commit_end(je_graphic_impl_context_t)
     {
-        // 提交统一延迟到 update_draw_commit -> late_update，以合并同一帧的所有 pass。
+        // 提交统一延迟到 frame_present -> submit_frame，以合并同一帧的所有 pass。
     }
 }
 
@@ -6480,8 +6771,10 @@ void je_graphic_using_vk120_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->interface_shutdown_before_resource_release = pre_shutdown;
     write_to_apis->interface_shutdown = shutdown;
 
-    write_to_apis->update_frame_ready = pre_update;
-    write_to_apis->update_draw_commit = commit_update;
+    write_to_apis->frame_logic = logic_update;
+    write_to_apis->frame_render_begin = render_begin;
+    write_to_apis->frame_render_end = render_end;
+    write_to_apis->frame_present = present;
 
     write_to_apis->shader_create_blob = shader_create_resource_blob;
     write_to_apis->texture_2d_create_blob = texture_create_resource_blob<je_gl_texture_2d_t>;
@@ -6513,6 +6806,10 @@ void je_graphic_using_vk120_apis(je_gl_graphic_api_t* write_to_apis)
     write_to_apis->vertex_update = update_vertex;
     write_to_apis->framebuffer_update = update_framebuffer;
     write_to_apis->ubuffer_update = update_ubuffer;
+
+    write_to_apis->framebuffer_readback_begin = framebuf_readback_begin;
+    write_to_apis->framebuffer_readback_poll = framebuf_readback_poll;
+    write_to_apis->framebuffer_readback_abort = framebuf_readback_abort;
 
     write_to_apis->shader_close = close_shader;
     write_to_apis->texture_2d_close = close_texture<je_gl_texture_2d_t>;

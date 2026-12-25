@@ -33,7 +33,7 @@ EditSession：编辑器各面板（检视、材质等）共用的编辑手势管
 namespace JEEditor::Editor::EditSession
 {
     // 手势待提交的编辑内容；手势结束时会被汇总为对应的 Action
-    pub union pub PendingEdit
+    pub union PendingEdit
     {
         // 实体重命名：(旧名, 新名)
         Rename((string, string)),

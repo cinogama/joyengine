@@ -369,9 +369,35 @@ namespace jeecs::physics::physics2d_detail
             const woort_value group_info = s + 5; // reused per collide group
             const woort_value filter_vec = s + 6; // array<(typeinfo, Requirement)>
             const woort_value filter_value = s + 7; // reused slot for current element
-            const woort_value typeinfo_slot = s + 8; // reused
+            const woort_value typeinfo_slot = s + 8; // reused (builder fn, then typeinfo)
 
-            const woort_VmCallStatus status = woort_bootup(result_struct, cenv, false);
+            // Module init (@entry) runs the macro-generated top-level statements
+            // that populate the layer/group registries; its return value is always
+            // int 0, so the config itself comes from the exported builder function.
+            woort_VmCallStatus status = woort_bootup(WOORT_IGNORE, cenv, false);
+            if (status != WOORT_VM_CALL_STATUS_NORMAL)
+            {
+                debug::logerr(
+                    "Unable to resolve Physics2D scene config '%s': %s.",
+                    path.c_str(),
+                    woort_vm_get_runtime_error(vmm));
+                woort_codeenv_drop(cenv);
+                return nullopt;
+            }
+
+            if (!woort_load_extern_const(
+                    typeinfo_slot, cenv, "__je_physics2d_build_scene_config"))
+            {
+                debug::logerr(
+                    "Unable to resolve Physics2D scene config '%s': missing builder "
+                    "function `__je_physics2d_build_scene_config` (the config must end "
+                    "with PHYSICS2D_COLLISIONS!).",
+                    path.c_str());
+                woort_codeenv_drop(cenv);
+                return nullopt;
+            }
+
+            status = woort_invoke(result_struct, typeinfo_slot);
             if (status != WOORT_VM_CALL_STATUS_NORMAL)
             {
                 debug::logerr(

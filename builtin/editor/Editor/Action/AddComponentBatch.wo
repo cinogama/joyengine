@@ -45,7 +45,7 @@ namespace JEEditor::Editor::Action
 
         // 组件已存在时视为成功（幂等），避免撤销/重做交错时重复添加；
         // 任一类型名失效则视为失败（该步无法完整落实）
-        pub func redo(self: AddComponentBatch, w: WorldEditorViewport)=> bool
+        pub func redo(self: AddComponentBatch, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -59,21 +59,21 @@ namespace JEEditor::Editor::Action
                             {
                                 match (typeinfo::load(cname))
                                 {
-                                    none? return false;
+                                    none? return fail(F"无法加载组件类型 {cname}");
                                     value(ctype)?
                                         if (e->get_component(ctype)->is_none)
                                             do e->add_component(ctype);
                                 }
                             }
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
 
         // 组件已不存在时视为成功（幂等）
-        pub func undo(self: AddComponentBatch, w: WorldEditorViewport)=> bool
+        pub func undo(self: AddComponentBatch, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -87,17 +87,17 @@ namespace JEEditor::Editor::Action
                             {
                                 match (typeinfo::load(cname))
                                 {
-                                    none? return false;
+                                    none? return fail(F"无法加载组件类型 {cname}");
                                     value(ctype)?
                                         if (e->get_component(ctype)->is_value)
                                             do e->remove_component(ctype);
                                 }
                             }
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
 
         pub func describe(self: AddComponentBatch)=> string

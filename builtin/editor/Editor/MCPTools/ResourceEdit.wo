@@ -1,0 +1,972 @@
+// 项目资源写操作工具：新建目录、重命名、移动、删除、按种类创建资产。
+// 所有写操作只允许作用于项目根目录（workpath）内，避免误改引擎数据。
+import pkg::std;
+import pkg::decorator;
+import pkg::async;
+import pkg::try;
+import pkg::fsys;
+
+import je;
+import je::ecs;
+import je::graphic;
+import je::tilemap;
+
+import builtin::editor::McpServer::Tool;
+import builtin::editor::McpServer::Type;
+
+import builtin::editor::Editor::WorldEditorViewport;
+import builtin::editor::Editor::ResourcePath;
+import builtin::editor::Editor::Browser;
+import builtin::editor::Editor::Template;
+import builtin::editor::Editor::Animation;
+import builtin::editor::Editor::TilemapEditor;
+import builtin::editor::Editor::TextureProperties;
+import builtin::editor::Editor::AudioProperties;
+import builtin::editor::Editor::Workflow;
+import builtin::editor::Editor::Project;
+import builtin::editor::Editor::ModulePrepare;
+import builtin::editor::Singleton;
+
+import Shared;
+
+using std;
+using fsys;
+using je;
+using je::graphic;
+using je::tilemap;
+using JEEditor::McpServer;
+using JEEditor::Editor::ResourcePath;
+using JEEditor::Editor::Browser;
+using JEEditor::Editor::Template;
+using JEEditor::Editor::Animation;
+using JEEditor::Editor::TilemapEditor;
+using JEEditor::Editor::TextureProperties;
+using JEEditor::Editor::AudioProperties;
+using JEEditor::Editor::Workflow;
+using JEEditor::Editor::Project;
+using JEEditor::Editor::ModulePrepare;
+using JEEditor::Singleton;
+
+namespace JEEditor::Editor::MCPTools::ResourceEdit
+{
+    func satelliteSuffixes()=> array<string>
+    {
+        return [".je4cache", ".je4texture", ".je4audio"];
+    }
+
+    func requireProjectPath(path_input: string)=> result<path_t, string>
+    {
+        let trimmed = path_input->trim;
+        if (trimmed->len == 0)
+            return result::err("path 不能为空");
+        let p = Shared::resolveResourcePath(trimmed);
+        if (!Shared::isWithinProject(p))
+            return result::err(F"路径不在项目目录内：{trimmed}");
+        return result::ok(p);
+    }
+
+    func moveSatellites(src: path_t, dst: path_t)=> result<void, string>
+    {
+        for (let suffix : satelliteSuffixes())
+        {
+            let satellite = normalize(src->to_string + suffix);
+            if (!exist(satellite))
+                continue;
+            let dst_satellite = normalize(dst->to_string + suffix);
+            match (move(satellite, dst_satellite))
+            {
+                ok(_)?;
+                err(e)?
+                    return result::err(
+                        F"移动伴生文件 \"{satellite->to_string}\" 失败：{e}");
+            }
+        }
+        return_ok!;
+    }
+
+    func moveWithSatellites(src: path_t, dst: path_t)=> result<void, string>
+    {
+        match (move(src, dst))
+        {
+            ok(_)?;
+            err(e)?
+                return result::err(F"移动 \"{src->to_string}\" 失败：{e}");
+        }
+        if (isdir(dst))
+            return_ok!;
+        return moveSatellites(src, dst);
+    }
+
+    func removeWithSatellites(target: path_t)=> result<void, string>
+    {
+        let is_dir = isdir(target);
+        match (remove(target))
+        {
+            ok(_)?;
+            err(e)?
+                return result::err(F"删除 \"{target->to_string()}\" 失败：{e}");
+        }
+        if (!is_dir)
+        {
+            for (let suffix : satelliteSuffixes())
+            {
+                let satellite = normalize(target->to_string + suffix);
+                if (!exist(satellite))
+                    continue;
+                match (remove(satellite))
+                {
+                    ok(_)?;
+                    err(e)?
+                        return result::err(
+                            F"删除伴生文件 \"{satellite->to_string()}\" 失败：{e}");
+                }
+            }
+        }
+        return_ok!;
+    }
+
+    func notifyBrowser()
+    {
+        Browser::notifyFileSystemChanged();
+    }
+
+    // 文件被重命名/移动后，若它是已打开的世界文件，把对应视口路径重定向到新位置
+    async! func retargetWorldIfOpened(old_path: path_t, new_path: path_t)
+    {
+        if (string::lower(extension(new_path)) != ".je4world")
+            return;
+        let old_vp = WorldEditorViewport::findWorldEditorViewportByPath(old_path);
+        if (old_vp->is_none)
+            return;
+        old_vp->unwrap->dropAndRetargetPath(new_path);
+        for (let mut i = 0; i < 30; i += 1)
+        {
+            if (WorldEditorViewport::findWorldEditorViewportByPath(new_path)->is_value)
+                break;
+            yield!;
+        }
+    }
+
+    func appendSuffixIfMissing(path: path_t, suffix: string)=> path_t
+    {
+        let text = path->to_string;
+        if (text->lower->end_with(suffix->lower))
+            return path;
+        return normalize(text + suffix);
+    }
+
+    // ---- mkdir ----
+
+    mcp_object! ResourceMkdirRequest
+    {
+        path: string: "新目录路径（项目内路径：@/ 开头或相对路径），父目录须已存在",
+    }
+
+    decorator![Tool::register("editor_resource_mkdir", "在项目内新建一个目录（单层；父目录必须已存在）。目录已存在或创建失败时返回错误。")]
+    async! func editor_resource_mkdir(req: ResourceMkdirRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let checked = requireProjectPath(req.path);
+        if (checked->is_err)
+            throw! checked->unwrap_err;
+        let dst = checked->unwrap;
+        if (exist(dst))
+            throw! F"目标已存在：{Shared::runtimeResourcePath(dst)}";
+        match (mkdir(dst))
+        {
+            ok(_)?;
+            err(e)?
+                throw! F"创建目录失败（{Shared::runtimeResourcePath(dst)}）：{e}";
+        }
+        notifyBrowser();
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(dst) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "目录已创建并刷新资源浏览器");
+        Shared::warnIfDebugRun(r, "资源文件/目录变动可能触发热更新或重建世界");
+        return_ok! Tool::Response::success(
+            F"已创建目录 {Shared::runtimeResourcePath(dst)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- rename ----
+
+    mcp_object! ResourceRenameRequest
+    {
+        path: string: "要重命名的文件或目录（项目内路径）",
+        name: string: "新名称（仅文件名/目录名，不能包含路径分隔符）",
+    }
+
+    decorator![Tool::register("editor_resource_rename", "重命名项目内的文件或目录：文件连同 .je4cache / .je4texture / .je4audio 伴生文件一起移动；已打开的 .je4world 会同步重定向视口路径（句柄随之变化）。新名称不能包含 / 或 \\；目标已存在时返回错误。目录按整树重命名。")]
+    async! func editor_resource_rename(req: ResourceRenameRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let checked = requireProjectPath(req.path);
+        if (checked->is_err)
+            throw! checked->unwrap_err;
+        let src = checked->unwrap;
+        if (!exist(src))
+            throw! F"源路径不存在：{req.path}";
+        if (Shared::isProjectRoot(src))
+            throw! "不能重命名项目根目录";
+
+        let new_name = req.name->trim;
+        if (new_name->len == 0)
+            throw! "name 不能为空";
+        if (new_name->find("/")->is_value || new_name->find("\\")->is_value)
+            throw! "新名称不能包含路径分隔符";
+        if (new_name == "." || new_name == "..")
+            throw! "新名称非法";
+
+        let dst = parent(src) / new_name;
+        if (exist(dst))
+            throw! F"目标已存在：{Shared::runtimeResourcePath(dst)}";
+
+        let moved = moveWithSatellites(src, dst);
+        if (moved->is_err)
+            throw! moved->unwrap_err;
+
+        notifyBrowser();
+        await! retargetWorldIfOpened(src, dst);
+
+        let r = Shared::object();
+        Shared::put(r, "old_path", Shared::runtimeResourcePath(src) as dynamic);
+        Shared::put(r, "path", Shared::runtimeResourcePath(dst) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "文件/目录已重命名并同步伴生文件；已打开世界视口重定向完成");
+        Shared::warnIfDebugRun(r, "资源文件/目录变动可能触发热更新或重建世界");
+        return_ok! Tool::Response::success(
+            F"已重命名 {Shared::runtimeResourcePath(src)} → {Shared::runtimeResourcePath(dst)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- move ----
+
+    mcp_object! ResourceMoveRequest
+    {
+        path: string: "要移动的文件或目录（项目内路径）",
+        target_dir: string: "目标目录（项目内已存在的目录）",
+    }
+
+    decorator![Tool::register("editor_resource_move", "把项目内的文件或目录移动到另一个已存在的项目目录：文件连同 .je4cache / .je4texture / .je4audio 伴生文件一起移动；已打开的 .je4world 会同步重定向视口路径。目标重名、目标与源同目录或把目录移入自身/子目录时返回错误。")]
+    async! func editor_resource_move(req: ResourceMoveRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let checked_src = requireProjectPath(req.path);
+        if (checked_src->is_err)
+            throw! checked_src->unwrap_err;
+        let src = checked_src->unwrap;
+        if (!exist(src))
+            throw! F"源路径不存在：{req.path}";
+        if (Shared::isProjectRoot(src))
+            throw! "不能移动项目根目录";
+
+        let checked_dir = requireProjectPath(req.target_dir);
+        if (checked_dir->is_err)
+            throw! checked_dir->unwrap_err;
+        let target_dir = checked_dir->unwrap;
+        if (!isdir(target_dir))
+            throw! F"目标目录不存在：{req.target_dir}";
+
+        if (parent(src)->to_string == target_dir->to_string)
+            throw! "目标目录与源所在目录相同";
+
+        if (isdir(src))
+        {
+            let src_text = normalize(src->to_string)->to_string->lower;
+            let dir_text = normalize(target_dir->to_string)->to_string->lower;
+            let prefix = src_text->end_with("/") ? src_text | src_text + "/";
+            if (dir_text->begin_with(prefix) || dir_text == src_text)
+                throw! "不能把目录移动到自身或它的子目录中";
+        }
+
+        let dst = target_dir / filename(src);
+        if (exist(dst))
+            throw! F"目标位置已存在同名条目：{Shared::runtimeResourcePath(dst)}";
+
+        let moved = moveWithSatellites(src, dst);
+        if (moved->is_err)
+            throw! moved->unwrap_err;
+
+        notifyBrowser();
+        await! retargetWorldIfOpened(src, dst);
+
+        let r = Shared::object();
+        Shared::put(r, "old_path", Shared::runtimeResourcePath(src) as dynamic);
+        Shared::put(r, "path", Shared::runtimeResourcePath(dst) as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "文件/目录已移动并同步伴生文件；已打开世界视口重定向完成");
+        Shared::warnIfDebugRun(r, "资源文件/目录变动可能触发热更新或重建世界");
+        return_ok! Tool::Response::success(
+            F"已移动 {Shared::runtimeResourcePath(src)} → {Shared::runtimeResourcePath(dst)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- delete ----
+
+    mcp_object! ResourceDeleteRequest
+    {
+        path: string: "要删除的文件或目录（项目内路径）",
+        force: bool?: "是否允许删除 .je4module 模块目录；缺省 false（模块目录由模块系统管理，拒绝删除）",
+    }
+
+    decorator![Tool::register("editor_resource_delete", "删除项目内的文件或目录（目录递归删除）及其 .je4cache / .je4texture / .je4audio 伴生文件。这是不可撤销的破坏性操作；默认拒绝删除 .je4module 模块目录（除非 force=true），也拒绝删除项目根目录。")]
+    async! func editor_resource_delete(req: ResourceDeleteRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let checked = requireProjectPath(req.path);
+        if (checked->is_err)
+            throw! checked->unwrap_err;
+        let target = checked->unwrap;
+        if (!exist(target))
+            throw! F"路径不存在：{req.path}";
+        if (Shared::isProjectRoot(target))
+            throw! "不能删除项目根目录";
+
+        let mut force = false;
+        match (req.force)
+        {
+            value(v)? force = v;
+            none?;
+        }
+        if (isdir(target)
+            && string::lower(extension(target)) == ".je4module"
+            && !force)
+            throw! "C++ 模块目录（.je4module）由模块系统管理，默认拒绝删除；确认要删除请传 force=true";
+
+        let removed = removeWithSatellites(target);
+        if (removed->is_err)
+            throw! removed->unwrap_err;
+
+        notifyBrowser();
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(target) as dynamic);
+        Shared::put(r, "deleted", true as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "文件/目录及伴生文件已删除");
+        Shared::warnIfDebugRun(r, "资源文件/目录变动可能触发热更新或重建世界");
+        return_ok! Tool::Response::success(
+            F"已删除 {Shared::runtimeResourcePath(target)}。",
+            option::value(r as dynamic));
+    }
+
+    // ---- create ----
+
+    mcp_object! ResourceCreateRequest
+    {
+        kind: string: "资源种类：shader | animation | tilemap | tileset | physics_config | towoo_component | towoo_system",
+        path: string: "目标文件路径（项目内路径，@/ 开头或相对路径）；缺少对应后缀时自动补全",
+        overwrite: bool?: "目标文件已存在时是否覆盖；缺省 false。注意：对 towoo_component / towoo_system，overwrite=true 会用空白模板覆盖并清空已有内容（只想注册已有脚本请用 register_only=true 或 editor_towoo_register）；目标已是已注册的 ToWoo 脚本时不允许覆盖，请改用 editor_towoo_register",
+        register_only: bool?: "仅 towoo_component / towoo_system：不写入模板、不改动文件内容，仅把尚未注册的已有脚本注册并编译；文件不存在时报错；缺省 false。已注册脚本的重新编译请用 editor_towoo_register",
+        template: string?: "kind=shader：内置着色器模板文件名（host builtin/shader 下，缺省 Unlit.shader）",
+        width: int?: "kind=tilemap：地图宽（格，缺省 32，范围 1~65536）",
+        height: int?: "kind=tilemap：地图高（格，缺省 32，范围 1~65536）",
+        tile_px: int?: "kind=tilemap：每格像素（缺省 32，须 > 0）",
+        shader: string?: "kind=tilemap：默认图层样式着色器路径（缺省 @/resource/shader/TilemapUnlitBlend.shader）",
+        tileset_name: string?: "kind=tileset：图集名称（缺省“新建图集”）",
+    }
+
+    decorator![Tool::register("editor_resource_create", "按种类新建项目资产文件（不可撤销；目标已存在时须 overwrite=true）：shader（从内置着色器模板复制，可用 template 指定模板名）、animation（version=2 空动画文档 .je4animation）、tilemap（.je4tilemap，默认尺寸 32×32×32px 单图层，可用 width/height/tile_px/shader 参数）、tileset（.je4tileset，可设 tileset_name）、physics_config（.je4physics.wo 模板）、towoo_component（.je4component.wo 模板并自动注册编译）、towoo_system（.je4system.wo 模板并自动注册编译）。**对已存在的 towoo_component / towoo_system，overwrite=true 会用空白模板覆盖并清空原内容**；只想注册已写好、尚未注册的脚本请用 register_only=true（或直接 editor_towoo_register），不会改动文件内容。**目标已是已注册的 ToWoo 脚本时本工具拒绝覆盖或重复注册**（其重新编译须经世界冻结），请改用 editor_towoo_register。冻结/恢复过渡期间拒绝；调试运行中允许并以 warning 提示注册。返回创建/覆盖后的运行时路径；不弹窗，失败返回原因。")]
+    async! func editor_resource_create(req: ResourceCreateRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let kind = req.kind->trim->lower;
+        let mut suffix = "";
+        if (kind == "shader") suffix = ".shader";
+        else if (kind == "animation") suffix = ".je4animation";
+        else if (kind == "tilemap") suffix = ".je4tilemap";
+        else if (kind == "tileset") suffix = ".je4tileset";
+        else if (kind == "physics_config") suffix = ".je4physics.wo";
+        else if (kind == "towoo_component") suffix = ".je4component.wo";
+        else if (kind == "towoo_system") suffix = ".je4system.wo";
+        else
+            throw! F"未知资源种类：{req.kind}（支持 shader、animation、tilemap、tileset、physics_config、towoo_component、towoo_system）";
+
+        let checked = requireProjectPath(req.path);
+        if (checked->is_err)
+            throw! checked->unwrap_err;
+        let dst = appendSuffixIfMissing(checked->unwrap, suffix);
+
+        // 已注册的 ToWoo 脚本不在此覆盖或重复注册：其重编译须经世界冻结，而
+        // 本工具全程持有反·冻结租约（见 Tool::WorldAccess），无法投递冻结任务，
+        // 交由 editor_towoo_register 处理。须在任何写盘之前拒绝。
+        let is_towoo = kind == "towoo_component" || kind == "towoo_system";
+        if (is_towoo && Project::isToWooScriptRegistered(dst))
+            throw! F"目标是已注册的 ToWoo 脚本：{Shared::runtimeResourcePath(dst)}；本工具不覆盖、也不重复注册已注册脚本。只重新编译请用 editor_towoo_register；要重置为空白模板，请先用文件工具覆盖文件，再调用 editor_towoo_register";
+
+        let mut overwrite = false;
+        match (req.overwrite)
+        {
+            value(v)? overwrite = v;
+            none?;
+        }
+        let mut register_only = false;
+        match (req.register_only)
+        {
+            value(v)? register_only = v;
+            none?;
+        }
+        if (register_only && kind != "towoo_component" && kind != "towoo_system")
+            throw! "register_only 仅支持 towoo_component / towoo_system";
+        let mut existed_before = false;
+        if (register_only)
+        {
+            if (!isfile(dst))
+                throw! F"register_only=true 要求目标文件已存在且是普通文件：{Shared::runtimeResourcePath(dst)}；新建脚本请去掉 register_only 让工具写入模板，或先用文件工具创建脚本";
+            existed_before = true;
+        }
+        else if (exist(dst))
+        {
+            if (isdir(dst))
+                throw! F"目标已存在且是目录：{Shared::runtimeResourcePath(dst)}";
+            if (!overwrite)
+                throw! F"目标文件已存在：{Shared::runtimeResourcePath(dst)}；传 overwrite=true 可覆盖（对 towoo_component/towoo_system 会用空白模板清空原内容；仅注册已有脚本请用 register_only=true 或 editor_towoo_register）";
+            existed_before = true;
+        }
+        let dst_parent = parent(dst);
+        if (!register_only && !isdir(dst_parent))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(dst_parent)}";
+
+        let mut created_note = "";
+        if (kind == "shader")
+        {
+            let mut template_name = "Unlit.shader";
+            match (req.template)
+            {
+                value(t)?
+                {
+                    let tn = t->trim;
+                    if (tn->len == 0)
+                        throw! "template 不能为空";
+                    if (tn->find("/")->is_value || tn->find("\\")->is_value)
+                        throw! "template 只能是内置着色器文件名，不能包含路径分隔符";
+                    template_name = tn;
+                }
+                none?;
+            }
+            let template_path = normalize(std::host_path()) / "builtin" / "shader" / template_name;
+            if (!isfile(template_path))
+                throw! F"找不到内置着色器模板：{template_name}";
+            if (exist(dst))
+                do remove(dst);
+            match (copy(template_path, dst))
+            {
+                ok(_)?;
+                err(e)?
+                    throw! F"复制着色器模板失败：{e}";
+            }
+            created_note = F"基于模板 {template_name}";
+        }
+        else if (kind == "animation")
+        {
+            let ctx = Animation::AnimationContext::create(dst);
+            if (!ctx->save())
+                throw! F"写入动画文件失败：{Shared::runtimeResourcePath(dst)}";
+            created_note = "version=2 空动画文档";
+        }
+        else if (kind == "tilemap")
+        {
+            let mut w = 32;
+            match (req.width) { value(v)? w = v; none?; }
+            let mut h = 32;
+            match (req.height) { value(v)? h = v; none?; }
+            let mut tile_px = 32;
+            match (req.tile_px) { value(v)? tile_px = v; none?; }
+            if (w < 1 || w > 65536)
+                throw! F"width 须在 1 ~ 65536 之间，收到 {w}";
+            if (h < 1 || h > 65536)
+                throw! F"height 须在 1 ~ 65536 之间，收到 {h}";
+            if (tile_px <= 0)
+                throw! F"tile_px 必须大于 0，收到 {tile_px}";
+
+            let mut shader_path = TilemapEditor::DEFAULT_LAYER_SHADER;
+            match (req.shader)
+            {
+                value(s)?
+                    if (s->trim->len > 0)
+                        shader_path = ResourcePath::toRuntimeResourcePath(
+                            Shared::resolveResourcePath(s->trim));
+                none?;
+            }
+
+            let map_maybe = tilemap::Tilemap::create(w, h, tile_px);
+            if (map_maybe->is_none)
+                throw! "创建瓦片地图文档失败";
+            let map = map_maybe->unwrap;
+            match (shader::load(option::none, shader_path))
+            {
+                value(sh)?
+                    do map->set_layer_shader(0, option::value(sh));
+                none?;
+            }
+            if (!TilemapEditor::save_map_document(map, dst->to_string()))
+                throw! F"写入瓦片地图文件失败：{Shared::runtimeResourcePath(dst)}";
+            created_note = F"{w}×{h}，tile_px={tile_px}";
+        }
+        else if (kind == "tileset")
+        {
+            let mut tileset_name = "新建图集";
+            match (req.tileset_name)
+            {
+                value(n)?
+                    if (n->trim->len > 0)
+                        tileset_name = n->trim;
+                none?;
+            }
+            let ts_maybe = tilemap::Tileset::create(tileset_name);
+            if (ts_maybe->is_none)
+                throw! "创建瓦片图集文档失败";
+            let ts = ts_maybe->unwrap;
+            if (!TilemapEditor::save_tileset_document(ts, dst->to_string()))
+                throw! F"写入瓦片图集文件失败：{Shared::runtimeResourcePath(dst)}";
+            created_note = F"图集名称 {tileset_name}";
+        }
+        else if (kind == "physics_config"
+            || kind == "towoo_component"
+            || kind == "towoo_system")
+        {
+            if (!register_only)
+            {
+                let mut ttype = Template::Type::PHYSICS_CONFIG;
+                if (kind == "towoo_component")
+                    ttype = Template::Type::TOWOO_COMPONENT;
+                else if (kind == "towoo_system")
+                    ttype = Template::Type::TOWOO_SYSTEM;
+
+                let content_may = Template::load(ttype);
+                if (content_may->is_none)
+                    throw! F"无法加载内置模板：{kind}";
+                let content = content_may->unwrap;
+                let wrote = ModulePrepare::writeAllText(dst, content);
+                if (wrote->is_err)
+                    throw! wrote->unwrap_err;
+                created_note = "模板文件";
+            }
+
+            if (kind == "towoo_component" || kind == "towoo_system")
+            {
+                let registered = kind == "towoo_component"
+                    ? Project::tryAppendTowooComponent(dst)
+                    | Project::tryAppendTowooSystem(dst);
+                if (registered->is_err)
+                {
+                    let fail_prefix = register_only ? "注册" | "文件已写入，但注册";
+                    throw! F"{fail_prefix} ToWoo 失败：{registered->unwrap_err}";
+                }
+                if (register_only)
+                    created_note = "仅注册已有脚本（未改动文件内容）";
+                else if (existed_before)
+                    created_note = "已用空白模板覆盖并清空原内容，已注册并编译";
+                else
+                    created_note = "模板文件，已注册并编译";
+            }
+        }
+
+        notifyBrowser();
+        let runtime_path = ResourcePath::toRuntimeResourcePath(dst);
+        let r = Shared::object();
+        Shared::put(r, "kind", kind as dynamic);
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "overwritten", (existed_before && !register_only) as dynamic);
+        Shared::put(r, "register_only", register_only as dynamic);
+        if (!register_only && existed_before
+            && (kind == "towoo_component" || kind == "towoo_system"))
+            Shared::put(r, "content_cleared_to_template", true as dynamic);
+        if (kind == "towoo_component" || kind == "towoo_system")
+        {
+            let mut effect_note = "资源文件已写入，ToWoo 脚本已立即注册/编译（既有世界结构变更需重新重编译或重启调试运行）";
+            if (register_only)
+                effect_note = "ToWoo 脚本已注册并编译（未改动文件内容）";
+            else if (existed_before)
+                effect_note = "文件已用空白模板覆盖并清空原内容，ToWoo 脚本已立即注册/编译";
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, effect_note);
+            Shared::warnIfDebugRun(r,
+                "正在注册新的 ToWoo 脚本；新增类型不影响运行中的世界");
+        }
+        else
+        {
+            Shared::putEffect(r, Shared::EFFECT_APPLIED, "资源文件已写入");
+            Shared::warnIfDebugRun(r, "资源文件已写入/覆盖，可能触发资源热更新或后续重建");
+        }
+        return_ok! Tool::Response::success(
+            F"已创建 {kind}：{runtime_path}（{created_note}）。",
+            option::value(r as dynamic));
+    }
+
+    // ---- open ----
+
+    func isImagePath(path: path_t)=> bool
+    {
+        let ext = string::lower(extension(path));
+        return ext == ".png"
+            || ext == ".jpg"
+            || ext == ".jpeg"
+            || ext == ".bmp"
+            || ext == ".tga";
+    }
+
+    mcp_object! ResourceOpenRequest
+    {
+        path: string: "要打开的资源路径：@/ 项目内路径、!/ 引擎路径或绝对路径（world / animation / tilemap / tileset / 图片 / wav / *.je4workflows 目录）",
+    }
+
+    decorator![Tool::register("editor_resource_open", "用编辑器对应方式打开资源（只打开编辑器内部窗口，不调用系统外部程序）：.je4world → 世界视口（返回句柄 handle；调试运行中打开的是运行期临时世界，返回唯一 session:<n> 句柄，同一路径可打开多个实例，停止运行时关闭丢弃）；.je4animation → 动画编辑器（无弹窗；解析失败或当前编辑器有未保存修改时返回错误）；.je4tilemap → 瓦片地图编辑器；.je4tileset → 瓦片图集编辑器；图片（.png/.jpg/.jpeg/.bmp/.tga）→ 图片属性窗口；音频（.wav）→ 音频属性窗口；*.je4workflows 目录 → Workflow 编辑器集。返回 kind、path 及打开结果（世界附带句柄 handle）。不支持的扩展名或文件不存在时返回错误。")]
+    async! func editor_resource_open(
+        req: ResourceOpenRequest)=> result<Tool::Response, string>
+    {
+        let trimmed = req.path->trim;
+        if (trimmed->len == 0)
+            throw! "path 不能为空";
+        let path = Shared::resolveResourcePath(trimmed);
+        if (!exist(path))
+            throw! F"资源不存在：{trimmed}";
+
+        let r = Shared::object();
+        Shared::put(r, "path", Shared::runtimeResourcePath(path) as dynamic);
+
+        if (isdir(path))
+        {
+            let ext = string::lower(extension(path));
+            if (ext != ".je4workflows")
+                throw! F"目录资源不能用编辑器打开：{trimmed}（仅支持 *.je4workflows 目录）";
+            let opened = Workflow::openWorkflowSet(path);
+            if (opened->is_err)
+                throw! F"打开 Workflow 编辑器失败：{opened->unwrap_err}";
+            Shared::put(r, "kind", "workflow_set" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开 Workflow 编辑器集：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+
+        let ext = string::lower(extension(path));
+        if (ext == ".je4world")
+        {
+            let world_path = Shared::resolveWorldFilePath(trimmed, true);
+            if (!isfile(world_path))
+                throw! F"世界文件不存在：{trimmed}";
+            let opened = WorldEditorViewport::tryOpenWorldEditorViewportFromFile(
+                world_path, option::none);
+            if (opened->is_err)
+                throw! opened->unwrap_err;
+            let vp = opened->unwrap;
+            await! Shared::waitViewportAppear(vp->getWorld, 30);
+            if (WorldEditorViewport::findWorldEditorViewport(vp->getWorld)->is_none)
+                throw! "世界视口打开失败：未能注册视口";
+            Shared::put(r, "kind", "world" as dynamic);
+            Shared::put(r, "handle", Shared::worldHandle(vp) as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开世界 {vp->getName}（句柄 {Shared::worldHandle(vp)}）。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".je4animation")
+        {
+            let res = Animation::tryOpenAnimationEditorFromFile(path);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            Shared::put(r, "kind", "animation" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开动画编辑器：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".je4tilemap")
+        {
+            let res = TilemapEditor::tryOpenTilemapEditorFromFile(path);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            Shared::put(r, "kind", "tilemap" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开瓦片地图编辑器：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".je4tileset")
+        {
+            let res = TilemapEditor::tryOpenTilesetEditorFromFile(path);
+            if (res->is_err)
+                throw! res->unwrap_err;
+            Shared::put(r, "kind", "tileset" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开瓦片图集编辑器：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (isImagePath(path))
+        {
+            TextureProperties::showTextureProperties(path);
+            Shared::put(r, "kind", "texture_properties" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开图片属性窗口：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        if (ext == ".wav")
+        {
+            AudioProperties::showAudioProperties(path);
+            Shared::put(r, "kind", "audio_properties" as dynamic);
+            Shared::put(r, "opened", true as dynamic);
+            return_ok! Tool::Response::success(
+                F"已打开音频属性窗口：{Shared::runtimeResourcePath(path)}。",
+                option::value(r as dynamic));
+        }
+        throw! F"不支持用编辑器打开该类型资源：{trimmed}（支持 .je4world / .je4animation / .je4tilemap / .je4tileset / .png/.jpg/.jpeg/.bmp/.tga / .wav / *.je4workflows）";
+    }
+
+    // ---- workflow set create ----
+
+    func isValidWorkflowName(name: string)=> bool
+    {
+        let text = name->trim;
+        if (text->len == 0)
+            return false;
+        let chars = text->chars;
+        for (let mut i = 0; i < chars->len; i += 1)
+        {
+            let ch = chars[i]->to_string;
+            if (i == 0)
+            {
+                if (!chars[i]->is_alpha && ch != "_")
+                    return false;
+            }
+            else
+            {
+                if (!chars[i]->is_alnum && ch != "_")
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    func workflowVecHas(values: vec<string>, text: string)=> bool
+    {
+        for (let mut i = 0; i < values->len; i += 1)
+            if (values[i] == text)
+                return true;
+        return false;
+    }
+
+    func writeWorkflowTemplate(
+        ttype: Template::Type, dst: path_t, token: string, replacement: string,
+        do_replace: bool)=> result<void, string>
+    {
+        let content_may = Template::load(ttype);
+        if (content_may->is_none)
+            return result::err(F"无法加载内置模板：{dst->to_string}");
+        let content = do_replace
+            ? content_may->unwrap->replace(token, replacement)
+            | content_may->unwrap;
+        return ModulePrepare::writeAllText(dst, content);
+    }
+
+    mcp_object! ResourceCreateWorkflowRequest
+    {
+        path: string: "目标 Workflow 集目录路径（@/ 项目内路径；未带 .je4workflows 后缀时自动补全）",
+        eval_nodes: array<string>?: "可选：在 nodes/ 下创建的 Eval 节点名列表（workflow_eval_node 模板替换 $NODE_NAME$）",
+        flow_nodes: array<string>?: "可选：在 nodes/ 下创建的 Flow 节点名列表（workflow_flow_node 模板替换 $NODE_NAME$）",
+        types: array<string>?: "可选：在 nodes/types/ 下创建的自定义类型名列表（workflow_type 模板替换 $TYPE_NAME$）",
+    }
+
+    decorator![Tool::register("editor_resource_create_workflow", "创建新的 Workflow 集目录 <path>.je4workflows 及骨架文件（.gitattributes、editor.wo、runtime.wo、nodes.wo 节点清单、nodes/types/.gitkeepme 占位）；可选 eval_nodes / flow_nodes 在 nodes/ 下按模板生成 Eval/Flow 节点声明并生成 nodes.wo 导入清单，types 在 nodes/types/ 下生成自定义类型声明。名称为合法 Woolang 标识符且不得重复；目标目录已存在时报错。返回创建路径与生成条目。")]
+    async! func editor_resource_create_workflow(
+        req: ResourceCreateWorkflowRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::freezeReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let checked = requireProjectPath(req.path);
+        if (checked->is_err)
+            throw! checked->unwrap_err;
+        let target = appendSuffixIfMissing(
+            checked->unwrap, ".je4workflows");
+        if (exist(target))
+            throw! F"目标已存在：{Shared::runtimeResourcePath(target)}";
+        if (!isdir(parent(target)))
+            throw! F"目标父目录不存在：{Shared::runtimeResourcePath(parent(target))}";
+
+        let all_names = []mut as vec<string>;
+        let eval_names = []mut as vec<string>;
+        match (req.eval_nodes)
+        {
+            value(arr)?
+            {
+                for (let name_input : arr)
+                {
+                    let name_text = name_input->trim;
+                    if (!isValidWorkflowName(name_text))
+                        throw! F"eval_nodes 中的名称不是合法标识符：{name_input}";
+                    if (workflowVecHas(all_names, name_text))
+                        throw! F"名称重复：{name_text}";
+                    all_names->add(name_text);
+                    eval_names->add(name_text);
+                }
+            }
+            none?;
+        }
+        let flow_names = []mut as vec<string>;
+        match (req.flow_nodes)
+        {
+            value(arr)?
+            {
+                for (let name_input : arr)
+                {
+                    let name_text = name_input->trim;
+                    if (!isValidWorkflowName(name_text))
+                        throw! F"flow_nodes 中的名称不是合法标识符：{name_input}";
+                    if (workflowVecHas(all_names, name_text))
+                        throw! F"名称重复：{name_text}";
+                    all_names->add(name_text);
+                    flow_names->add(name_text);
+                }
+            }
+            none?;
+        }
+        let type_names = []mut as vec<string>;
+        match (req.types)
+        {
+            value(arr)?
+            {
+                for (let name_input : arr)
+                {
+                    let name_text = name_input->trim;
+                    if (!isValidWorkflowName(name_text))
+                        throw! F"types 中的名称不是合法标识符：{name_input}";
+                    if (workflowVecHas(all_names, name_text))
+                        throw! F"名称重复：{name_text}";
+                    all_names->add(name_text);
+                    type_names->add(name_text);
+                }
+            }
+            none?;
+        }
+
+        match (mkdir(target))
+        {
+            ok(_)?;
+            err(e)? throw! F"创建 Workflow 集目录失败：{e}";
+        }
+        let nodes_dir = target / "nodes";
+        let types_dir = nodes_dir / "types";
+        match (mkdir(nodes_dir))
+        {
+            ok(_)?;
+            err(e)? throw! F"Workflow 集目录已创建，但创建 nodes 目录失败：{e}";
+        }
+        match (mkdir(types_dir))
+        {
+            ok(_)?;
+            err(e)? throw! F"Workflow 集目录已创建，但创建 nodes/types 目录失败：{e}";
+        }
+        let wrote = ModulePrepare::writeAllText(
+            types_dir / ".gitkeepme", "");
+        if (wrote->is_err)
+            throw! F"Workflow 集目录已创建，但写入 .gitkeepme 失败：{wrote->unwrap_err}";
+
+        let skeleton = [
+            (Template::Type::WORKFLOW_GITATTRIBUTES, ".gitattributes"),
+            (Template::Type::WORKFLOW_EDITOR_LAUNCHER, "editor.wo"),
+            (Template::Type::WORKFLOW_RUNTIME, "runtime.wo"),
+        ];
+        for (let (ttype, fname) : skeleton)
+        {
+            let res = writeWorkflowTemplate(ttype, target / fname, "", "", false);
+            if (res->is_err)
+                throw! F"Workflow 集目录已创建，但写入 {fname} 失败：{res->unwrap_err}";
+        }
+        for (let node_name : eval_names->to_array)
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_EVAL_NODE,
+                nodes_dir / F"{node_name}.wo", "$NODE_NAME$", node_name, true);
+            if (res->is_err)
+                throw! F"写入节点 {node_name}.wo 失败：{res->unwrap_err}";
+        }
+        for (let node_name : flow_names->to_array)
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_FLOW_NODE,
+                nodes_dir / F"{node_name}.wo", "$NODE_NAME$", node_name, true);
+            if (res->is_err)
+                throw! F"写入节点 {node_name}.wo 失败：{res->unwrap_err}";
+        }
+        for (let type_name : type_names->to_array)
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_TYPE,
+                types_dir / F"{type_name}.wo", "$TYPE_NAME$", type_name, true);
+            if (res->is_err)
+                throw! F"写入类型 {type_name}.wo 失败：{res->unwrap_err}";
+        }
+
+        let mut has_nodes = false;
+        let mut manifest = "// Donot modify this file!";
+        for (let node_name : eval_names->to_array)
+        {
+            manifest += F"\nexport import nodes::{node_name};";
+            has_nodes = true;
+        }
+        for (let node_name : flow_names->to_array)
+        {
+            manifest += F"\nexport import nodes::{node_name};";
+            has_nodes = true;
+        }
+        for (let type_name : type_names->to_array)
+        {
+            manifest += F"\nexport import nodes::types::{type_name};";
+            has_nodes = true;
+        }
+        if (has_nodes)
+        {
+            let wrote_nodes = ModulePrepare::writeAllText(
+                target / "nodes.wo", manifest);
+            if (wrote_nodes->is_err)
+                throw! F"写入 nodes.wo 失败：{wrote_nodes->unwrap_err}";
+        }
+        else
+        {
+            let res = writeWorkflowTemplate(
+                Template::Type::WORKFLOW_NODES,
+                target / "nodes.wo", "", "", false);
+            if (res->is_err)
+                throw! F"写入 nodes.wo 失败：{res->unwrap_err}";
+        }
+
+        notifyBrowser();
+        let runtime_path = Shared::runtimeResourcePath(target);
+        let eval_items = []mut as vec<dynamic>;
+        for (let n : eval_names->to_array) eval_items->add(n as dynamic);
+        let flow_items = []mut as vec<dynamic>;
+        for (let n : flow_names->to_array) flow_items->add(n as dynamic);
+        let type_items = []mut as vec<dynamic>;
+        for (let n : type_names->to_array) type_items->add(n as dynamic);
+        let r = Shared::object();
+        Shared::put(r, "path", runtime_path as dynamic);
+        Shared::put(r, "eval_nodes", eval_items as dynamic);
+        Shared::put(r, "flow_nodes", flow_items as dynamic);
+        Shared::put(r, "types", type_items as dynamic);
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "Workflow 集骨架与清单文件已写入");
+        Shared::warnIfDebugRun(r, "资源文件/目录变动可能触发热更新或重建世界");
+        return_ok! Tool::Response::success(
+            F"已创建 Workflow 集：{runtime_path}。",
+            option::value(r as dynamic));
+    }
+}

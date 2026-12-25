@@ -41,7 +41,7 @@ namespace JEEditor::Editor::Action
         func applyShape(
             w: WorldEditorViewport,
             eid: entity::impl::euid_t,
-            shape: option<vertex>)=> bool
+            shape: option<vertex>)=> ActionResult
         {
             for (let e : w->getEntitySelector())
             {
@@ -52,17 +52,17 @@ namespace JEEditor::Editor::Action
                         if (ueid == eid)
                         {
                             do e->set_shape(shape);
-                            return true;
+                            return succeed();
                         }
                 }
             }
-            return false;
+            return fail("找不到目标实体");
         }
-        pub func redo(self: ModifyEntityShape, w: WorldEditorViewport)=> bool
+        pub func redo(self: ModifyEntityShape, w: WorldEditorViewport)=> ActionResult
         {
             return applyShape(w, self.m_eid, self.m_new_shape);
         }
-        pub func undo(self: ModifyEntityShape, w: WorldEditorViewport)=> bool
+        pub func undo(self: ModifyEntityShape, w: WorldEditorViewport)=> ActionResult
         {
             return applyShape(w, self.m_eid, self.m_old_shape);
         }

@@ -22,11 +22,11 @@ namespace JEEditor::Editor::Action
                 ->> \ce = ce as raw DestroyEntity as DestroyEntity;
                 ;
         }
-        pub func redo(self: DestroyEntity, w: WorldEditorViewport)=> bool
+        pub func redo(self: DestroyEntity, w: WorldEditorViewport)=> ActionResult
         {
             return self as raw CreateEntity as CreateEntity->undo(w);
         }
-        pub func undo(self: DestroyEntity, w: WorldEditorViewport)=> bool
+        pub func undo(self: DestroyEntity, w: WorldEditorViewport)=> ActionResult
         {
             return self as raw CreateEntity as CreateEntity->redo(w);
         }

@@ -7,6 +7,7 @@
 // 修改在此之前已经实时同步到世界实例。
 
 import pkg::std;
+import pkg::try;
 
 import je;
 import je::gui;
@@ -49,6 +50,24 @@ namespace JEEditor::Editor::TilemapEditor
     let mut s_map_editor_singleton = option::none: option<TilemapEditorWindow>;
     let mut s_tileset_editor_singleton = option::none: option<TilesetEditorWindow>;
 
+    // 取得当前打开的地图/图集编辑器状态（未打开返回 none）；供 MCP 工具使用
+    pub func getOpenTilemapEditorState()=> option<EditorState>
+    {
+        match (s_map_editor_singleton)
+        {
+            none? return option::none: option<EditorState>;
+            value(editor)? return option::value(editor.m_state);
+        }
+    }
+    pub func getOpenTilesetEditorState()=> option<EditorState>
+    {
+        match (s_tileset_editor_singleton)
+        {
+            none? return option::none: option<EditorState>;
+            value(editor)? return option::value(editor.m_state);
+        }
+    }
+
     // 从 .je4tilemap 文件打开地图编辑器
     pub func openTilemapEditorFromFile(path: fsys::path_t)=> void
     {
@@ -85,6 +104,60 @@ namespace JEEditor::Editor::TilemapEditor
                 }
             }
         }
+    }
+
+    // 无弹窗版本：解析失败或现有编辑器有未保存修改时返回错误（不弹
+    // MsgBox / AskBox）；成功时与 openTilemapEditorFromFile 一样打开或
+    // 重定向地图编辑器窗口。
+    pub func tryOpenTilemapEditorFromFile(path: fsys::path_t)=> result<void, string>
+    {
+        let res_path = fsys::normalize(ResourcePath::toRuntimeResourcePath(path));
+        match (TilemapContext::open(res_path))
+        {
+            err(why)? return result::err(why);
+            ok(ctx)?
+            {
+                match (s_map_editor_singleton)
+                {
+                    none? do show(TilemapEditorWindow::create_map(ctx));
+                    value(editor)?
+                    {
+                        if (editor.m_state->has_unsaved())
+                            return result::err(
+                                "瓦片地图编辑器当前有未保存修改，请先保存或关闭后再打开其他地图文件");
+                        editor.m_state = EditorState::create(ctx);
+                    }
+                }
+            }
+        }
+        return_ok!;
+    }
+
+    // 无弹窗版本：解析失败或现有编辑器有未保存修改时返回错误（不弹
+    // MsgBox / AskBox）；成功时与 openTilesetEditorFromFile 一样打开或
+    // 重定向图集编辑器窗口。
+    pub func tryOpenTilesetEditorFromFile(path: fsys::path_t)=> result<void, string>
+    {
+        let path_str = ResourcePath::toRuntimeResourcePath(path);
+        match (tilemap::Tileset::open(path_str))
+        {
+            none? return result::err(F"无法解析图集文件：{path_str}");
+            value(ts)?
+            {
+                match (s_tileset_editor_singleton)
+                {
+                    none? do show(TilesetEditorWindow::create_tileset(ts));
+                    value(editor)?
+                    {
+                        if (editor.m_state->has_unsaved())
+                            return result::err(
+                                "瓦片图集编辑器当前有未保存修改，请先保存或关闭后再打开其他图集文件");
+                        editor.m_state = EditorState::create_tileset_only(ts);
+                    }
+                }
+            }
+        }
+        return_ok!;
     }
 
     // ===== 保存流程 =====

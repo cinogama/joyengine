@@ -26,12 +26,17 @@ void jegui_init_dx11(
         (ID3D11DeviceContext *)d11context);
 }
 
-void jegui_update_dx11()
+void jegui_logic_dx11()
 {
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplGlfw_NewFrame();
 
-    je_gui_backend_update(
+    je_gui_backend_logic_update();
+}
+
+void jegui_render_dx11()
+{
+    je_gui_backend_render_update(
         [](void *)
         { ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData()); },
         nullptr);

@@ -140,6 +140,35 @@ namespace JEEditor::Editor
             
             return (self.m_finished, self.m_error);
         }
+
+        // 程序化调用方（如 MCP 工具）轮询任务是否完成
+        pub func isFinished(self: ModulePrepare)=> bool
+        {
+            let (finished, _) = self->takeState();
+            return finished;
+        }
+        // 程序化调用方查询任务错误信息（none 表示成功或尚未结束）
+        pub func errorMessage(self: ModulePrepare)=> option<string>
+        {
+            let (_, error) = self->takeState();
+            return error;
+        }
+        // 程序化调用方排空工作线程投递的消息（不显示到任何窗口）
+        pub func takeMessages(self: ModulePrepare)=> array<string>
+        {
+            self.m_module_state_mx->lock();
+            defer self.m_module_state_mx->unlock();
+            let messages = []mut: vec<string>;
+            for (;;)
+            {
+                match (self.m_msg_list->pop_front())
+                {
+                    none? break;
+                    value(message)? messages->add(message);
+                }
+            }
+            return messages->to_array;
+        }
         
         pub func getTitle(self: ModulePrepare)=> string
         {
@@ -517,6 +546,42 @@ namespace JEEditor::Editor
             return_ok! runtime_dir;
         }
         
+        // 把编译产物动态库（及 Windows 的 pdb 符号文件）移动到模块 .runtime 下
+        // 新建编号目录；日志写到 win（供进度窗口或无 UI 调用方收集）。
+        pub func installModuleDylib(
+            win: ModulePrepare, path: path_t, name: string,
+            found_dylib_path: path_t)=> result<void, string>
+        {
+            let dylib_filename = moduleDylibFilename(name);
+            try! runtime_dir = prepareDirToPlaceRuntimeLib(path);
+
+            do win->postMessage(
+                F"移动产物：{found_dylib_path->to_string} -> {(runtime_dir / dylib_filename)->to_string}");
+
+            try! _ = move(found_dylib_path, runtime_dir / dylib_filename)
+                -> or_map(\eno = F"移动文件：`{found_dylib_path->to_string}` 失败（{eno}）";);
+
+            // Windows下MSVC把链接器pdb输出到与dll相同的目录且同名（仅扩展名不同），
+            // 把它移动到与动态库相同的 .runtime 目录以便调试器定位符号；
+            // 若该配置没有生成pdb则跳过。
+            if (os == Os::WINDOWS)
+            {
+                let pdb_path = parent(found_dylib_path)
+                    / F"{purename(found_dylib_path)}.pdb";
+
+                if (isfile(pdb_path))
+                {
+                    do win->postMessage(
+                        F"移动符号：{pdb_path->to_string} -> {(runtime_dir / filename(pdb_path))->to_string}");
+
+                    try! _ = move(pdb_path, runtime_dir / filename(pdb_path))
+                        -> or_map(\eno = F"移动文件：`{pdb_path->to_string}` 失败（{eno}）";);
+                }
+            }
+
+            return_ok!;
+        }
+
         // 在 build_root 下递归查找模块产物动态库；目录不存在时返回 none。
         func findModuleDylib(build_root: path_t, dylib_filename: string)=> option<path_t>
         {
@@ -633,38 +698,12 @@ namespace JEEditor::Editor
                     let reload_result = apply:<Project>(
                         func(proj)
                         {
-                            func job()
+                            func job()=> result<void, string>
                             {
-                                let dylib_filename = moduleDylibFilename(name);
-                                try! runtime_dir = prepareDirToPlaceRuntimeLib(path);
-                                
-                                do win->postMessage(
-                                    F"移动产物：{found_dylib_path->to_string} -> {(runtime_dir / dylib_filename)->to_string}");
-                                    
-                                try! _ = move(found_dylib_path, runtime_dir / dylib_filename)
-                                    -> or_map(\eno = F"移动文件：`{found_dylib_path->to_string}` 失败（{eno}）";);
-                                    
-                                // Windows下MSVC把链接器pdb输出到与dll相同的目录且同名（仅扩展名不同），
-                                // 把它移动到与动态库相同的 .runtime 目录以便调试器定位符号；
-                                // 若该配置没有生成pdb则跳过。
-                                if (os == Os::WINDOWS)
-                                {
-                                    let pdb_path = parent(found_dylib_path)
-                                        / F"{purename(found_dylib_path)}.pdb";
-                                        
-                                    if (isfile(pdb_path))
-                                    {
-                                        do win->postMessage(
-                                            F"移动符号：{pdb_path->to_string} -> {(runtime_dir / filename(pdb_path))->to_string}");
-                                            
-                                        try! _ = move(pdb_path, runtime_dir / filename(pdb_path))
-                                            -> or_map(\eno = F"移动文件：`{pdb_path->to_string}` 失败（{eno}）";);
-                                    }
-                                }
-                                
-                                return_ok!;
+                                return installModuleDylib(
+                                    win, path, name, found_dylib_path);
                             }
-                            
+
                             try! _ =
                                 proj->reloadModuleWhileWorldsFreezed(
                                     name,
@@ -683,52 +722,58 @@ namespace JEEditor::Editor
                 
             return finished_flag->get->unwrap;
         }
-        pub func createNewCppModuleDir(win: ModulePrepare, path: path_t, name: string)
+        // 创建新模块的基本目录与模板文件（不编译）；供 createNewCppModuleDir 与
+        // 无 UI 的 MCP 模块创建流程共用。
+        pub func initNewCppModuleDir(path: path_t)=> result<void, string>
         {
             if (walk(path) |> iter_result |> collect->empty == false)
                 throw! F"目标目录 `{path}` 不为空";
-                
-            func create_source_dir(name: string)
+
+            func create_source_dir(source_dir_name: string)
             {
-                try! dir_path = mkdir(path / name)
-                    -> or_map(\eno = F"创建 {name} 目录失败： {eno}";);
-                    
+                try! dir_path = mkdir(path / source_dir_name)
+                    -> or_map(\eno = F"创建 {source_dir_name} 目录失败： {eno}";);
+
                 try! f = open(dir_path / ".gitkeepme", mode::write)
-                    -> ok_or(F"在 {name} 目录创建 .gitkeepme 失败");
-                    
+                    -> ok_or(F"在 {source_dir_name} 目录创建 .gitkeepme 失败");
+
                 defer do f->close;
-                
+
                 return_ok!;
             }
-            
+
             try! _ = create_source_dir("systems");
             try! _ = create_source_dir("components");
             try! _ = create_source_dir("sources");
-            
-            /* Create files */
+
             func create_file_with_content(fname: string, template_type: Template::Type)
             {
                 try! template_content =
                     Template::load(template_type)
                         -> ok_or(F"读取模板文件失败 {fname}");
-                        
+
                 try! f = open(path / fname, mode::write)
                     -> ok_or(F"无法创建文件 {fname}");
-                    
+
                 defer do f->close;
-                
+
                 let template_content_buf = template_content as buffer;
                 if (!f->write(template_content_buf, 0, template_content_buf->len))
                     throw! F"写入文件 {fname} 失败";
-                    
+
                 return_ok!;
             }
-            
+
             try! _ = create_file_with_content(".gitignore", Template::Type::NATIVE_MODULE_GITIGNORE);
             try! _ = create_file_with_content("main.cpp", Template::Type::NATIVE_MODULE_MAIN_CPP);
-            
+
+            return_ok!;
+        }
+        pub func createNewCppModuleDir(win: ModulePrepare, path: path_t, name: string)
+        {
+            try! _ = initNewCppModuleDir(path);
             try! _ = buildCppModuleDir(win, path, name, BuildConfig::DEBUG);
-            
+
             return_ok!;
         }
     }

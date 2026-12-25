@@ -176,6 +176,42 @@ struct BlendSystem : public game_system
 
 > 本部分面向引擎维护者。三条内置管线位于 `src/jeecs_core_graphic_system.{hpp,cpp}`（公共基类）、`src/jeecs_core_graphic_unlit_system.cpp`、`src/jeecs_core_graphic_defer_light2d_system.cpp` 与 `src/jeecs_core_graphic_ui_system.cpp`；图形宿主与渲染分支见 `src/jeecs_graphic_host.cpp`，命令缓冲见 `src/jeecs_graphic_cmd.cpp`，图形线程与资源生命周期见 `src/jeecs_graphic_api_basic.cpp`，后端虚表、C API 与 C++ 封装见 `include/jeecs/graphic.hpp`。
 
+### 分层：管线、渲染 API、中间层与图形实现
+
+渲染相关的代码按职责分层，目的是最大程度地把**平台相关的部分**、**通用的部分**与**留给开发人员自定义的部分**拆开：
+
+```
+渲染管线（GraphicSystem）              游戏绘制的编排（开发人员可替换、可追加）
+  │  经渲染 API（v2）录制               各管线并行工作
+  ▼
+绘制命令列表 je_gl_command_buffer_t    可并行录制，只写 CPU 内存；在图形线程按分支优先级提交
+  │  提交时逐条分发给虚表
+  ▼
+图形中间层                             图形实现的代理：驱动帧流程、管理资源生命周期
+  │  je_gl_graphic_api_t               把不同图形库封装为统一的绘制接口
+  ▼
+图形实现（后端）                        平台相关：DX11 / OpenGL / Vulkan / Metal / none / 自定义
+```
+
+| 层 | 代码位置 | 负责 |
+| --- | --- | --- |
+| 渲染管线（GraphicSystem） | `src/jeecs_core_graphic_*_system.*`；自定义管线：Woolang 的 `render_branch` / `command_buffer`、C++ 的 `BasePipelineInterface` | 绘制编排：收集与排序待绘制内容，决定画什么、画到哪里 |
+| 渲染 API（Render API v2） | `src/jeecs_graphic_cmd.cpp`、`src/jeecs_graphic_host.cpp`，即 `je_graphic_cmd_*` / `je_graphic_branch_*` / `je_graphic_uhost_*` | 绘制命令列表的录制与提交接口 |
+| 图形中间层 | `src/jeecs_graphic_api_basic.cpp` | 图形线程与帧流程（`je_graphic_sync_update`）、资源生命周期；经虚表驱动图形实现 |
+| 图形实现（后端） | `src/jeecs_graphic_api_impl_*.cpp` 与对应的 ImGui 后端；自定义后端经 `je_graphic_host_api_set` 接入 | 填写 `je_gl_graphic_api_t`，把统一的绘制接口落到具体图形库 |
+
+渲染 API 与中间层是通用部分，不含任何图形库代码：其中的平台条件编译只用于在已编译的后端之间做选择。各层**只经接口、只向下调用**——管线只经渲染 API，中间层只经虚表，虚表只在命令提交与帧流程两处被调用。图形库实现不染指任何更上层的机制：一旦实现层开始调用流程代码，虚表的封装就失去了意义。界限分明是整个渲染设计的保证。
+
+### 层间边界规则
+
+新增渲染相关功能时，先判断它属于**流程**还是**实现**：流程决定一件事何时做、按什么顺序做；实现决定具体怎么做。
+
+1. **流程归中间层，实现归图形实现。** 一项机制要么整体是流程——写在中间层，由中间层的帧流程调用，图形实现至多在虚表上提供一个原语；要么整体是实现——完全写在图形实现里。不允许写在中间层、却由图形实现负责调用。
+2. **流程缺少时序点时，调整虚表边界。** 若某项机制必须落在图形实现某个钩子的中间（例如本帧绘制收尾之后、呈递之前），应把该钩子拆成两个，由中间层在两者之间执行这项机制。判断依据：图形实现在其中只贡献一个时间点，这个时间点就应当成为钩子的边界。
+3. **图形实现向上调用，仅限虚表契约中写明的服务。** 现有两类，都写在 `je_gl_graphic_api_t` 的钩子注释里：资源准备函数（`prepare_*_resource`，供 `framebuffer_init` 等钩子落实资源的惰性初始化），以及 GUI 两阶段协议的 `je_gui_backend_logic_update` / `je_gui_backend_render_update`（它们需要图形实现内部才有的平台 NewFrame 与绘制回调，Debug 构建会校验调用阶段，见 [GUI](gui.md)）。
+
+⚠️ 注意 反面形态：某项机制需要一个落在钩子内部的时序点，却没有调整虚表，而是让每个图形实现在钩子里回调中间层的函数。这等于把流程的时序点交给实现层保管——机制能否发生取决于各个后端是否记得回调，漏掉时不会报错，只是静默不生效；实现层与代理层也随之混在一起。
+
 ### 管线系统的类层次
 
 ```
@@ -211,20 +247,27 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 ### 录制与提交：图形宿主、渲染分支、命令缓冲
 
 * **图形宿主**（`je_graphic_uhost_t`）：每个宇宙至多一个，在首次经 `je_graphic_uhost_get_or_create_for_universe` 请求时惰性创建（管线系统在 `BasePipelineInterface` 构造时请求）。它启动图形线程（后端的 `interface_startup` 负责创建窗口；未提供配置时为 640×480 窗口、可缩放、垂直同步、MSAA×4），并在宇宙上注册一个提交任务（after call-once job）；宇宙退出时经退出回调释放。
-* **渲染分支**（`je_render_branch_t`）：一组命令缓冲 + 一个优先级。`new_frame(priority)` 清空本帧计数并设置优先级；申请绘制命令缓冲时复用池中实例，`reset` 后立即以目标（空指针 = 屏幕）和视口 `begin_pass`；申请更新命令缓冲（`je_graphic_branch_new_update_command`）时只 `reset`、不开启 pass。`BRANCH_CHAIN_POOL_SIZE = 1`，即单缓冲——源码注释说明分支内的 uniform 缓冲只有一份，双缓冲没有意义。
+* **渲染分支**（`je_render_branch_t`）：一组命令缓冲 + 一个优先级。`new_frame(priority)` 清空本帧计数并设置优先级；申请绘制命令缓冲时复用池中实例，`reset` 后立即以目标（空指针 = 屏幕）和视口 `begin_pass`；申请更新命令缓冲（`je_graphic_branch_new_update_command`）时只 `reset`、不开启 pass。`BRANCH_CHAIN_POOL_SIZE = 2`：双缓冲——下一帧逻辑录制写入链时，图形线程仍在提交上一帧的读取链；链缓冲的翻转由 `je_graphic_update` 在上一帧渲染完毕、发出本帧请求前调用回调完成。
 * **命令缓冲**（`je_gl_command_buffer_t`）：录制可在任意线程进行，只写 CPU 内存（命令流 + uniform 区 + 资源更新数据区），并**持有所有被引用资源的引用**直到 `reset` / `close`；提交只在图形线程进行，按需初始化资源、落实资源更新，再把命令流分发给后端虚表。
 
 ```
 常规任务（第 2 步）  各管线的 GraphicUpdate：收集、排序、录制命令缓冲
-提交任务（第 3 步）  uhost 的提交任务调用 je_graphic_update(JE_GL_WAIT_THIS_FRAME_END)，
-                     唤醒图形线程并阻塞到本帧绘制完毕
-图形线程             update_frame_ready（后端交换呈现上一帧并准备本帧，可返回 SKIP / STOP）
-                     → 帧任务 _frame_rend_impl → update_draw_commit（提交设备，GUI 按约定也在此绘制）
+提交任务（第 3 步）  uhost 的提交任务调用 je_graphic_update(JE_GL_WAIT_LAST_FRAME_AND_GUI_LOGIC_END)，
+                     等待上一帧结束、翻转链缓冲、请求本帧，阻塞到本帧 GUI 逻辑阶段完成
+图形线程（逻辑阶段）  frame_logic：轮询事件 + 后端 ImGui NewFrame + je_gui_backend_logic_update
+                     （构建 GUI 绘制数据，可返回 SKIP / STOP）→ 释放 GUI 逻辑门
+图形线程（渲染阶段）  frame_render_begin（获取后备缓冲/交换链、开始命令录制）
+                     → 帧任务 _frame_rend_impl（提交命令缓冲）
+                     → frame_render_end（绘制 GUI，完成本帧绘制，可返回 STOP）
+                     → 屏幕回读（有待处理的屏幕回读时，经 framebuffer_readback_begin 截取）
+                     → frame_present（呈递本帧，可返回 STOP）
 ```
+
+逻辑帧此后立即进入下一帧世界逻辑，与图形线程的渲染阶段（含 Present/swap 等待）并行；GUI 逻辑阶段与世界逻辑严格串行。
 
 `_frame_rend_impl` 在正常帧先把窗口清为 (0,0,0,0)、深度清为 1.0，再把宇宙内**所有**分支（跨世界、跨管线）按优先级升序稳定排序，依次提交各分支的命令缓冲。资源更新链以最低优先级（`INT32_MIN`）申请，因此先于所有绘制链提交。后端请求跳过本帧（如窗口最小化）时默认跳过全部绘制，但**更新命令缓冲仍会被提交**（资源更新不丢失）；`je_graphic_uhost_set_skip_behavior(host, false)` 可改为只跳过以屏幕为目标的命令缓冲。
 
-这一时序与[世界](world.md#宇宙主循环中的一帧)中“呈现必须在下一帧世界更新之前完成”的约束一致。在 jedriver 中，图形线程就是主线程（`game_engine_context::loop()` → `graphic_syncer_host::loop()`），宇宙循环运行在自己的线程上。
+渲染阶段与下一帧世界更新并行，资源的有效期不依赖呈现时序，而由引用计数保证（命令缓冲持有被引用资源的引用，引用计数归零后排队、由图形线程关闭），见[世界](world.md#宇宙主循环中的一帧)。在 jedriver 中，图形线程就是主线程（`game_engine_context::loop()` → `graphic_syncer_host::loop()`），宇宙循环运行在自己的线程上。
 
 ⚠️ 注意 同优先级分支的先后不作保证：全局分支表的初始顺序是分配顺序，而同一阶段的多个管线系统并行执行，分配顺序本身就不确定。每条管线都会遍历本世界的**全部**摄像机、各自按 `Clear` 清色，同一摄像机被多条管线使用时，这些分支的优先级相同，彼此先后同样不确定。
 
@@ -235,9 +278,11 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 | 分组 | 成员 |
 | --- | --- |
 | 生命周期 | `interface_startup` / `interface_shutdown_before_resource_release` / `interface_shutdown` |
-| 帧 | `update_frame_ready` / `update_draw_commit` |
+| 帧 | `frame_logic` / `frame_render_begin` / `frame_render_end` / `frame_present` |
 | 资源 | 着色器 / 纹理 / 顶点的 `*_create_blob` / `*_close_blob`；各类资源（含帧缓冲、uniform 缓冲）的 `*_init` / `*_close`；纹理区段上传 `texture_*_upload`；顶点/UBO 的本帧内容 `vertex_update` / `ubuffer_update` |
 | 渲染 | `pipeline_*`、`sampler_*`、`begin_pass` / `clear_color` / `clear_depth` / `end_pass`、`bind_*`、`draw` / `draw_indexed`、`commit_begin` / `commit_end` |
+
+`frame_render_end` 与 `frame_present` 之间的时隙属于中间层：后备缓冲区只在本帧绘制完毕、呈递之前有效，屏幕回读（`je_graphic_screen_readback_request`）就在这里由中间层经 `framebuffer_readback_begin` 截取，图形实现不掌握它的时机。这是[层间边界规则](#层间边界规则)中“调整虚表边界”的一个实例。
 
 资源在首次被使用时由图形线程惰性初始化（从创建期快照上传），引用计数归零后排队，由图形线程在适当时机关闭。创建之后的修改不再走 CPU 缓冲 + 懒上传：顶点/UBO 的更新随命令缓冲按帧落实，纹理区段上传是稀有的持久操作。图形线程上下文 `je_gl_context_t` 持有配置、虚表指针与后端实现上下文；窗口由 `jeecs_graphic_api_interface.hpp` 中的 `basic_interface` 抽象，桌面平台用 GLFW、Android 用 EGL 实现。
 

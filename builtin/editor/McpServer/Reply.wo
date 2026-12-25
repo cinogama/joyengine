@@ -1,0 +1,66 @@
+import pkg::std;
+
+using std;
+
+namespace JEEditor::McpServer
+{
+    // 一条 HTTP 应答的业务内容：状态码与 JSON 正文。
+    // Content-Type、Content-Length、Connection 等传输层头部由连接线程统一补齐。
+    pub type Reply: struct{
+        pub m_status: int,
+        pub m_body: string,
+        pub m_allow: option<string>, // 405 时该路径允许的方法
+    }
+    {
+        // JSON 应答。本模块只往里放 JSON 兼容的值，序列化不会失败。
+        pub func json(status: int, body: dynamic)=> Reply
+        {
+            return Reply{
+                m_status = status,
+                m_body = body->serialize->unwrap,
+                m_allow = option::none,
+            };
+        }
+
+        // 失败应答：{"error": "<原因>"}
+        pub func failure(status: int, message: string)=> Reply
+        {
+            let body = {}mut: map<dynamic, dynamic>;
+            body->set("error" as dynamic, message as dynamic);
+
+            return Reply::json(status, body as dynamic);
+        }
+
+        // 405，并告知该路径允许的方法
+        pub func method_not_allowed(allow: string)=> Reply
+        {
+            let failed = Reply::failure(405, F"该路径不支持此方法，允许：{allow}");
+            return Reply{
+                m_status = failed.m_status,
+                m_body = failed.m_body,
+                m_allow = option::value(allow),
+            };
+        }
+
+        // 202：通知类消息收下即可，不应答
+        pub func accepted()=> Reply
+        {
+            return Reply::empty(202);
+        }
+
+        // 204：已处理，无正文
+        pub func no_content()=> Reply
+        {
+            return Reply::empty(204);
+        }
+
+        func empty(status: int)=> Reply
+        {
+            return Reply{
+                m_status = status,
+                m_body = "",
+                m_allow = option::none,
+            };
+        }
+    }
+}
