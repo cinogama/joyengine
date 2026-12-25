@@ -161,7 +161,7 @@ match (JEGaming::Loading::Entity::loadPrefab(w, "@/prefabs/bullet.je4entity"))
 
 ### 运行时库与编辑器中的用法
 
-* `JEGaming::Loading::Entity::loadPrefab` 读取文件并解析为 TOML，交给 `JEGaming::Saving::Entity::restorePrefab`，后者以 `world::add_prefab` 为创建器调用通用的 `_restore`：先按数据中的组件列表创建预制体，再逐个 `get_component` 写入成员值，最后绑定纹理、设置形状与着色器。这依赖“组件在创建时已就地构造”这一事实。注意 `loadPrefab` 直接解析文件原始内容，**不展开预设体的变体链**（展开由 `JEGaming::Saving::Entity::load` 负责）。
+* `JEGaming::Loading::Entity::loadPrefab` 先经 `JEGaming::Saving::Entity::load` 读取文件并沿 `prefab` 键递归展开预设体变体链（与编辑器一致），再交给 `JEGaming::Saving::Entity::restorePrefab`，后者以 `world::add_prefab` 为创建器调用通用的 `_restore`：先按数据中的组件列表创建预制体，再逐个 `get_component` 写入成员值，最后绑定纹理、设置形状与着色器。这依赖“组件在创建时已就地构造”这一事实。`load` 同样先展开变体链再走 `restore` 创建普通实体。
 * 编辑器的预设体资源不使用 `PREFAB` 状态：实例是普通实体，关联信息存于 `Editor::Prefab` 组件（`src/jeecs_core_editor_components.hpp`，唯一成员为 `path`），差异保存、变体链与实例同步全部在 Woolang 层完成（`builtin/editor/Editor/Saving/Entity.wo`、`PrefabSync.wo`）。
 
 ### 关键源码位置
