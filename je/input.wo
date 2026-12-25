@@ -5,6 +5,15 @@ namespace je
 {
     pub let MAX_MOUSE_GROUP_COUNT = 16;
     
+    pub enum windowstate
+    {
+        WINDOWED = 0,
+        MAXIMIZED = 1,
+        MINIMIZED = 2,
+        FULLSCREEN = 3,
+        FULLSCREEN_NATIVE = 4,
+    };
+    
     pub enum mousecode
     {
         LEFT,
@@ -131,6 +140,15 @@ namespace je
             
         extern("libjoyecs", "wojeapi_input_window_pos")
             pub func windowpos()=> (int, int);
+            
+        extern("libjoyecs", "wojeapi_input_window_size_update_request")
+            pub func set_window_size(x: int, y: int)=> void;
+            
+        extern("libjoyecs", "wojeapi_input_window_state_update_request")
+            pub func set_window_state(state: windowstate)=> void;
+            
+        extern("libjoyecs", "wojeapi_input_window_title_update_request")
+            pub func set_window_title(title: string)=> void;
             
         extern("libjoyecs", "wojeapi_input_mouse_pos")
             pub func mousepos(group: int)=> (int, int);

@@ -119,16 +119,17 @@ main();
 
 ### API 速览
 
-#### Woolang（`je`、`je::ecs`、`je::unsafe`）
+#### Woolang（`je`、`je::ecs`、`je::input`、`je::unsafe`）
 
 | 函数 | 说明 |
 | --- | --- |
 | `je::load_module(name, path)` / `je::unload_module(h)` | 装载 / 卸载原生模块，失败返回 `none` |
 | `je::towoo::update_component` / `update_api` / `update_system` | 注册 ToWoo 组件、刷新声明、注册 ToWoo 系统 |
 | `je::universe::create()` / `u->wait()` / `u->close()` | 创建宇宙 / 阻塞直到宇宙退出 / 关闭宇宙 |
+| `je::file::get_runtime_path()` / `get_user_path()` | 获取运行时目录 / 用户数据目录 |
 | `je::unsafe::init_graphic_pipeline_for_editor(u)` | 为宇宙开启图形管线 |
-| `je::unsafe::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸与标题 |
-| `je::unsafe::set_window_state(unsafe::windowstate::...)` | 设置窗口状态（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`） |
+| `je::input::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸与标题 |
+| `je::input::set_window_state(je::windowstate::...)` | 设置窗口状态（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`） |
 | `std::cmdlines()` | 读取命令行参数 |
 
 #### C++（`jeecs::game_engine_context`，头文件 `jeecs/engine.hpp`）

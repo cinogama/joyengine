@@ -3,6 +3,7 @@ import pkg::std;
 import je;
 import je::gui;
 import je::ecs;
+import je::input;
 import je::graphic;
 import je::unsafe;
 
@@ -68,7 +69,7 @@ func main()
     crashhandler::init();
 
     // 设置当前引擎的运行时路径
-    let origin_runtime_path = unsafe::get_runtime_path();
+    let origin_runtime_path = file::get_runtime_path();
     
     unsafe::set_runtime_path(fsys::workpath()->to_string);
     defer unsafe::set_runtime_path(origin_runtime_path);
@@ -110,7 +111,7 @@ func main()
     
     // 编辑器默认以最大化窗口启动；窗口状态设置在创建图形管线前发出，
     // 图形后端会在创建窗口时应用。
-    unsafe::set_window_state(unsafe::windowstate::MAXIMIZED);
+    input::set_window_state(windowstate::MAXIMIZED);
 
     // 编辑器，直接初始化图形处理流程。
     unsafe::init_graphic_pipeline_for_editor(u);

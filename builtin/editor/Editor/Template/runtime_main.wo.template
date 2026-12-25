@@ -18,6 +18,7 @@ import pkg::crashhandler;
 
 import je;
 import je::ecs;
+import je::input;
 import je::unsafe;
 
 // 不要在这里 import je::towoo —— towwo.wo 会导入 je::towoo::components，

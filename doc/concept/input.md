@@ -178,7 +178,7 @@ GLFW 后端为每个物理手柄创建一个虚拟手柄实例（以设备名与
 
 ### Woolang 绑定
 
-`je/input.wo` 暴露枚举（`keycode` / `mousecode` / `gamepadcode` / `joystickcode`）与查询函数；`input::gamepad::create(name)` 创建独立虚拟手柄（`pad->close()` 关闭），`input::gamepad::get_all()` / `last()` 枚举现有手柄。`je/unsafe.wo` 另有 `input::unsafe::*_deploy` 系列（`key_state_deploy` / `mouse_state_deploy` / `mouse_pos_deploy` / `wheel_deploy` / `gamepad_button_state_deploy` / `gamepad_stick_deploy`）与 `unsafe::window_size_deploy` / `window_pos_deploy` / `window_state_deploy`，供平台胶水层与编辑器向引擎部署输入与窗口状态。`gamepad` 是 gchandle，包装 C++ 的 `input::gamepad` 实例，GC 回收时随之析构（句柄类不持有手柄所有权，关闭手柄由创建方负责）。
+`je/input.wo` 暴露枚举（`windowstate` / `keycode` / `mousecode` / `gamepadcode` / `joystickcode`）、查询函数与窗口调整请求 `input::set_window_size(w, h)` / `set_window_state(windowstate::...)` / `set_window_title(title)`；`input::gamepad::create(name)` 创建独立虚拟手柄（`pad->close()` 关闭），`input::gamepad::get_all()` / `last()` 枚举现有手柄。`je/unsafe.wo` 另有 `input::unsafe::*_deploy` 系列（`key_state_deploy` / `mouse_state_deploy` / `mouse_pos_deploy` / `wheel_deploy` / `gamepad_button_state_deploy` / `gamepad_stick_deploy`）与 `unsafe::window_size_deploy` / `window_pos_deploy` / `window_state_deploy`，供平台胶水层与编辑器向引擎部署输入与窗口状态。`gamepad` 是 gchandle，包装 C++ 的 `input::gamepad` 实例，GC 回收时随之析构（句柄类不持有手柄所有权，关闭手柄由创建方负责）。
 
 ### 关键源码位置
 

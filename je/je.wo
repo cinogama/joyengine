@@ -81,6 +81,13 @@ namespace je
     {
         extern("libjoyecs", "wojeapi_read_file_all")
             pub func readall(path: string)=> option<string>;
+            
+        extern("libjoyecs", "wojeapi_get_runtime_path")
+            pub func get_runtime_path()=> string;
+            
+        extern("libjoyecs", "wojeapi_get_user_path")
+            pub func get_user_path()=> string;
+            
         namespace cache
         {
             extern("libjoyecs", "wojeapi_file_cache_write_all")
