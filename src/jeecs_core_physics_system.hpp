@@ -87,7 +87,8 @@ namespace jeecs::physics
     // Phases per frame:
     //   1. phase_sync_worlds       — create / update / destroy b2WorldId
     //   2. phase_sync_bodies_in    — write component state into box2d
-    //   3. phase_step              — b2World_Step (parallel across worlds)
+    //   3. phase_step              — sweep dead bodies, then b2World_Step
+    //                                (parallel across worlds)
     //   4. phase_sync_bodies_out   — write box2d result back to components
     //   5. phase_collect_contacts  — populate CollisionResult
     // ================================================================
@@ -154,6 +155,10 @@ namespace jeecs::physics
             // Scratch for dead-body sweep.
             std::vector<b2BodyId> dead_scratch;
 
+            // Trigger bodies (IsTrigger) alive in the current frame, listed
+            // by phase_sync_bodies_in and read by phase_collect_contacts.
+            std::vector<b2BodyId> trigger_bodies;
+
             PhysicsWorld()
                 : world()
                 , layerid(0)
@@ -204,8 +209,8 @@ namespace jeecs::physics
             std::unordered_map<size_t, std::unique_ptr<PhysicsWorld>>& this_frame);
 
         // ------------------------------------------------------------
-        // Phase 3: step every world. Worlds are independent per Box2D v3,
-        // so we parallelize across them.
+        // Phase 3: sweep dead bodies, then step every world. Worlds are
+        // independent per Box2D v3, so we parallelize across them.
         // ------------------------------------------------------------
         void phase_step(
             std::unordered_map<size_t, std::unique_ptr<PhysicsWorld>>& this_frame);

@@ -1689,7 +1689,7 @@ void _wo_set_collide_result(
     woort_value val,
     const Physics2D::CollisionResult::Contact& contact)
 {
-    const bool has_point = !contact.points.empty();
+    const bool has_point = !contact.is_trigger;
     const math::vec2 position = has_point
         ? contact.points.front().point
         : math::vec2(0.f, 0.f);

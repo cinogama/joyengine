@@ -988,17 +988,33 @@ namespace jeecs
         struct Rigidbody
         {
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(Rigidbody);
-            JECS_DEFAULT_CONSTRUCTOR(Rigidbody);
+
+            Rigidbody() = default;
+            Rigidbody(Rigidbody&&) = default;
+            // `body_id` is the binding between this entity and its physics
+            // body, so it is not part of the duplicable state: a copy starts
+            // without a body and is assigned its own on the next PhysicsUpdate.
+            Rigidbody(const Rigidbody& another)
+                : layerid(another.layerid)
+                , body_id(0)
+            {
+            }
 
             size_t layerid = 0;
 
-            // Stable cross-frame body identifier, written by Physics2DUpdatingSystem
-            // every PhysicsUpdate. Survives archetype migration (value semantics,
-            // not a pointer), so it is safe to read in any system phase — including
-            // the ones that run before PhysicsUpdate, which observe the previous
-            // frame's CollisionResult.
-            // 0 = no body has been created yet (before first PhysicsUpdate, or
-            //     after the owning layer disappeared from the scene config).
+            // Identity of the entity's Box2D body, assigned by
+            // Physics2DUpdatingSystem on the first PhysicsUpdate that sees the
+            // entity. It is a value (not a pointer) that stays valid across
+            // frames, archetype migration and defragmentation, so it is safe
+            // to read in any system phase — including the ones that run before
+            // PhysicsUpdate, which observe the previous frame's
+            // CollisionResult — and to compare against
+            // CollisionResult::Contact::other_body_id.
+            // The physics system looks the body up by this id, so an id only
+            // ever belongs to the entity it was assigned to. 0 = no body yet.
+            // An id whose body was swept (the entity lost its collider or its
+            // layer) is left as is and matches no body until a later
+            // PhysicsUpdate assigns a fresh one.
             uint64_t body_id = 0;
 
             static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)

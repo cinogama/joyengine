@@ -577,6 +577,68 @@ namespace jeecs::physics
                 trans.world_position.y + rotated.y);
             out_rot_deg = world_rot_deg;
         }
+
+        // ------------------------------------------------------------
+        // CollisionResult::contacts writer
+        // ------------------------------------------------------------
+        // Writes the list in place: a slot is matched by other_body_id, so the
+        // per-Contact `points` buffers survive frame to frame and a steady
+        // scene allocates nothing.
+        // ------------------------------------------------------------
+        struct contact_list_writer
+        {
+            basic::vector<Physics2D::CollisionResult::Contact>& m_contacts;
+            // Slots before this index are written for the current frame; the
+            // rest are leftovers of the previous frame, reused before growing.
+            size_t                                             m_written;
+
+            // Refill: every existing slot is a leftover.
+            contact_list_writer(
+                basic::vector<Physics2D::CollisionResult::Contact>& contacts) noexcept
+                : m_contacts(contacts)
+                , m_written(0)
+            {
+            }
+
+            // Append to a list that already holds the current frame's contacts.
+            contact_list_writer(
+                basic::vector<Physics2D::CollisionResult::Contact>& contacts,
+                size_t written) noexcept
+                : m_contacts(contacts)
+                , m_written(written)
+            {
+            }
+
+            // Claims the slot of the pair with `other_body_id`; a slot not yet
+            // claimed for this frame is reset. The reference is invalidated by
+            // a later claim that grows the list.
+            Physics2D::CollisionResult::Contact& claim(uint64_t other_body_id)
+            {
+                for (size_t i = 0; i < m_written; ++i)
+                {
+                    if (m_contacts.begin()[i].other_body_id == other_body_id)
+                        return m_contacts.begin()[i];
+                }
+
+                Physics2D::CollisionResult::Contact& contact =
+                    m_written < m_contacts.size()
+                    ? m_contacts.begin()[m_written]
+                    : m_contacts.emplace_back();
+                m_written += 1;
+
+                contact.other_body_id = other_body_id;
+                contact.is_trigger = false;
+                contact.points.clear();
+                return contact;
+            }
+
+            // Drops the leftover slots that were not reclaimed.
+            void finish() noexcept
+            {
+                while (m_contacts.size() > m_written)
+                    m_contacts.pop_back();
+            }
+        };
     }
 
     Physics2DUpdatingSystem::Physics2DUpdatingSystem(game_world w)
@@ -741,6 +803,10 @@ namespace jeecs::physics
     void Physics2DUpdatingSystem::phase_sync_bodies_in(
         unordered_map<size_t, unique_ptr<Physics2DUpdatingSystem::PhysicsWorld>>& this_frame)
     {
+        // Listed anew below: a body swept since the last frame must not stay.
+        for (auto& [_, pw] : this_frame)
+            pw->trigger_bodies.clear();
+
         for (auto&& [
             e, trans, rb, dyn, kinem, bullet,
             lockx, locky, lockr,
@@ -1085,6 +1151,9 @@ namespace jeecs::physics
                 for (b2ShapeId mesh_shape : rec->mesh_shapes)
                     b2Shape_SetFilter(mesh_shape, filter);
             }
+
+            if (rec->cached_trigger)
+                pw->trigger_bodies.push_back(body);
         }
     }
 
@@ -1102,11 +1171,11 @@ namespace jeecs::physics
             worlds.begin(), worlds.end(),
             [dt, frame](PhysicsWorld* pw)
             {
-                const int substeps = static_cast<int>(
-                    pw->substeps_snap == 0 ? 1 : pw->substeps_snap);
-                b2World_Step(pw->world, dt, substeps);
-
-                // Sweep dead bodies (records not refreshed this frame).
+                // Sweep dead bodies (records not refreshed this frame) before
+                // stepping: the step's sensor-overlap snapshot drops a
+                // destroyed shape only at the next step, so sweeping after
+                // it would hand phase_collect_contacts shapes that no longer
+                // resolve to a live record.
                 pw->dead_scratch.clear();
                 for (auto& [bid, rec] : pw->bodies)
                     if (rec.last_seen_frame != frame)
@@ -1116,6 +1185,10 @@ namespace jeecs::physics
                     pw->bodies.erase(dead);
                     b2DestroyBody(dead);
                 }
+
+                const int substeps = static_cast<int>(
+                    pw->substeps_snap == 0 ? 1 : pw->substeps_snap);
+                b2World_Step(pw->world, dt, substeps);
             });
     }
 
@@ -1150,7 +1223,9 @@ namespace jeecs::physics
             if (rb.body_id != 0)
             {
                 auto found = pw->bodies.find(b2LoadBodyId(rb.body_id));
-                if (found != pw->bodies.end())
+                // A stale body_id (e.g. left by a destroyed world whose slot
+                // got reused) may match a record owned by another entity.
+                if (found != pw->bodies.end() && found->second.entity == e)
                     rec = &found->second;
             }
             if (rec == nullptr)
@@ -1207,100 +1282,108 @@ namespace jeecs::physics
         using Contact = Physics2D::CollisionResult::Contact;
         using ContactPoint = Physics2D::CollisionResult::ContactPoint;
 
-        // Current-frame collision pairs, keyed by the "self" body id. Both
-        // solid contacts and sensor overlaps are merged here so the output
-        // is symmetric (both sides see each other) and has one Contact per
-        // other body.
-        unordered_map<uint64_t, basic::vector<Contact>> collected;
-
-        auto find_or_add = [&collected](
-            uint64_t self_body_id, uint64_t other_body_id, bool is_trigger) -> Contact&
+        // ---- Solid contacts ----
+        // Both sides of a contact read it from their own Box2D contact list,
+        // so the result is symmetric without any intermediate table.
+        // Rigidbody is optional so an entity that lost its Rigidbody still
+        // gets its CollisionResult cleared instead of keeping stale contacts.
+        for (auto&& [e, rb, cr] : query_entity<view typesof(
+            Physics2D::Rigidbody*,
+            Physics2D::CollisionResult&
+        )>())
         {
-            auto& contacts = collected[self_body_id];
-            for (auto& c : contacts)
+            contact_list_writer writer(cr.contacts);
+
+            PhysicsWorld::BodyRecord* rec = nullptr;
+            if (rb != nullptr && rb->body_id != 0)
             {
-                if (c.other_body_id == other_body_id)
+                auto world_it = m_worlds.find(rb->layerid);
+                if (world_it != m_worlds.end())
                 {
-                    if (is_trigger)
-                        c.is_trigger = true;
-                    return c;
+                    auto found = world_it->second->bodies.find(b2LoadBodyId(rb->body_id));
+                    // A stale body_id (e.g. left by a destroyed world whose slot
+                    // got reused) may match a record owned by another entity.
+                    if (found != world_it->second->bodies.end() && found->second.entity == e)
+                        rec = &found->second;
                 }
             }
-            Contact& c = contacts.emplace_back();
-            c.other_body_id = other_body_id;
-            c.is_trigger = is_trigger;
-            return c;
+
+            // Sensors never take part in contacts; their overlaps are
+            // delivered by the trigger pass below.
+            if (rec != nullptr && !rec->cached_trigger)
+            {
+                const b2BodyId self_body = rec->body;
+                const int cap = b2Body_GetContactCapacity(self_body);
+                if (cap > 0)
+                {
+                    if (static_cast<size_t>(cap) > m_contact_data_scratch.size())
+                        m_contact_data_scratch.resize(static_cast<size_t>(cap));
+
+                    const int n = b2Body_GetContactData(
+                        self_body, m_contact_data_scratch.data(), cap);
+                    assert(n >= 0 && (size_t)n <= m_contact_data_scratch.size());
+
+                    for (int i = 0; i < n; ++i)
+                    {
+                        const b2ContactData& cd = m_contact_data_scratch[i];
+                        if (cd.manifold.pointCount <= 0)
+                            continue;
+
+                        // Determine which side is self.
+                        const b2BodyId body_a = b2Shape_GetBody(cd.shapeIdA);
+                        const bool     self_is_a = physics2d_detail::b2_body_eq(body_a, self_body);
+                        const uint64_t other_body_id = physics2d_detail::b2_body_to_u64(
+                            b2Shape_GetBody(self_is_a ? cd.shapeIdB : cd.shapeIdA));
+
+                        // Normal points from A to B in Box2D convention; flip so
+                        // it points from self to other.
+                        const math::vec2 normal = self_is_a
+                            ? math::vec2(cd.manifold.normal.x, cd.manifold.normal.y)
+                            : math::vec2(-cd.manifold.normal.x, -cd.manifold.normal.y);
+
+                        Contact& contact = writer.claim(other_body_id);
+                        for (int p = 0; p < cd.manifold.pointCount; ++p)
+                        {
+                            const b2ManifoldPoint& mp = cd.manifold.points[p];
+                            ContactPoint& out = contact.points.emplace_back();
+                            out.point = math::vec2(mp.point.x, mp.point.y); // world-space
+                            out.normal = normal;
+                            out.normal_impulse = mp.normalImpulse;
+                            out.tangent_impulse = mp.tangentImpulse;
+                        }
+                    }
+                }
+            }
+
+            writer.finish();
+        }
+
+        // ---- Trigger overlaps ----
+        // Only the sensor shape holds the overlap list, so the trigger
+        // delivers every pair to the CollisionResult of both sides; a side
+        // without the component is skipped.
+        auto deliver = [](const PhysicsWorld::BodyRecord& side, uint64_t other_body_id)
+        {
+            if (auto* cr = side.entity.get_component<Physics2D::CollisionResult>())
+            {
+                contact_list_writer writer(cr->contacts, cr->contacts.size());
+                writer.claim(other_body_id).is_trigger = true;
+            }
         };
 
         for (auto& [_, pw_ptr] : m_worlds)
         {
             PhysicsWorld* pw = pw_ptr.get();
 
-            // ---- Solid contacts ----
-            // Each body reports the contacts it participates in. Sensors
-            // never appear in Box2D's contact list, so they are skipped.
-            for (auto& [self_body, rec] : pw->bodies)
+            for (b2BodyId trigger_body : pw->trigger_bodies)
             {
-                if (rec.cached_trigger)
-                    continue;
+                // Bodies swept this frame are never listed.
+                const auto trigger_it = pw->bodies.find(trigger_body);
+                assert(trigger_it != pw->bodies.end());
+                const PhysicsWorld::BodyRecord& trigger = trigger_it->second;
+                const uint64_t trigger_body_id = physics2d_detail::b2_body_to_u64(trigger_body);
 
-                const uint64_t self_body_id = physics2d_detail::b2_body_to_u64(self_body);
-                const int cap = b2Body_GetContactCapacity(self_body);
-                if (cap <= 0)
-                    continue;
-
-                if (static_cast<size_t>(cap) > m_contact_data_scratch.size())
-                    m_contact_data_scratch.resize(static_cast<size_t>(cap));
-
-                const int n = b2Body_GetContactData(
-                    self_body, m_contact_data_scratch.data(), cap);
-                assert(n >= 0 && (size_t)n <= m_contact_data_scratch.size());
-
-                for (int i = 0; i < n; ++i)
-                {
-                    const b2ContactData& cd = m_contact_data_scratch[i];
-                    if (cd.manifold.pointCount <= 0)
-                        continue;
-
-                    const b2BodyId body_a = b2Shape_GetBody(cd.shapeIdA);
-                    const bool     self_is_a = physics2d_detail::b2_body_eq(body_a, self_body);
-                    const b2ShapeId other_shape = self_is_a ? cd.shapeIdB : cd.shapeIdA;
-                    const b2BodyId  other_body = b2Shape_GetBody(other_shape);
-                    const uint64_t  other_body_id = physics2d_detail::b2_body_to_u64(other_body);
-
-                    // Normal points from A to B in Box2D convention; flip so
-                    // it points from self to other.
-                    const math::vec2 normal = self_is_a
-                        ? math::vec2(cd.manifold.normal.x, cd.manifold.normal.y)
-                        : math::vec2(-cd.manifold.normal.x, -cd.manifold.normal.y);
-
-                    Contact& contact = find_or_add(self_body_id, other_body_id, false);
-                    for (int p = 0; p < cd.manifold.pointCount; ++p)
-                    {
-                        const b2ManifoldPoint& mp = cd.manifold.points[p];
-                        ContactPoint& out = contact.points.emplace_back();
-                        out.point = math::vec2(mp.point.x, mp.point.y); // world-space
-                        out.normal = normal;
-                        out.normal_impulse = mp.normalImpulse;
-                        out.tangent_impulse = mp.tangentImpulse;
-                    }
-                }
-            }
-
-            // ---- Sensor overlaps (IsTrigger) ----
-            // Read each sensor shape's current overlap snapshot. Box2D only
-            // fills it when enableSensorEvents is set on both the sensor and
-            // the visitor (all shapes set it in phase_sync_bodies_in).
-            // Overlap entries are cross-added to both sides; duplicate
-            // sensor-sensor pairs are merged by find_or_add.
-            for (auto& [self_body, rec] : pw->bodies)
-            {
-                if (!rec.cached_trigger)
-                    continue;
-
-                const uint64_t self_body_id = physics2d_detail::b2_body_to_u64(self_body);
-
-                auto collect_overlaps = [&](b2ShapeId sensor_shape)
+                auto read_overlaps = [&](b2ShapeId sensor_shape)
                 {
                     if (physics2d_detail::b2_shape_eq(sensor_shape, b2_nullShapeId))
                         return;
@@ -1318,55 +1401,25 @@ namespace jeecs::physics
 
                     for (int i = 0; i < n; ++i)
                     {
-                        const b2BodyId other_body =
-                            b2Shape_GetBody(m_sensor_overlap_scratch[i]);
-                        const uint64_t other_body_id =
-                            physics2d_detail::b2_body_to_u64(other_body);
-                        if (other_body_id == self_body_id)
+                        const uint64_t visitor_body_id = physics2d_detail::b2_body_to_u64(
+                            b2Shape_GetBody(m_sensor_overlap_scratch[i]));
+                        if (visitor_body_id == trigger_body_id)
                             continue;
 
-                        (void)find_or_add(self_body_id, other_body_id, true);
-                        (void)find_or_add(other_body_id, self_body_id, true);
+                        // Every body of the world has a record here.
+                        const auto visitor_it = pw->bodies.find(b2LoadBodyId(visitor_body_id));
+                        assert(visitor_it != pw->bodies.end());
+
+                        deliver(trigger, visitor_body_id);
+                        deliver(visitor_it->second, trigger_body_id);
                     }
                 };
 
-                collect_overlaps(rec.shape);
-                for (b2ShapeId mesh_shape : rec.mesh_shapes)
-                    collect_overlaps(mesh_shape);
+                // Collider::Mesh decomposes into compound shapes.
+                read_overlaps(trigger.shape);
+                for (b2ShapeId mesh_shape : trigger.mesh_shapes)
+                    read_overlaps(mesh_shape);
             }
-        }
-
-        // ---- Distribute the collected pairs into the output components ----
-        // Rigidbody is optional in this slice so an entity that lost its
-        // Rigidbody still gets its CollisionResult cleared instead of
-        // keeping stale contacts forever.
-        for (auto&& [e, rb, cr] : query_entity<view typesof(
-            Physics2D::Rigidbody*,
-            Physics2D::CollisionResult&
-        )>())
-        {
-            cr.contacts.clear();
-
-            if (rb == nullptr)
-                continue;
-
-            auto world_it = m_worlds.find(rb->layerid);
-            if (world_it == m_worlds.end())
-                continue;
-            PhysicsWorld* pw = world_it->second.get();
-
-            if (rb->body_id == 0)
-                continue;
-
-            auto rec_it = pw->bodies.find(b2LoadBodyId(rb->body_id));
-            if (rec_it == pw->bodies.end() || rec_it->second.entity != e)
-                continue;
-
-            auto it = collected.find(rb->body_id);
-            if (it == collected.end())
-                continue;
-
-            cr.contacts = std::move(it->second);
         }
     }
 

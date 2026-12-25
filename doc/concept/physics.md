@@ -116,7 +116,7 @@ PHYSICS2D_COLLISIONS!
 
 实心接触的 `points` 包含 Box2D 流形给出的全部接触点（同一对方的不同形状接触合并到同一条 `Contact`）；触发器重叠没有接触点。
 
-`Rigidbody::body_id` 由物理系统写入（尚未创建刚体时为 0），是数值而非指针，可以跨帧比较，并且在实体原型迁移或碎片整理后保持不变；C++ 侧可用 `CollisionResult::find(rigidbody)` 按对方刚体查找整条 `Contact`。
+`Rigidbody::body_id` 由物理系统写入（尚未创建刚体时为 0），是数值而非指针，可以跨帧比较，并且在实体原型迁移或碎片整理后保持不变；复制实体不会继承它，副本会得到自己的标识。C++ 侧可用 `CollisionResult::find(rigidbody)` 按对方刚体查找整条 `Contact`。
 
 物理系统只提供**当前帧状态**，不产生进入/离开事件；需要这类语义时由消费方自行比较前后两帧结果。
 
@@ -131,17 +131,23 @@ PHYSICS2D_COLLISIONS!
 ```woolang
 UPDATE!
 {
-    // 与任何物体接触时，给动态刚体一个向上的速度
+    // 与普通刚体接触时，给动态刚体一个向上的速度
     system! bounce(
         vel: Physics2D::LinearVelocity,
         contacts: Physics2D::CollisionResult,
     )
     contains Physics2D::DynamicBody;
     {
-        if (!contacts->all->empty)
+        for (let (_, contact) : contacts->all)
         {
+            if (contact.is_trigger)
+            {
+                continue; // 触发器重叠没有碰撞响应，不算接触
+            }
+
             let v = vel.value->get;
             vel.value->set((v[0], 5.0) as vec2);
+            break;
         }
     }
 }
@@ -199,7 +205,7 @@ struct BounceSystem : public game_system
 ```
 1. phase_sync_worlds        解析 Scene 配置，创建 / 复用 / 更新每层的 b2World
 2. phase_sync_bodies_in     组件 → Box2D：创建刚体、同步类型/速度/位姿、按需重建形状
-3. phase_step               各层并行 b2World_Step，回收本帧未出现的刚体；随后 m_worlds = this_frame
+3. phase_step               各层并行：回收本帧未出现的刚体，再 b2World_Step；随后 m_worlds = this_frame
 4. phase_sync_bodies_out    Box2D → 组件：写回位姿与速度
 5. phase_collect_contacts   填写 CollisionResult
 ```
@@ -222,9 +228,9 @@ struct BounceSystem : public game_system
 
 ### 刚体记录与形状重建
 
-每个刚体对应一条 `BodyRecord`：实体句柄、`b2BodyId`、形状 id、形状/材质的差量缓存与 `last_seen_frame`。`phase_sync_bodies_in` 以 `Rigidbody::body_id` 在 `pw->bodies` 中直接查找记录（不再按实体句柄匹配），找不到则按当前位姿新建 b2Body 并把新标识写回 `body_id`。随后无条件设置刚体类型、Bullet、固定旋转；速度、阻尼、重力缩放与位姿只在和 Box2D 当前值不一致时才写入。
+每个刚体对应一条 `BodyRecord`：实体句柄、`b2BodyId`、形状 id、形状/材质的差量缓存与 `last_seen_frame`。`phase_sync_bodies_in` 以 `Rigidbody::body_id` 在 `pw->bodies` 中直接查找记录（不再按实体句柄匹配），找不到则按当前位姿新建 b2Body 并把新标识写回 `body_id`。`body_id` 不随实体复制——`Rigidbody` 的拷贝构造把它清零，副本会得到自己的刚体；同一条记录一帧只会被一个实体认领（本帧已认领过的记录不再匹配），所以旧物理世界的槽位被新世界复用时残留的旧 id 不会把实体绑到别人的刚体上。随后无条件设置刚体类型、Bullet、固定旋转；速度、阻尼、重力缩放与位姿只在和 Box2D 当前值不一致时才写入。
 
-因此实体发生原型迁移（增删组件）或被碎片整理搬动、实体句柄改变后，仍会复用原来的 b2Body，`body_id` 保持不变。若刚体被回收（实体移除碰撞体、不再满足切片或所在层消失），记录会从 `pw->bodies` 移除；实体若留着旧的 `body_id` 且之后重新进入切片，系统找不到旧 body 便新建一个并覆盖 `body_id`。
+因此实体发生原型迁移（增删组件）或被碎片整理搬动、实体句柄改变后，仍会复用原来的 b2Body，`body_id` 保持不变。若刚体被回收（实体移除碰撞体、不再满足切片或所在层消失），记录会从 `pw->bodies` 移除；实体若留着旧的 `body_id` 且之后重新进入切片，系统找不到旧 body 便新建一个并覆盖 `body_id`。各阶段按 `body_id` 取到记录后都会校验它属于当前实体（`phase_sync_bodies_in` 以“本帧尚未被认领”表达这一点），校验不过就按没有刚体处理。
 
 形状只在碰撞体种类、几何参数、材质或触发器标记变化时重建；重建时 `b2ShapeDef::enableSensorEvents` 统一置为 `true`（见下文接触收集）。`Collider::Mesh` 的分解：凸且顶点数不超过 `B2_MAX_POLYGON_VERTICES`（8）时生成单个凸包多边形，否则用耳切法三角化，作为同一刚体上的复合形状；无法生成任何形状时报错。
 
@@ -232,18 +238,18 @@ struct BounceSystem : public game_system
 
 ### 步进与回收
 
-`phase_step` 对各层 `parallel_foreach`，以系统的 `deltatime()` 和该层子步数（0 视为 1）调用 `b2World_Step`——**没有固定步长累加器**，模拟步长随帧时间变化。步进后扫描刚体表，`last_seen_frame` 不是本帧的记录（实体已销毁或不再满足切片）随即 `b2DestroyBody`。
+`phase_step` 对各层 `parallel_foreach`：先扫描刚体表，`last_seen_frame` 不是本帧的记录（实体已销毁或不再满足切片）随即 `b2DestroyBody`；再以系统的 `deltatime()` 和该层子步数（0 视为 1）调用 `b2World_Step`——**没有固定步长累加器**，模拟步长随帧时间变化。回收必须先于步进：Box2D 的传感器重叠快照要到下一次步进才会剔除已销毁的形状，先回收才能保证 `phase_collect_contacts` 读到的重叠都对应存活的刚体记录。
 
 ### 写回与接触收集
 
 `phase_sync_bodies_out` 的切片**强制要求** `LocalPosition` 与 `LocalRotation`，借助 `Translation::set_global_position` / `set_global_rotation` 反算局部量；偏移在这里被扣除，锁定轴保留原世界坐标，锁定轴的速度写为 0。
 
-`phase_collect_contacts` 先为全部物理世界构建当帧的碰撞对临时表，再分发给带 `CollisionResult` 的实体：
+`phase_collect_contacts` 分两步，结果直接写进实体的 `CollisionResult::contacts`，没有中间表：
 
-* **实心接触**：遍历每个非传感器刚体，用 `b2Body_GetContactCapacity` / `b2Body_GetContactData` 读取接触（复用 `m_contact_data_scratch`），跳过没有接触点的流形，把法线翻转为“自身指向对方”，按 `other_body_id` 聚合成一条 `Contact`，多个流形点收集在 `points`。每个刚体只填自己的半边；双方各自读取自己的接触列表，所以结果天然对称。
-* **传感器重叠**：所有形状创建时都设置 `sdef.enableSensorEvents = true`（Box2D 只有在传感器和被探测方都开启该标志时才记录 overlap）。步进后对每个 `IsTrigger` 刚体的形状（含 `Collider::Mesh` 分解出的复合形状）调用 `b2Shape_GetSensorCapacity` / `b2Shape_GetSensorOverlaps` 读取**当前重叠快照**（不读取传感器事件），把 `(传感器, visitor)` 对双向加入临时表：`is_trigger = true`、`points` 为空；传感器与传感器之间的重复对按对方合并去重。
+* **实心接触**：遍历 `Rigidbody* + CollisionResult&`（Rigidbody 可选，缺失时清空结果），按 `layerid` 找物理世界、按 `Rigidbody::body_id` 校验记录属于本实体。非传感器刚体用 `b2Body_GetContactCapacity` / `b2Body_GetContactData` 读取自己的接触（复用 `m_contact_data_scratch`），跳过没有接触点的流形，把法线翻转为“自身指向对方”，按 `other_body_id` 聚合成一条 `Contact`，多个流形点收集在 `points`。每个刚体只读自己的接触列表，双方各自读取，所以结果天然对称。
+* **触发器重叠**：只有传感器形状持有重叠列表，所以由触发器把每一对投递给双方。所有形状创建时都设置 `sdef.enableSensorEvents = true`（Box2D 只有在传感器和被探测方都开启该标志时才记录 overlap）。遍历 `phase_sync_bodies_in` 记下的本帧触发器刚体（`trigger_bodies`），对它的每个形状（含 `Collider::Mesh` 分解出的复合形状）调用 `b2Shape_GetSensorCapacity` / `b2Shape_GetSensorOverlaps` 读取**当前重叠快照**（不读取传感器事件），把 `(触发器, 对方)` 这一对分别写进两侧实体的 `CollisionResult`，没有该组件的一侧跳过：`is_trigger = true`、`points` 为空。同一对方的多条重叠（复合形状、触发器对触发器）按 `other_body_id` 合并为一条。
 
-分发阶段遍历 `Rigidbody* + CollisionResult&`（Rigidbody 可选，缺失时清空结果），按 `layerid` 找物理世界、按 `Rigidbody::body_id` 校验记录属于本实体，把该 body 的临时表移入 `CollisionResult::contacts`；没有记录时保持清空，避免残留。
+写入是**就地**的：`contacts` 里已有的槽位按 `other_body_id` 认领并重置，没被认领的旧槽位丢弃，所以每条 `Contact` 的 `points` 缓冲跨帧复用，稳定场景下没有堆分配。收集的工作量只与带 `CollisionResult` 的实体和触发器重叠数有关。
 
 Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`all` 和 `check` 读同一份 pair 级数据：`all` 以对方 id 为键构造字典（每个对方一条，不再互相覆盖多个接触点），`check` 走 `CollisionResult::find` 返回同一记录。`is_trigger` 已暴露到 `collide_result`；触发器记录的 `position` / `normalize` 为 `(0, 0)`。
 

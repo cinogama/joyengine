@@ -222,7 +222,7 @@
 
 * 实现：`src/jeecs_core_physics_system.{hpp,cpp}`
 * 阶段：`PhysicsUpdate`（第 5 阶段）
-* 内部顺序：`phase_sync_worlds`（创建/更新/销毁各层 Box2D 世界）→ `phase_sync_bodies_in`（组件写进 Box2D）→ `phase_step`（步进并回收刚体）→ `phase_sync_bodies_out`（Box2D 结果写回组件）→ `phase_collect_contacts`（填写 `CollisionResult`）。
+* 内部顺序：`phase_sync_worlds`（创建/更新/销毁各层 Box2D 世界）→ `phase_sync_bodies_in`（组件写进 Box2D）→ `phase_step`（回收刚体并步进）→ `phase_sync_bodies_out`（Box2D 结果写回组件）→ `phase_collect_contacts`（填写 `CollisionResult`）。
 
 #### 2.5.1 子阶段 1：`phase_sync_worlds`
 
@@ -241,7 +241,7 @@
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
 | `Transform::Translation` | 必须 | 读取实体的世界位置/旋转作为刚体位姿（与偏移组件合成，见下） |
-| `Physics2D::Rigidbody` | 必须 | `layerid` 指定所属物理层（对应场景配置声明的层）；系统以 `body_id` 关联刚体记录并把 Box2D 刚体的稳定标识写入 `body_id`，供其它阶段/系统作为跨帧标识 |
+| `Physics2D::Rigidbody` | 必须 | `layerid` 指定所属物理层（对应场景配置声明的层）；系统以 `body_id` 关联刚体记录并把 Box2D 刚体的稳定标识写入 `body_id`（不随实体复制），供其它阶段/系统作为跨帧标识 |
 | `Physics2D::Collider::Box` | 多选一（四选一） | 矩形碰撞体，`size` 为局部尺寸 |
 | `Physics2D::Collider::Circle` | 多选一 | 圆形碰撞体，`radius` 为半径 |
 | `Physics2D::Collider::Capsule` | 多选一 | 胶囊碰撞体，`radius` / `height` |
@@ -273,7 +273,7 @@
 
 #### 2.5.3 子阶段 3：`phase_step`
 
-无组件切片。按层并行调用 `b2World_Step`（使用系统 `deltatime()` 与层配置的子步数），并回收本帧未在 `phase_sync_bodies_in` 出现的刚体（实体销毁或不再满足切片）。
+无组件切片。按层并行：先回收本帧未在 `phase_sync_bodies_in` 出现的刚体（实体销毁或不再满足切片），再调用 `b2World_Step`（使用系统 `deltatime()` 与层配置的子步数）。先回收是为了让步进生成的传感器重叠快照只含存活的形状，供 `phase_collect_contacts` 安全读取。
 
 #### 2.5.4 子阶段 4：`phase_sync_bodies_out`
 
@@ -302,7 +302,7 @@
 | `Physics2D::Rigidbody` | 可选（缺失时清空结果） | 按 `layerid` 找物理世界，按 `body_id` 校验刚体记录属于本实体；`body_id` 用作跨帧标识 |
 | `Physics2D::CollisionResult` | 必须 | **输出**：每帧清空并填入当前碰撞对（每个对方一条 `Contact`：`other_body_id` 对应对方 `Rigidbody::body_id`、`is_trigger`、`points` 接触点/法线/冲量数组）；触发器重叠对称出现且 `points` 为空；脚本或其它系统在 `LATE_UPDATE!` 及之后阶段可读取本帧结果 |
 
-> 收集时先对每个物理世界构建对称的 pair 级临时表：实心接触来自各刚体的 `b2Body_GetContactData`，传感器重叠来自 `IsTrigger` 形状的 `b2Shape_GetSensorOverlaps` 快照（所有形状均设 `enableSensorEvents = true`），再按 `body_id` 分发给带 `CollisionResult` 的实体。
+> 收集分两步，结果直接写进组件：实心接触由切片中的每个实体读取自己刚体的 `b2Body_GetContactData`（双方各读各的，天然对称）；传感器重叠只有 `IsTrigger` 形状自己持有（`b2Shape_GetSensorOverlaps` 快照，所有形状均设 `enableSensorEvents = true`），因此由触发器把每一对投递给双方的 `CollisionResult`。槽位按 `other_body_id` 就地认领，缓冲跨帧复用。
 
 说明：详细行为见[物理](physics.md)。
 

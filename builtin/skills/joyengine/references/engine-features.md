@@ -28,7 +28,7 @@
   2. 推进模拟（按层的子步数与 deltatime）；
   3. 写回：刚体位置（x、y）与绕 Z 旋转写回 `Translation` 并反算 `LocalPosition`/`LocalRotation`；z 坐标保持；速度写回。
   - 所以 `LATE_UPDATE!` 读到本帧模拟结果，`PRE_UPDATE`/`UPDATE` 读到上一帧的；刚体实体的子实体本帧按物理前父变换结算（比父刚体滞后一帧）。
-- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前碰撞对：每个对方 body 一条 `Contact`（双方对称），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`is_trigger`（含 `IsTrigger` 的重叠）、`points`（接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；触发器重叠为空）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条）、`CollisionResult::check(cr, another)`（与 all 同口径）、`collide_result` 含 `position`/`normalize`（第一接触点，触发器为零）与 `is_trigger`；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
+- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前碰撞对：每个对方 body 一条 `Contact`（双方对称），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`is_trigger`（含 `IsTrigger` 的重叠）、`points`（接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；触发器重叠为空）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变、复制实体不继承的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条）、`CollisionResult::check(cr, another)`（与 all 同口径）、`collide_result` 含 `position`/`normalize`（第一接触点，触发器为零）与 `is_trigger`；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
 - 瓦片地图 `Tilemap::Wall` 会把不可通行格贪心合并成静态 `Collider::Box` 子实体（见下文瓦片地图）。
 
 ## 2. 音频（Audio）
