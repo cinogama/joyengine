@@ -1681,6 +1681,30 @@ WOORT_API woort_api wojeapi_towoo_math_mat4_transform(void)
     return woort_ret();
 }
 
+// Fill a woolang `collide_result` struct (position, normalize, is_trigger)
+// from one pair-level Contact. Trigger overlaps carry no manifold points,
+// so both vectors are zero.
+void _wo_set_collide_result(
+    woort_value elem,
+    woort_value val,
+    const Physics2D::CollisionResult::Contact& contact)
+{
+    const bool has_point = !contact.points.empty();
+    const math::vec2 position = has_point
+        ? contact.points.front().point
+        : math::vec2(0.f, 0.f);
+    const math::vec2 normal = has_point
+        ? contact.points.front().normal
+        : math::vec2(0.f, 0.f);
+
+    woort_set_struct(val, 3);
+    wo_set_vec2(elem, position);
+    woort_struct_set(val, 0, elem);
+    wo_set_vec2(elem, normal);
+    woort_struct_set(val, 1, elem);
+    woort_struct_set_bool(val, 2, contact.is_trigger);
+}
+
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 {
     woort_value stack_base;
@@ -1699,17 +1723,13 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 
     for (auto& contact : collisionResult.contacts)
     {
-        woort_set_struct(val, 2);
+        _wo_set_collide_result(elem, val, contact);
+
         // Encode the stable body_id as a fake handle. Woolang treats it as an
         // opaque map key; C++ consumers can recover it via static_cast<uintptr_t>.
         void* fake_handle = reinterpret_cast<void*>(
             static_cast<uintptr_t>(contact.other_body_id));
         (void)woort_map_set_by_pointer(result_container, fake_handle, val);
-
-        wo_set_vec2(elem, contact.point);
-        woort_struct_set(val, 0, elem);
-        wo_set_vec2(elem, contact.normal);
-        woort_struct_set(val, 1, elem);
     }
 
     return woort_ret_value(result_container);
@@ -1728,20 +1748,13 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
 
     // Look up by the stable body_id rather than by pointer, so this works
     // even when the CollisionResult was produced last PhysicsUpdate and the
-    // other entity's archetype has since migrated.
+    // other entity's archetype has since migrated. Uses the same pair-level
+    // lookup as CollisionResult::all.
     const auto* contact = collisionResult.find(rigidbody);
     if (contact != nullptr)
     {
         woort_value ret = stack_base + 0;
-
-        woort_set_struct(ret, 2);
-
-        wo_set_vec2(stack_base + 1, contact->point);
-        woort_struct_set(ret, 0, stack_base + 1);
-
-        wo_set_vec2(stack_base + 1, contact->normal);
-        woort_struct_set(ret, 1, stack_base + 1);
-
+        _wo_set_collide_result(stack_base + 1, ret, *contact);
         return woort_ret_option_value(ret);
     }
     return woort_ret_option_none();

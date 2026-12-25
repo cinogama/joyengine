@@ -21,14 +21,14 @@
 - 碰撞体（尺寸以**世界单位**解释，**物理系统不读实体缩放**）：`Collider::Box::size`（默认 1,1，全宽高）、`Collider::Circle::radius`（0.5）、`Collider::Capsule::radius`（0.25）+ `height`（1，总高；总高≤直径退化为圆）、`Collider::Mesh::vertices`（单位正方形；任意简单多边形、凹凸、绕序任意，自动分解凸块/耳切）。
 - 偏移：`Offset::Position` / `Offset::Rotation`（度）为刚体相对实体的局部偏移（输入阶段加到世界位姿，回写阶段扣除）。
 - 材质：`Density`（默认 1）、`Friction`（默认 0.2）、`Restitution`（默认 0）。**括号中是“组件被添加时”的默认值；实体没有该组件时按 0 处理**——没有 `Density` 的动态刚体质量为零，Box2D 不会对其施加重力；“动力学刚体”预设自带 `Density` 与 `Friction`。
-- `IsTrigger` 使碰撞体成为传感器（不产生碰撞响应）；**当前实现中触发器的重叠不会写入 `CollisionResult`**。
+- `IsTrigger` 使碰撞体成为传感器（不产生碰撞响应）；触发器与普通刚体、触发器与触发器之间的重叠会**对称**写入双方的 `CollisionResult`：`is_trigger = true`、`points` 为空。
 - 速度与其它：`LinearVelocity`（vec2）/ `AngularVelocity`（弧度/秒）是**双向**（物理每帧写回；脚本写入后下次物理更新设置给刚体）；`LinearDamping`、`AngularDamping`、`GravityScale`（默认 1）是单向（组件→刚体）；`LockRotation` 禁止旋转；`LockTranslationX/Y` 使对应轴不被写回且速度读数为 0。
 - 物理与变换（阶段 5 物理，晚于阶段 4 变换结算、早于阶段 6 `LATE_UPDATE!`）：
   1. 读入：实体世界位姿（叠加偏移）与刚体当前位姿不一致时刚体被**瞬移**到实体位置（在 `UPDATE!` 中直接改 `LocalPosition` 就是瞬移）；
   2. 推进模拟（按层的子步数与 deltatime）；
   3. 写回：刚体位置（x、y）与绕 Z 旋转写回 `Translation` 并反算 `LocalPosition`/`LocalRotation`；z 坐标保持；速度写回。
   - 所以 `LATE_UPDATE!` 读到本帧模拟结果，`PRE_UPDATE`/`UPDATE` 读到上一帧的；刚体实体的子实体本帧按物理前父变换结算（比父刚体滞后一帧）。
-- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前真实接触（有接触点）。每条 `Contact`：`other_body_id`（对方 `Rigidbody::body_id`）、`point`（世界接触点）、`normal`（自身指向对方）、`normal_impulse`/`tangent_impulse`。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典）、`CollisionResult::check(cr, another)`；C++：`CollisionResult::find(rigidbody)`。
+- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前碰撞对：每个对方 body 一条 `Contact`（双方对称），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`is_trigger`（含 `IsTrigger` 的重叠）、`points`（接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；触发器重叠为空）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条）、`CollisionResult::check(cr, another)`（与 all 同口径）、`collide_result` 含 `position`/`normalize`（第一接触点，触发器为零）与 `is_trigger`；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
 - 瓦片地图 `Tilemap::Wall` 会把不可通行格贪心合并成静态 `Collider::Box` 子实体（见下文瓦片地图）。
 
 ## 2. 音频（Audio）

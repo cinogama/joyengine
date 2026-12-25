@@ -86,7 +86,7 @@ PHYSICS2D_COLLISIONS!
 
 ⚠️ 注意 括号中是**组件被添加时**的默认值；**实体没有该组件时按 0 处理**。尤其是没有 `Density` 的动态刚体质量为零，Box2D 不会对它施加重力——编辑器的“动力学刚体”预设因此自带 `Density` 与 `Friction`。
 
-`IsTrigger` 把碰撞体变为*触发器*（传感器）：不产生碰撞响应。⚠️ 注意 当前实现中触发器的重叠**不会**写入 `CollisionResult`（原因见第二部分）。
+`IsTrigger` 把碰撞体变为*触发器*（传感器）：不产生碰撞响应。触发器与普通刚体、触发器与触发器之间的重叠会**对称地**写入双方的 `CollisionResult`：对应 `Contact` 的 `is_trigger` 为 `true`，`points` 为空。
 
 ### 运动状态与自由度锁定
 
@@ -106,24 +106,27 @@ PHYSICS2D_COLLISIONS!
 
 ### 读取碰撞结果
 
-需要接触信息的实体请**自行添加** `Physics2D::CollisionResult` 组件。物理系统每帧清空并重新填写它，只包含当前真正接触（有接触点）的对象。每个接触点一条 `Contact`：
+需要碰撞信息的实体请**自行添加** `Physics2D::CollisionResult` 组件。物理系统每帧清空并重新填写它：**每有一个接触或重叠的对方刚体就有一条 `Contact`**（同一对方最多一条；结果对称，A 的结果里有 B，B 的结果里也有 A）：
 
 | 字段 | 含义 |
 | --- | --- |
 | `other_body_id` | 对方刚体的标识，与对方 `Rigidbody::body_id` 对应 |
-| `point` | 世界空间接触点 |
-| `normal` | 从自身指向对方的法线 |
-| `normal_impulse` / `tangent_impulse` | 法向 / 切向冲量 |
+| `is_trigger` | 此对含 `IsTrigger`（传感器重叠）：仅重叠，无碰撞响应 |
+| `points` | 接触点数组；每个 `ContactPoint` 含 `point`（世界空间接触点）、`normal`（从自身指向对方的法线）、`normal_impulse` / `tangent_impulse`。触发器重叠为空 |
 
-`Rigidbody::body_id` 由物理系统写入（尚未创建刚体时为 0），是数值而非指针，可以跨帧比较；C++ 侧可用 `CollisionResult::find(rigidbody)` 按对方刚体查找第一条接触。
+实心接触的 `points` 包含 Box2D 流形给出的全部接触点（同一对方的不同形状接触合并到同一条 `Contact`）；触发器重叠没有接触点。
+
+`Rigidbody::body_id` 由物理系统写入（尚未创建刚体时为 0），是数值而非指针，可以跨帧比较，并且在实体原型迁移或碎片整理后保持不变；C++ 侧可用 `CollisionResult::find(rigidbody)` 按对方刚体查找整条 `Contact`。
+
+物理系统只提供**当前帧状态**，不产生进入/离开事件；需要这类语义时由消费方自行比较前后两帧结果。
 
 #### Woolang（`je::towoo::components`）
 
 | 函数 | 说明 |
 | --- | --- |
 | `Rigidbody::get_id(rb)` | 取刚体标识，尚未创建刚体时为 `none` |
-| `CollisionResult::all(cr)` | 以对方标识为键的全部接触（`dict<Rigidbody::Id, collide_result>`） |
-| `CollisionResult::check(cr, another)` | 是否与给定刚体接触（`option<collide_result>`） |
+| `CollisionResult::all(cr)` | 以对方标识为键的全部碰撞/重叠（`dict<Rigidbody::Id, collide_result>`），每个对方一条 |
+| `CollisionResult::check(cr, another)` | 是否与给定刚体碰撞/重叠（`option<collide_result>`），与 `all` 共用同一份数据 |
 
 ```woolang
 UPDATE!
@@ -144,7 +147,7 @@ UPDATE!
 }
 ```
 
-`collide_result` 的 `position` / `normalize` 均为 `public`，脚本侧可直接读取（冲量等其余字段只在 C++ 侧可见）。
+`collide_result` 的 `position`（第一个接触点；触发器为 `(0, 0)`）、`normalize`（法线；触发器为 `(0, 0)`）与 `is_trigger` 均为 `public`；冲量等其余字段只在 C++ 侧可见。
 
 #### C++（`jeecs/components.hpp`）
 
@@ -162,8 +165,13 @@ struct BounceSystem : public game_system
             Physics2D::LinearVelocity&, Physics2D::CollisionResult&)>())
         {
             for (auto& contact : result.contacts)
-                if (contact.normal.y < -0.5f) // 对方在下方：着地
-                    vel.value.y = 5.f;
+            {
+                if (contact.is_trigger)
+                    continue; // 触发器重叠没有接触点/法线
+                for (auto& point : contact.points)
+                    if (point.normal.y < -0.5f) // 对方在下方：着地
+                        vel.value.y = 5.f;
+            }
         }
     }
 };
@@ -210,15 +218,15 @@ struct BounceSystem : public game_system
 
 配置变化按快照做差量应用：重力改变时唤醒该层全部刚体，使新重力立即生效；休眠与连续碰撞开关变化时调用对应的 Box2D 设置；重复的层号报错并忽略后者。
 
-⚠️ 注意 `b2DestroyWorld` 只在系统析构时调用。层从配置中消失、或 Scene 实体被移除时，`PhysicsWorld` 随 `m_worlds` 的替换被丢弃，但它持有的 b2World 没有被销毁（Box2D 世界槽上限为 `B2_MAX_WORLDS` = 128）。
+层从配置中消失、Scene 实体被移除或系统析构时，`PhysicsWorld` 随 `m_worlds` 的替换被丢弃，其析构函数在全局生命周期锁下调用 `b2DestroyWorld` 释放 Box2D 世界槽（上限 `B2_MAX_WORLDS` = 128）。
 
 ### 刚体记录与形状重建
 
-每个刚体对应一条 `BodyRecord`：实体句柄、`b2BodyId`、形状 id、形状/材质的差量缓存与 `last_seen_frame`。`phase_sync_bodies_in` 对每个实体**线性扫描**本层刚体表、以实体句柄匹配记录；找不到则按当前位姿新建 b2Body。随后无条件设置刚体类型、Bullet、固定旋转；速度、阻尼、重力缩放与位姿只在和 Box2D 当前值不一致时才写入。
+每个刚体对应一条 `BodyRecord`：实体句柄、`b2BodyId`、形状 id、形状/材质的差量缓存与 `last_seen_frame`。`phase_sync_bodies_in` 以 `Rigidbody::body_id` 在 `pw->bodies` 中直接查找记录（不再按实体句柄匹配），找不到则按当前位姿新建 b2Body 并把新标识写回 `body_id`。随后无条件设置刚体类型、Bullet、固定旋转；速度、阻尼、重力缩放与位姿只在和 Box2D 当前值不一致时才写入。
 
-⚠️ 注意 记录以完整实体句柄（chunk、槽位、版本）匹配。实体发生原型迁移（增删组件）或被碎片整理搬动后句柄会改变，系统会把它当作新实体重新创建 b2Body（`body_id` 随之改变），旧刚体在本帧步进后被回收；运动状态只能通过 `LinearVelocity` / `AngularVelocity` 组件的值延续。
+因此实体发生原型迁移（增删组件）或被碎片整理搬动、实体句柄改变后，仍会复用原来的 b2Body，`body_id` 保持不变。若刚体被回收（实体移除碰撞体、不再满足切片或所在层消失），记录会从 `pw->bodies` 移除；实体若留着旧的 `body_id` 且之后重新进入切片，系统找不到旧 body 便新建一个并覆盖 `body_id`。
 
-形状只在碰撞体种类、几何参数、材质或触发器标记变化时重建。`Collider::Mesh` 的分解：凸且顶点数不超过 `B2_MAX_POLYGON_VERTICES`（8）时生成单个凸包多边形，否则用耳切法三角化，作为同一刚体上的复合形状；无法生成任何形状时报错。
+形状只在碰撞体种类、几何参数、材质或触发器标记变化时重建；重建时 `b2ShapeDef::enableSensorEvents` 统一置为 `true`（见下文接触收集）。`Collider::Mesh` 的分解：凸且顶点数不超过 `B2_MAX_POLYGON_VERTICES`（8）时生成单个凸包多边形，否则用耳切法三角化，作为同一刚体上的复合形状；无法生成任何形状时报错。
 
 碰撞过滤位在形状重建时计算：实体匹配的每个组 i 置 `categoryBits` 的第 i 位，`maskBits` 为所匹配各组碰撞掩码的并集。⚠️ 注意 过滤位**只在重建形状时**更新——实体的组件构成改变了它的组归属、但形状未重建时，旧的过滤位仍然生效。
 
@@ -230,11 +238,14 @@ struct BounceSystem : public game_system
 
 `phase_sync_bodies_out` 的切片**强制要求** `LocalPosition` 与 `LocalRotation`，借助 `Translation::set_global_position` / `set_global_rotation` 反算局部量；偏移在这里被扣除，锁定轴保留原世界坐标，锁定轴的速度写为 0。
 
-`phase_collect_contacts` 用 `b2Body_GetContactCapacity` / `b2Body_GetContactData` 读取接触（复用 `m_contact_data_scratch` 避免逐帧分配），跳过没有接触点的接触，把法线翻转为“自身指向对方”，每个流形点输出一条 `Contact`；`is_trigger` 取自对方记录缓存的触发器标记。
+`phase_collect_contacts` 先为全部物理世界构建当帧的碰撞对临时表，再分发给带 `CollisionResult` 的实体：
 
-⚠️ 注意 Box2D v3.1 的宽相阶段会直接跳过含传感器形状的形状对（`broad_phase.c`：“Sensors are handled elsewhere”），传感器重叠只通过传感器事件报告，而本系统没有读取传感器事件。因此触发器之间、触发器与普通形状之间的重叠**不会出现在 CollisionResult 中**，`is_trigger` 实际上不会为 true。
+* **实心接触**：遍历每个非传感器刚体，用 `b2Body_GetContactCapacity` / `b2Body_GetContactData` 读取接触（复用 `m_contact_data_scratch`），跳过没有接触点的流形，把法线翻转为“自身指向对方”，按 `other_body_id` 聚合成一条 `Contact`，多个流形点收集在 `points`。每个刚体只填自己的半边；双方各自读取自己的接触列表，所以结果天然对称。
+* **传感器重叠**：所有形状创建时都设置 `sdef.enableSensorEvents = true`（Box2D 只有在传感器和被探测方都开启该标志时才记录 overlap）。步进后对每个 `IsTrigger` 刚体的形状（含 `Collider::Mesh` 分解出的复合形状）调用 `b2Shape_GetSensorCapacity` / `b2Shape_GetSensorOverlaps` 读取**当前重叠快照**（不读取传感器事件），把 `(传感器, visitor)` 对双向加入临时表：`is_trigger = true`、`points` 为空；传感器与传感器之间的重复对按对方合并去重。
 
-Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`CollisionResult::all` 以它为键构造字典——同一对方的多个接触点会互相覆盖，只保留最后一条；`check` 走 `CollisionResult::find`，返回第一条匹配。
+分发阶段遍历 `Rigidbody* + CollisionResult&`（Rigidbody 可选，缺失时清空结果），按 `layerid` 找物理世界、按 `Rigidbody::body_id` 校验记录属于本实体，把该 body 的临时表移入 `CollisionResult::contacts`；没有记录时保持清空，避免残留。
+
+Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`all` 和 `check` 读同一份 pair 级数据：`all` 以对方 id 为键构造字典（每个对方一条，不再互相覆盖多个接触点），`check` 走 `CollisionResult::find` 返回同一记录。`is_trigger` 已暴露到 `collide_result`；触发器记录的 `position` / `normalize` 为 `(0, 0)`。
 
 ### 关键源码位置
 

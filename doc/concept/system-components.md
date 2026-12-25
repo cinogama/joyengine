@@ -241,7 +241,7 @@
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
 | `Transform::Translation` | 必须 | 读取实体的世界位置/旋转作为刚体位姿（与偏移组件合成，见下） |
-| `Physics2D::Rigidbody` | 必须 | `layerid` 指定所属物理层（对应场景配置声明的层）；系统把 Box2D 刚体的稳定标识写入 `body_id`，供其它阶段/系统作为跨帧标识 |
+| `Physics2D::Rigidbody` | 必须 | `layerid` 指定所属物理层（对应场景配置声明的层）；系统以 `body_id` 关联刚体记录并把 Box2D 刚体的稳定标识写入 `body_id`，供其它阶段/系统作为跨帧标识 |
 | `Physics2D::Collider::Box` | 多选一（四选一） | 矩形碰撞体，`size` 为局部尺寸 |
 | `Physics2D::Collider::Circle` | 多选一 | 圆形碰撞体，`radius` 为半径 |
 | `Physics2D::Collider::Capsule` | 多选一 | 胶囊碰撞体，`radius` / `height` |
@@ -267,7 +267,7 @@
 | `Physics2D::Density` | 可选 | 形状密度（默认 0） |
 | `Physics2D::Friction` | 可选 | 摩擦系数（默认 0） |
 | `Physics2D::Restitution` | 可选 | 弹性系数（默认 0） |
-| `Physics2D::IsTrigger` | 可选 | 传感器形状：产生接触但不产生碰撞响应（其它实体可从接触的 `is_trigger` 看出对方是触发器） |
+| `Physics2D::IsTrigger` | 可选 | 传感器形状：不产生碰撞响应；与普通刚体或其它触发器的重叠会以 `is_trigger = true`、`points` 为空的 `Contact` 对称写入双方 `CollisionResult`（形状统一开启 `enableSensorEvents` 以读取重叠快照） |
 | `Physics2D::Offset::Position` | 可选 | 实体位姿到刚体/碰撞体的局部位置偏移（按世界旋转变换到世界空间后叠加，输入阶段加上、回写阶段减掉） |
 | `Physics2D::Offset::Rotation` | 可选 | 局部旋转偏移（度），语义同上 |
 
@@ -284,7 +284,7 @@
 | `Transform::Translation` | 必须 | 用模拟结果写回 `world_position` / `world_rotation`（经 `set_global_position` / `set_global_rotation`） |
 | `Transform::LocalPosition` | 必须 | 接收由世界位置换算回的局部位置（`set_global_position` 的回写目标）；缺少该组件的实体不会进入回写切片 |
 | `Transform::LocalRotation` | 必须 | 接收由世界旋转换算回的局部旋转（`set_global_rotation` 的回写目标）；缺少该组件的实体不会进入回写切片 |
-| `Physics2D::Rigidbody` | 必须 | 按 `layerid` 找到物理世界并定位该实体的刚体记录 |
+| `Physics2D::Rigidbody` | 必须 | 按 `layerid` 找到物理世界、按 `body_id` 定位该实体的刚体记录 |
 | `Physics2D::LinearVelocity` | 可选 | 回写 Box2D 的线速度；锁轴分量置零 |
 | `Physics2D::AngularVelocity` | 可选 | 回写角速度；`LockRotation` 时置零 |
 | `Physics2D::LockTranslationX` / `LockTranslationY` | 可选 | 写回时对应轴保留原坐标（不使用模拟值） |
@@ -295,12 +295,14 @@
 
 #### 2.5.5 子阶段 5：`phase_collect_contacts`
 
-切片：`query_entity<view typesof(Physics2D::Rigidbody&, Physics2D::CollisionResult&)>`。
+切片：`query_entity<view typesof(Physics2D::Rigidbody*, Physics2D::CollisionResult&)>`。
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
-| `Physics2D::Rigidbody` | 必须 | 按 `layerid` 找物理世界，用实体自身的刚体记录读取接触数据；`body_id` 用作跨帧标识 |
-| `Physics2D::CollisionResult` | 必须 | **输出**：每帧清空并填入当前接触列表（`other_body_id` 对应对方 `Rigidbody::body_id`、接触点/法线/冲量/`is_trigger`）；脚本或其它系统在 `LATE_UPDATE!` 及之后阶段可读取本帧结果 |
+| `Physics2D::Rigidbody` | 可选（缺失时清空结果） | 按 `layerid` 找物理世界，按 `body_id` 校验刚体记录属于本实体；`body_id` 用作跨帧标识 |
+| `Physics2D::CollisionResult` | 必须 | **输出**：每帧清空并填入当前碰撞对（每个对方一条 `Contact`：`other_body_id` 对应对方 `Rigidbody::body_id`、`is_trigger`、`points` 接触点/法线/冲量数组）；触发器重叠对称出现且 `points` 为空；脚本或其它系统在 `LATE_UPDATE!` 及之后阶段可读取本帧结果 |
+
+> 收集时先对每个物理世界构建对称的 pair 级临时表：实心接触来自各刚体的 `b2Body_GetContactData`，传感器重叠来自 `IsTrigger` 形状的 `b2Shape_GetSensorOverlaps` 快照（所有形状均设 `enableSensorEvents = true`），再按 `body_id` 分发给带 `CollisionResult` 的实体。
 
 说明：详细行为见[物理](physics.md)。
 

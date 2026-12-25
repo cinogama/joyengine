@@ -552,14 +552,16 @@ namespace Physics2D
     
     namespace CollisionResult
     {
-        // `position` is the world-space contact point; `normalize` is the
-        // direction from self to the other body. Both come straight from
-        // Box2D's manifold data.
+        // One entry per other body. `position` is the first world-space
+        // contact point; `normalize` is the direction from self to the other
+        // body. Trigger overlaps (is_trigger = true) have no manifold points,
+        // so both vectors are (0, 0).
         // 成员必须标 pub（Woolang 结构成员默认私有，否则脚本侧无法访问）。
         pub type collide_result: struct
         {
             pub position: vec2,
             pub normalize: vec2,
+            pub is_trigger: bool,
         };
         
         extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")

@@ -177,6 +177,7 @@ namespace jeecs::physics
 
         // Reused scratch buffers (avoids per-frame allocation).
         std::vector<b2ContactData>                                 m_contact_data_scratch;
+        std::vector<b2ShapeId>                                     m_sensor_overlap_scratch;
 
         // Scene-level config cache. The script is the single source of truth:
         // it defines the layer count, per-layer settings, and the shared

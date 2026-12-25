@@ -1292,10 +1292,22 @@ namespace jeecs
             };
         }
 
-        // ===================== Output: per-frame contacts =====================
+        // ===================== Output: per-frame collisions =====================
+        // One entry per other body, symmetric on both sides. Solid contacts
+        // carry their manifold points; IsTrigger overlaps (either side is a
+        // sensor) carry none and set is_trigger = true. Filled every
+        // PhysicsUpdate for entities that have this component.
         struct CollisionResult
         {
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(CollisionResult);
+
+            struct ContactPoint
+            {
+                math::vec2  point;             // World-space contact point.
+                math::vec2  normal;            // Direction from self to other.
+                float       normal_impulse = 0.f;
+                float       tangent_impulse = 0.f;
+            };
 
             struct Contact
             {
@@ -1303,17 +1315,14 @@ namespace jeecs
                 // Safe to compare across frame boundaries (it's a value, not a pointer).
                 uint64_t    other_body_id = 0;
 
-                math::vec2  point;             // World-space contact point.
-                math::vec2  normal;            // Direction from self to other.
-                float       normal_impulse = 0.f;
-                float       tangent_impulse = 0.f;
-
-                // True if the other side is a sensor (IsTrigger). Such contacts
-                // represent overlap only — no physical response was applied.
-                // C++-only; not exposed through the woolang collide_result struct.
+                // True when either side is a sensor (IsTrigger): overlap only,
+                // no physical response was applied, and `points` is empty.
                 bool        is_trigger = false;
+
+                // Manifold contact points; empty for trigger overlaps.
+                basic::vector<ContactPoint> points;
             };
-            // Flat array keyed by other_body_id. Linear-scan lookup; expected
+            // One Contact per other body. Linear-scan lookup; expected
             // per-entity contact count is small (<8), so this beats a map.
             basic::vector<Contact> contacts;
 
