@@ -55,11 +55,13 @@
   - 两种投影共用 `znear/zfar`。宽高比取自摄像机实际像素区域（`Viewport` × 目标尺寸），窗口缩放/换目标时垂直范围不变、水平随宽高比伸缩。正交与透视可在运行时增删组件切换（编辑器的 2D/3D 模式即如此，下一帧生效）。
   - 一个都没有时摄像机仍收集并按 `Clear` 清屏但矩阵不计算；两个都挂时渲染与编辑器统一按**正交**处理。不要同时挂。
 - `Viewport` 为归一化值（0~1），原点左下；画面完整映射进该矩形不拉伸（左右分屏用两个摄像机 `(0,0,0.5,1)` 与 `(0.5,0,0.5,1)`）。
-- `Clear`：清除整个颜色附件 0（**不受 Viewport 限制**）；深度缓冲无论是否挂 Clear 每次渲染前清为 1.0。不挂 Clear 时渲染到屏幕每帧提交前已清黑，渲染到帧缓冲则保留上一帧。分屏时只给最先绘制（rend_queue 最小）的摄像机挂 Clear，否则后画的会清掉先画的。
+- `Clear`：清除整个颜色附件 0（**不受 Viewport 限制**）；深度缓冲无论是否挂 Clear 每次渲染前清为 1.0。不挂 Clear 时渲染到屏幕每帧提交前已清黑，渲染到帧缓冲则保留上一帧。分屏时只给最先绘制（rend_queue 最小）的摄像机挂 Clear，否则后画的会清掉先画的；多世界同屏叠加同理——只让最底层摄像机清屏，上层覆盖摄像机（含 UI 摄像机）不要挂 `Clear`，跨世界叠放顺序由摄像机 `Renderer::Rendqueue` 升序控制。
 - `FrustumCulling`：从该摄像机 VP 矩阵解算 6 个视锥平面，绘制前对实体做包围球测试（球心世界位置，半径按缩放后的网格包围盒估算）。
 - 渲染目标：不挂 `RendToFramebuffer` 渲染到屏幕；挂上并设置帧缓冲则写入它（可当纹理继续使用）。`RendToFramebuffer::get`/`set`（Woolang，`option<framebuffer>`），设 `none` 清除并跳过该摄像机。
 - 矩阵：`Camera::Projection` 的 `view`/`projection`/`view_projection`/`inv_projection`（Woolang `get_view_mat`/`get_proj_mat`/`get_view_proj_mat`/`get_inv_proj_mat`）由渲染管线每帧覆写；逆投影矩阵在图形更新阶段计算（逻辑更新中使用最近一次图形更新结果；尚未被渲染管线处理的摄像机逆投影为全 0）。
 - 自定义绘制绑定 `Projection::get_default_uniform_buffer` 可让着色器读到摄像机矩阵（该缓冲每相机写入视图/投影/VP/时间）。
+- **摄像机逻辑属游戏业务**：引擎不内置跟随/过场等逻辑，自行写系统（如 `LATE_UPDATE!` 中读目标实体 `Transform::Translation::get_global_pos` 再改摄像机实体位置或 `set_global_pos`）。`OrthoProjection::scale` 默认 1（可视高度 = 10/scale 世界单位），没有固定推荐值，按实际画面调整。
+- **编辑器调试摄像机 ≠ 游戏摄像机**：编辑器的世界视口有一个带 `Editor::Invisible` 与 `Camera::RendToFramebuffer`（未绑定帧缓冲，渲染时跳过）的调试摄像机，只在编辑态供视口漫游观察；它不存档、不导出，也不参与调试运行/游戏画面渲染。调试运行（沉浸模式）与导出的游戏只使用世界里**自己创建的真实摄像机实体**；世界里没有真实摄像机就没有渲染动作，所有运行世界都没有摄像机时什么都不绘制。
 
 ## 3. 着色器（Shader）
 
@@ -104,13 +106,22 @@ pub func frag(vf: v2f)
 - 内置 uniform：`JE_M`/`JE_MV`/`JE_MVP`（模型、模型-视图、模型-视图-投影矩阵）、`JE_LOCAL_SCALE`、`JE_UV_TILING`、`JE_UV_OFFSET`、`JE_COLOR`（线性；无 `Renderer::Color` 为白）、`JE_V`/`JE_P`/`JE_VP`、`JE_TIME`（x 为时间，y/z/w 为 0.5/1/2 秒周期三角波）、`JE_LIGHT2D_*`/`JE_SHADOW_*`（2D 光照专用）。渲染系统每次绘制前写入；只有着色器实际用到的 uniform 会保留在生成代码中。**`JE_` 前缀保留给引擎**：编辑器材质面板不展示、场景保存不记录、材质 uniform 工具禁止写入。
 - 加载与共享：`shader::load(universe_opt, path)` 失败（文件不存在/编译或生成失败）返回 `none`；`shader::create(universe_opt, vpath, src)` 从源码字符串创建（`vpath` 为共享与缓存键）。**`SHARED(true)` 在传入宇宙加载时按路径共享**（同一路径同一实例，改 uniform 影响所有使用者）；`SHARED(false)` 每次加载独立实例。`SHARED` 缺省 false。
 - uniform 读写：`shader::set_uniform(shad, name, val)`（int/real 及 2~4 元组）、`shader::set_uniform_color(shad, name, rgba)`（线性）、`shader::get_uniforms(shad)`（`map<string, uniform_variable>`：integer/float 系列/color/texture(通道号)/others）。名字不存在静默无效；类型不符记错误不写。写入的是着色器资源上的值（之后每次使用该资源绘制的初始值）；逐次绘制变化的值（含矩阵）只能在自定义绘制中用 `bound_shader` 设置。实体的 `Renderer::Shaders::set_uniform(name, val)` 写入该实体列表中的每个着色器（注意共享实例）。
-- 内置着色器位于 `!/builtin/shader/`（项目新建时拷贝公开的到 `@/resource/shader/`）：无光照 `Unlit`/`UnlitBlend`/`Mono`；2D 光照前向 `Forward2D`、`Forward2DNormal`、`Forward2DMono`、`Forward2DAura`、`Forward2DParticle` 及 `*SelfGlowing` 变体；2D 光源/后处理 `Light2DPoint`、`Light2DParallel`、`Light2DRange`、`CameraDefer2DPass`、`CameraDefer2DBloomPass`、`CameraDefer2DFogPass`；粒子/瓦片/UI `ParticleAdd`、`ParticleBlend`、`TilemapForward2D`、`TilemapForward2DNormal`、`TilemapUnlitBlend`、`UIText`；`internal/` 是引擎内部着色器（默认着色器、2D 阴影、ImGui、sRGB 编码等）。
+- 内置着色器位于 `!/builtin/shader/`（项目新建时拷贝公开的到 `@/resource/shader/`），按用途分组：
+  - `Camera*`：2D 延迟光照管线的摄像机后处理合成（`CameraDefer2DPass`、`CameraDefer2DBloomPass`、`CameraDefer2DFogPass`）；
+  - `Forward2D*`：2D 延迟光照管线场景物体的前向 G-buffer（`Forward2D`、`Forward2DNormal`、`Forward2DMono`、`Forward2DAura`、`Forward2DParticle` 及 `*SelfGlowing` 变体）；
+  - `Light2D*`：2D 延迟光照管线的光源（`Light2DPoint`、`Light2DParallel`、`Light2DRange`）；
+  - `Particle*`：粒子发射器（`ParticleAdd`、`ParticleBlend`）；
+  - `Tilemap*`：瓦片地图（`TilemapForward2D`、`TilemapForward2DNormal`、`TilemapUnlitBlend`，含不同管线版本）；
+  - `UIText`：UI 管线文本；`Unlit*`：无光管线与 UI 管线（`Unlit`、`UnlitBlend`、`Mono`）；
+  - `internal/`：引擎内部着色器（默认着色器、2D 阴影、ImGui、sRGB 编码等）。
+- **PNG 精灵用哪个着色器**：只有全透明/不透明像素（二值 alpha，像素画常见）：用非 Blend 的 `Unlit.shader`（`alphatest(...)` 丢弃透明像素、写深度）；含半透明像素：用 `UnlitBlend.shader`（alpha 混合、不写深度），并给实体设置 `Renderer::Rendqueue.rend_queue`（半透明物体推荐 3000 以上，排在不透明物体之后）。
+- **遮挡与排序**：非 UI 物体的前后遮挡用 **z 深度**（世界 z 参与深度测试，2D 光照管线同理）；UI 用 `Renderer::Rendqueue`（UI 相机也设 `Rendqueue`，「基本UI摄像机」默认 100）。
 - 修改/新增 `.shader` 后：`editor_shader_update(path?)` 失效共享缓存并重新加载，刷新世界实体与瓦片地图图层的同路径实例（保留用户 uniform）。源码不变时后续直接读 `.je4cache`。
 
 ## 4. 纹理（Texture）
 
 - 种类（Woolang / C++）：`texture2d`（唯一从图片文件加载）、`texture_array`（纹理数组，瓦片图集用）、`texture3d`、`texture_cube`、`texture_msaa`（仅 GPU 侧）；Woolang 创建的各类纹理一律 RGBA 格式（除 `texture_create` 可指定格式的 C++ API）。纹理是引用计数共享资源。
-- 从图片加载：`texture2d::load(universe_opt, path)`，失败返回 `none`；首次加载解码像素写入 `<图片>.je4cache`（颜色空间 + RGBA8），之后读缓存。默认按 sRGB 颜色贴图处理，非颜色数据（法线/遮罩）在 `<图片>.je4texture` 写 `color_space = "linear"`（用 `editor_texture_properties_set`）。传入宇宙时同一宇宙同路径共享一份（改像素影响所有使用者）；传 `none` 每次新实例。
+- 从图片加载：`texture2d::load(universe_opt, path)`，失败返回 `none`；首次加载解码像素写入 `<图片>.je4cache`（颜色空间 + RGBA8），之后读缓存。支持 `.png`/`.jpg`/`.jpeg`/`.bmp`/`.tga`。默认按 sRGB 颜色贴图处理（普通 PNG 精灵保持默认即可）；非颜色数据（法线/遮罩等）在 `<图片>.je4texture` 写 `color_space = "linear"`（用 `editor_texture_properties_set`）。传入宇宙时同一宇宙同路径共享一份（改像素影响所有使用者）；传 `none` 每次新实例。
 - 程序化创建：`texture2d::create(w,h)`（RGBA，内容未初始化）、`texture2d::create_with_pixels(w,h,pixels)`（RGBA 像素，**自底向上行序**）；C++ 可指定格式（`JE_GL_TEXTURE_FORMAT_MONO` 等；带 FLOAT16/DEPTH/FRAMEBUF 标志的不保留 CPU 像素）。程序化纹理无路径（`path()` 返回 none），创建期内容只读；运行时修改只能经命令缓冲持久区段上传（`command_buffer::upload_texture_2d`，稀有路径）。
 - 绑定：实体通过 `Renderer::Textures2D` 的**纹理通道**（通道号 → 2D 纹理）绑定，通道号与着色器 `texture2d::uniform(通道号, 采样器)` 对应；`tiling`/`offset` 作为 `JE_UV_TILING`/`JE_UV_OFFSET`。Woolang 实体接口 `e->bind_texture(pass, option::value(tex))`（`none` 解绑）、`e->get_textures()`——只在实体已挂 `Renderer::Textures2D` 时生效（否则静默无效）；当帧刚添加时用 `add_component` 返回实例上的 `bind_texture`。通道 0 绘制前先绑兜底棋盘格，再被实体纹理覆盖。
 - 场景保存按**路径**记录纹理，没有路径的纹理不保存；恢复按路径重新加载（失败保持原状）。`texture2d::bind_path(tex, path)` 只改写记录的路径，不读写文件；程序化纹理绑定路径后要被场景保存引用，该路径必须指向真实图片否则重载取不回。
@@ -190,6 +201,7 @@ UI 元素用**屏幕空间**定位（相对于摄像机渲染目标：窗口或�
   - `editor_entity_get` 对 `UserInterface::Element` 实体返回 `ui_layout`：可读枚举名、`offset_sign_hint`/`unit_kind_hint`、`resolved`（按显示区像素解析的 `center`/`size`/`pivot_offset`/`rotation_deg`/`anchor_display`/`unit_px`/`rect_unrotated`，`display_size` 缺省取视口 framebuffer 尺寸，也可传 `display_size=[w,h]`）、`offset_ratio_px`/`size_ratio_px`、`text.font_px`/`text.font_axis`/`text.wrap` 与 `warnings`；文本摘要也会显示解析矩形与字号，减少盲调。
 - `UserInterface::Text.wrap` 支持序列化编辑：`NONE`（不自动换行）或 `WORD`（按元素宽度折行，CJK 可断行；默认 `WORD`，`size.x` 不足时自动折行并按最长文案留足 `size.x`）。MCP 可直接传可读名（`editor_component_set_member(euid, "UserInterface::Text", "wrap", "WORD")`、`component_values` 中写 `"wrap": "NONE"` 或整数 `0/1`）。旧项目的 `resource/editor/types.wo` 若缺少 `wrap_mode` 序列化器，编辑器加载时会自动在末尾补齐并记一条日志。
 - 鼠标命中：只对渲染到**窗口**的摄像机测试（帧缓冲离屏不参与），鼠标须落在摄像机 `Viewport` 内；不参与渲染的元素只要有 `Element + WorldLayout + MouseOn` 仍可当不可见热区；多个摄像机命中保持 true。`MouseOn` 在每帧最后图形阶段写入，所以脚本 `UPDATE!` 读到的是上一帧结果。`Element::get_layout` / `mouse_on` / `get_display_layout` 可用于自定义计算。
+- **UI 不支持文本输入**：`UserInterface::Text` 只负责显示，没有焦点/输入框/IME；真的需要玩家输入（角色名、聊天等）时用 `je::gui` 弹出 ImGui 窗口处理（`Begin` + `InputText` + 按钮等，注意模态/暂停游戏逻辑）。
 - 显示 UI：世界注册 `Graphic::UserInterfaceGraphicPipelineSystem` 与 `Translation::TranslationUpdatingSystem`（均建议放 `group="always"` 常驻系统，编辑态即可预览）；至少一个带 `Camera::Projection` 的 **非内部** 摄像机（位置/朝向/投影方式不影响 UI）。**建议把 UI 放在单独世界**；UI 管线为所在世界的每个摄像机绘制全部 UI 元素，跨相机/跨世界共用窗口时按相机 `Renderer::Rendqueue.rend_queue` 升序绘制——UI 相机缺 `Renderer::Rendqueue`（队列 0）可能先于其他相机清屏绘制而被覆盖/黑屏，**请用「基本UI摄像机」预设**（含正交投影 + `Renderer::Rendqueue`，并把 `rend_queue` 默认设为 100；需要覆盖前景时可调大，如 1000）。`editor_entity_presets_list` 的 `default_members` 会列出预设默认写入的成员。编辑器“基本UI / 基本UI文本”预设为常用组合（文本预设默认字体 `@/resource/font/HarmonyOS_Sans_SC_Regular.ttf`，可按需修改 `UserInterface::Text.font`）。
 - 配置诊断：`editor_world_get(world, include_ui=true)` 返回的 `ui` 对象与 `editor_entity_get` 的 `ui_layout.warnings` 会提示缺少 UI 管线/`Translation::TranslationUpdatingSystem`/非内部 UI 摄像机/相机缺 `Renderer::Rendqueue`/`Renderer::Shaders`/`WorldLayout`/文本字体等；通过 `editor_entity_create*` 或添加 UI 组件创建 UI 元素时，警告会写入结构化 `warning`（文本追加“注意：…”）并 `logwarn` 到编辑器日志。
 - 分辨率与缩放：文本布局/字号按 **OS 窗口分辨率**量化（`PrepareTextLayouts` 用 `window_size`），绘制到相机目标（窗口或帧缓冲）时按目标基准轴等比缩放；像素单位的 `offset`/`size` 在高分辨率窗口里很小（如 56px 文本），在编辑器的小视口 framebuffer 里会被再缩放。编辑器中验证 UI 外观（尤其文本）用调试运行后的 `editor_screen_screenshot`（截取窗口实际画面）；`editor_viewport_screenshot` 只截视口 framebuffer 且不含调试运行画面。

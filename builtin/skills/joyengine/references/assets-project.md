@@ -18,11 +18,22 @@
 | `*.je4physics.wo` | 物理场景配置脚本 |
 | `*.je4workflow` / `*.je4workflows/` | Workflow 集与图文件 |
 | `<名字>.je4module/` | 项目原生的 C++ 模块目录（可多个） |
-| `.temp/` | 编辑器临时数据：`vfs/`、`screenshots/`、`audio_bus_settings.toml`、`export_settings.toml` 等（导出不打包） |
+| `.gitignore` | 新建项目模板：忽略 `/.temp/`、`/.vscode/`、`/.export/` 与 `*.je4cache` |
+| `.temp/` | 编辑器临时/会话数据：`vfs/`、`screenshots/`、`audio_bus_settings.toml`、`export_settings.toml` 等；打开项目后按需创建，与游戏逻辑无关（导出不打包） |
 | `.export/` | 导出产物目录（每次导出前删除重建） |
-| `.vscode/settings.json` | 编辑器为 Wooly（Woolang 插件）写入的配置，使项目脚本能解析 `import je;` / `import pkg::std;` |
+| `.vscode/settings.json` | 打开项目时编辑器写入/合并的 Wooly（Woolang 插件）配置，使项目脚本能解析 `import je;` / `import pkg::std;`；与项目逻辑无关（导出不打包） |
 
-新建项目的流程（编辑器界面“项目”窗口）：创建项目目录 → 建 `resource/`、拷贝公开着色器与字体、建 `resource/editor/` 拷贝两份类型脚本、写 `.gitignore` 模板、写空的 `project.je4project` → 直接打开。项目目录里的 `.gitignore` 模板忽略 `.temp/`、`.export/` 与 `*.je4cache` 等。
+新建项目的流程（编辑器界面“项目”窗口）：创建项目目录 → 建 `resource/`（从 `!/builtin/shader` 拷贝全部公开着色器到 `resource/shader/`、从 `!/builtin/font` 拷贝字体到 `resource/font/`）→ 建 `resource/editor/` 从 `!/builtin/script/` 拷贝 `editor.wo` 与 `types.wo` → 写 `.gitignore` 模板 → 写空的 `project.je4project` → 直接打开。新建时**不创建**默认世界、`.vscode/` 或 `.temp/`：首次打开项目时编辑器写入 `.vscode/settings.json`，`.temp/` 由编辑器运行期按需创建。项目目录里的 `.gitignore` 模板忽略 `/.temp/`、`/.vscode/`、`/.export/` 与 `*.je4cache`。仓库本身不随附示例游戏项目。
+
+### 项目文件摆放约定（推荐）
+
+编辑器和引擎对项目内资产路径没有硬性要求（唯一固定路径是 `resource/editor/editor.wo` 与 `types.wo`），但推荐按下列约定组织，避免脚本、场景和素材散落：
+
+1. **始终把文件放在项目目录内**，用 `@/` 相对路径引用。
+2. **按世界类别建目录**（一般直接建在项目根下，如 `@/MainWorld/`、`@/UIWorld/`）；同一类的多个世界实例文件直接平铺在该目录内。
+3. **世界专属资源放该世界目录下**的 `script/`、`prefab/`、`font/`、`texture/`、`shader/`、`audio/` 子目录（例如只被 UI 世界使用的脚本、纹理、音频就放在 UI 世界目录下）。
+4. **跨世界/多类世界共享的资源放 `@/resource/`**：`resource/script/`、`resource/prefab/`、`resource/font/`、`resource/texture/`、`resource/shader/`、`resource/audio/`（新建项目的默认字体与公开着色器已在 `@/resource/font/` 与 `@/resource/shader/`）。
+5. 不要把文件放进 `.` 开头的目录（`.temp/`、`.vscode/`、`.export/` 等，导出会跳过），也不要把资源放到项目目录外。
 
 打开项目时编辑器：切换工作目录、把运行时路径设为项目目录、扫描并注册全部 ToWoo 脚本、编译并装载全部 C++ 模块、装载类型扩展脚本；**只有全部模块都编译装载成功才会恢复上次打开的世界**（世界恢复依赖模块注册的类型）。因此模块构建失败时，打开项目后世界列表可能是空的。
 
@@ -50,7 +61,7 @@ MCP **不提供**新建/切换项目的工具；项目目录与打开操作由�
 ### 各类资源文件
 
 - **世界 `.je4world`**：TOML，记录实体（组件序列化值、名称、父子关系、预设体关联等）与系统两组键（`systems` = 常驻系统 always、`running_systems` = 启动系统 play，文件格式键名为兼容保留）。编辑器保存/加载的世界带编辑器侧数据（如 `Editor::EntityId` 这些 `Editor::*` 组件不参与游戏运行）；加载世界用 `builtin::gaming::Loading::World::load(u, path)`（`u` 为已开启图形管线的宇宙），保存用 `Saving::World::save(w)` / `restore(u, toml)`。世界资产通过 `editor_world_*` 工具修改，不要手改 TOML。
-- **预设体 `.je4entity`**：实体保存为模板；可以是完整数据，也可以是相对父预设体的差异（变体，带 `prefab` 键）。编辑器中的实体通过 `Editor::Prefab` 记录关联路径；运行时 `JEGaming::Loading::Entity::loadPrefab(w, path)` 还原为真正的预制体实体（`world::add_prefab` 的持久模板）或 `load(w, path)` 直接创建实体。详见 `editor_prefab_*` 与 [engine-core.md](engine-core.md#预制体-prefab)。
+- **预设体 `.je4entity`**：实体保存为模板；可以是完整数据，也可以是相对父预设体的差异（变体，带 `prefab` 键）。编辑器中的实体通过 `Editor::Prefab` 记录关联路径；运行时 `JEGaming::Loading::Entity::loadPrefab(w, path)` 会沿 `prefab` 键展开变体链后还原为真正的预制体实体（`world::add_prefab` 的持久模板），`load(w, path)` 同样展开变体链并直接创建普通实体。详见 `editor_prefab_*` 与 [engine-core.md](engine-core.md#预制体-prefab)。
 - **动画 `.je4animation`**：TOML v2（`version = 2`；不兼容也不迁移旧版本），由 `editor_animation_*` 工具/动画编辑器写出。模型：动作（名称、`loop`=`none`/`loop`/`pingpong`、时长）→ 轨道（组件成员或着色器 uniform，`absolute`/`additive`）→ 关键帧（时刻、值、插值 `constant`/`linear`/`hermite`、`tangent`）与事件点。值类型 `int`/`float`/`vec2`/`vec3`/`vec4`/`quat4`（源文件以欧拉角度数书写）。运行时读取 `.je4cache`（自动生成）。
 - **瓦片图集 `.je4tileset` / 瓦片地图 `.je4tilemap`**：TOML，编辑器工具写出。图集包含源纹理、每格瓦片 id（从 1 起、跨保存稳定不复用）、瓦片元数据（名称/通行性/自动拼接 `kind`/法线/音频遮挡/行/默认属性）、属性 schema 与附加层级；地图包含尺寸/`tile_px`/图集引用表/图层/逐格覆盖。支持自动拼接类型：`plain`、`rpgmaker_xp`、`rpgmaker_vx`、`blob47`。属性解析链：逐格覆盖 → 瓦片默认 → 图集 schema 默认；类型不符不隐式转换。
 - **着色器 `.shader`**：Woolang 脚本，用 `pkg::woshader` 的 DSL 编写（`SHARED`/`ZTEST`/`ZWRITE`/`BLEND`/`CULL` 状态、`WOSHADER_VERTEX_IN!` 等结构宏、`WOSHADER_UNIFORM!`、顶点/片元函数）；同一份源码编译到 DX11/OpenGL/GLES/WebGL/Vulkan/Metal。加载时生成各后端代码并缓存。自定义/修改后调用 `editor_shader_update`。详见 [engine-render.md](engine-render.md#着色器-shader)。
@@ -59,6 +70,15 @@ MCP **不提供**新建/切换项目的工具；项目目录与打开操作由�
 - **物理配置 `.je4physics.wo`**：`import je::physics2d::config;` 后用 `PHYSICS2D_LAYER! <层号> { gravity: (x,y); substeps: ...; sleep: ...; continuous: ...; }`、`PHYSICS2D_GROUP! <组名> { 组件名; except 组件名; }`、`PHYSICS2D_COLLISIONS! { 组A, 组B; }` 声明物理层、碰撞组与碰撞关系。每个世界需要恰好一个挂 `Physics2D::Scene` 的实体其 `physics_config` 指向配置；最多 16 个碰撞组；组必须在碰撞关系中被配对才能碰撞。默认模板：层 0、空“默认组”（匹配所有实体）、`默认组, 默认组;`。
 - **Workflow 集 `*.je4workflows/`**：目录含 `.gitattributes`、`editor.wo`（节点注册）、`runtime.wo`、`nodes.wo`（导入清单）、`nodes/`、`nodes/types/`；`editor_resource_create_workflow` 生成骨架，`editor_workflow_*` 操作 `.je4workflow` 原始图数据（`graph`/`extra`）。
 - **原生模块 `.je4module/`**：见下节。
+
+### 外部素材（图片、模型、音频、字体）
+
+- **MCP 没有素材上传/导入工具**：`editor_resource_create` 只生成着色器/动画/瓦片地图/图集/物理配置/ToWoo 脚本/Workflow 等文本资产，不能创建图片、模型、音频或字体。只拿到 MCP 工具时，应让用户自行把素材文件放进项目目录（按上文摆放约定选路径）；REPL 配合 `pkg::fsys` + `pkg::filestream` 虽能写任意文件，但只用于脚本/文本，**不要用它导入二进制素材**。
+- 支持的素材文件类型：
+  - **图片**：`.png` / `.jpg` / `.jpeg` / `.bmp` / `.tga`（`editor_resource_open` 可打开图片属性窗口；`texture2d::load` 首次解码写入 `<图片>.je4cache`）。默认按 sRGB 颜色贴图；法线/遮罩等非颜色数据用 `editor_texture_properties_set(path, color_space="linear")` 写 `<图片>.je4texture`。
+  - **模型**：通过 Assimp 导入常见模型格式（如 `.fbx`、`.obj`，以及其支持的 `.gltf`/`.glb` 等；`vertex::load`），合并全部子网格为一个 `TRIANGLES` 网格（位置/UV/法线/切线/骨骼索引与权重，76 字节顶点）；**不支持模型材质文件**，材质由实体的 `Renderer::Shaders` / `Renderer::Textures2D` / `Renderer::Color` 配置。
+  - **音频**：仅支持 `.wav`（8/16 位整数 PCM 或 32 位浮点，单/双声道；`.je4audio` 配置 `streaming`/`format`/`quality`，见上文）。
+  - **字体**：`.ttf`，UI 文本用 `UserInterface::Text.font` 指向（项目默认字体在 `@/resource/font/`）。
 
 ## 3. 原生模块
 
@@ -154,7 +174,7 @@ extern "C" {
 
 ## 5. 导出与资源镜像（fimg）
 
-导出由开发者在编辑器“文件 → 导出项目...”向导手动完成——**MCP 不提供导出工具，也没有无 UI 导出入口**。向导选择启动世界、分辨率与镜像分片大小（分片大小/压缩设置保存在 `.temp/export_settings.toml`）后，在后台以发布配置（CMake `RelWithDebInfo`）构建全部 C++ 模块、把脚本预编译为二进制、预生成缓存、把资源与缓存打包进资源镜像，并生成游戏入口 `@/builtin/main.wo`；最后复制引擎可执行文件（以项目名命名）、运行库与许可证到 `.export/`。
+导出由开发者在编辑器“文件 → 导出项目...”向导手动完成——**MCP 不提供导出工具，也没有无 UI 导出入口**。向导可勾选一个或多个启动世界（也可不选；未勾选的世界仍会打包，只是不会自动加载）、分辨率与镜像分片大小（分片大小/压缩设置保存在 `.temp/export_settings.toml`）后，在后台以发布配置（CMake `RelWithDebInfo`）构建全部 C++ 模块、把脚本预编译为二进制、预生成缓存、把资源与缓存打包进资源镜像，并生成游戏入口 `@/builtin/main.wo`；最后复制引擎可执行文件（以项目名命名）、运行库与许可证到 `.export/`。
 
 ```text
 .export/
@@ -165,10 +185,11 @@ extern "C" {
 ```
 
 - 镜像键：项目文件为 `@/<相对路径>`，引擎内部着色器为 `!/builtin/shader/internal/<文件名>`。
-- **打包内容**：`.wo` 预编译为二进制（失败则原文打包）；着色器、图片（含 `.je4texture` 属性）、动画、瓦片集、瓦片地图只打包预生成的 `<源>.je4cache`，不打包源文件；启动脚本 `@/builtin/main.wo` 由向导生成；隐藏文件/目录（`.` 开头，`.export`/`.temp`/`.git`）、`.je4project`、`.dmp`、`.je4module` 源码不打包；动态库（`.dll`/`.so`/`.dylib`）以真实文件复制而非进镜像。
+- **打包内容**：`.wo` 预编译为二进制（失败则原文打包）；着色器、图片（含 `.je4texture` 属性）、动画、瓦片集、瓦片地图只打包预生成的 `<源>.je4cache`，不打包源文件；**其它项目文件（自定义 `.toml`/`.json`/`.csv`/文本等非缓存数据文件）会被原样打包进镜像**；启动脚本 `@/builtin/main.wo` 由向导生成；隐藏文件/目录（`.` 开头，`.export`/`.temp`/`.git`）、`.je4project`、`.dmp`、`.je4module` 源码不打包；动态库（`.dll`/`.so`/`.dylib`）以真实文件复制而非进镜像。
+- **读取项目数据文件**：使用引擎文件读取接口（如 `je::file::readall`）并传 `@/` 路径；编辑器中与导出后行为一致（导出后从资源镜像读取），这是推荐统一用 `@/` 的原因。
 - 镜像分片：`fimg.je4index` 清单 + 若干 `fimg.<N>.je4image`；默认启用 deflate 压缩（等级 6、最小压缩 1 KB、跳过 PNG/JPEG/ZIP/MP3/MP4 等已压缩扩展名列表、分片 128 MB）；压缩设置可在导出向导“镜像分片大小”页调整。
 - 查找顺序：`@/`、`!/` 路径先把前缀替换为根目录尝试真实文件；不存在时再以**原始路径字符串**为键查默认镜像。真实文件优先于镜像。镜像只读；写操作总写磁盘。镜像查找不做路径规范化（用干净的 `/` 分隔）。
-- 运行时入口：可执行文件旁有 `builtin/main.wo`（或镜像里的 `@/builtin/main.wo`）就启动游戏，否则启动内置编辑器（`builtin/editor/main.wo`）。导出入口模板 `runtime_main.wo.template` 依次做：注册 panic 窗口回调 → 装载原生模块（句柄保持到退出）→ `towoo::update_api()` → 注册 ToWoo 组件/系统 → 安装类型序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `unsafe::init_graphic_pipeline_for_editor(u)` → 加载启动世界 → `u->wait()`。
+- 运行时入口：可执行文件旁有 `builtin/main.wo`（或镜像里的 `@/builtin/main.wo`）就启动游戏，否则启动内置编辑器（`builtin/editor/main.wo`）。导出入口模板 `runtime_main.wo.template` 依次做：注册 panic 窗口回调 → 装载原生模块（句柄保持到退出）→ `towoo::update_api()` → 注册 ToWoo 组件/系统 → 安装类型序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `unsafe::init_graphic_pipeline_for_editor(u)` → 逐个加载所选启动世界并 `set_enable(true)` → `u->wait()`。多个启动世界同时启用、并行运行；跨世界画面叠放由摄像机 `Renderer::Rendqueue` 决定，覆盖层摄像机不要挂 `Camera::Clear`。
 
 ## 6. MCP 服务边界与已知限制
 
@@ -180,6 +201,7 @@ extern "C" {
   - `editor_window_set_geometry` 只支持浮动、已渲染、非模态、允许移动/缩放的窗口；docked/模态/`AutoSize`/`NO_RESIZE`/`NO_MOVE`/未渲染（沉浸模式）窗口会报错；同模板标题的多实例窗口可能歧义需用完整标题；不移动 OS 主窗口；只影响当前会话 ImGui 布局（用户数据目录 `imgui.ini`）。
   - 瓦片地图编辑器的纯 UI 交互状态（活动图层/工具/画笔/缩放等，画笔缩放、选区高亮等）未工具化；Workflow 编辑器不支持按节点类型新增节点（可克隆/写完整图）；导出、项目切换、外部程序打开不提供工具；REPL 的 `println` 输出不回传。
   - 资源写工具只允许项目目录内路径；仓库根目录的 `workpath()` 受工作目录保护；`.je4module` 目录删除需显式 `force=true`。
+  - 不提供图片/模型/音频/字体素材的创建、上传或导入工具（`editor_resource_create` 仅支持文本/模板资产）；这类文件需用户自行放进项目目录。
 - **Windows 限定**：编辑器完整功能（包括 C++ 模块构建）目前只在 Windows 提供；CMake 需可用（`CMAKE` 环境变量或 `PATH`）。引擎本体多平台构建与导出不在 MCP 范围。
 
 ## 7. 测试与验证建议（开发编辑器工具时）

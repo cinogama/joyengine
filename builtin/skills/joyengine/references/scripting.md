@@ -15,6 +15,11 @@ JoyEngine 的游戏逻辑以 Woolang 脚本（`.wo`）为主。本文件讲与�
 | `.shader` | 着色器源文件，本身也是 Woolang 脚本（woshader DSL），见 [engine-render.md](engine-render.md#着色器-shader) |
 
 - 项目脚本通过 `import je;`、`import je::ecs;`、`import je::towoo;` 等 `je` 系列模块访问引擎能力；`import pkg::std;` 等使用随引擎提供的 Woolang 包（项目不需要 baozi）。
+- 脚本/预制体/素材的摆放推荐见 [assets-project.md](assets-project.md#项目文件摆放约定推荐)：世界专属脚本放世界目录的 `script/`，跨世界共享的放 `@/resource/script/`。
+- **项目内脚本 import 搜索顺序**（Woolang 语言规则，不是引擎专属机制；详见 `woolang-script` Skill/官方文档）：
+  - 脚本文件：当前脚本所在路径 → 逐级上级脚本所在路径（直到入口脚本）→ 当前进程工作目录（编辑器中即项目根）→ 可执行文件所在路径 → 把指定名字当完整路径按 OS 规则加载 → 从虚拟文件加载（导出镜像内脚本）。任一步命中即停止。
+  - 库文件：已加载的库缓存（按库名）→ 当前脚本所在目录 → 工作目录 → 可执行文件目录 → 完整路径 → OS 库搜索规则。
+  - 因此共享脚本可放在当前脚本相对路径、世界目录或 `@/resource/script/` 下，通过相对/模块名 import；具体 import 语法以 Woolang 文档为准。
 - 编辑器打开项目时扫描并注册全部 ToWoo 脚本；顺序是 **组件 → 刷新 towoo 声明（`je::towoo::update_api()`）→ 系统**。手工注册时必须遵守这个顺序。
 - **运行期新增 ToWoo 脚本**：用文件工具直接写好的 `.je4component.wo` / `.je4system.wo` **不会被自动发现**。用 `editor_towoo_register(path)` 注册单个文件（不改文件内容），或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（先组件后系统，已注册跳过）；也可 `editor_resource_create(kind=..., register_only=true)` 仅注册已有文件。**不要用 `editor_resource_create(kind=towoo_component|towoo_system, overwrite=true)` 注册已有脚本——它会用空白模板覆盖并清空原内容**。冻结/恢复过渡期间注册/重编译拒绝，调试运行中允许并返回 `warning` 提示（组件数据保留，系统实例与 `Context` 重建）。
 - 修改已注册 ToWoo 脚本后编辑器每隔数秒检查修改时间并只重编译变化的脚本；组件结构改动后引用它的系统若没一起改不会被自动重编译，**用 `editor_towoo_recompile` 强制全重编译**（只重编译已注册脚本，不发现新文件）。`editor_towoo_list()` 可查看每项 `kind`、`status`（`ok` / `failed` / `stale` / `pending`）、`last_compile_time_ms`（Unix 毫秒）与路径。
@@ -40,7 +45,7 @@ component!
 ```
 
 - 成员类型必须是引擎登记了脚本解析器的类型：`bool`、`int8`~`int64`、`uint8`~`uint64`、`float`/`real`、`string`、`vec2`/`vec3`/`vec4`、`ivec2`、`quat`、`color`、`uuid` 等（完整列表看 `je/towoo/types.wo` 或 `editor_type_get`）。**没有裸 `int`**，整数成员写成 `int32` 这类定宽类型。
-- 也可以写 Woolang 值成员：`名字: woolang 类型 = 初值`（保存任意 Woolang 值，每个新实例以初值初始化）；该特性目前有已知问题，优先用基本类型成员。
+- 也可以写 **Woolang 值成员**：`名字: woolang 类型 = 初值`（`component!` 宏支持 `woolang` 关键字；可保存任意 Woolang 值，包括自定义 `struct`/`enum`，每个新实例以该初值初始化）。代价是 towoo 会为这类成员创建一个 `pinValue` 来存储，访问/拷贝开销高于基本类型成员；一般成员优先用基本类型，确需复合结构时可用，按业务需要取舍。
 - ToWoo 组件**不能与原生（C++）组件同名**，否则注册失败。
 - 成员始终是“纯数据”；可以写访问器方法，但游戏逻辑放系统里。
 
@@ -142,14 +147,189 @@ LATE_UPDATE!
 - **`system! name(参数) 过滤子句 { 函数体 }`**：参数 `name: T` = 必须包含并取出；`name: T?` = 可有可无（`option<T>`）；子句 `contains A, B;`（只筛选不取出）、`except A, B;`、`anyof A, B;`（至少一个，可多组）。函数体对每个匹配实体执行一次；**函数体内隐式可用 `e`（当前实体）与 `context`（`create` 返回的 Context 实例），不要把它们写进参数表**。**切片是严格匹配**：实体缺少任一必需组件（或带 `except` 排除的组件）就不会进入该 `system!`，表现为整个 system 静默不执行——写完切片后用 `editor_entity_get` 核对目标实体组件是否齐全（例如运动系统要求 `Physics2D::LinearVelocity`，或直接给实体补组件）。
 - **`work! name() { 函数体 }`**：不遍历实体，每阶段执行一次；函数体内隐式可用 `context`。
 - 同一系统内同一阶段的多个 `system!`/`work!` 按声明顺序串行执行；**每个系统实例拥有独立 VM 与 Context**。脚本全局变量被同一系统类型的所有实例共享（不同世界并行执行），而且脚本热重载后未重载的模块/上下文可能残留上一次运行的值；**实例状态必须放 `Context` 并只用 `context` 读写，不要用全局变量代替**。
-- **实体获取方式**：ToWoo 系统应使用 `system!` 的组件切片筛选场景中的实体（实体由 `editor_entity_create*`/场景/预设体创建）；**不要**在系统脚本里用 `create_selector`/手动遍历手动获取实体（`create_selector` 是编辑器内部高级用法），也不要在 `create` 中创建或查询实体：热重载或调试恢复会先重建系统、实体和系统在同一帧重建，而实体结构变更要到下一帧才进入可见集合，`create` 执行时看不到刚恢复的实体（用 `system!` 在后续 `UPDATE!`/`PRE_UPDATE!` 中按切片处理）。
+- **实体来源与创建**：场景实体在编辑态用 `editor_entity_create*` 创建（或场景/预设体），系统用 `system!` 的组件切片筛选；**不要**在系统脚本里用 `create_selector`/手动遍历取实体（`create_selector` 是编辑器内部高级用法），也不要在 `create` 中创建或查询实体（热重载或调试恢复时系统 `create` 与实体重建同帧，实体结构变更下一帧才进入可见集合，`create` 执行时看不到刚恢复的实体）。**运行时动态生成**（子弹/敌人/掉落物）推荐用预设体 `.je4entity`，不要在系统里用大段 `w->add_entity([...])` 硬编码组件集（见下文“运行时动态生成实体”）。
 - 脚本中的结构变更（增删实体/组件/系统）在下一帧生效；组件成员值 `->set`/修改立即生效。`create`/`on_enable` 不要依赖刚创建的实体或组件已可见。
-- **调试运行中的热更新**：允许在调试运行中修改/重编译 ToWoo、着色器、模块与类型脚本；重载时世界的实体与组件数据会保存保留，但系统实例与 `Context` 会按新脚本重建。因此系统应保持无状态/弱状态，重要游戏状态放组件，不要把跨热更新的复杂状态放在系统内部或全局变量里（否则热更新行为会很复杂）。热更新工具在调试运行中会在结果里返回 `warning` 提示。
+- **调试运行中的热更新**：允许在调试运行中修改/重编译 ToWoo、着色器、模块与类型脚本；重载时世界的实体与组件数据（含运行期生成的实体）会保存保留，但系统实例与 `Context` 会按新脚本重建。因此系统应保持无状态/弱状态，重要游戏状态放组件，不要把跨热更新的复杂状态放在系统内部或全局变量里（否则热更新行为会很复杂）。热更新工具在调试运行中会在结果里返回 `warning` 提示。
 - 修改 `Context` 字段需要该字段声明为 `mut`（如 `m_frame_count: mut int`），并使用 `context.field = ...`。
 - `je::deltatime()` / `je::smooth_deltatime()` 只能在脚本系统的更新函数里调用，在 `create`/`on_enable`/REPL 中调用会 panic。
 - 工作函数（或 `on_enable`/`on_disable`）里一旦 panic，该实例的 VM 被关闭，**此后不再执行任何更新**（实例仍留在世界中）；在 REPL/日志里排查。
 - 加入世界：`editor_world_system_add(handle, "PlayerSystem", group="play")`（启动系统：仅点击开始调试运行/导出游戏启动时装载；要在编辑器编辑态也运行则用 `group="always"` 常驻系统），或脚本里 `w->add_system(je::typeinfo::load("PlayerSystem")->unwrap)`。类型名就是系统脚本文件名。
 - 阶段顺序与执行时机：`PRE_UPDATE`（阶段 1）→ 内置状态（动画/手柄/瓦片，阶段 2）→ `UPDATE`（阶段 3）→ 变换结算/UI 布局（阶段 4）→ 物理（阶段 5）→ `LATE_UPDATE`（阶段 6）→ 提交（矩阵/粒子/音频，阶段 7）→ 图形（阶段 8）。`UPDATE` 里改局部变换，`LATE_UPDATE` 才读到本帧结算后的世界变换；`UPDATE` 里改物理相关位姿是本帧瞬移。
+
+### 实体之间的查找与交互（ECS 范式）
+
+JoyEngine 是 ECS：实体没有固有身份，跨系统/跨帧保存实体句柄或组件指针都不可靠。跨实体逻辑（敌人追玩家、子弹命中敌人、UI 显示分数）按“多个 `system!` 分步收集 + 处理”的范式写：
+
+```woolang
+pub type Context: struct{
+    m_enemy_trans_list: vec<(Transform::LocalPosition, Transform::Translation)>,
+};
+
+extern func create(_: je::world)=> Context
+{
+    return Context{ m_enemy_trans_list = []mut, };
+}
+extern func close(_: Context) {}
+
+UPDATE!
+{
+    work! 清除敌人清单()
+    {
+        context.m_enemy_trans_list->clear();
+    }
+    system! 获取敌人清单(localPosition: Transform::LocalPosition, translation: Transform::Translation)
+        contains EnemyFlag;                  // 示例标记组件：实际换成项目自己的组件
+    {
+        context.m_enemy_trans_list->add((localPosition, translation));
+    }
+    system! 敌人移动到玩家(translation: Transform::Translation)
+        contains PlayerFlag;                 // 示例标记组件
+    {
+        for (let (enemy_local_pos, enemy_trans) : context.m_enemy_trans_list)
+        {
+            let dir = (translation->get_global_pos - enemy_trans->get_global_pos)->unit;
+            enemy_local_pos.pos->set(enemy_local_pos.pos->get + dir * deltatime());
+        }
+    }
+}
+```
+
+- 同一阶段、同一系统的多个 `work!`/`system!` 按声明顺序串行执行，所以先收集到 `Context`，再由后续 `system!` 消费。
+- 收集进 `Context` 的组件结构体/成员句柄只在**当帧**有效，每帧重新收集（示例每帧清空）。不要跨帧保存普通实体句柄（需要长期模板用预制体）。
+- 结构变更（创建/销毁实体、增删组件）下一帧生效，不要在收集阶段依赖本帧新建的实体。
+
+**碰撞结果映射**：`Physics2D::CollisionResult` 每条结果只有对方的 `other_body_id`。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表；`CollisionResult::all(cr)` 返回 `dict<Physics2D::Rigidbody::Id, collide_result>`（`collide_result` 含 `position`/`normalize`/`is_trigger`，触发器重叠的 `position`/`normalize` 为 `(0, 0)`）：
+
+```woolang
+// Context 中：
+//     m_bodies: map<Physics2D::Rigidbody::Id, Transform::Translation>,
+// create 中：
+//     m_bodies = {}mut: map<Physics2D::Rigidbody::Id, Transform::Translation>,
+UPDATE!
+{
+    work! clear_bodies()
+    {
+        context.m_bodies->clear();
+    }
+    system! collect_bodies(
+        rb: Physics2D::Rigidbody,
+        trans: Transform::Translation,
+    ) contains Physics2D::DynamicBody;
+    {
+        match (Physics2D::Rigidbody::get_id(rb))
+        {
+            value(id)? context.m_bodies->set(id, trans);
+            none?;
+        }
+    }
+    system! check_hits(
+        contacts: Physics2D::CollisionResult,
+        rb: Physics2D::Rigidbody,
+    )
+    {
+        for (let (other_id, contact) : contacts->all)
+        {
+            if (contact.is_trigger)
+                continue;                   // 触发器重叠：没有接触点/法线
+            match (context.m_bodies->get(other_id))
+            {
+                value(other_trans)?
+                {
+                    let other_pos = other_trans->get_global_pos;
+                    let hit_pos = contact.position;
+                    do (other_pos, hit_pos, rb);
+                }
+                none?;
+            }
+        }
+    }
+}
+```
+
+### 运行时动态生成实体（预设体）
+
+子弹、敌人、掉落物等运行时生成的对象，用编辑器保存的预设体 `.je4entity`（`editor_prefab_save`），经 `builtin::gaming::Loading::Entity` 加载（`import builtin::gaming::Loading::Entity;`）：
+
+```woolang
+// ① 载入持久预制体模板（result<entity,string>；模板句柄跨帧有效，可存入 Context 复用）
+let mut prefab_opt = option::none: option<entity>;
+match (JEGaming::Loading::Entity::loadPrefab(w, "@/GameWorld/prefab/bullet.je4entity"))
+{
+    ok(prefab)? prefab_opt = option::value(prefab);
+    err(msg)?
+    {
+        je::logerr(msg);
+        // 载入失败：推荐记录日志后从当前世界卸载当前系统，不要带着无效模板继续运行
+        // w->remove_system(je::typeinfo::load("BulletSpawnSystem")->unwrap);
+    }
+}
+
+// ② 每次需要时实例化（新实体下一帧进入 ECS；模板与实例互不影响）
+match (prefab_opt)
+{
+    value(prefab)?
+    {
+        let bullet = w->instance(prefab);
+        // 创建返回时组件已构造，可在当帧写入成员值
+        match (bullet->towoo::get_component:<Transform::LocalPosition>())
+        {
+            value(lp)? lp.pos->set((1., 2., 0.) as vec3);
+            none?;
+        }
+    }
+    none?;
+}
+
+// ③ 只创建一次、不需要模板时直接创建普通实体
+match (JEGaming::Loading::Entity::load(w, "@/GameWorld/prefab/boss.je4entity"))
+{
+    ok(e)? { /* e 是普通实体 */ }
+    err(msg)? je::logerr(msg);
+}
+```
+
+- `loadPrefab` 创建预制体模板（`world::add_prefab` 的持久实体，可反复 `w->instance(prefab)`）；`load` 直接创建普通实体。两者都会沿 `.je4entity` 的 `prefab` 键递归展开预设体变体链。
+- 长期复用模板时把模板句柄保存在 `Context`，只在需要时实例化；不要每帧 `loadPrefab`（每次都新建模板）。`create` 中不要创建/查询实体，模板加载放首次 `UPDATE!`/`work!`。
+- 调试运行中生成的实体在热重载时随世界快照保留；停止调试运行时全部运行期改动（含运行期生成的实体）会被丢弃。
+
+### 运行时显示/隐藏与停用
+
+- **世界级**：引擎只提供 `w->set_enable(false/true)` 整体停用/启用世界（停用后系统更新含渲染全部停止，实体/组件/系统保留，可随时重新启用）。
+- **隐藏 UI 元素**：推荐移除 `UserInterface::WorldLayout`（无状态的必要组件；未挂它元素不参与布局与渲染，重新添加即恢复；增删组件下一帧生效）。也可把元素移出屏幕（调整偏移等）。
+- **停用敌人等玩法逻辑**：让系统 `system!` 切片要求的某个必要组件不在实体上（`e->towoo::remove_component:<T>()`，下一帧退出切片），或使用组件成员作开关字段由系统检查；两种都允许，项目内保持统一风格。
+
+### 多世界、场景切换与共享状态
+
+- 引擎支持同时运行/渲染多个世界（每个世界有自己的系统与摄像机）；渲染结果叠加到同一窗口。
+- **加载世界**（`import builtin::gaming::Loading::World;`）：
+  - `JEGaming::Loading::World::load(u, path)` 同步加载，返回 `result<world,string>`；**加载出的世界默认停用**，需 `w->set_enable(true)` 才参与更新/渲染。
+  - `JEGaming::Loading::World::loadAsync(u, path)` 是 `async!` 函数（`import pkg::async;`），在后台线程加载、协程内 `yield!`；调用返回 `async<result<world,string>>`。在系统脚本里不要 `IPromise::resolve` 阻塞等待；在常驻的加载/过渡场景 `UPDATE!` 中每帧调用 `->dispatch()` 轮询：`none` 表示未完成，`value(result)` 表示完成。也可以把异步对象通过 `pkg::singleton` 传给加载场景。
+- **切换流程建议**：
+  - 关卡/地图等不常驻世界：用 `loadAsync`，配一个常驻的 Loading/过渡场景；加载完成后 `set_enable(true)` 新世界、关闭旧世界（`old->close()`）并关闭/隐藏 Loading 世界自身。UI 过渡可用半透明遮罩。
+  - UI、加载场景这类简单常用场景：惰性加载一次后常驻，用 `w->set_enable(false/true)` 控制显隐，避免每次切换重新加载。
+  - 不推荐把 UI 和玩法写进同一个世界；把它们放在不同世界同时渲染，共享数据走 `singleton`。
+- **多世界同屏与导出**：导出向导可勾选一个或多个启动世界（未勾选的仍打包但不自动加载）；导出后的启动脚本逐个 `Loading::World::load` 并 `set_enable(true)`，多个世界并行运行。世界间画面叠放由摄像机 `Renderer::Rendqueue` 升序控制；绘制在上层的覆盖摄像机**不要挂 `Camera::Clear`**（`Clear` 会清空整个颜色附件 0，抹掉下层画面；只让最底层摄像机清屏）。
+- **跨世界共享状态**：用 `pkg::singleton`（`import pkg::singleton;`），不要直接访问另一个世界的实体。`singleton` 的 `label` 是全进程唯一键（建议加项目/模块前缀），同一 label 必须使用相同类型：
+
+```woolang
+import pkg::std;
+import pkg::singleton;
+using std;
+
+// 任意世界/脚本使用相同 label 即共享同一实例；creator 只在首次创建时调用
+let s_score = singleton::create("MyGame::SharedScore", 0, func(){ return mutable::create(0); });
+
+s_score->apply(func(v){ v->set(v->get + 100); });   // 写入（同一 label 的 apply 串行加锁）
+let score = s_score->apply(func(v){ return v->get; }); // 读取
+```
+
+  - `singleton` 在编辑器进程内跨调试运行保留，不会随调试停止自动重置；用完请消费/清空（或设计为每次进入关卡/开始时覆盖），不要依赖它自动复位。`singleton::unsafe::reset_all_singleton` 是测试/编辑器清理用，游戏脚本不要调用。只传必要的轻量状态，不要滥用。
+
+### 存档与用户目录（暂定）
+
+- 引擎暂无专门的存档/读档 API；**暂定做法**：游戏存档写到 `je::unsafe::get_user_path()` 返回的用户可写目录下（`import je; import je::unsafe;` 后调用，返回路径字符串；建议在其下按项目/游戏名建子目录并自行管理文件名与版本）。
+- 读写自行用 `pkg::fsys`、`pkg::filestream`（或 `pkg::toml` 等）完成；存档格式与兼容/迁移策略属于游戏业务。
+- 编辑器与导出运行时共用同一套用户目录机制；调试运行/导出游戏读写的是本机用户目录，不是项目目录。
 
 ## 4. 常用 `je` API 速查
 
@@ -159,7 +339,7 @@ LATE_UPDATE!
 
 - 日志：`je::log(...)`、`je::loginfo(...)`、`je::logwarn(...)`、`je::logerr(...)`、`je::logfatal(...)` —— 进入引擎日志，可用 `editor_log_query` 查看；脚本/着色器编译失败在 `editor_compile_error_query` 里查看摘要。
 - 时间：`je::time()`、`je::deltatime()`、`je::smooth_deltatime()`（后两个仅系统更新函数内）。
-- 杂项：`je::uid()`、`je::get_current_platform()`、`je::file::readall("@/...")`（`option<string>`）、`je::load_module(name, path)` / `je::unload_module(h)`。
+- 杂项：`je::uid()`、`je::get_current_platform()`、`je::file::readall("@/...")`（`option<string>`；非缓存项目文件也会随导出打包，`@/` 读取在编辑器与导出后行为一致）、`je::load_module(name, path)` / `je::unload_module(h)`。
 - 注册/热更：`je::towoo::update_component/update_system/update_api`。
 
 ### ECS（`import je::ecs;`）
@@ -214,15 +394,15 @@ LATE_UPDATE!
 ### 运行库（`builtin::gaming`）
 
 ```woolang
-import builtin::gaming::Loading::World;   // JEGaming::Loading::World::load(u, "@/.je4world") -> result<world,string>
-                                         // JEGaming::Loading::World::loadAsync(u, path) (async!)
-import builtin::gaming::Loading::Entity;  // JEGaming::Loading::Entity::load(w, path) -> result<entity,string>
-                                         // loadPrefab(w, path) -> result<entity,string>（运行时的预制体实体）
+import builtin::gaming::Loading::World;   // JEGaming::Loading::World::load(u, "@/.je4world") -> result<world,string>（默认停用，需 set_enable(true)）
+                                         // JEGaming::Loading::World::loadAsync(u, path) (async!，返回 async<result<world,string>>)
+import builtin::gaming::Loading::Entity;  // JEGaming::Loading::Entity::load(w, path) -> result<entity,string>（普通实体）
+                                         // loadPrefab(w, path) -> result<entity,string>（预制体模板；两者都展开变体链）
 import builtin::gaming::Saving::World;    // JEGaming::Saving::World::save(w) -> Toml; restore(u, toml) -> world
 import builtin::gaming::Saving::Entity;   // Entity::save(e) -> Toml; restore(w, toml) -> option<entity>
 ```
 
-导出启动脚本的流程（`runtime_main.wo.template`）：注册 panic 窗口回调 → 装载原生模块（句柄保持到进程退出）→ `towoo::update_api()` → 注册项目 ToWoo 组件 → 注册项目 ToWoo 系统 → 装载 `resource/editor/types.wo` 序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `init_graphic_pipeline_for_editor(u)` → 加载启动世界并启用 → `u->wait()`。
+导出启动脚本的流程（`runtime_main.wo.template`）：注册 panic 窗口回调 → 装载原生模块（句柄保持到进程退出）→ `towoo::update_api()` → 注册项目 ToWoo 组件 → 注册项目 ToWoo 系统 → 装载 `resource/editor/types.wo` 序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `init_graphic_pipeline_for_editor(u)` → 逐个加载所选启动世界并 `set_enable(true)` → `u->wait()`。
 
 ## 5. 类型扩展脚本（`resource/editor/types.wo` 与 `editor.wo`）
 

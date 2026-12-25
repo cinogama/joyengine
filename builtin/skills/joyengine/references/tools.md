@@ -5,7 +5,7 @@
 通用约定：
 
 - `world`：世界句柄（`editor_world_list` 的 `handle`，`@/路径` 或 `session:<n>`；**调试运行中所有世界一律为唯一 `session:<n>` 句柄**，同一路径可同时有多个实例）。`euid`：调试 EUID 整数。
-- 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。
+- 资源路径：`@/` 项目根、`!/` 宿主数据目录、或绝对/相对路径。项目内摆放推荐见 [assets-project.md](assets-project.md#项目文件摆放约定推荐)（世界类型目录 + 世界专属子目录 + 共享 `@/resource/`）。MCP 不提供图片/模型/音频/字体素材的上传/导入工具，这类文件需用户自行放进项目目录。
 - **世界系统两组**：`always` = 常驻系统（编辑器中未开始调试运行也立即启用，调试运行/导出继续工作；渲染管线、`Translation`、粒子、`Tilemap` 等基础系统放这里）；`play` = 启动系统（仅点击开始调试运行/导出游戏启动时才装载，编辑器编辑态不运行；`AnimatorSystem`、`AudioUpdatingSystem`、自定义玩法逻辑放这里）。系统管理工具有 `group` 参数时必须按语义选择（缺省 `always`）。
 - 直接编辑世界/实体/组件/材质/预设体/世界系统的写工具入口检查 `Shared::busyReason()`（冻结/恢复过渡与调试运行停止过渡期间拒绝；**调试运行中允许直接编辑运行期临时世界**，使用唯一 `session:<n>` 句柄，停止调试运行后运行期改动丢弃）；资源/文档写入与热更新工具（`editor_resource_*`、`editor_shader_update`、`editor_types_reload`、`editor_towoo_register`、`editor_towoo_rescan`、`editor_towoo_recompile`、属性/动画/瓦片/图集/Workflow/模块/视口写工具）在冻结/恢复过渡期间拒绝，**调试运行中允许**；涉及热更新/重建的结果带 `warning` 字段并在文本追加“注意：…”（组件数据保留，系统实例与 Context 重建）。结构化实体/组件/材质/预制体关联/世界系统动作走 Practice 撤销，**不可撤销**的工具在条目中标注 `【不可撤销】`。
 - 写操作成功结果的 `structuredContent` 带定位字段（实体/组件/材质/预设体/视口工具含 `euid`/`child_euid`、`world` 等，批量创建含 `euids`）与 `effect`（`applied` 已生效 / `next_frame` 下一帧生效 / `freeze_rebuild` 世界已冻结并重建完成）及 `effect_note`，文本末尾同样追加“生效时机：…”，应从 `structuredContent` 读取结果而不是从中文文本解析；未保存世界句柄在 `freeze_rebuild` 后需用 `editor_world_list` 重新获取。

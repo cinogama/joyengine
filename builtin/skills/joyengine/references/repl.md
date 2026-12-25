@@ -109,6 +109,7 @@ eval: write_text(path, text)  -> value: "true"
 - 若 `fsys::mkdir` 返回“已存在”的错误可忽略；目录已存在时继续即可。
 - 写文件同样可以用 `editor_resource_create` 生成模板后只修改模板内容（不要对已有 ToWoo 脚本用 `overwrite=true`，会清空为空白模板；仅注册已有脚本用 `register_only=true` 或 `editor_towoo_register`）；或者客户端本身有文件系统工具时优先用文件工具编辑。
 - `filestream::write` 的签名是 `write(data, offset, size)`，`data` 需为 `buffer`（`let b = text as buffer;`）。
+- REPL 的 `pkg::filestream` 技术上能写任意文件，但图片/模型/音频/字体等素材应由用户自行放进项目目录，**不要用 REPL 写二进制素材**；REPL 写文件只用于脚本/文本。
 
 ### 使用 Woolang 包做数据处理
 

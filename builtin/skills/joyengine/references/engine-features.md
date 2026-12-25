@@ -17,6 +17,8 @@
 
 实体参与物理至少需要：`Transform::Translation` + `Transform::LocalPosition` + `Transform::LocalRotation`（写回目标；缺 LocalPosition/LocalRotation 的实体不会进入回写切片）、`Physics2D::Rigidbody`（`layerid` 指定层）、**恰好一种**碰撞体 `Collider::Box` / `Circle` / `Capsule` / `Mesh`（同时挂多个时按 Box → Circle → Capsule → Mesh 的优先级取第一个；没有碰撞体的 Rigidbody 不创建/保留 Box2D 刚体）。
 
+刚体类型与角色控制方式（Dynamic 改 `LinearVelocity`、Kinematic、或直接改 `LocalPosition`）以及着地判定属于游戏业务，引擎不规定写法。
+
 - 刚体类型由标记组件决定（至多一个）：无 → 静态；`DynamicBody` → 动态（受重力/碰撞）；`KinematicBody` → 运动学（不受力，按速度运动）。同时挂两者按动态处理并报错移除 `KinematicBody`。`Bullet` 标记高速物体单体 CCD 防穿透。
 - 碰撞体（尺寸以**世界单位**解释，**物理系统不读实体缩放**）：`Collider::Box::size`（默认 1,1，全宽高）、`Collider::Circle::radius`（0.5）、`Collider::Capsule::radius`（0.25）+ `height`（1，总高；总高≤直径退化为圆）、`Collider::Mesh::vertices`（单位正方形；任意简单多边形、凹凸、绕序任意，自动分解凸块/耳切）。
 - 偏移：`Offset::Position` / `Offset::Rotation`（度）为刚体相对实体的局部偏移（输入阶段加到世界位姿，回写阶段扣除）。
@@ -45,7 +47,7 @@
 - 一个实体多种声音：
   - 事件音（脚步、金币…）：一次性播放接口 `je::audio::play_once_at(buf, x, y)`（2D）/ `play_once_at_3d(buf, x, y, z)`（3D），不创建实体、不需要声源句柄；引擎分配临时声部，播完自动回收，同时最多 32 个，超出回收最早创建的；可自动挂低通（`lowpass_hf < 1`）。**全局一次性播放不享受遮挡与混响**。
   - 持久/循环音（BGM、机器嗡鸣、环境声）：每个实体一个 `Audio::Source`；需要多个同时循环用子实体；或 `src->play_oneshot(spatial_option, buf)` 复用 Source/Spatial 的参数与遮挡增益/闷音发起一次性播放。
-- 音量总线：`bus` 分组共享增益（启动全部 1.0）。最终增益 = 声源增益（volume × 遮挡增益） × 总线增益 × 听者增益（volume × global_gain）。Woolang：`je::audio::bus::SE->set_gain(0.8)`、`->gain()`；`listener::update` 可设 `global_gain`。MCP：`editor_audio_buses_get/set/reset`。
+- 音量总线：`bus` 分组共享增益（启动全部 1.0）。最终增益 = 声源增益（volume × 遮挡增益） × 总线增益 × 听者增益（volume × global_gain）。Woolang：`je::audio::bus::SE->set_gain(0.8)`、`->gain()`；`listener::update` 可设 `global_gain`。MCP：`editor_audio_buses_get/set/reset`。**编辑器的总线增益设置（`.temp/audio_bus_settings.toml`、`editor_audio_buses_*`）仅用于编辑器内开发调试，不随项目导出，也不是游戏设置**；导出游戏内的音量设置/持久化属于游戏业务（同存档，自行用 `je::audio::bus::*` 控制并保存）。
 - 遮挡：`Audio::Occluder`（盒形遮挡体，`size`(1,1,1) 局部全尺寸×比例尺、`occlusion`(0.6)、`muffle`(0.4)，0..1，每命中一次增益 ×=(1-值)、高频 ×=(1-值)）。系统对每个空间化声源做“听者→声源”线段测试：2D 用 XY 旋转矩形，3D 用完整 OBB；多个遮挡体相乘；线段起点在盒内不算命中；只影响实体 `Audio::Source`，不影响全局一次性播放。遮挡增益/闷音按指数平滑（进入约 0.08s、离开约 0.25s、残差 0.002 内对齐；首帧/重新进入直接对齐）。瓦片地图也有遮挡：瓦片元数据 `occlusion`/`muffle`（默认 0 = 不遮挡）；线段转到地图局部网格 DDA 遍历，同格所有图层取最大值后累乘，空格不遮挡。
 - 混响房间 `Audio::ReverbZone`：表示声学空间（房间/洞穴/走廊/室外）。`size`(8,8,8)、`fade`(1，外侧发送权重衰减距离；0 硬边界)、`send_gain`(1)、`preset`（默认 `custom`；EAX 预设：`generic`、`padded_cell`、`room`、`bathroom`、`living_room`、`stone_room`、`auditorium`、`concert_hall`、`cave`、`arena`、`hangar`、`carpeted_hallway`、`hallway`、`stone_corridor`、`alley`、`forest`、`city`、`mountains`、`quarry`、`plain`、`parking_lot`、`sewer_pipe`、`underwater`、`drugged`、`dizzy`、`psychotic`）、`custom` 时用 `decay_time`(1.49)、`gain`(0.32)、`gain_hf`(0.89)、`diffusion`(1.0)。
   - **按声源所在区域**选择混响（不是听者所在区域）：声源到各区域有符号距离，区域内权重 1、向外 `fade` 内降到 0，最多取权重最高的两个区域同时发送（重叠自然交叉淡化；权重并列时小房间优先）。权重即发送增益（用低通滤波器 gain 表示）；声源不在听者区域时额外把一小部分（上限 0.25×听者区域权重）送进听者区域混响槽模拟隔墙激发；湿声与直达声共享同一遮挡高频系数。只有被使用的区域才创建 EFX 效果槽。2D 模式忽略 z；设备不支持 EFX 时静默降级无混响；全局一次性播放不享受混响。
@@ -128,7 +130,7 @@ for (let (x, y) : map->collect_cells(-1, "spawn", true))   // 全部图层(-1)�
 ## 5. 输入（Input）
 
 - 键盘用 `keycode` 枚举：可打印字符枚举值即 ASCII（`keycode::A`、`keycode::_` 是空格、`keycode::_1` 等）；修饰键 `L_SHIFT`/`R_SHIFT`/`L_CTRL`/`R_CTRL`/`L_ALT`/`R_ALT`；`TAB`/`ENTER`/`ESC`/`BACKSPACE`；小键盘 `NP_*`；方向键 `UP`/`DOWN`/`LEFT`/`RIGHT`；`F1`~`F16`；`CUSTOM_0..8`。
-- 查询返回**按住状态**；引擎不提供事件式“本帧刚按下/松开”，需要边沿检测时把上一帧状态存入系统 Context 或使用 C++ 的 `is_up/first_down/double_click` 辅助宏（`jeecs/io.hpp`）。Woolang：`input::keydown(kcode)`。
+- 查询返回**按住状态**；引擎不提供事件式“本帧刚按下/松开”，需要边沿检测时把上一帧状态存入系统 Context（Woolang 脚本）或组件字段；C++ 可用 `jeecs::input::is_up(state)`、`first_down(state)`、`double_click(state, interval)` 辅助宏（`jeecs/io.hpp`，按调用点缓存上一帧状态）。Woolang：`input::keydown(kcode)`。
 - 鼠标按组（0~15，桌面只用 0，触摸屏每指一组）：`input::mousedown(group, mousecode::LEFT/MID/RIGHT/CUSTOM_n)`、`input::mousepos(group)`（窗口像素）、`input::mouseviewpos(group)`（−1~1，y 向上，常用于射线拾取）、`input::wheel(group)`（滚轮计数不自动清零，随事件累积，负值反向）；`input::set_lock_mouse(true)` 锁定鼠标（隐藏并禁用）。
 - 窗口信息：`input::windowsize()`、`input::windowpos()`。
 - 手柄统一为虚拟手柄抽象（包含物理手柄）：`gamepadcode`（`UP/DOWN/LEFT/RIGHT`、`A/B/X/Y`、`LB/RB/LS/RS`、`SELECT/START/GUIDE`）、`joystickcode`（左/右摇杆 `L`/`R` 返回模长≤1 的 (x,y)，y 向上 x 向右；扳机 `LT`/`RT` 用 x 值表示按压深度 0~1，y 恒 0）。API：`input::gamepad::get_all()`、`input::gamepad::last()`（最近操作过的手柄，`actived` 查时间戳）、`input::gamepad::create(name)` / `pad->close()`（创建/关闭独立虚拟手柄）、`pad->button(code)`、`pad->axis(code)`。

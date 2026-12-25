@@ -42,6 +42,8 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 ### 编辑器就绪条件
 
 - 编辑器启动后先显示项目打开窗口；用户选定项目目录后编辑器切换工作目录、扫描注册 ToWoo 脚本、编译装载原生模块、加载类型扩展脚本，然后恢复上次打开的世界。全部模块编译装载成功前世界不会恢复。
+- 如果 `editor_status_get` 返回 `project_ready=false`，说明项目还没打开：引导用户在编辑器界面新建或打开项目（项目根需含 `project.je4project`），完成后再重新查询状态；不要试图用 REPL 模拟切换工作目录。
+- 新建项目时只生成 `resource/`（默认字体、公开着色器、`resource/editor/{editor.wo,types.wo}`）、`.gitignore` 与空的 `project.je4project`；没有默认世界，也没有示例游戏项目。
 - **MCP 不提供新建/切换项目、导出项目、退出编辑器的工具**。这些必须在编辑器界面由用户操作；不要尝试用 REPL 模拟切换工作目录来“打开另一个项目”。
 - 编辑器完整功能目前只在 Windows 上提供；编译 C++ 模块需要 CMake（优先环境变量 `CMAKE`，否则 `PATH`）。
 
@@ -118,6 +120,8 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - 读取优先级：真实文件优先，找不到才查默认资源镜像（fimg）；镜像键不做路径规范化，使用 `/` 分隔并保持干净的 `@/` / `!/` 前缀。
 - `editor_resource_list` 默认隐藏以 `.` 开头的名称与 `.je4cache` / `.je4texture` / `.je4audio` / `.je4project`，并在源文件条目上给出 `satellites`。`include_hidden=true` 才显示隐藏项。
 - 资源写工具（`editor_resource_mkdir/rename/move/delete/create`）只允许操作项目目录（`workpath()`）内的路径；删除 `.je4module` 目录需要 `force=true`。
+- **资源摆放约定（推荐）**：一类世界一个目录（如 `@/MainWorld/`），世界实例平铺其内；世界专属脚本/预制体/贴图/音频/着色器/字体放世界目录的 `script/`、`prefab/`、`texture/`、`audio/`、`shader/`、`font/` 子目录；跨世界共享的放 `@/resource/...`（详见 [assets-project.md](assets-project.md#项目文件摆放约定推荐)）。引擎/编辑器对其它路径无硬性要求，但不要用 `.` 开头的目录或项目外路径。
+- **没有素材导入工具**：图片/模型/音频/字体需用户自行放进项目目录（`editor_resource_create` 只生成文本/模板资产；不要用 REPL 写二进制素材）。
 
 ### 动态成员值（`value: dynamic`）
 
@@ -352,3 +356,27 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 4. 手柄：`editor_game_input_gamepad(button="A", action="tap")` 或 `editor_game_input_gamepad(stick="L", x=1.0, y=0.0)`；首次使用会创建 `MCP Virtual Gamepad` 虚拟手柄，游戏用 `input::gamepad::get_all()/last()` 读取。
 5. 每步之后可用 `editor_game_input_get()` 核对引擎输入状态，用 `editor_log_query`、`editor_entity_get`（运行期世界 `session:<n>`）或 `editor_screen_screenshot()` 验证游戏反应；`wait_frames` 让动作间推进若干游戏帧。
 6. 收尾：`editor_game_input_reset()` 释放仍按住的按键/鼠标键、重置滚轮与摇杆并关闭虚拟手柄；`editor_debug_run_stop()` 也会自动清理。调试运行中停止或重新开始会自动释放全部 MCP 部署的输入。
+
+### O. 运行时动态生成实体（预设体）
+
+1. 在场景里用实体工具做好一个原型实体（组件齐全），用 `editor_prefab_save(handle, euid, path="@/GameWorld/prefab/bullet.je4entity")` 保存为预设体；需要变体也可直接另存到新路径（运行时加载会自动展开变体链）。
+2. 在系统脚本里（`import builtin::gaming::Loading::Entity;`）：
+   - 长期复用：`JEGaming::Loading::Entity::loadPrefab(w, "@/.../bullet.je4entity")` 得到 `result<entity,string>`，模板句柄存入 `Context`，需要时 `w->instance(prefab)`（模板句柄跨帧有效；不要每帧 `loadPrefab`）。
+   - 一次性：`JEGaming::Loading::Entity::load(w, "@/.../boss.je4entity")` 直接创建普通实体。
+   - 加载失败：`je::logerr(msg)` 后停止使用（可从当前世界 `remove_system` 卸载当前系统），不要继续用无效模板。
+3. 系统不要用大段 `w->add_entity([...])` 硬编码组件集，也不要在 `create` 里创建/查询实体；生成操作放到 `UPDATE!`/`work!`（新实体下一帧进入切片）。完整示例见 [scripting.md](scripting.md#运行时动态生成实体预设体)。
+4. 调试运行验证：热重载保留已生成实体，停止调试运行后运行期生成实体全部丢弃。
+
+### P. 多世界 / 关卡切换 / 共享状态
+
+1. 世界里放真实摄像机（`editor_entity_create_preset` 的「摄像机（透视）」或「摄像机（平行）」「基本UI摄像机」）；没有摄像机的世界不渲染，编辑器调试摄像机不参与调试运行/导出画面。
+2. 脚本加载世界：`JEGaming::Loading::World::load(u, path)` 或 `async!` 的 `loadAsync(u, path)`；加载出的世界**默认停用**，`w->set_enable(true)` 后才运行/渲染。关卡/地图切换建议用 `loadAsync` + 常驻 Loading/过渡场景逐帧 `dispatch()` 轮询；完成后启用新世界、关闭旧世界/Loading 自身。
+3. 常驻 UI/加载场景加载一次后用 `w->set_enable(false/true)` 控制显隐；不要把 UI 和玩法揉进同一世界。
+4. 跨世界共享状态用 `pkg::singleton`（label 全进程唯一、同 label 同类型、`apply` 串行加锁；编辑器进程内跨调试运行保留，用完消费/清空）；不要跨世界访问实体。详见 [scripting.md](scripting.md#多世界场景切换与共享状态)。
+5. 导出向导勾选一个或多个启动世界；导出后的游戏逐个加载启用、并行运行。多世界同屏叠放按摄像机 `Renderer::Rendqueue`，上层覆盖相机不要挂 `Camera::Clear`。
+
+### Q. 隐藏 UI / 停用实体逻辑
+
+- 只隐藏某个 UI 元素：`editor_component_remove(handle, euid, "UserInterface::WorldLayout")`（无状态的必要组件；移除后不参与布局与渲染，重新添加即恢复，下一帧生效）；也可改 `offset` 移出屏幕。
+- 停用某类实体的玩法逻辑：让系统切片要求的必要组件不在实体上（`editor_component_remove` / 脚本 `e->towoo::remove_component:<T>()`），或用组件成员作开关字段。
+- 整体停用世界：`w->set_enable(false)`（世界完全暂停但实体/系统保留，可随时重新启用）。

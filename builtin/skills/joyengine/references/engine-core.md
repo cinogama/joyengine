@@ -51,6 +51,13 @@
 - 工作函数中 panic → 该实例 VM 关闭，此后不再执行更新（仍留在世界中）；脚本全局变量被同类型所有实例共享，状态必须放 Context。
 - 同名系统的重复注册 = 替换为新实例（旧实例被析构）。
 
+### 多世界与加载世界
+
+- 一个宇宙可同时运行多个世界（每个世界有自己的系统与实体），它们并行执行；渲染系统各自绘制到窗口，同屏叠放按摄像机 `Renderer::Rendqueue` 升序，覆盖层摄像机不要挂 `Camera::Clear`。
+- 加载世界：`JEGaming::Loading::World::load(u, path)` / `loadAsync(u, path)`（`import builtin::gaming::Loading::World;`，`u` 为已开启图形管线的宇宙）。`load` 返回 `result<world,string>`；`loadAsync` 是 `async!` 函数，返回 `async<result<world,string>>`，需在加载/过渡场景按帧 `dispatch()` 轮询，不要把 `IPromise::resolve` 用在游戏系统里。**加载出的世界默认停用**，必须 `w->set_enable(true)` 才会运行/渲染；旧世界直接 `w->close()`；常驻 UI/加载场景用 `set_enable(false/true)` 控制显隐（停用世界完全暂停，实体保留）。
+- 导出向导可多选启动世界，导出入口会逐个加载并启用；未选世界仍打包但不自动加载。
+- 跨世界共享数据用 `pkg::singleton`（label 进程唯一、同 label 同类型、`apply` 串行加锁；编辑器进程内跨调试运行保留，用完消费/清空），不要跨世界访问实体。详见 [scripting.md](scripting.md#多世界场景切换与共享状态)。
+
 ## 3. 组件与实体操作
 
 ### 实体
@@ -67,6 +74,8 @@
 - 创建返回时组件已在存储中构造完毕（默认值），可以立即写入；但实体下一帧才生效、可被切片选中。
 - 加组件返回的临时实例**不在实体中**：当帧 `get_component` 查不到它（若已有旧组件查到的是旧的）；下一帧搬运完成后临时实例被释放，不要跨帧保存。
 - **句柄有效期**：普通实体句柄只保证当帧有效（组件构成变化/碎片整理会搬动实体；失效句柄的操作不生效、`get_component` 为空，所在世界已销毁时可能崩溃，不要跨世界保存）。跨帧引用做法：每帧通过切片重新找到；或保存稳定标识（如 `Transform::Anchor` 的 uuid）在切片里匹配；或使用持久句柄的预制体。
+- **实体之间的查找与交互**：实体没有固有 ID；跨实体逻辑用系统内多个 `system!` 分步收集到 `Context` 再处理，碰撞结果用 `CollisionResult::all` + `Rigidbody::get_id` 建立 `body_id → 组件` 映射表（详见 [scripting.md](scripting.md#实体之间的查找与交互ecs-范式)）。
+- **隐藏/停用与动态创建**：引擎只提供世界级 `w->set_enable(bool)`；隐藏 UI 元素移除 `UserInterface::WorldLayout`（无状态必要组件，下一帧生效）；停用某类实体逻辑可移除切片必要组件或用组件开关字段；运行时动态生成实体用 `.je4entity` + `Loading::Entity::loadPrefab/load` + `w->instance(prefab)`（见 [scripting.md](scripting.md#运行时动态生成实体预设体)）。
 - **实体名**：保存在内置组件 `Editor::Name` 中，服务编辑器与调试，不建议游戏逻辑依赖；`je::unsafe` 的 `e->unsafe::name()` / `set_name(name)` 读写（无该组件时会添加它，属于结构变更，下一帧生效且句柄失效）。
 - 实体选择器：`w->create_selector([requirement::contains(T), except(T), anyof([...])])` 创建持久化切片选择器（无视图，遍历得实体，需要组件再自己取）；每次遍历时自动检查原型变化刷新缓存；遍历得到的实体句柄仍只当帧有效。
 - 编辑器相关：`Editor::Name`（名称）、`Editor::EntityId`（调试 EUID，编辑器工具用它定位）、`Editor::Prefab`（预设体路径）、`Editor::Invisible`（不显示、不存档，如调试摄像机/内部实体）。
@@ -154,7 +163,7 @@ namespace MyGame
 - **不能增删组件**（构成固定，增删请求报错），但成员值可随时改；
 - **句柄持久**（可跨帧保存、反复使用）。
 - 创建：`w->add_prefab([...])`（`world.add_prefab<CompTs...>()`），立即写模板值。实例化：`w->instance(prefab)`（`world.add_entity(prefab)`）——调用时拷贝组件值，新实体是普通实体、下一帧生效，之后与预制体互不影响（各类型自己的拷贝语义，如 `Transform::Anchor` 拷贝会生成新 uuid）。传入失效句柄会记错误日志并返回无效实体句柄。任意有效当帧实体都可作实例化源；要长期模板就用预制体。销毁：`prefab->close()` 下一帧生效，实例不受影响。
-- 从 `.je4entity` 加载：`JEGaming::Loading::Entity::loadPrefab(w, path)`（`result<entity,string>`，`import builtin::gaming::Loading::Entity;`）把编辑器产出的实体文件还原为真正的预制体。
+- 从 `.je4entity` 加载（`import builtin::gaming::Loading::Entity;`）：`JEGaming::Loading::Entity::loadPrefab(w, path)`（`result<entity,string>`）把编辑器产出的实体文件还原为真正的预制体（`world::add_prefab` 持久模板）；`load(w, path)` 直接创建普通实体。两者都会沿 `prefab` 键递归展开预设体变体链。典型用法：`loadPrefab` 载入模板存入 `Context`，需要时 `w->instance(prefab)` 实例化；或 `load` 一次性创建。详见 [scripting.md](scripting.md#运行时动态生成实体预设体)。
 - 编辑器中的“预设体”是资源侧概念：`.je4entity` 文件 + 实体上的 `Editor::Prefab` 关联 + 差异数据；把文件拖进世界创建普通实体实例（关联路径记录在 `Editor::Prefab::path`），保存时只记录与预设体差异。详见 [assets-project.md](assets-project.md)。
 
 ## 6. 宇宙、帧与入口
