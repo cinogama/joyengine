@@ -93,11 +93,11 @@ eval: file_len("@/resource/editor/types.wo")  -> value: "..."
 
 ### 通过 REPL 写脚本文件
 
-当客户端只有 MCP 工具（没有独立文件编辑工具）时，可用 `pkg::fsys` + `pkg::filestream` 写项目里的 `.wo` 源文件。`filestream` 不解析 `@/` 前缀，使用真实绝对路径（项目根 = `je::unsafe::get_runtime_path()`）：
+当客户端只有 MCP 工具（没有独立文件编辑工具）时，可用 `pkg::fsys` + `pkg::filestream` 写项目里的 `.wo` 源文件。`filestream` 不解析 `@/` 前缀，使用真实绝对路径（项目根 = `je::file::get_runtime_path()`）：
 
 ```text
-eval: import pkg::fsys; import pkg::filestream; import je; import je::unsafe;
-eval: let scripts_dir = fsys::normalize(je::unsafe::get_runtime_path()) / "resource/scripts";
+eval: import pkg::fsys; import pkg::filestream; import je;
+eval: let scripts_dir = fsys::normalize(je::file::get_runtime_path()) / "resource/scripts";
 eval: do fsys::mkdir(scripts_dir);
 eval: let path = scripts_dir / "Spin.je4component.wo";
 eval: let text = "import je::towoo::component;\nimport je::towoo::types;\n\ncomponent!\n{\n    speed: float,\n}\n";
@@ -126,8 +126,8 @@ eval: write_text(path, text)  -> value: "true"
 ```text
 import je; import je::unsafe;
 // 下列表达式各自单独提交以查看回显值（不要加分号）：
-je::unsafe::get_runtime_path()        // 当前运行时路径（编辑器里是项目根）
-je::unsafe::get_user_path()           // 用户数据目录
+je::file::get_runtime_path()          // 当前运行时路径（编辑器里是项目根）
+je::file::get_user_path()             // 用户数据目录
 je::unsafe::build_version()
 je::unsafe::build_commit()
 je::get_current_platform()          // platform::WINDOWS 等

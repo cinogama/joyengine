@@ -187,6 +187,7 @@ extern "C" {
 - 镜像键：项目文件为 `@/<相对路径>`，引擎内部着色器为 `!/builtin/shader/internal/<文件名>`。
 - **打包内容**：`.wo` 预编译为二进制（失败则原文打包）；着色器、图片（含 `.je4texture` 属性）、动画、瓦片集、瓦片地图只打包预生成的 `<源>.je4cache`，不打包源文件；**其它项目文件（自定义 `.toml`/`.json`/`.csv`/文本等非缓存数据文件）会被原样打包进镜像**；启动脚本 `@/builtin/main.wo` 由向导生成；隐藏文件/目录（`.` 开头，`.export`/`.temp`/`.git`）、`.je4project`、`.dmp`、`.je4module` 源码不打包；动态库（`.dll`/`.so`/`.dylib`）以真实文件复制而非进镜像。
 - **读取项目数据文件**：使用引擎文件读取接口（如 `je::file::readall`）并传 `@/` 路径；编辑器中与导出后行为一致（导出后从资源镜像读取），这是推荐统一用 `@/` 的原因。
+- **启动初始化**：不要在项目里写 `@/builtin/main.wo`（导出入口由向导生成，手写属于边界行为，不是预期用法）。需要启动逻辑时，创建专用 entry 世界并挂系统（建议放启动系统 `play` 组），在系统里完成初始化（初始化 singleton、读取设置/存档、加载常驻 UI/Loading 世界等）后卸载系统实例（`w->remove_system(...)`）或关闭世界（`w->close()`）；导出向导把该世界勾选为启动世界之一。
 - 镜像分片：`fimg.je4index` 清单 + 若干 `fimg.<N>.je4image`；默认启用 deflate 压缩（等级 6、最小压缩 1 KB、跳过 PNG/JPEG/ZIP/MP3/MP4 等已压缩扩展名列表、分片 128 MB）；压缩设置可在导出向导“镜像分片大小”页调整。
 - 查找顺序：`@/`、`!/` 路径先把前缀替换为根目录尝试真实文件；不存在时再以**原始路径字符串**为键查默认镜像。真实文件优先于镜像。镜像只读；写操作总写磁盘。镜像查找不做路径规范化（用干净的 `/` 分隔）。
 - 运行时入口：可执行文件旁有 `builtin/main.wo`（或镜像里的 `@/builtin/main.wo`）就启动游戏，否则启动内置编辑器（`builtin/editor/main.wo`）。导出入口模板 `runtime_main.wo.template` 依次做：注册 panic 窗口回调 → 装载原生模块（句柄保持到退出）→ `towoo::update_api()` → 注册 ToWoo 组件/系统 → 安装类型序列化扩展 → 设置窗口尺寸/标题 → `universe::create()` + `unsafe::init_graphic_pipeline_for_editor(u)` → 逐个加载所选启动世界并 `set_enable(true)` → `u->wait()`。多个启动世界同时启用、并行运行；跨世界画面叠放由摄像机 `Renderer::Rendqueue` 决定，覆盖层摄像机不要挂 `Camera::Clear`。

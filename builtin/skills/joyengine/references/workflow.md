@@ -380,3 +380,9 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 - 只隐藏某个 UI 元素：`editor_component_remove(handle, euid, "UserInterface::WorldLayout")`（无状态的必要组件；移除后不参与布局与渲染，重新添加即恢复，下一帧生效）；也可改 `offset` 移出屏幕。
 - 停用某类实体的玩法逻辑：让系统切片要求的必要组件不在实体上（`editor_component_remove` / 脚本 `e->towoo::remove_component:<T>()`），或用组件成员作开关字段。
 - 整体停用世界：`w->set_enable(false)`（世界完全暂停但实体/系统保留，可随时重新启用）。
+
+### R. 启动初始化（Entry 世界）
+
+1. **不要创建/手写 `@/builtin/main.wo`**：导出入口由向导生成，手写属于边界行为。
+2. 新建一个专用 entry 世界（如 `@/Entry/Entry.je4world`），放初始化脚本系统（`system!`/`work!`，建议加入该世界的启动系统 `play` 组），在系统里完成初始化（初始化 singleton、读取设置/存档、加载常驻 UI/Loading 世界等）。
+3. 初始化完成后卸载当前系统（`w->remove_system(je::typeinfo::load("EntryInitSystem")->unwrap)`）或关闭世界（`w->close()`）；导出向导把 entry 世界勾选为启动世界之一。

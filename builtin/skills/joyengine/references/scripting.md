@@ -45,7 +45,7 @@ component!
 ```
 
 - 成员类型必须是引擎登记了脚本解析器的类型：`bool`、`int8`~`int64`、`uint8`~`uint64`、`float`/`real`、`string`、`vec2`/`vec3`/`vec4`、`ivec2`、`quat`、`color`、`uuid` 等（完整列表看 `je/towoo/types.wo` 或 `editor_type_get`）。**没有裸 `int`**，整数成员写成 `int32` 这类定宽类型。
-- 也可以写 **Woolang 值成员**：`名字: woolang 类型 = 初值`（`component!` 宏支持 `woolang` 关键字；可保存任意 Woolang 值，包括自定义 `struct`/`enum`，每个新实例以该初值初始化）。代价是 towoo 会为这类成员创建一个 `pinValue` 来存储，访问/拷贝开销高于基本类型成员；一般成员优先用基本类型，确需复合结构时可用，按业务需要取舍。
+- 也可以写 **Woolang 值成员**：`名字: woolang 类型 = 初值`（`component!` 宏支持 `woolang` 关键字；可保存任意 Woolang 值，包括自定义 `struct`/`enum`，每个新实例以该初值初始化）。代价是 towoo 会为这类成员创建一个 `pinValue` 来存储，访问/拷贝开销高于基本类型成员；一般成员优先用基本类型，确需复合结构时可用，按业务需要取舍。这类成员是**纯运行期数据，无法存读档**（不写入 `.je4world`/预设体，也不参与编辑器序列化）。
 - ToWoo 组件**不能与原生（C++）组件同名**，否则注册失败。
 - 成员始终是“纯数据”；可以写访问器方法，但游戏逻辑放系统里。
 
@@ -147,6 +147,7 @@ LATE_UPDATE!
 - **`system! name(参数) 过滤子句 { 函数体 }`**：参数 `name: T` = 必须包含并取出；`name: T?` = 可有可无（`option<T>`）；子句 `contains A, B;`（只筛选不取出）、`except A, B;`、`anyof A, B;`（至少一个，可多组）。函数体对每个匹配实体执行一次；**函数体内隐式可用 `e`（当前实体）与 `context`（`create` 返回的 Context 实例），不要把它们写进参数表**。**切片是严格匹配**：实体缺少任一必需组件（或带 `except` 排除的组件）就不会进入该 `system!`，表现为整个 system 静默不执行——写完切片后用 `editor_entity_get` 核对目标实体组件是否齐全（例如运动系统要求 `Physics2D::LinearVelocity`，或直接给实体补组件）。
 - **`work! name() { 函数体 }`**：不遍历实体，每阶段执行一次；函数体内隐式可用 `context`。
 - 同一系统内同一阶段的多个 `system!`/`work!` 按声明顺序串行执行；**每个系统实例拥有独立 VM 与 Context**。脚本全局变量被同一系统类型的所有实例共享（不同世界并行执行），而且脚本热重载后未重载的模块/上下文可能残留上一次运行的值；**实例状态必须放 `Context` 并只用 `context` 读写，不要用全局变量代替**。
+- **线程模型**：引擎大多数与 ECS 无关的操作是线程安全的，但**不要自行创建线程**（除非确实清楚自己在做什么）——世界之间以及同一阶段的系统之间已经并行；业务逻辑写在系统里即可，无需自己开线程。
 - **实体来源与创建**：场景实体在编辑态用 `editor_entity_create*` 创建（或场景/预设体），系统用 `system!` 的组件切片筛选；**不要**在系统脚本里用 `create_selector`/手动遍历取实体（`create_selector` 是编辑器内部高级用法），也不要在 `create` 中创建或查询实体（热重载或调试恢复时系统 `create` 与实体重建同帧，实体结构变更下一帧才进入可见集合，`create` 执行时看不到刚恢复的实体）。**运行时动态生成**（子弹/敌人/掉落物）推荐用预设体 `.je4entity`，不要在系统里用大段 `w->add_entity([...])` 硬编码组件集（见下文“运行时动态生成实体”）。
 - 脚本中的结构变更（增删实体/组件/系统）在下一帧生效；组件成员值 `->set`/修改立即生效。`create`/`on_enable` 不要依赖刚创建的实体或组件已可见。
 - **调试运行中的热更新**：允许在调试运行中修改/重编译 ToWoo、着色器、模块与类型脚本；重载时世界的实体与组件数据（含运行期生成的实体）会保存保留，但系统实例与 `Context` 会按新脚本重建。因此系统应保持无状态/弱状态，重要游戏状态放组件，不要把跨热更新的复杂状态放在系统内部或全局变量里（否则热更新行为会很复杂）。热更新工具在调试运行中会在结果里返回 `warning` 提示。
@@ -308,6 +309,7 @@ match (JEGaming::Loading::Entity::load(w, "@/GameWorld/prefab/boss.je4entity"))
   - 关卡/地图等不常驻世界：用 `loadAsync`，配一个常驻的 Loading/过渡场景；加载完成后 `set_enable(true)` 新世界、关闭旧世界（`old->close()`）并关闭/隐藏 Loading 世界自身。UI 过渡可用半透明遮罩。
   - UI、加载场景这类简单常用场景：惰性加载一次后常驻，用 `w->set_enable(false/true)` 控制显隐，避免每次切换重新加载。
   - 不推荐把 UI 和玩法写进同一个世界；把它们放在不同世界同时渲染，共享数据走 `singleton`。
+- **异步与序列逻辑**：延时、冷却、过场序列等推荐用 `pkg::async` 的 `async!` 函数（函数内可 `yield!`），代码比状态机/计时字段清晰。引擎**不会自动推进** async 对象：需要由一个系统在 `UPDATE!` 里每帧调用 `->dispatch()`（`none` 未完成，`value` 完成）——由哪个世界的哪个系统负责按项目决定。也可以用 `Context` 计时字段实现。原则上**不要用 `je::gui::launch_coroutine` 承载常规游戏逻辑**（见 [engine-render.md](engine-render.md) 的 GUI 说明）。
 - **多世界同屏与导出**：导出向导可勾选一个或多个启动世界（未勾选的仍打包但不自动加载）；导出后的启动脚本逐个 `Loading::World::load` 并 `set_enable(true)`，多个世界并行运行。世界间画面叠放由摄像机 `Renderer::Rendqueue` 升序控制；绘制在上层的覆盖摄像机**不要挂 `Camera::Clear`**（`Clear` 会清空整个颜色附件 0，抹掉下层画面；只让最底层摄像机清屏）。
 - **跨世界共享状态**：用 `pkg::singleton`（`import pkg::singleton;`），不要直接访问另一个世界的实体。`singleton` 的 `label` 是全进程唯一键（建议加项目/模块前缀），同一 label 必须使用相同类型：
 
@@ -327,7 +329,7 @@ let score = s_score->apply(func(v){ return v->get; }); // 读取
 
 ### 存档与用户目录（暂定）
 
-- 引擎暂无专门的存档/读档 API；**暂定做法**：游戏存档写到 `je::unsafe::get_user_path()` 返回的用户可写目录下（`import je; import je::unsafe;` 后调用，返回路径字符串；建议在其下按项目/游戏名建子目录并自行管理文件名与版本）。
+- 引擎暂无专门的存档/读档 API；**暂定做法**：游戏存档写到 `je::file::get_user_path()` 返回的用户可写目录下（`import je;` 后调用，返回路径字符串；建议在其下按项目/游戏名建子目录并自行管理文件名与版本）。
 - 读写自行用 `pkg::fsys`、`pkg::filestream`（或 `pkg::toml` 等）完成；存档格式与兼容/迁移策略属于游戏业务。
 - 编辑器与导出运行时共用同一套用户目录机制；调试运行/导出游戏读写的是本机用户目录，不是项目目录。
 
@@ -339,7 +341,7 @@ let score = s_score->apply(func(v){ return v->get; }); // 读取
 
 - 日志：`je::log(...)`、`je::loginfo(...)`、`je::logwarn(...)`、`je::logerr(...)`、`je::logfatal(...)` —— 进入引擎日志，可用 `editor_log_query` 查看；脚本/着色器编译失败在 `editor_compile_error_query` 里查看摘要。
 - 时间：`je::time()`、`je::deltatime()`、`je::smooth_deltatime()`（后两个仅系统更新函数内）。
-- 杂项：`je::uid()`、`je::get_current_platform()`、`je::file::readall("@/...")`（`option<string>`；非缓存项目文件也会随导出打包，`@/` 读取在编辑器与导出后行为一致）、`je::load_module(name, path)` / `je::unload_module(h)`。
+- 杂项：`je::uid()`、`je::get_current_platform()`、`je::file::readall("@/...")`（`option<string>`；非缓存项目文件也会随导出打包，`@/` 读取在编辑器与导出后行为一致）、`je::file::get_runtime_path()` / `get_user_path()`（运行时路径 / 用户数据目录）、`je::load_module(name, path)` / `je::unload_module(h)`。
 - 注册/热更：`je::towoo::update_component/update_system/update_api`。
 
 ### ECS（`import je::ecs;`）
@@ -369,6 +371,7 @@ let score = s_score->apply(func(v){ return v->get; }); // 读取
 
 - `input::keydown(keycode::A)` / `keycode::_`（空格）/ `keycode::UP` 等：返回**按住状态**（没有边沿事件，自己把上一帧状态存进 Context 比较）。
 - `input::mousedown(group, mousecode::LEFT)`、`input::mousepos(group)`、`input::mouseviewpos(group)`（−1~1，y 向上）、`input::wheel(group)`、`input::windowsize()` / `windowpos()`、`input::set_lock_mouse(true)`。
+- 窗口控制：`input::set_window_size(w, h)`、`input::set_window_state(windowstate::MAXIMIZED)`（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`）、`input::set_window_title(title)`。
 - 手柄：`input::gamepad::last()`（`option`）、`pad->button(gamepadcode::A)`、`pad->axis(joystickcode::L)`、`input::gamepad::get_all()`；`input::gamepad::create(name)` 创建独立虚拟手柄、`pad->close()` 关闭。`Input::VirtualGamepad` 组件把键盘映射为手柄（方向键、Enter/Space、WASD 左摇杆默认映射）。
 
 ### 渲染资源（`import je::graphic;`）
@@ -387,8 +390,8 @@ let score = s_score->apply(func(v){ return v->get; }); // 读取
 ### 编辑器侧/内部接口（`import je::unsafe;`）
 
 - 世界/实体枚举：`w->unsafe::get_all_entities()`、`w->unsafe::get_all_systems()`、`e->unsafe::name()` / `set_name(name)`、`e->unsafe::get_entity_uid()`、`e->unsafe::get_prefab_path()`、`e->unsafe::get_components_types()`。
-- 路径与构建信息：`unsafe::get_runtime_path()` / `set_runtime_path(path)`、`unsafe::get_user_path()`、`unsafe::build_version()`、`unsafe::crc64file(path)` / `crc64str(s)`、`unsafe::getlogs()`、`unsafe::hooklog(...)`。
-- 输入/窗口状态部署：`je::input::unsafe::key_state_deploy(key, down)`、`mouse_state_deploy(group, key, down)`、`mouse_pos_deploy(group, x, y)`、`wheel_deploy(group, x, y)`、`gamepad_button_state_deploy(pad, code, down)`、`gamepad_stick_deploy(pad, stickid, x, y)`；`je::unsafe::window_size_deploy(w, h)`、`window_pos_deploy(x, y)`、`window_state_deploy(unsafe::windowstate::...)`（直接写入引擎观察到的状态，模拟输入须配对按下/抬起）。
+- 路径与构建信息：`unsafe::set_runtime_path(path)` / `set_user_path(path)`、`unsafe::build_version()`、`unsafe::crc64file(path)` / `crc64str(s)`、`unsafe::getlogs()`、`unsafe::hooklog(...)`。
+- 输入/窗口状态部署：`je::input::unsafe::key_state_deploy(key, down)`、`mouse_state_deploy(group, key, down)`、`mouse_pos_deploy(group, x, y)`、`wheel_deploy(group, x, y)`、`gamepad_button_state_deploy(pad, code, down)`、`gamepad_stick_deploy(pad, stickid, x, y)`；`je::unsafe::window_size_deploy(w, h)`、`window_pos_deploy(x, y)`、`window_state_deploy(je::windowstate::...)`（直接写入引擎观察到的状态，模拟输入须配对按下/抬起）。
 - 仅编辑器/导出内部使用：`unsafe::init_graphic_pipeline_for_editor(u)`（为宇宙开启图形管线；导出游戏也必须调用）、`fimg_writer` 等。
 
 ### 运行库（`builtin::gaming`）
@@ -450,7 +453,7 @@ namespace MyModule::MyType
 
 ## 6. 修改脚本文件并生效的流程
 
-1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::unsafe::get_runtime_path()` 取。
+1. 用你的文件工具编辑项目目录内的 `.wo` 文件；如果只有 MCP 工具，可用 REPL 写文件（见 [repl.md](repl.md#通过-repl-写脚本文件)）。项目根从 `editor_project_get().project_root` 或 `je::file::get_runtime_path()` 取。
 2. ToWoo 脚本（`.je4component.wo` / `.je4system.wo`）：
    - 新建脚本请先用 `editor_towoo_register(path)` 注册单个文件，或用 `editor_towoo_rescan()` 扫描项目内全部未注册脚本（`editor_towoo_recompile()` 不会发现新文件）；
    - 等几秒自动检测**只重编译已注册且变化的脚本**；不同时改系统时组件结构变化可能留下旧系统 → **用 `editor_towoo_recompile()` 强制全重编译**；
