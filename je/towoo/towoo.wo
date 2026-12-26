@@ -552,40 +552,44 @@ namespace Physics2D
     
     namespace CollisionResult
     {
-        // Solid-contact payload of `collide_result::solid`: first
-        // world-space contact point and direction from self to other body.
-        // 成员必须标 pub（Woolang 结构成员默认私有，否则脚本侧无法访问）。
+        // Solid contact (first manifold point): world-space contact point and
+        // direction from self to the other body.
         pub type solid_result: struct
         {
             pub position: vec2,
             pub normal: vec2,
         };
 
-        // Ray-hit payload of `collide_result::ray`: hit point, surface
-        // normal and distance from the ray origin.
-        pub type ray_result: struct
+        extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")
+            pub func all(self: CollisionResult)=> dict<Rigidbody::Id, solid_result>;
+        extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_check")
+            pub func check(self: CollisionResult, another: Rigidbody)=> option<solid_result>;
+    }
+
+    namespace TriggerResult
+    {
+        // Bodies whose IsTrigger (sensor) overlaps this entity this frame.
+        extern("libjoyecs", "wojeapi_towoo_physics2d_triggerresult_all")
+            pub func all(self: TriggerResult)=> array<Rigidbody::Id>;
+        extern("libjoyecs", "wojeapi_towoo_physics2d_triggerresult_check")
+            pub func check(self: TriggerResult, another: Rigidbody)=> bool;
+    }
+
+    namespace RayResult
+    {
+        // Ray hit: world-space hit point, surface normal and distance from the
+        // ray origin.
+        pub type ray_hit: struct
         {
             pub position: vec2,
             pub normal: vec2,
             pub distance: real,
         };
 
-        // One entry per other body; the variant is the contact kind and
-        // carries its geometry:
-        //   solid(solid_result) — solid contact;
-        //   trigger — IsTrigger overlap (no geometry, no collision response);
-        //   ray(ray_result) — Collider::Ray hit.
-        pub union collide_result
-        {
-            solid(solid_result),
-            trigger,
-            ray(ray_result),
-        }
-        
-        extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")
-            pub func all(self: CollisionResult)=> dict<Rigidbody::Id, collide_result>;
-        extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_check")
-            pub func check(self: CollisionResult, another: Rigidbody)=> option<collide_result>;
+        extern("libjoyecs", "wojeapi_towoo_physics2d_rayresult_all")
+            pub func all(self: RayResult)=> dict<Rigidbody::Id, ray_hit>;
+        extern("libjoyecs", "wojeapi_towoo_physics2d_rayresult_check")
+            pub func check(self: RayResult, another: Rigidbody)=> option<ray_hit>;
     }
 }
 namespace Camera

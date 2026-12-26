@@ -23,7 +23,7 @@
 
 | 传统事件式写法 | JoyEngine 的状态式写法 |
 | --- | --- |
-| 碰撞发生时回调 `onCollision(a, b)` | 物理系统把结果写进 `CollisionResult` 组件，游戏系统每帧读取它 |
+| 碰撞发生时回调 `onCollision(a, b)` | 物理系统把结果分别写进 `CollisionResult` / `TriggerResult` / `RayResult` 组件，游戏系统只添加并每帧读取自己关心的那个 |
 | 按键按下时投递 `onKeyDown` 消息 | 输入子系统维护按键状态，系统每帧查询“现在按着吗” |
 | 鼠标悬停时触发 `onHover` | UI 系统更新 `MouseOn` 组件，游戏逻辑读取该状态 |
 | 动画到达某时刻时发事件 | 动画系统把当帧触发的事件写入实体的动画事件数据，系统当帧取走 |
@@ -58,7 +58,7 @@
 ### 状态式设计的引擎内实例
 
 * **命令缓冲**：即便是结构变更（增删组件/实体/系统）这种“副作用”，也被改写为“提交状态变更请求”——命令先作为数据进入缓冲，在下一帧的单线程同步点统一应用（见[世界](world.md)第二部分）。
-* **碰撞结果即数据**：物理系统不回调游戏逻辑，而是把当前碰撞对（以及 `Collider::Ray` 的射线命中）写进 `Physics2D::CollisionResult` 组件（每个对方一条 `Contact`，以 `kind` 枚举区分实心接触 / 触发器重叠 / 射线命中，载荷为接触点或射线命中点/法线/距离的联合），由游戏系统当帧消费（见[物理](physics.md)）。
+* **碰撞结果即数据**：物理系统不回调游戏逻辑，而是把结果分别写进 `Physics2D::CollisionResult`（实心接触）、`Physics2D::TriggerResult`（触发器重叠）与 `Physics2D::RayResult`（射线命中）组件——每个对方一条记录，实体按需添加，由游戏系统当帧消费（见[物理](physics.md)）。
 * **输入即状态**：输入子系统每帧泵取设备状态并更新可查询的数据面，没有按键消息队列（见[输入](input.md)）。
 * **动画事件即数据**：动画系统把当帧命中的事件写入实体的动画事件数据，供系统当帧读取（见[动画](animation.md)）。
 
@@ -80,7 +80,7 @@
 | 内容 | 位置 |
 | --- | --- |
 | 命令缓冲（副作用转状态请求） | `src/jeecs_basic_arch_system.cpp` |
-| 碰撞 / 射线结果组件 | `include/jeecs/components.hpp`（`Physics2D::CollisionResult`） |
+| 碰撞 / 触发器 / 射线结果组件 | `include/jeecs/components.hpp`（`Physics2D::CollisionResult` / `TriggerResult` / `RayResult`） |
 | 输入状态面 | `src/jeecs_core_input_system.cpp`、`include/jeecs/io.hpp` |
 | UI 悬停状态 | `include/jeecs/components.hpp`（`UserInterface::MouseOn`） |
 

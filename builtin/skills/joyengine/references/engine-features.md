@@ -23,15 +23,16 @@
 - 碰撞体（尺寸以**世界单位**解释，**物理系统不读实体缩放**）：`Collider::Box::size`（默认 1,1，全宽高）、`Collider::Circle::radius`（0.5）、`Collider::Capsule::radius`（0.25）+ `height`（1，总高；总高≤直径退化为圆）、`Collider::Mesh::vertices`（单位正方形；任意简单多边形、凹凸、绕序任意，自动分解凸块/耳切）、`Collider::Ray::direction`（碰撞体局部空间方向，默认 (1,0)，系统归一化后叠加实体旋转与 `Offset::Rotation`）+ `length`（默认 1）。
 - 偏移：`Offset::Position` / `Offset::Rotation`（度）为刚体相对实体的局部偏移（输入阶段加到世界位姿，回写阶段扣除）。
 - 材质：`Density`（默认 1）、`Friction`（默认 0.2）、`Restitution`（默认 0）。**括号中是“组件被添加时”的默认值；实体没有该组件时按 0 处理**——没有 `Density` 的动态刚体质量为零，Box2D 不会对其施加重力；“动力学刚体”预设自带 `Density` 与 `Friction`。
-- `IsTrigger` 使碰撞体成为传感器（不产生碰撞响应）；触发器与普通刚体、触发器与触发器之间的重叠会**对称**写入双方的 `CollisionResult`：`kind = TRIGGER`（`ContactKind::TRIGGER` / Woolang `collide_result` 的 `trigger` 变体）、`points` 为空。
+- `IsTrigger` 使碰撞体成为传感器（不产生碰撞响应）；触发器与普通刚体、触发器与触发器之间的重叠会**对称**写入双方的 `TriggerResult`（每个重叠对方一条 `Overlap`，只含 `other_body_id`）。
 - 速度与其它：`LinearVelocity`（vec2）/ `AngularVelocity`（弧度/秒）是**双向**（物理每帧写回；脚本写入后下次物理更新设置给刚体）；`LinearDamping`、`AngularDamping`、`GravityScale`（默认 1）是单向（组件→刚体）；`LockRotation` 禁止旋转；`LockTranslationX/Y` 使对应轴不被写回且速度读数为 0。
 - 物理与变换（阶段 5 物理，晚于阶段 4 变换结算、早于阶段 6 `LATE_UPDATE!`）：
   1. 读入：实体世界位姿（叠加偏移）与刚体当前位姿不一致时刚体被**瞬移**到实体位置（在 `UPDATE!` 中直接改 `LocalPosition` 就是瞬移）；
   2. 推进模拟（按层的子步数与 deltatime）；
   3. 写回：刚体位置（x、y）与绕 Z 旋转写回 `Translation` 并反算 `LocalPosition`/`LocalRotation`；z 坐标保持；速度写回。
   - 所以 `LATE_UPDATE!` 读到本帧模拟结果，`PRE_UPDATE`/`UPDATE` 读到上一帧的；刚体实体的子实体本帧按物理前父变换结算（比父刚体滞后一帧）。
-- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前碰撞对：每个对方 body 一条 `Contact`（双方对称，带标签联合：`kind` 选 `points` 或 `ray`），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`kind`（`ContactKind`：`SOLID` 实心接触 / `TRIGGER` 含 `IsTrigger` 重叠 / `RAY` 射线命中）、`points`（`SOLID`/`TRIGGER` 时有效：接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；触发器重叠为空）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变、复制实体不继承的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条）、`CollisionResult::check(cr, another)`（与 all 同口径）、`collide_result` 为 `pub union`：`solid(solid_result)`（实心接触，`solid_result` 含 `position` 实心接触第一点与 `normal` 自身指向对方的法线）、`trigger`（触发器重叠，无载荷）、`ray(ray_result)`（射线命中，`ray_result` 含 `position` 射线命中点、`normal` 表面法线与 `distance` 距原点距离）；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
-- 射线检测：实体需**自行添加** `Physics2D::CollisionResult`，并挂 `Collider::Ray`（+ `Rigidbody` + `Translation`）。物理阶段末尾（步进并写回后）沿每条射线投射，遵守碰撞组过滤；命中直接作为 `Contact`（`kind = ContactKind::RAY`）写入该实体的 `CollisionResult::contacts`（每个对方一条，`other_body_id`、联合成员 `ray` 含 `point` 命中点 / `normal` 表面法线 / `distance` 距原点距离），按 `ray.distance` 从近到远排序；忽略初始重叠（起点在形状内不命中），传感器也会命中。Woolang 与碰撞结果共用 `CollisionResult::all(cr)` / `check(cr, another)`（射线命中为 `collide_result` 的 `ray(ray_result)` 变体，字段 `position` / `normal` / `distance`；`all` 为以对方 `Rigidbody::Id` 为键的字典，取最近命中按 `distance` 最小者）；C++：`CollisionResult::contacts` / `find`。同一刚体多个形状只保留 `ray.distance` 最近一条；射线不会对称写入被命中方的 `CollisionResult`；无有效射线时 `contacts` 为空。
+- 实心碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前实心接触：每个对方 body 一条 `Contact`（双方对称），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`points`（接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；`IsTrigger` 传感器不产生实心接触）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变、复制实体不继承的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条，值为 `solid_result`，含 `position` 实心接触第一点与 `normal` 自身指向对方的法线）、`CollisionResult::check(cr, another)`（与 all 同口径，`option<solid_result>`）；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
+- 触发器重叠结果：实体需**自行添加** `Physics2D::TriggerResult`；与普通刚体、其它触发器的重叠对称写入双方，每个对方一条 `Overlap`（仅 `other_body_id`）。Woolang：`TriggerResult::all(tr)`（`array<Rigidbody::Id>`）、`TriggerResult::check(tr, another)`（`bool`）；C++：`TriggerResult::contains(rigidbody)`。
+- 射线检测：实体需**自行添加** `Physics2D::RayResult`，并挂 `Collider::Ray`（+ `Rigidbody` + `Translation`）。物理阶段末尾（步进并写回后）沿每条射线投射，遵守碰撞组过滤；命中写入该实体的 `RayResult::hits`（每个对方一条 `RayHit`，含 `other_body_id`、`point` 命中点 / `normal` 表面法线 / `distance` 距原点距离），按 `distance` 从近到远排序；忽略初始重叠（起点在形状内不命中），传感器也会命中。Woolang：`RayResult::all(rr)`（`dict<Rigidbody::Id, ray_hit>`，`ray_hit` 含 `position` / `normal` / `distance`；取最近命中按 `distance` 最小者）、`RayResult::check(rr, another)`（`option<ray_hit>`）；C++：`RayResult::hits` / `find`。同一刚体多个形状只保留 `distance` 最近一条；射线不会对称写入被命中方的任何结果组件；无有效射线时 `hits` 为空。
 - 瓦片地图 `Tilemap::Wall` 会把不可通行格贪心合并成静态 `Collider::Box` 子实体（见下文瓦片地图）。
 
 ## 2. 音频（Audio）
@@ -149,7 +150,7 @@ for (let (x, y) : map->collect_cells(-1, "spawn", true))   // 全部图层(-1)�
 | `Input::VirtualGamepadInputSystem` | 2 StateUpdate | `Input::VirtualGamepad` | — |
 | `Tilemap::TilemapSystem` | 2 StateUpdate | 根：`Tilemap::Map`；分片/墙体：`Tilemap::RenderPart` / `WallPart` | `Tilemap::Wall`、根 `Transform::LocalScale` |
 | `Translation::TranslationUpdatingSystem` | 4 TransformUpdate + 7 CommitUpdate | 变换：`Translation` + `LocalToWorld` 或 `LocalToParent`；UI：`Element` + `WorldLayout`；矩阵提交：`Translation` | `Anchor`、`LocalPosition`、`LocalRotation`、`LocalScale`、`Rotation` |
-| `Physics::Physics2DUpdatingSystem` | 5 PhysicsUpdate | 输入：`Translation`+`Rigidbody`+任一 `Collider::*`；回写：`Translation`+`LocalPosition`+`LocalRotation`+`Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult`（碰撞对与射线命中） | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等 |
+| `Physics::Physics2DUpdatingSystem` | 5 PhysicsUpdate | 输入：`Translation`+`Rigidbody`+任一 `Collider::*`；回写：`Translation`+`LocalPosition`+`LocalRotation`+`Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult` / `TriggerResult` / `RayResult` | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等 |
 | `Particle::ParticleSystem` | 7 CommitUpdate | `Particle::Emitter`+`Renderer::Shape` | `Transform::Translation` |
 | `Audio::AudioUpdatingSystem` | 7 CommitUpdate | 各音频组件+`Transform::Translation`；`Audio::Source` 单独查询 | `Audio::Spatial`、`Translation`（对 Source 可选） |
 | `Graphic::UserInterfaceGraphicPipelineSystem` | 8 GraphicUpdate | UI 实体：`Element`+`WorldLayout`+`Shaders`+（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`Rendqueue`、`Color`、`MouseOn` |
@@ -162,7 +163,7 @@ for (let (x, y) : map->collect_cells(-1, "spawn", true))   // 全部图层(-1)�
 - 2D 阴影物体预设：基础渲染 + `Light2D::ShapeShadow/BlockShadow/SelfShadow/WallShadow`。
 - 摄像机（透视）：基础变换 + `Camera::Projection/PerspectiveProjection/Viewport/FrustumCulling`；摄像机（平行）：正交版；仅 UI 投影：只 `Camera::Projection`；光照后处理：`Light2D::CameraPostPass` + `Renderer::Shaders`。
 - 2D 光源：基础变换 + 渲染组件 + `Renderer::Color` + `Light2D::Point/Gain/ShadowBuffer`（范围/平行对应 `Range`/`Parallel`），默认着色器 `Light2DPoint.shader`（范围/平行对应文件）。
-- 2D 物理：静态刚体 = `Physics2D::Rigidbody + Collider::Box`；动力学刚体 = 再加 `DynamicBody` + `Density` + `Friction`；高速动力学加 `Bullet`；运动学 = `KinematicBody`；触发器 = `IsTrigger`；静态网格刚体 = `Rigidbody + Collider::Mesh`；物理场景 = `Physics2D::Scene`。
+- 2D 物理：静态刚体 = `Physics2D::Rigidbody + Collider::Box`；动力学刚体 = 再加 `DynamicBody` + `Density` + `Friction`；高速动力学加 `Bullet`；运动学 = `KinematicBody`；触发器 = `IsTrigger`（结果组件 `TriggerResult`）；射线 = `Collider::Ray`（结果组件 `RayResult`）；静态网格刚体 = `Rigidbody + Collider::Mesh`；物理场景 = `Physics2D::Scene`。
 - UI：“基本UI”= `Transform::LocalToWorld` + `Renderer::Shape/Shaders/Textures2D` + `UserInterface::Element/WorldLayout/Rotation?` + `Transform::Translation`；“基本UI文本”= `Transform::LocalToWorld` + `UserInterface::Element/WorldLayout/Rotation?/Text` + `Renderer::Shaders`（默认 `@/resource/shader/UIText.shader`）+ `Transform::Translation`。
 - 粒子发射器 = 基础变换 + `Renderer::Shape/Shaders/Textures2D/Rendqueue` + `Particle::Emitter`（默认 `ParticleBlend.shader`）。
 - 动画播放器 = 组件组合“动画播放器”（`Animation::Animator`）。

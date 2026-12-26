@@ -107,6 +107,8 @@ namespace jeecs
             jeecs::typing::register_type<Physics2D::Offset::Rotation>(guard, "Physics2D::Offset::Rotation");
 
             jeecs::typing::register_type<Physics2D::CollisionResult>(guard, "Physics2D::CollisionResult");
+            jeecs::typing::register_type<Physics2D::TriggerResult>(guard, "Physics2D::TriggerResult");
+            jeecs::typing::register_type<Physics2D::RayResult>(guard, "Physics2D::RayResult");
 
             jeecs::typing::register_type<Audio::Source>(guard, "Audio::Source");
             jeecs::typing::register_type<Audio::Spatial>(guard, "Audio::Spatial");

@@ -90,8 +90,8 @@ namespace jeecs::physics
     //   3. phase_step              — sweep dead bodies, then b2World_Step
     //                                (parallel across worlds)
     //   4. phase_sync_bodies_out   — write box2d result back to components
-    //   5. phase_collect_contacts  — populate CollisionResult
-    //   6. phase_cast_rays         — append Collider::Ray hits into CollisionResult
+    //   5. phase_collect_contacts  — populate CollisionResult / TriggerResult
+    //   6. phase_cast_rays         — populate RayResult from Collider::Ray hits
     // ================================================================
     struct Physics2DUpdatingSystem : public game_system
     {
@@ -222,12 +222,13 @@ namespace jeecs::physics
         void phase_sync_bodies_out();
 
         // ------------------------------------------------------------
-        // Phase 5: collect contacts into CollisionResult.
+        // Phase 5: collect solid contacts into CollisionResult and trigger
+        // overlaps into TriggerResult.
         // ------------------------------------------------------------
         void phase_collect_contacts();
 
         // ------------------------------------------------------------
-        // Phase 6: cast Collider::Ray queries into CollisionResult.
+        // Phase 6: cast Collider::Ray queries into RayResult.
         // ------------------------------------------------------------
         void phase_cast_rays();
 

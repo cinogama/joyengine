@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | 2 `StateUpdate` | 动画系统把采样值写回组件成员 / 着色器 uniform；瓦片地图系统建立/重建渲染分片与墙体碰撞体实体；虚拟手柄合成手柄状态 | 脚本 `UPDATE!` 读到的已是本帧动画后的值；`PhysicsUpdate` 与 `GraphicUpdate` 当帧即可看到瓦片地图新生成的分片/墙体实体 |
 | 4 `TransformUpdate` | 变换系统结算 `Translation` 的 `world_position` / `world_rotation` / `local_scale`；随后 UI 布局阶段重建 `WorldLayout` | `PhysicsUpdate` 读取本帧 `Translation`；`LATE_UPDATE!` 及之后的阶段读到本帧结算后的世界变换与 UI 布局 |
-| 5 `PhysicsUpdate` | 把刚体模拟结果写回 `Translation`、`LocalPosition`、`LocalRotation`、速度组件，并填写 `CollisionResult`（碰撞对；`Collider::Ray` 实体为射线命中） | `LATE_UPDATE!` 及之后的阶段读到物理结果；刚体实体的子实体本帧不会重新结算（已在阶段 4 处理），要到下一帧变换阶段才跟上，详见[变换·CommitUpdate](transform.md) |
+| 5 `PhysicsUpdate` | 把刚体模拟结果写回 `Translation`、`LocalPosition`、`LocalRotation`、速度组件，并填写 `CollisionResult`（实心接触）、`TriggerResult`（触发器重叠）与 `RayResult`（射线命中） | `LATE_UPDATE!` 及之后的阶段读到物理结果；刚体实体的子实体本帧不会重新结算（已在阶段 4 处理），要到下一帧变换阶段才跟上，详见[变换·CommitUpdate](transform.md) |
 | 7 `CommitUpdate` | 变换系统重建 `Translation::object2world`；粒子系统定型 `Renderer::Shape` 的顶点/索引数量与包围盒；音频系统提交听者与声源状态 | 三个系统同阶段并行，但写入的数据互不相交；`GraphicUpdate` 的各渲染管线读取 `object2world` 与 `Shape` |
 | 8 `GraphicUpdate` | 三条渲染管线各摄像机录制绘制命令（并不立即执行） | 绘制命令在帧的提交任务阶段交给图形线程执行 |
 
@@ -67,7 +67,7 @@
 | `Input::VirtualGamepadInputSystem` | 2 `StateUpdate` | `Input::VirtualGamepad` | — |
 | `Tilemap::TilemapSystem` | 2 `StateUpdate` | 根：`Tilemap::Map`；系统自身分片/墙体：`Tilemap::RenderPart` / `Tilemap::WallPart` | `Tilemap::Wall`、根 `Transform::LocalScale` |
 | `Translation::TranslationUpdatingSystem` | 4 `TransformUpdate`、7 `CommitUpdate` | 世界变换：`Translation` + `LocalToWorld` 或 `LocalToParent`；UI 布局：`Element` + `WorldLayout`；矩阵提交：`Translation` | `Anchor`、`LocalPosition`、`LocalRotation`、`LocalScale`、`Rotation` |
-| `Physics::Physics2DUpdatingSystem` | 5 `PhysicsUpdate` | 输入：`Translation` + `Rigidbody` + 任一 `Collider::*`；回写：`Translation` + `LocalPosition` + `LocalRotation` + `Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult`（碰撞对与射线命中） | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等（见详表） |
+| `Physics::Physics2DUpdatingSystem` | 5 `PhysicsUpdate` | 输入：`Translation` + `Rigidbody` + 任一 `Collider::*`；回写：`Translation` + `LocalPosition` + `LocalRotation` + `Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult` / `TriggerResult` / `RayResult` | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等（见详表） |
 | `Particle::ParticleSystem` | 7 `CommitUpdate` | `Particle::Emitter` + `Renderer::Shape` | `Transform::Translation` |
 | `Audio::AudioUpdatingSystem` | 7 `CommitUpdate` | 各音频组件 + `Transform::Translation`；`Audio::Source` 单独查询 | `Audio::Spatial`、`Translation`（对 `Source` 可选） |
 | `Graphic::UserInterfaceGraphicPipelineSystem` | 8 `GraphicUpdate` | UI 实体：`Element` + `WorldLayout` + `Shaders` +（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`Rendqueue`、`Color`、`MouseOn` 等 |
@@ -222,7 +222,7 @@
 
 * 实现：`src/jeecs_core_physics_system.{hpp,cpp}`
 * 阶段：`PhysicsUpdate`（第 5 阶段）
-* 内部顺序：`phase_sync_worlds`（创建/更新/销毁各层 Box2D 世界）→ `phase_sync_bodies_in`（组件写进 Box2D）→ `phase_step`（回收刚体并步进）→ `phase_sync_bodies_out`（Box2D 结果写回组件）→ `phase_collect_contacts`（填写 `CollisionResult`）→ `phase_cast_rays`（投射 `Collider::Ray`，命中作为 `Contact` 追加进 `CollisionResult`）。
+* 内部顺序：`phase_sync_worlds`（创建/更新/销毁各层 Box2D 世界）→ `phase_sync_bodies_in`（组件写进 Box2D）→ `phase_step`（回收刚体并步进）→ `phase_sync_bodies_out`（Box2D 结果写回组件）→ `phase_collect_contacts`（填写 `CollisionResult` 与 `TriggerResult`）→ `phase_cast_rays`（清空并投射 `Collider::Ray`，命中写入同实体 `RayResult`）。
 
 #### 2.5.1 子阶段 1：`phase_sync_worlds`
 
@@ -267,7 +267,7 @@
 | `Physics2D::Density` | 可选 | 形状密度（默认 0） |
 | `Physics2D::Friction` | 可选 | 摩擦系数（默认 0） |
 | `Physics2D::Restitution` | 可选 | 弹性系数（默认 0） |
-| `Physics2D::IsTrigger` | 可选 | 传感器形状：不产生碰撞响应；与普通刚体或其它触发器的重叠会以 `kind = ContactKind::TRIGGER`、`points` 为空的 `Contact` 对称写入双方 `CollisionResult`（形状统一开启 `enableSensorEvents` 以读取重叠快照） |
+| `Physics2D::IsTrigger` | 可选 | 传感器形状：不产生碰撞响应；与普通刚体或其它触发器的重叠会对称写入双方的 `TriggerResult`（每个重叠对方一条 `Overlap`，形状统一开启 `enableSensorEvents` 以读取重叠快照） |
 | `Physics2D::Offset::Position` | 可选 | 实体位姿到刚体/碰撞体的局部位置偏移（按世界旋转变换到世界空间后叠加，输入阶段加上、回写阶段减掉） |
 | `Physics2D::Offset::Rotation` | 可选 | 局部旋转偏移（度），语义同上 |
 
@@ -295,29 +295,30 @@
 
 #### 2.5.5 子阶段 5：`phase_collect_contacts`
 
-切片：`query_entity<view typesof(Physics2D::Rigidbody*, Physics2D::CollisionResult&)>`。
+切片：`query_entity<view typesof(Physics2D::Rigidbody*, Physics2D::CollisionResult&)>`（实心接触）；触发器重叠另行遍历所有 `Physics2D::TriggerResult&`。
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
 | `Physics2D::Rigidbody` | 可选（缺失时清空结果） | 按 `layerid` 找物理世界，按 `body_id` 校验刚体记录属于本实体；`body_id` 用作跨帧标识 |
-| `Physics2D::CollisionResult` | 必须 | **输出**：每帧清空并填入当前碰撞对（每个对方一条 `Contact`：`other_body_id` 对应对方 `Rigidbody::body_id`、`kind`（`ContactKind`：`SOLID` / `TRIGGER` / `RAY`），`kind` 为 `SOLID`/`TRIGGER` 时联合成员 `points` 有效（接触点/法线/冲量数组；触发器为空），为 `RAY` 时联合成员 `ray` 有效（`point`/`normal`/`distance`）；`Contact` 为带标签联合，生命周期由自身构造/析构/赋值管理）；触发器重叠对称出现且 `points` 为空；脚本或其它系统在 `LATE_UPDATE!` 及之后阶段可读取本帧结果 |
+| `Physics2D::CollisionResult` | 必须（实心接触） | **输出**：每帧清空并填入当前实心接触（每个对方一条 `Contact`：`other_body_id` 对应对方 `Rigidbody::body_id`，`points` 为接触点/法线/冲量数组）；`IsTrigger` 传感器不产生实心接触；脚本或其它系统在 `LATE_UPDATE!` 及之后阶段可读取本帧结果 |
+| `Physics2D::TriggerResult` | 必须（触发器输出） | **输出**：每帧清空并填入当前触发器重叠（每个重叠对方一条 `Overlap`，仅 `other_body_id`；结果对称）；没有该组件的实体不接收触发器重叠 |
 
-> 收集分两步，结果直接写进组件：实心接触由切片中的每个实体读取自己刚体的 `b2Body_GetContactData`（双方各读各的，天然对称）；传感器重叠只有 `IsTrigger` 形状自己持有（`b2Shape_GetSensorOverlaps` 快照，所有形状均设 `enableSensorEvents = true`），因此由触发器把每一对投递给双方的 `CollisionResult`。槽位按 `other_body_id` 就地认领，缓冲跨帧复用。
+> 收集分两步，结果分别写进组件：实心接触由切片中的每个实体读取自己刚体的 `b2Body_GetContactData`（双方各读各的，天然对称）；传感器重叠只有 `IsTrigger` 形状自己持有（`b2Shape_GetSensorOverlaps` 快照，所有形状均设 `enableSensorEvents = true`），因此由触发器把每一对投递给双方的 `TriggerResult`。`CollisionResult::contacts` 槽位按 `other_body_id` 就地认领、`points` 清空复用缓冲；`TriggerResult::overlaps` 每帧清空后重填。
 
 #### 2.5.6 子阶段 6：`phase_cast_rays`
 
-切片：`query_entity<view typesof(Physics2D::CollisionResult&, Physics2D::Collider::Ray*, Physics2D::Rigidbody*, Transform::Translation*, Offset::Position*, Offset::Rotation*, Collider::Box*, Collider::Circle*, Collider::Capsule*, Collider::Mesh*)>`。
+切片：`query_entity<view typesof(Physics2D::RayResult&, Physics2D::Collider::Ray*, Physics2D::Rigidbody*, Transform::Translation*, Offset::Position*, Offset::Rotation*, Collider::Box*, Collider::Circle*, Collider::Capsule*, Collider::Mesh*)>`。
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
-| `Physics2D::CollisionResult` | 必须 | **输出**：上一子阶段已清空；本阶段为有效射线追加命中 `Contact`（每个对方刚体一条，`kind = ContactKind::RAY`，联合成员 `ray` 填 `point` 命中点 / `normal` 表面法线 / `distance` 距射线原点），最后按 `ray.distance` 从近到远排序 |
+| `Physics2D::RayResult` | 必须 | **输出**：本阶段开始先清空所有 `RayResult`；为有效射线填入命中 `RayHit`（每个对方刚体一条，含 `other_body_id`、`point` 命中点 / `normal` 表面法线 / `distance` 距射线原点），最后按 `distance` 从近到远排序 |
 | `Physics2D::Collider::Ray` | 可选（实际投射必需） | 射线参数：`direction`（碰撞体局部空间，系统归一化并叠加实体旋转与 `Offset::Rotation`；零向量不投射）与 `length`（世界单位，取绝对值）；缺失时无操作 |
 | `Physics2D::Rigidbody` | 可选（实际投射必需） | 按 `layerid` 找物理层；缺失时无操作 |
 | `Transform::Translation` | 可选（实际投射必需） | 提供实体世界位姿（与偏移组件合成碰撞体框架，原点即框架中心） |
-| `Physics2D::Collider::Box` / `Circle` / `Capsule` / `Mesh` | 可选 | 存在任一实体碰撞体时射线不生效（优先级更高），保留刚体接触结果 |
+| `Physics2D::Collider::Box` / `Circle` / `Capsule` / `Mesh` | 可选 | 存在任一实体碰撞体时射线不生效（优先级更高），不产生射线命中 |
 | `Physics2D::Offset::Position` / `Offset::Rotation` | 可选 | 与刚体同一套碰撞体框架偏移 |
 
-> 射线在 `Rigidbody::layerid` 对应层的 Box2D 世界中用 `b2World_CastRay` 投射，过滤位由 `compute_collision_filter` 每帧现算（遵守碰撞组规则）。忽略初始重叠（`fraction == 0`）；回调不裁剪地收集路径上全部形状，同一刚体只保留最近一条（`ray.distance` 最小），随后按 `ray.distance` 排序；`IsTrigger` 形状也计入（与普通命中同为 `kind = RAY`）。射线不创建 `BodyRecord`，不会对称写入被命中方的 `CollisionResult`。
+> 射线在 `Rigidbody::layerid` 对应层的 Box2D 世界中用 `b2World_CastRay` 投射，过滤位由 `compute_collision_filter` 每帧现算（遵守碰撞组规则）。忽略初始重叠（`fraction == 0`）；回调不裁剪地收集路径上全部形状，同一刚体只保留最近一条（`distance` 最小），随后按 `distance` 排序；`IsTrigger` 形状也计入。射线不创建 `BodyRecord`，不会对称写入被命中方的任何结果组件。
 
 说明：详细行为见[物理](physics.md)。
 
@@ -602,7 +603,7 @@
 | `Light2D::CameraPostPass` | `DeferLight2DGraphicPipelineSystem` |
 | `Physics2D::Scene` | `Physics2DUpdatingSystem` |
 | `Physics2D::Rigidbody` / `Collider::*` / `DynamicBody` / `KinematicBody` / `Bullet` / 速度 / 阻尼 / 材质 / 锁轴 / 偏移 / `IsTrigger` | `Physics2DUpdatingSystem`；`TilemapSystem` 为墙体装配 `Rigidbody` / `Collider::Box` / `Friction` / `Restitution` |
-| `Physics2D::CollisionResult` | `Physics2DUpdatingSystem`（写） |
+| `Physics2D::CollisionResult` / `Physics2D::TriggerResult` / `Physics2D::RayResult` | `Physics2DUpdatingSystem`（写） |
 | `Animation::Animator` | `Animation::AnimatorSystem` |
 | `Particle::Emitter` | `Particle::ParticleSystem` |
 | `Audio::Listener` / `ReverbZone` / `Portal` / `Occluder` / `Source` / `Spatial` | `AudioUpdatingSystem` |

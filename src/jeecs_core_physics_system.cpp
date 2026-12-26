@@ -600,21 +600,10 @@ namespace jeecs::physics
             {
             }
 
-            // Append to a list that already holds the current frame's contacts.
-            contact_list_writer(
-                basic::vector<Physics2D::CollisionResult::Contact>& contacts,
-                size_t written) noexcept
-                : m_contacts(contacts)
-                , m_written(written)
-            {
-            }
-
-            // Claims the slot of the pair with `other_body_id`; a slot not yet
-            // claimed for this frame is reset to `kind`. The reference is
+            // Claims the slot of the pair with `other_body_id`; a reused slot
+            // has its points cleared (keeping the buffer). The reference is
             // invalidated by a later claim that grows the list.
-            Physics2D::CollisionResult::Contact& claim(
-                uint64_t other_body_id,
-                Physics2D::CollisionResult::ContactKind kind)
+            Physics2D::CollisionResult::Contact& claim(uint64_t other_body_id)
             {
                 for (size_t i = 0; i < m_written; ++i)
                 {
@@ -628,7 +617,8 @@ namespace jeecs::physics
                     : m_contacts.emplace_back();
                 m_written += 1;
 
-                contact.reset(kind, other_body_id);
+                contact.other_body_id = other_body_id;
+                contact.points.clear();
                 return contact;
             }
 
@@ -643,25 +633,24 @@ namespace jeecs::physics
         // ------------------------------------------------------------
         // Ray cast callback: collects every shape along the ray without
         // clipping; duplicates for one body keep the nearest hit and the
-        // caller sorts the final contacts by distance.
+        // caller sorts the final hits by distance.
         // ------------------------------------------------------------
         struct ray_cast_context
         {
             const Physics2DUpdatingSystem::PhysicsWorld* world;
-            basic::vector<Physics2D::CollisionResult::Contact>* contacts;
-            float                                               length;
+            basic::vector<Physics2D::RayResult::RayHit>*  hits;
+            float                                        length;
         };
 
-        inline void set_ray_hit_contact(
-            Physics2D::CollisionResult::Contact& contact,
+        inline void set_ray_hit(
+            Physics2D::RayResult::RayHit& hit,
             uint64_t other_body_id, float distance,
             b2Vec2 point, b2Vec2 normal)
         {
-            contact.reset(
-                Physics2D::CollisionResult::ContactKind::RAY, other_body_id);
-            contact.ray.point = math::vec2(point.x, point.y);
-            contact.ray.normal = math::vec2(normal.x, normal.y);
-            contact.ray.distance = distance;
+            hit.other_body_id = other_body_id;
+            hit.point = math::vec2(point.x, point.y);
+            hit.normal = math::vec2(normal.x, normal.y);
+            hit.distance = distance;
         }
 
         float ray_cast_callback(
@@ -680,21 +669,19 @@ namespace jeecs::physics
 
             const float distance = fraction * ctx.length;
 
-            // One Contact per body along the ray; compound shapes report
+            // One RayHit per body along the ray; compound shapes report
             // several shapes on one body, so keep only the nearest hit.
-            for (Physics2D::CollisionResult::Contact& existing : *ctx.contacts)
+            for (Physics2D::RayResult::RayHit& existing : *ctx.hits)
             {
                 if (existing.other_body_id != hit_body_id)
                     continue;
-                if (distance < existing.ray.distance)
-                    set_ray_hit_contact(
-                        existing, hit_body_id, distance, point, normal);
+                if (distance < existing.distance)
+                    set_ray_hit(existing, hit_body_id, distance, point, normal);
                 return 1.0f;
             }
 
-            Physics2D::CollisionResult::Contact& contact = ctx.contacts->emplace_back();
-            set_ray_hit_contact(
-                contact, hit_body_id, distance, point, normal);
+            Physics2D::RayResult::RayHit& hit = ctx.hits->emplace_back();
+            set_ray_hit(hit, hit_body_id, distance, point, normal);
 
             // 1 = keep the ray unclipped so later shapes along it are visited.
             return 1.0f;
@@ -982,7 +969,7 @@ namespace jeecs::physics
 
             // Publish the stable body_id so any system phase (including
             // ones running before the next PhysicsUpdate) can use it as a
-            // cross-frame identifier when looking up CollisionResult.
+            // cross-frame identifier when looking up result components.
             rb.body_id = physics2d_detail::b2_body_to_u64(rec->body);
 
             const b2BodyId body = rec->body;
@@ -1401,9 +1388,7 @@ namespace jeecs::physics
                             ? math::vec2(cd.manifold.normal.x, cd.manifold.normal.y)
                             : math::vec2(-cd.manifold.normal.x, -cd.manifold.normal.y);
 
-                        Contact& contact = writer.claim(
-                            other_body_id,
-                            Physics2D::CollisionResult::ContactKind::SOLID);
+                        Contact& contact = writer.claim(other_body_id);
                         for (int p = 0; p < cd.manifold.pointCount; ++p)
                         {
                             const b2ManifoldPoint& mp = cd.manifold.points[p];
@@ -1421,17 +1406,25 @@ namespace jeecs::physics
         }
 
         // ---- Trigger overlaps ----
-        // Only the sensor shape holds the overlap list, so the trigger
-        // delivers every pair to the CollisionResult of both sides; a side
-        // without the component is skipped.
+        // Trigger overlaps live in TriggerResult, independent of solid
+        // contacts. Only the sensor shape holds the overlap list, so the
+        // trigger delivers every pair to both sides; a side without the
+        // component is skipped. Every TriggerResult is reset first so stale
+        // overlaps do not linger.
+        for (auto&& [result] : query_entity<view typesof(Physics2D::TriggerResult&)>())
+            result.overlaps.clear();
+
         auto deliver = [](const PhysicsWorld::BodyRecord& side, uint64_t other_body_id)
         {
-            if (auto* cr = side.entity.get_component<Physics2D::CollisionResult>())
+            if (auto* tr = side.entity.get_component<Physics2D::TriggerResult>())
             {
-                contact_list_writer writer(cr->contacts, cr->contacts.size());
-                writer.claim(
-                    other_body_id,
-                    Physics2D::CollisionResult::ContactKind::TRIGGER);
+                for (auto& overlap : tr->overlaps)
+                    if (overlap.other_body_id == other_body_id)
+                        return;
+
+                Physics2D::TriggerResult::Overlap& overlap =
+                    tr->overlaps.emplace_back();
+                overlap.other_body_id = other_body_id;
             }
         };
 
@@ -1489,13 +1482,17 @@ namespace jeecs::physics
 
     void Physics2DUpdatingSystem::phase_cast_rays()
     {
-        // phase_collect_contacts already cleared every CollisionResult this
-        // frame; entities whose active collider is Ray (no solid collider)
-        // get their ray hits appended here as contacts, nearest first.
+        // Ray hits live in RayResult, independent of the other result
+        // components. Clear every RayResult first so entities whose ray is
+        // inactive (or missing) do not keep stale hits, then cast every
+        // valid Collider::Ray.
+        for (auto&& [result] : query_entity<view typesof(Physics2D::RayResult&)>())
+            result.hits.clear();
+
         for (auto&& [e, result, ray, rb, trans, opos, orot,
             box, circle, capsule, mesh] :
             query_entity<view typesof(
-                Physics2D::CollisionResult&,
+                Physics2D::RayResult&,
                 Physics2D::Collider::Ray*,
                 Physics2D::Rigidbody*,
                 Transform::Translation*,
@@ -1540,7 +1537,7 @@ namespace jeecs::physics
             physics2d_detail::compute_collision_filter(pw->groups, e, cat, msk);
             const b2QueryFilter query_filter{ cat, msk };
 
-            ray_cast_context ctx{ pw, &result.contacts, length };
+            ray_cast_context ctx{ pw, &result.hits, length };
             b2World_CastRay(
                 pw->world,
                 b2Vec2{ origin.x, origin.y },
@@ -1550,11 +1547,11 @@ namespace jeecs::physics
                 &ctx);
 
             // Nearest first.
-            std::sort(result.contacts.begin(), result.contacts.end(),
-                [](const Physics2D::CollisionResult::Contact& a,
-                    const Physics2D::CollisionResult::Contact& b)
+            std::sort(result.hits.begin(), result.hits.end(),
+                [](const Physics2D::RayResult::RayHit& a,
+                    const Physics2D::RayResult::RayHit& b)
                 {
-                    return a.ray.distance < b.ray.distance;
+                    return a.distance < b.distance;
                 });
         }
     }

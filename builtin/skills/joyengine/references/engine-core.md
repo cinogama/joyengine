@@ -74,7 +74,7 @@
 - 创建返回时组件已在存储中构造完毕（默认值），可以立即写入；但实体下一帧才生效、可被切片选中。
 - 加组件返回的临时实例**不在实体中**：当帧 `get_component` 查不到它（若已有旧组件查到的是旧的）；下一帧搬运完成后临时实例被释放，不要跨帧保存。
 - **句柄有效期**：普通实体句柄只保证当帧有效（组件构成变化/碎片整理会搬动实体；失效句柄的操作不生效、`get_component` 为空，所在世界已销毁时可能崩溃，不要跨世界保存）。跨帧引用做法：每帧通过切片重新找到；或保存稳定标识（如 `Transform::Anchor` 的 uuid）在切片里匹配；或使用持久句柄的预制体。
-- **实体之间的查找与交互**：实体没有固有 ID；跨实体逻辑用系统内多个 `system!` 分步收集到 `Context` 再处理，碰撞结果用 `CollisionResult::all` + `Rigidbody::get_id` 建立 `body_id → 组件` 映射表（详见 [scripting.md](scripting.md#实体之间的查找与交互ecs-范式)）。
+- **实体之间的查找与交互**：实体没有固有 ID；跨实体逻辑用系统内多个 `system!` 分步收集到 `Context` 再处理，碰撞结果用各结果组件的 `all`（`CollisionResult::all` / `TriggerResult::all` / `RayResult::all`）+ `Rigidbody::get_id` 建立 `body_id → 组件` 映射表（详见 [scripting.md](scripting.md#实体之间的查找与交互ecs-范式)）。
 - **隐藏/停用与动态创建**：引擎只提供世界级 `w->set_enable(bool)`；隐藏 UI 元素移除 `UserInterface::WorldLayout`（无状态必要组件，下一帧生效）；停用某类实体逻辑可移除切片必要组件或用组件开关字段；运行时动态生成实体用 `.je4entity` + `Loading::Entity::loadPrefab/load` + `w->instance(prefab)`（见 [scripting.md](scripting.md#运行时动态生成实体预设体)）。
 - **实体名**：保存在内置组件 `Editor::Name` 中，服务编辑器与调试，不建议游戏逻辑依赖；`je::unsafe` 的 `e->unsafe::name()` / `set_name(name)` 读写（无该组件时会添加它，属于结构变更，下一帧生效且句柄失效）。
 - 实体选择器：`w->create_selector([requirement::contains(T), except(T), anyof([...])])` 创建持久化切片选择器（无视图，遍历得实体，需要组件再自己取）；每次遍历时自动检查原型变化刷新缓存；遍历得到的实体句柄仍只当帧有效。
@@ -89,7 +89,7 @@
 | `Camera` | `Projection`、`OrthoProjection`、`PerspectiveProjection`、`Viewport`、`Clear`、`FrustumCulling`、`RendToFramebuffer` | [engine-render.md](engine-render.md) |
 | `Light2D` | `Point`/`Parallel`/`Range`、`Gain`、`TopDown`、`ShadowOffset`、`ShadowBuffer`、`CameraPostPass`、阴影组件族 | [engine-render.md](engine-render.md) |
 | `UserInterface` | `Element`、`WorldLayout`、`Rotation`、`Text`、`MouseOn` | [engine-render.md](engine-render.md) |
-| `Physics2D` | `Scene`、`Rigidbody`、`DynamicBody`、`KinematicBody`、`Bullet`、速度/阻尼/重力/密度/摩擦/弹性/锁轴/偏移/`IsTrigger`/`CollisionResult`、`Collider::Box/Circle/Capsule/Mesh/Ray` | [engine-features.md](engine-features.md) |
+| `Physics2D` | `Scene`、`Rigidbody`、`DynamicBody`、`KinematicBody`、`Bullet`、速度/阻尼/重力/密度/摩擦/弹性/锁轴/偏移/`IsTrigger`/`CollisionResult`/`TriggerResult`/`RayResult`、`Collider::Box/Circle/Capsule/Mesh/Ray` | [engine-features.md](engine-features.md) |
 | `Animation` | `Animator` | [engine-features.md](engine-features.md) |
 | `Tilemap` | `Map`、`Wall`、`RenderPart`、`WallPart` | [engine-features.md](engine-features.md) |
 | `Audio` | `Source`、`Spatial`、`Listener`、`Occluder`、`ReverbZone`、`Portal` | [engine-features.md](engine-features.md) |

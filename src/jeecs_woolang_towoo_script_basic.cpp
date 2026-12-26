@@ -1681,57 +1681,49 @@ WOORT_API woort_api wojeapi_towoo_math_mat4_transform(void)
     return woort_ret();
 }
 
-// Fill a woolang `collide_result` union from one Contact:
-//   solid(solid_result{position, normal})            — solid contact (first manifold point)
-//   trigger                                          — IsTrigger overlap (no geometry)
-//   ray(ray_result{position, normal, distance})      — Collider::Ray hit
-// Field order must match the declarations in je/towoo/towoo.wo.
-// `elem` and `payload` are scratch stack slots, `val` receives the union.
-void _wo_set_collide_result(
+// Fill the Woolang `solid_result` struct from one solid Contact:
+//   solid_result{position, normal} — first manifold point and
+//                                    self->other normal.
+// Field order must match the declaration in je/towoo/towoo.wo.
+void _wo_set_solid_result(
     woort_value elem,
-    woort_value payload,
     woort_value val,
     const Physics2D::CollisionResult::Contact& contact)
 {
-    using ContactKind = Physics2D::CollisionResult::ContactKind;
+    const math::vec2 position = contact.points.empty()
+        ? math::vec2(0.f, 0.f)
+        : contact.points.front().point;
+    const math::vec2 normal = contact.points.empty()
+        ? math::vec2(0.f, 0.f)
+        : contact.points.front().normal;
 
-    if (contact.kind == ContactKind::SOLID)
-    {
-        const math::vec2 position = contact.points.empty()
-            ? math::vec2(0.f, 0.f)
-            : contact.points.front().point;
-        const math::vec2 normal = contact.points.empty()
-            ? math::vec2(0.f, 0.f)
-            : contact.points.front().normal;
+    woort_set_struct(val, 2);
+    wo_set_vec2(elem, position);
+    woort_struct_set(val, 0, elem);
+    wo_set_vec2(elem, normal);
+    woort_struct_set(val, 1, elem);
+}
 
-        woort_set_struct(payload, 2);
-        wo_set_vec2(elem, position);
-        woort_struct_set(payload, 0, elem);
-        wo_set_vec2(elem, normal);
-        woort_struct_set(payload, 1, elem);
-        woort_set_union_value(val, 0, payload);
-    }
-    else if (contact.kind == ContactKind::RAY)
-    {
-        woort_set_struct(payload, 3);
-        wo_set_vec2(elem, contact.ray.point);
-        woort_struct_set(payload, 0, elem);
-        wo_set_vec2(elem, contact.ray.normal);
-        woort_struct_set(payload, 1, elem);
-        woort_struct_set_float(payload, 2, contact.ray.distance);
-        woort_set_union_value(val, 2, payload);
-    }
-    else
-    {
-        // trigger: unit variant, no payload.
-        woort_set_union_without_value(val, 1);
-    }
+// Fill the Woolang `ray_hit` struct from one RayHit:
+//   ray_hit{position, normal, distance} — hit point, surface normal and
+//                                         distance from the ray origin.
+void _wo_set_ray_hit(
+    woort_value elem,
+    woort_value val,
+    const Physics2D::RayResult::RayHit& hit)
+{
+    woort_set_struct(val, 3);
+    wo_set_vec2(elem, hit.point);
+    woort_struct_set(val, 0, elem);
+    wo_set_vec2(elem, hit.normal);
+    woort_struct_set(val, 1, elem);
+    woort_struct_set_float(val, 2, hit.distance);
 }
 
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 {
     woort_value stack_base;
-    if (!woort_push_reserve(4, &stack_base))
+    if (!woort_push_reserve(3, &stack_base))
         return woort_ret_panic("Stack overflow.");
 
     auto& collisionResult =
@@ -1740,14 +1732,13 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
     const woort_value result_container = stack_base + 0;
     const woort_value elem = stack_base + 1;
     const woort_value val = stack_base + 2;
-    const woort_value payload = stack_base + 3;
 
     woort_set_map(result_container);
     woort_map_reserve(result_container, collisionResult.contacts.size());
 
     for (auto& contact : collisionResult.contacts)
     {
-        _wo_set_collide_result(elem, payload, val, contact);
+        _wo_set_solid_result(elem, val, contact);
 
         // Encode the stable body_id as a fake handle. Woolang treats it as an
         // opaque map key; C++ consumers can recover it via static_cast<uintptr_t>.
@@ -1762,7 +1753,7 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
 {
     woort_value stack_base;
-    if (!woort_push_reserve(3, &stack_base))
+    if (!woort_push_reserve(2, &stack_base))
         return woort_ret_panic("Stack overflow.");
 
     auto& collisionResult =
@@ -1778,7 +1769,92 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
     if (contact != nullptr)
     {
         woort_value ret = stack_base + 0;
-        _wo_set_collide_result(stack_base + 1, stack_base + 2, ret, *contact);
+        _wo_set_solid_result(stack_base + 1, ret, *contact);
+        return woort_ret_option_value(ret);
+    }
+    return woort_ret_option_none();
+}
+
+WOORT_API woort_api wojeapi_towoo_physics2d_triggerresult_all(void)
+{
+    woort_value stack_base;
+    if (!woort_push_reserve(2, &stack_base))
+        return woort_ret_panic("Stack overflow.");
+
+    auto& triggerResult =
+        wo_component<Physics2D::TriggerResult>(0, WOORT_RETURN_SLOT);
+
+    const woort_value result_container = stack_base + 0;
+    const woort_value elem = stack_base + 1;
+
+    woort_set_vec(result_container);
+
+    for (auto& overlap : triggerResult.overlaps)
+    {
+        // Same opaque handle encoding as the CollisionResult map keys.
+        void* fake_handle = reinterpret_cast<void*>(
+            static_cast<uintptr_t>(overlap.other_body_id));
+        woort_set_pointer(elem, fake_handle);
+        woort_vec_push(result_container, elem);
+    }
+
+    return woort_ret_value(result_container);
+}
+
+WOORT_API woort_api wojeapi_towoo_physics2d_triggerresult_check(void)
+{
+    auto& triggerResult =
+        wo_component<Physics2D::TriggerResult>(0, WOORT_RETURN_SLOT);
+    auto& rigidbody =
+        wo_component<Physics2D::Rigidbody>(1, WOORT_RETURN_SLOT);
+
+    return woort_ret_bool(triggerResult.contains(rigidbody));
+}
+
+WOORT_API woort_api wojeapi_towoo_physics2d_rayresult_all(void)
+{
+    woort_value stack_base;
+    if (!woort_push_reserve(3, &stack_base))
+        return woort_ret_panic("Stack overflow.");
+
+    auto& rayResult =
+        wo_component<Physics2D::RayResult>(0, WOORT_RETURN_SLOT);
+
+    const woort_value result_container = stack_base + 0;
+    const woort_value elem = stack_base + 1;
+    const woort_value val = stack_base + 2;
+
+    woort_set_map(result_container);
+    woort_map_reserve(result_container, rayResult.hits.size());
+
+    for (auto& hit : rayResult.hits)
+    {
+        _wo_set_ray_hit(elem, val, hit);
+
+        void* fake_handle = reinterpret_cast<void*>(
+            static_cast<uintptr_t>(hit.other_body_id));
+        (void)woort_map_set_by_pointer(result_container, fake_handle, val);
+    }
+
+    return woort_ret_value(result_container);
+}
+
+WOORT_API woort_api wojeapi_towoo_physics2d_rayresult_check(void)
+{
+    woort_value stack_base;
+    if (!woort_push_reserve(2, &stack_base))
+        return woort_ret_panic("Stack overflow.");
+
+    auto& rayResult =
+        wo_component<Physics2D::RayResult>(0, WOORT_RETURN_SLOT);
+    auto& rigidbody =
+        wo_component<Physics2D::Rigidbody>(1, WOORT_RETURN_SLOT);
+
+    const auto* hit = rayResult.find(rigidbody);
+    if (hit != nullptr)
+    {
+        woort_value ret = stack_base + 0;
+        _wo_set_ray_hit(stack_base + 1, ret, *hit);
         return woort_ret_option_value(ret);
     }
     return woort_ret_option_none();
