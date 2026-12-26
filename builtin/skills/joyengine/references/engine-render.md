@@ -132,7 +132,7 @@ pub func frag(vf: v2f)
 资源叫 `vertex`（Woolang `je::graphic::vertex` / C++ `jeecs::graphic::vertex`），引用计数共享资源。
 
 - 图元类型 `vertex::vertex_type`：`LINESTRIP`、`TRIANGLES`、`TRIANGLESTRIP`。
-- 从模型文件加载：`vertex::load(universe_opt, path)`（Assimp 解析常见模型扩展名）。结果始终是 `TRIANGLES`（多边形三角化、缺失法线自动生成）、文件内子网格合并为一个、顶点格式固定：位置3 + UV2 + 法线3 + 切线3 + 骨骼索引4 + 骨骼权重4（76 字节）；每个顶点最多保留权重最大的 4 个骨骼。同一路径同宇宙共享。
+- 从模型文件加载：`vertex::load(universe_opt, path)`（Assimp 解析常见模型扩展名）。结果始终是 `TRIANGLES`（多边形三角化、缺失法线自动生成）、文件内子网格合并为一个、顶点格式固定：位置3 + UV2 + 法线3 + 切线3 + 骨骼索引4 + 骨骼权重4（76 字节）；每个顶点最多保留权重最大的 4 个骨骼。同一路径同宇宙共享。模型导入会保留骨骼索引/权重与骨骼表，但引擎**当前没有打通骨骼蒙皮/骨骼动画管线**（目前主要面向 2D 场景，后续再补）；动画系统只能驱动组件成员与着色器 uniform。
 - 程序化创建：`vertex::create(type, vertices, indices, formats)`：
   - `vertices` 是所有顶点属性**交错排列**的一维 real 数组；`indices` 索引数组；`formats` 是各属性分量个数（如 `[3, 2]` = 位置3 + UV2），不能为空；Woolang 创建的属性一律 32 位浮点。
   - **第一个属性应是 3 分量位置**（用于计算包围盒），否则包围盒全 0 并警告；不含完整顶点的数据返回 `none`。
@@ -201,6 +201,30 @@ UI 元素用**屏幕空间**定位（相对于摄像机渲染目标：窗口或�
   - `editor_entity_get` 对 `UserInterface::Element` 实体返回 `ui_layout`：可读枚举名、`offset_sign_hint`/`unit_kind_hint`、`resolved`（按显示区像素解析的 `center`/`size`/`pivot_offset`/`rotation_deg`/`anchor_display`/`unit_px`/`rect_unrotated`，`display_size` 缺省取视口 framebuffer 尺寸，也可传 `display_size=[w,h]`）、`offset_ratio_px`/`size_ratio_px`、`text.font_px`/`text.font_axis`/`text.wrap` 与 `warnings`；文本摘要也会显示解析矩形与字号，减少盲调。
 - `UserInterface::Text.wrap` 支持序列化编辑：`NONE`（不自动换行）或 `WORD`（按元素宽度折行，CJK 可断行；默认 `WORD`，`size.x` 不足时自动折行并按最长文案留足 `size.x`）。MCP 可直接传可读名（`editor_component_set_member(euid, "UserInterface::Text", "wrap", "WORD")`、`component_values` 中写 `"wrap": "NONE"` 或整数 `0/1`）。旧项目的 `resource/editor/types.wo` 若缺少 `wrap_mode` 序列化器，编辑器加载时会自动在末尾补齐并记一条日志。
 - 鼠标命中：只对渲染到**窗口**的摄像机测试（帧缓冲离屏不参与），鼠标须落在摄像机 `Viewport` 内；不参与渲染的元素只要有 `Element + WorldLayout + MouseOn` 仍可当不可见热区；多个摄像机命中保持 true。`MouseOn` 在每帧最后图形阶段写入，所以脚本 `UPDATE!` 读到的是上一帧结果。`Element::get_layout` / `mouse_on` / `get_display_layout` 可用于自定义计算。
+- **UI 按钮点击（没有内置 Button/事件系统）**：ToWoo 脚本用 `UserInterface::MouseOn.is_mouse_on` 加上自己维护的上一帧 `input::mousedown(0, mousecode::LEFT)` 状态做边沿检测；建议先用一个 `work!` 每帧计算一次“本帧左键刚按下”，再在 `system!` 里按 `MouseOn` 分发（不要在遍历元素的 `system!` 里更新全局的“上一帧”状态）。注意 `MouseOn` 是**上一帧**的命中结果、鼠标按键状态是本帧即时值：
+
+```woolang
+// Context 字段：m_prev_left_down: mut bool, m_left_clicked: mut bool
+UPDATE!
+{
+    work! update_mouse_click()
+    {
+        let down = je::input::mousedown(0, je::mousecode::LEFT);
+        context.m_left_clicked = down && !context.m_prev_left_down;
+        context.m_prev_left_down = down;
+    }
+    system! ui_button(mouse: UserInterface::MouseOn)
+        contains UserInterface::Element;
+    {
+        if (context.m_left_clicked && mouse.is_mouse_on->get)
+        {
+            // 点击了该元素
+        }
+    }
+}
+```
+
+C++ 模块侧可直接用 `jeecs::input::first_down` / `is_up` / `double_click` 辅助宏（按调用点缓存上一帧状态）。命中测试已按窗口像素、`Camera::Viewport` 与元素旋转处理，脚本无需自行换算鼠标坐标；自定义热区可用 `Element::mouse_on` / `get_layout`。
 - **UI 不支持文本输入**：`UserInterface::Text` 只负责显示，没有焦点/输入框/IME。当前引擎没有正式的游戏内文本输入支持；确实必须输入（角色名、聊天等）时只能临时用 `je::gui` 弹出 ImGui 窗口兜底（`import je::gui;` 允许，必须自行 `je::gui::launch_coroutine` 驱动窗口；`Begin` + `InputText` + 按钮，注意模态/暂停游戏逻辑）。**不推荐在游戏项目中常规使用 `je::gui`**（ImGui 与游戏 UI 风格不一致，只是当前兜底方案），后续会提供正式的引擎内输入支持。
 - 显示 UI：世界注册 `Graphic::UserInterfaceGraphicPipelineSystem` 与 `Translation::TranslationUpdatingSystem`（均建议放 `group="always"` 常驻系统，编辑态即可预览）；至少一个带 `Camera::Projection` 的 **非内部** 摄像机（位置/朝向/投影方式不影响 UI）。**建议把 UI 放在单独世界**；UI 管线为所在世界的每个摄像机绘制全部 UI 元素，跨相机/跨世界共用窗口时按相机 `Renderer::Rendqueue.rend_queue` 升序绘制——UI 相机缺 `Renderer::Rendqueue`（队列 0）可能先于其他相机清屏绘制而被覆盖/黑屏，**请用「基本UI摄像机」预设**（含正交投影 + `Renderer::Rendqueue`，并把 `rend_queue` 默认设为 100；需要覆盖前景时可调大，如 1000）。`editor_entity_presets_list` 的 `default_members` 会列出预设默认写入的成员。编辑器“基本UI / 基本UI文本”预设为常用组合（文本预设默认字体 `@/resource/font/HarmonyOS_Sans_SC_Regular.ttf`，可按需修改 `UserInterface::Text.font`）。
 - 配置诊断：`editor_world_get(world, include_ui=true)` 返回的 `ui` 对象与 `editor_entity_get` 的 `ui_layout.warnings` 会提示缺少 UI 管线/`Translation::TranslationUpdatingSystem`/非内部 UI 摄像机/相机缺 `Renderer::Rendqueue`/`Renderer::Shaders`/`WorldLayout`/文本字体等；通过 `editor_entity_create*` 或添加 UI 组件创建 UI 元素时，警告会写入结构化 `warning`（文本追加“注意：…”）并 `logwarn` 到编辑器日志。

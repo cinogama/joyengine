@@ -76,7 +76,7 @@ MCP **不提供**新建/切换项目的工具；项目目录与打开操作由�
 - **MCP 没有素材上传/导入工具**：`editor_resource_create` 只生成着色器/动画/瓦片地图/图集/物理配置/ToWoo 脚本/Workflow 等文本资产，不能创建图片、模型、音频或字体。只拿到 MCP 工具时，应让用户自行把素材文件放进项目目录（按上文摆放约定选路径）；REPL 配合 `pkg::fsys` + `pkg::filestream` 虽能写任意文件，但只用于脚本/文本，**不要用它导入二进制素材**。
 - 支持的素材文件类型：
   - **图片**：`.png` / `.jpg` / `.jpeg` / `.bmp` / `.tga`（`editor_resource_open` 可打开图片属性窗口；`texture2d::load` 首次解码写入 `<图片>.je4cache`）。默认按 sRGB 颜色贴图；法线/遮罩等非颜色数据用 `editor_texture_properties_set(path, color_space="linear")` 写 `<图片>.je4texture`。
-  - **模型**：通过 Assimp 导入常见模型格式（如 `.fbx`、`.obj`，以及其支持的 `.gltf`/`.glb` 等；`vertex::load`），合并全部子网格为一个 `TRIANGLES` 网格（位置/UV/法线/切线/骨骼索引与权重，76 字节顶点）；**不支持模型材质文件**，材质由实体的 `Renderer::Shaders` / `Renderer::Textures2D` / `Renderer::Color` 配置。
+  - **模型**：通过 Assimp 导入常见模型格式（如 `.fbx`、`.obj`，以及其支持的 `.gltf`/`.glb` 等；`vertex::load`），合并全部子网格为一个 `TRIANGLES` 网格（位置/UV/法线/切线/骨骼索引与权重，76 字节顶点）；**不支持模型材质文件**，材质由实体的 `Renderer::Shaders` / `Renderer::Textures2D` / `Renderer::Color` 配置。骨骼/蒙皮数据会被读取保留，但目前没有骨骼蒙皮/骨骼动画的端到端支持（见 [engine-render.md](engine-render.md)）。
   - **音频**：仅支持 `.wav`（8/16 位整数 PCM 或 32 位浮点，单/双声道；`.je4audio` 配置 `streaming`/`format`/`quality`，见上文）。
   - **字体**：`.ttf`，UI 文本用 `UserInterface::Text.font` 指向（项目默认字体在 `@/resource/font/`）。
 
@@ -122,6 +122,31 @@ extern "C" {
 ```
 
 - 类型注册名规则：`<模块名>::<类型名>`（`editor_module_type_create` 生成的 `loader.hpp` 按此注册）。组件是可拷贝、可移动构造的结构体，在静态函数 `JERefRegsiter`（源码里的拼写）中 `typing::register_member(guard, &T::field, "field")` 登记成员；系统继承 `jeecs::game_system`，按固定名字/无参 `void` 签名实现生命周期（`OnEnable`/`OnDisable`）与八个更新阶段（`PreUpdate`/`StateUpdate`/`Update`/`TransformUpdate`/`PhysicsUpdate`/`LateUpdate`/`CommitUpdate`/`GraphicUpdate`）——名字或签名写错会被静默忽略。模块类型注册后其组件会出现在 `je::towoo::components`，系统可被 `typeinfo::load("<模块名>::<系统名>")` 取得并加入世界。
+- **向 Woolang 暴露自定义函数与虚拟脚本（woort C-API）**：除注册组件/系统外，在模块入口/离开函数中用 woort C API 扩展 Woolang（`#include <woort.h>`）：
+  - **extern function list**：构造以 `WOORT_EXTERN_LIB_FUNC_END` 结尾的 `woort_ExternLibFunc` 数组，在 `jeecs_module_entry` 中调用 `woort_dylib_fake("<模块前缀库名>", funcs, nullptr)` 注册（库名全进程唯一、建议加模块前缀）；Woolang 脚本用 `extern("<模块前缀库名>", "函数名")` 引用。函数采用 woort 原生 ABI：参数用 `woort_int(0)` / `woort_string(0)` / `woort_gcpointer(n)` 等按槽位读取，返回值用 `woort_ret_int/real/bool/string/void/...` 写回（与引擎的 `wojeapi_*` 绑定同款，结构体/容器用 `woort_set_*` 构造并配 GC 回调）。保存返回的 fake lib 句柄，在 `jeecs_module_leave` 中 `woort_dylib_unload(handle, WOORT_DYLIB_UNREF_AND_BURY)` 清理。
+  - **Woolang VFS**：`woort_vfs_create("mymodule/api.wo", source, length, true)` 把 `.wo` 文本注册进虚拟文件系统（内容会被拷贝；`enable_modify=true` 才允许重载覆盖并在离开时移除），Woolang 脚本的 import 搜索顺序最后一站会命中它；在 `jeecs_module_leave` 中 `woort_vfs_remove("mymodule/api.wo")` 清理。适合随模块提供 Woolang 封装/声明。
+  - 入口导出的 `lib_instance` 是模块自身句柄，不要改名/卸载；`jeecs_module_entry` / `jeecs_module_leave` 名字与签名不要改。热重载卸载模块时，虚拟文件和 fake lib 必须在离开函数中清理，避免库名/路径残留冲突。
+
+```cpp
+#include <woort.h>
+
+// 例如注册给 Woolang 的 add(a, b)；参数槽位 0/1，返回用 woort_ret_* 写回
+static woort_api mymodule_add(void)
+{
+    return woort_ret_int(woort_int(0) + woort_int(1));
+}
+static woort_ExternLibFunc s_funcs[] = {
+    woort_ExternLibFunc{"add", (void*)&mymodule_add},
+    WOORT_EXTERN_LIB_FUNC_END,
+};
+static woort_Dylib* s_fake_lib = nullptr;
+// jeecs_module_entry 内：
+//   s_fake_lib = woort_dylib_fake("mymodule", s_funcs, nullptr);
+//   woort_vfs_create("mymodule/api.wo", kScript, sizeof(kScript) - 1, true);
+// jeecs_module_leave 内：
+//   woort_vfs_remove("mymodule/api.wo");
+//   if (s_fake_lib) woort_dylib_unload(s_fake_lib, WOORT_DYLIB_UNREF_AND_BURY);
+```
 - 编辑器工具流程：`editor_module_create` → `editor_module_type_create`（component/system）→ 改模板源码（用文件工具）→ `editor_module_build(module, config="debug")`。构建在隐藏的 `ModulePrepare` 后台线程执行 CMake，不阻塞编辑器 UI、不弹窗；debug 成功后冻结世界 → 装载新动态库 → 解冻恢复世界（**未保存世界的会话句柄会变化**）；release 仅编译（供导出）。失败返回含最近日志的错误。
 - 构建环境：需要 CMake（优先环境变量 `CMAKE`，否则 `PATH`）；完整编辑器功能目前仅 Windows 提供。模块构建依赖编辑器安装的引擎头文件与 `libjoyecs`；不要在项目里假设引擎源码目录固定。
 - 在脚本中使用项目模块：编辑器进程里模块装载即可用；手写入口脚本需 `je::load_module("模块名", "路径/动态库")` 并保持返回的句柄到退出（`defer` 卸载）。静态链接进引擎的模块同样要用模块名调用 `je::load_module` 才生效（路径参数不被使用）。

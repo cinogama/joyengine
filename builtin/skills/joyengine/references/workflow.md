@@ -306,7 +306,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 1. `editor_module_create(name="MyModule", directory?, build=true?)`：创建 `<name>.je4module/` 骨架（`main.cpp`、`loader.hpp` 生成规则、`systems/`、`components/`、`sources/`）；模块名必须是合法 C++ 标识符。默认紧接着 DEBUG 构建并热重载；`build=false` 只写文件。
 2. 加类型：`editor_module_type_create(module="MyModule", kind="component"|"system", name="...", members?, build=true?)` 生成组件头文件或系统 `.hpp/.cpp` 模板；`members` 每项 `{name, type_name, default?}`。
 3. 构建/热重载：`editor_module_build(module="MyModule", config="debug"|"release")`——后台线程 CMake 构建（不弹窗、不阻塞 UI），debug 成功会冻结世界→装载新动态库→解冻重建世界（未保存世界句柄可能变化）；release 仅编译供导出。构建失败返回含最近日志的错误；可查 `editor_module_list()` 看 `declared`/`loaded`/`dylib`/`exists`。
-4. C++ 类型命名规则：组件 `<模块名>::<类型名>`，系统同理；系统必须继承 `jeecs::game_system` 并实现需要的阶段成员函数（名字/签名写错会被静默当作未实现）。组件可拷贝/可移动，成员登记在静态 `JERefRegsiter`（源码拼写如此）中。完整模板与注意点见 [assets-project.md](assets-project.md#原生模块) 与 [scripting.md](scripting.md)。
+4. C++ 类型命名规则：组件 `<模块名>::<类型名>`，系统同理；系统必须继承 `jeecs::game_system` 并实现需要的阶段成员函数（名字/签名写错会被静默当作未实现）。组件可拷贝/可移动，成员登记在静态 `JERefRegsiter`（源码拼写如此）中。模块入口/离开函数还能用 woort C-API 注册虚拟 `.wo`（`woort_vfs_create`）与 extern 函数表（`woort_dylib_fake`）向 Woolang 暴露自定义函数。完整模板与注意点见 [assets-project.md](assets-project.md#原生模块) 与 [scripting.md](scripting.md)。
 
 ### L. 编辑器类型扩展脚本
 
@@ -344,7 +344,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
    - `unit_kind` 同时决定 `offset_ratio` 与 `size_ratio` 的单位一（`HEIGHT_UNIT`/`WIDTH_UNIT`/`PER_AXIS`）。
    - **文本字号 = 元素解析后的 `size.y`**（`WIDTH_UNIT` 时取 `size.x`），不是多行文本框高度；多行文本保持单行高度的 `size.y` 并用 `wrap="WORD"` 在 `size.x` 内折行（`wrap="NONE"` 不折行）。`UserInterface::Text` 还必须设置 `font`（「基本UI文本」预设默认提供字体），否则不渲染。
 3. 读回/调布局：`editor_entity_get(handle, euid)` 的 `ui_layout` 给出可读枚举名、`resolved`（显示像素矩形 `center/size/pivot_offset/rotation_deg/rect_unrotated`）、`unit_px`、`offset_ratio_px`/`size_ratio_px`、`text.font_px` 与 `warnings`；默认按视口 framebuffer 尺寸解析，也可传 `display_size=[1280,720]` 按目标分辨率换算。
-4. 验证：`editor_debug_run_start()` → `editor_screen_screenshot()` 看实际游戏画面（UI 文本按窗口分辨率排版，屏幕截图里最可靠）；需要验证 UI 点击/输入时用 `editor_game_input_mouse` 按 `editor_game_input_get` 的 `window_size` 坐标点击、用 `editor_game_input_key` 输入按键（见下文“调试运行中的游戏输入交互”）→ `editor_debug_run_stop()`；编辑态下可用 `editor_viewport_screenshot(handle)` 快速看布局（视口 framebuffer 稳定需等 30 帧左右，小视口里文字很小），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。
+4. 验证：`editor_debug_run_start()` → `editor_screen_screenshot()` 看实际游戏画面（UI 文本按窗口分辨率排版，屏幕截图里最可靠）；需要验证 UI 点击/输入时用 `editor_game_input_mouse` 按 `editor_game_input_get` 的 `window_size` 坐标点击、用 `editor_game_input_key` 输入按键（见下文“调试运行中的游戏输入交互”）→ `editor_debug_run_stop()`；编辑态下可用 `editor_viewport_screenshot(handle)` 快速看布局（视口 framebuffer 稳定需等 30 帧左右，小视口里文字很小），`editor_world_get(handle, include_ui=true).ui.warnings` 与创建时结构化 `warning`/日志可查缺 UI 管线/相机/Rendqueue/字体等问题。UI 没有内置按钮/点击事件：点击交互由脚本用 `UserInterface::MouseOn` 加自己保存的上一帧鼠标按下状态做边沿检测（推荐先 `work!` 计算本帧点击，再 `system!` 分发；C++ 侧可用 `jeecs::input::first_down` 等宏）。
 
 ### N. 调试运行中的游戏输入交互
 
