@@ -4,6 +4,7 @@
 #   define JE_IMPL
 #endif
 #include "jeecs/basic.hpp"
+#include "jeecs/components.hpp"
 #include "jeecs/game.hpp"
 #include "jeecs/math.hpp"
 #include "jeecs/typing.hpp"
@@ -133,6 +134,14 @@ namespace jeecs::physics
 
                 uint64_t        last_seen_frame;
 
+                // Address of the entity's Rigidbody component as last seen.
+                // It changes whenever the entity's component storage moves:
+                // an ArchType migration (the component set changed) or a
+                // defragmentation relocation. State that depends only on
+                // which components the entity has is re-evaluated then (and
+                // only then).
+                const Physics2D::Rigidbody* rigidbody_address;
+
                 BodyRecord()
                     : body()
                     , shape()
@@ -146,6 +155,7 @@ namespace jeecs::physics
                     , cached_restitution(-1.f)
                     , cached_trigger(false)
                     , last_seen_frame(0)
+                    , rigidbody_address(nullptr)
                 {
                 }
             };

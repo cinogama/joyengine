@@ -911,21 +911,6 @@ namespace jeecs::physics
             float       want_rot_deg;
             compute_body_pose(trans, opos, orot, want_pos, want_rot_deg);
 
-            // BodyType resolution.
-            b2BodyType want_type = b2_staticBody;
-            if (dyn && kinem)
-            {
-                e.remove_component<Physics2D::KinematicBody>();
-                debug::logerr(
-                    "Entity has both DynamicBody and KinematicBody; remove KinematicBody.");
-
-                want_type = b2_dynamicBody;
-            }
-            else if (dyn)
-                want_type = b2_dynamicBody;
-            else if (kinem)
-                want_type = b2_kinematicBody;
-
             // Locate-or-create the BodyRecord by the stable body_id published
             // on the Rigidbody. Matching by entity handle would recreate the
             // b2Body (changing body_id) whenever the entity migrates archetype
@@ -944,9 +929,9 @@ namespace jeecs::physics
             if (rec == nullptr)
             {
                 // First time we see this entity (or its old body was swept):
-                // create the b2Body.
+                // create the b2Body. It starts static; its type is set below
+                // together with the other state derived from the component set.
                 b2BodyDef bdef = b2DefaultBodyDef();
-                bdef.type = want_type;
                 bdef.position = b2Vec2{ want_pos.x, want_pos.y };
                 bdef.rotation = b2MakeRot(want_rot_deg * math::DEG2RAD);
 
@@ -963,31 +948,57 @@ namespace jeecs::physics
                 nr.shape = b2_nullShapeId;
                 auto inserted = pw->bodies.emplace(new_body, std::move(nr));
                 rec = &inserted.first->second;
+
+                // Publish the stable body_id so any system phase (including
+                // ones running before the next PhysicsUpdate) can use it as a
+                // cross-frame identifier when looking up result components.
+                // A record found above was located through this very id, so
+                // only a new body needs it written.
+                rb.body_id = physics2d_detail::b2_body_to_u64(rec->body);
             }
             rec->last_seen_frame = m_frame;
-            rec->entity = e; // Refresh handle every frame.
+            // The handle only changes when defragmentation moved the entity.
+            if (rec->entity != e)
+                rec->entity = e;
 
-            // The entity's component storage moved since the last frame: an
-            // ArchType migration (its component set changed, so its
-            // collision-group membership may have changed too) or a
-            // defragmentation relocation. The collision filter is
-            // re-evaluated below in that case.
-            const bool components_moved = rb.last_seen_address != &rb;
-            rb.last_seen_address = &rb;
-
-            // Publish the stable body_id so any system phase (including
-            // ones running before the next PhysicsUpdate) can use it as a
-            // cross-frame identifier when looking up result components.
-            rb.body_id = physics2d_detail::b2_body_to_u64(rec->body);
+            // The entity's component storage moved since the last frame (a
+            // new record counts as moved): an ArchType migration (its
+            // component set changed) or a defragmentation relocation.
+            const bool components_moved = rec->rigidbody_address != &rb;
+            if (components_moved)
+                rec->rigidbody_address = &rb;
 
             const b2BodyId body = rec->body;
 
-            // BodyType.
-            b2Body_SetType(body, want_type);
-            b2Body_SetBullet(body, bullet != nullptr);
-            b2Body_SetFixedRotation(body, lockr != nullptr);
-            if (lockr != nullptr)
-                b2Body_SetAwake(body, true);
+            // State derived from WHICH components the entity has cannot
+            // change unless the component set changed, so it is set when the
+            // storage moved and left alone otherwise: body type, bullet and
+            // fixed rotation (the collision-group filter follows the same
+            // rule further below). The address also changes on a pure
+            // defragmentation move; re-applying unchanged values is harmless.
+            if (components_moved)
+            {
+                // BodyType resolution.
+                b2BodyType want_type = b2_staticBody;
+                if (dyn && kinem)
+                {
+                    e.remove_component<Physics2D::KinematicBody>();
+                    debug::logerr(
+                        "Entity has both DynamicBody and KinematicBody; remove KinematicBody.");
+
+                    want_type = b2_dynamicBody;
+                }
+                else if (dyn)
+                    want_type = b2_dynamicBody;
+                else if (kinem)
+                    want_type = b2_kinematicBody;
+
+                b2Body_SetType(body, want_type);
+                b2Body_SetBullet(body, bullet != nullptr);
+                b2Body_SetFixedRotation(body, lockr != nullptr);
+                if (lockr != nullptr)
+                    b2Body_SetAwake(body, true);
+            }
 
             // Velocity / damping / gravity scale.
             if (lvel)
