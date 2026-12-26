@@ -967,6 +967,14 @@ namespace jeecs::physics
             rec->last_seen_frame = m_frame;
             rec->entity = e; // Refresh handle every frame.
 
+            // The entity's component storage moved since the last frame: an
+            // ArchType migration (its component set changed, so its
+            // collision-group membership may have changed too) or a
+            // defragmentation relocation. The collision filter is
+            // re-evaluated below in that case.
+            const bool components_moved = rb.last_seen_address != &rb;
+            rb.last_seen_address = &rb;
+
             // Publish the stable body_id so any system phase (including
             // ones running before the next PhysicsUpdate) can use it as a
             // cross-frame identifier when looking up result components.
@@ -1186,15 +1194,21 @@ namespace jeecs::physics
                 rec->cached_friction = want_friction;
                 rec->cached_restitution = want_restitution;
                 rec->cached_trigger = want_trigger;
+            }
 
-                // Apply collision-group filter (categoryBits/maskBits).
+            // Collision-group filter (categoryBits/maskBits): after a
+            // rebuild, and whenever the entity's component storage moved.
+            // b2Shape_SetFilter ignores an unchanged filter, so a pure
+            // defragmentation move costs only the recomputation.
+            if (force_rebuild || components_moved)
+            {
                 uint64_t cat = 0, msk = 0;
                 physics2d_detail::compute_collision_filter(pw->groups, e, cat, msk);
                 b2Filter filter{};
                 filter.categoryBits = cat;
                 filter.maskBits = msk;
-                if (!physics2d_detail::b2_shape_eq(new_shape, b2_nullShapeId))
-                    b2Shape_SetFilter(new_shape, filter);
+                if (!physics2d_detail::b2_shape_eq(rec->shape, b2_nullShapeId))
+                    b2Shape_SetFilter(rec->shape, filter);
                 for (b2ShapeId mesh_shape : rec->mesh_shapes)
                     b2Shape_SetFilter(mesh_shape, filter);
             }

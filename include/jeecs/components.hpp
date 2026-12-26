@@ -994,11 +994,13 @@ namespace jeecs
             Rigidbody() = default;
             Rigidbody(Rigidbody&&) = default;
             // `body_id` is the binding between this entity and its physics
-            // body, so it is not part of the duplicable state: a copy starts
-            // without a body and is assigned its own on the next PhysicsUpdate.
+            // body, and `last_seen_address` describes this very instance, so
+            // neither is part of the duplicable state: a copy starts without
+            // a body and is assigned its own on the next PhysicsUpdate.
             Rigidbody(const Rigidbody& another)
                 : layerid(another.layerid)
                 , body_id(0)
+                , last_seen_address(nullptr)
             {
             }
 
@@ -1018,6 +1020,15 @@ namespace jeecs
             // layer) is left as is and matches no body until a later
             // PhysicsUpdate assigns a fresh one.
             uint64_t body_id = 0;
+
+            // Address of this component as last seen by Physics2DUpdatingSystem.
+            // It no longer equals `this` once the entity migrated ArchType (its
+            // component set changed, so its collision-group membership may have
+            // changed too) or was moved by defragmentation. Every PhysicsUpdate
+            // compares it with `this` and re-evaluates the collision filter
+            // when they differ. Written by the physics system only; like
+            // body_id, not registered for scripting or serialization.
+            const Rigidbody* last_seen_address = nullptr;
 
             static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
             {

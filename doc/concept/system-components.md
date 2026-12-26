@@ -241,7 +241,7 @@
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
 | `Transform::Translation` | 必须 | 读取实体的世界位置/旋转作为刚体位姿（与偏移组件合成，见下） |
-| `Physics2D::Rigidbody` | 必须 | `layerid` 指定所属物理层（对应场景配置声明的层）；系统以 `body_id` 关联刚体记录并把 Box2D 刚体的稳定标识写入 `body_id`（不随实体复制），供其它阶段/系统作为跨帧标识 |
+| `Physics2D::Rigidbody` | 必须 | `layerid` 指定所属物理层（对应场景配置声明的层）；系统以 `body_id` 关联刚体记录并把 Box2D 刚体的稳定标识写入 `body_id`（不随实体复制），供其它阶段/系统作为跨帧标识；组件用 `last_seen_address` 记录自己的地址，物理系统每次更新比对它来发现地址变化（实体增删组件或被碎片整理搬动）并重算碰撞组过滤位 |
 | `Physics2D::Collider::Box` | 多选一（四选一） | 矩形碰撞体，`size` 为局部尺寸 |
 | `Physics2D::Collider::Circle` | 多选一 | 圆形碰撞体，`radius` 为半径 |
 | `Physics2D::Collider::Capsule` | 多选一 | 胶囊碰撞体，`radius` / `height` |
