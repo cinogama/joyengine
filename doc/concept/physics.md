@@ -103,7 +103,7 @@ PHYSICS2D_COLLISIONS!
 
 1. 读入：实体的世界位姿（叠加偏移）与刚体当前位姿不一致时，刚体被**瞬移**到实体位置——在 `UPDATE!` 中直接改 `LocalPosition` 就是瞬移；
 2. 推进模拟；
-3. 写回：把刚体的位置（x、y）与绕 Z 轴的旋转写回 `Translation`，并反算 `LocalPosition` / `LocalRotation`；z 坐标保持不变。
+3. 写回：把刚体的位置（x、y）与绕 Z 轴的旋转写回 `Translation`，并反算 `LocalPosition` / `LocalRotation`；z 坐标保持不变。刚体没有离开实体当前表达的位姿时（静态、休眠，或本帧刚被瞬移过去）不写回。
 
 因此 `LATE_UPDATE!` 读到的是本帧的模拟结果，`PRE_UPDATE!` / `UPDATE!` 读到的是上一帧的。
 
@@ -302,7 +302,7 @@ UPDATE!
 
 ### 刚体记录与形状重建
 
-每个刚体对应一条 `BodyRecord`：实体句柄、`b2BodyId`、形状 id、形状/材质的差量缓存、`last_seen_frame` 与上一次见到的 `Rigidbody` 组件地址。`phase_sync_bodies_in` 以 `Rigidbody::body_id` 在 `pw->bodies` 中直接查找记录（不再按实体句柄匹配），找不到则按当前位姿新建 b2Body 并把新标识写回 `body_id`。`body_id` 不随实体复制——`Rigidbody` 的拷贝构造把它清零，副本会得到自己的刚体；同一条记录一帧只会被一个实体认领（本帧已认领过的记录不再匹配），所以旧物理世界的槽位被新世界复用时残留的旧 id 不会把实体绑到别人的刚体上。刚体类型、Bullet 与固定旋转只取决于实体带有哪个标记组件，因此只在实体的组件存储迁移时（含首次出现）设置；速度、阻尼、重力缩放与位姿的取值不经迁移也能改变，所以每帧与 Box2D 当前值比较，不一致才写入。
+每个刚体对应一条 `BodyRecord`：实体句柄、`b2BodyId`、形状 id、形状/材质的差量缓存、`last_seen_frame`、上一次见到的 `Rigidbody` 组件地址，以及本帧输入阶段算出的实体位姿。`phase_sync_bodies_in` 以 `Rigidbody::body_id` 在 `pw->bodies` 中直接查找记录（不再按实体句柄匹配），找不到则按当前位姿新建 b2Body 并把新标识写回 `body_id`。`body_id` 不随实体复制——`Rigidbody` 的拷贝构造把它清零，副本会得到自己的刚体；同一条记录一帧只会被一个实体认领（本帧已认领过的记录不再匹配），所以旧物理世界的槽位被新世界复用时残留的旧 id 不会把实体绑到别人的刚体上。刚体类型、Bullet 与固定旋转只取决于实体带有哪个标记组件，因此只在实体的组件存储迁移时（含首次出现）设置；速度、阻尼、重力缩放与位姿的取值不经迁移也能改变，所以每帧与 Box2D 当前值比较，不一致才写入。
 
 因此实体发生原型迁移（增删组件）或被碎片整理搬动、实体句柄改变后，仍会复用原来的 b2Body，`body_id` 保持不变。若刚体被回收（实体移除碰撞体、不再满足切片或所在层消失），记录会从 `pw->bodies` 移除；实体若留着旧的 `body_id` 且之后重新进入切片，系统找不到旧 body 便新建一个并覆盖 `body_id`。各阶段按 `body_id` 取到记录后都会校验它属于当前实体（`phase_sync_bodies_in` 以“本帧尚未被认领”表达这一点），校验不过就按没有刚体处理。
 
@@ -316,7 +316,7 @@ UPDATE!
 
 ### 写回与接触收集
 
-`phase_sync_bodies_out` 的切片**强制要求** `LocalPosition` 与 `LocalRotation`，借助 `Translation::set_global_position` / `set_global_rotation` 反算局部量；偏移在这里被扣除，锁定轴保留原世界坐标，锁定轴的速度写为 0。
+写回只在刚体位姿离开实体本帧表达的位姿时发生：`phase_sync_bodies_in` 把该位姿记在 `BodyRecord::synced_pos` / `synced_rot_deg`，写回阶段用与输入阶段瞬移判断相同的比较去核对，所以静态、休眠或刚被瞬移的刚体不会触碰变换组件；速度组件同样只在值变化时写入。`phase_sync_bodies_out` 的切片**强制要求** `LocalPosition` 与 `LocalRotation`，借助 `Translation::set_global_position` / `set_global_rotation` 反算局部量；偏移在这里被扣除，锁定轴保留原世界坐标，锁定轴的速度写为 0。
 
 `phase_collect_contacts` 分两步，分别写进实体的 `CollisionResult::contacts` 与 `TriggerResult::overlaps`，没有中间表：
 

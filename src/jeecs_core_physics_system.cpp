@@ -961,6 +961,13 @@ namespace jeecs::physics
             if (rec->entity != e)
                 rec->entity = e;
 
+            // Memo of the pose the entity expresses for the body this frame.
+            // phase_sync_bodies_out compares the simulated pose against it.
+            if (rec->synced_pos != want_pos)
+                rec->synced_pos = want_pos;
+            if (rec->synced_rot_deg != want_rot_deg)
+                rec->synced_rot_deg = want_rot_deg;
+
             // The entity's component storage moved since the last frame (a
             // new record counts as moved): an ArchType migration (its
             // component set changed) or a defragmentation relocation.
@@ -1304,48 +1311,63 @@ namespace jeecs::physics
                 continue;
 
             const b2BodyId body = rec->body;
-            const b2Vec2   new_pos = b2Body_GetPosition(body);
-            const b2Rot    new_rot = b2Body_GetRotation(body);
-            const float    new_rot_deg = b2Rot_GetAngle(new_rot) * math::RAD2DEG;
-
-            // Recover the local offset rotation that was applied on the way in,
-            // so the rotation we write back is the entity's own (without offset).
-            const float extra_rot = orot ? orot->degree : 0.f;
-            const math::vec2 offset_pos = opos ? opos->value : math::vec2(0.f);
-            const float entity_rot_deg = new_rot_deg - extra_rot;
-
-            // Rotate offset back into local space to subtract from world pos.
-            const math::vec3 rotated = math::quat::euler(0.f, 0.f, entity_rot_deg)
-                * math::vec3(offset_pos.x, offset_pos.y, 0.f);
 
             const bool lock_x = lockx != nullptr;
             const bool lock_y = locky != nullptr;
 
-            const float out_x = lock_x ? trans.world_position.x : (new_pos.x - rotated.x);
-            const float out_y = lock_y ? trans.world_position.y : (new_pos.y - rotated.y);
+            // Write the pose back only when the simulation moved the body
+            // away from the pose the entity expressed this frame (memoized in
+            // phase_sync_bodies_in): a static or sleeping body, or one
+            // phase_sync_bodies_in just teleported, leaves the transform
+            // components untouched.
+            const b2Vec2 body_pos = b2Body_GetPosition(body);
+            const float  body_rot_deg =
+                b2Rot_GetAngle(b2Body_GetRotation(body)) * math::RAD2DEG;
 
-            trans.set_global_position(
-                math::vec3(out_x, out_y, trans.world_position.z),
-                &localpos, &localrot);
-
-            if (!lockr)
+            if (need_update_vec2(body_pos, rec->synced_pos)
+                || need_update_float(body_rot_deg, rec->synced_rot_deg))
             {
-                auto euler = trans.world_rotation.euler_angle();
-                euler.z = entity_rot_deg;
-                trans.set_global_rotation(math::quat::euler(euler), &localrot);
+                // Recover the local offset rotation that was applied on the way in,
+                // so the rotation we write back is the entity's own (without offset).
+                const float extra_rot = orot ? orot->degree : 0.f;
+                const math::vec2 offset_pos = opos ? opos->value : math::vec2(0.f);
+                const float entity_rot_deg = body_rot_deg - extra_rot;
+
+                // Rotate offset back into local space to subtract from world pos.
+                const math::vec3 rotated = math::quat::euler(0.f, 0.f, entity_rot_deg)
+                    * math::vec3(offset_pos.x, offset_pos.y, 0.f);
+
+                const float out_x = lock_x ? trans.world_position.x : (body_pos.x - rotated.x);
+                const float out_y = lock_y ? trans.world_position.y : (body_pos.y - rotated.y);
+
+                trans.set_global_position(
+                    math::vec3(out_x, out_y, trans.world_position.z),
+                    &localpos, &localrot);
+
+                if (!lockr)
+                {
+                    auto euler = trans.world_rotation.euler_angle();
+                    euler.z = entity_rot_deg;
+                    trans.set_global_rotation(math::quat::euler(euler), &localrot);
+                }
             }
 
+            // Velocities mirror the simulation; written only when they changed.
             if (lvel)
             {
                 const b2Vec2 lv = b2Body_GetLinearVelocity(body);
-                lvel->value = math::vec2(
+                const b2Vec2 out_lv{
                     lock_x ? 0.f : lv.x,
-                    lock_y ? 0.f : lv.y);
+                    lock_y ? 0.f : lv.y};
+                if (need_update_vec2(out_lv, lvel->value))
+                    lvel->value = math::vec2(out_lv.x, out_lv.y);
             }
-            if (avel && !lockr)
-                avel->value = b2Body_GetAngularVelocity(body);
-            else if (avel && lockr)
-                avel->value = 0.f;
+            if (avel)
+            {
+                const float out_av = lockr ? 0.f : b2Body_GetAngularVelocity(body);
+                if (need_update_float(out_av, avel->value))
+                    avel->value = out_av;
+            }
         }
     }
 

@@ -281,7 +281,7 @@
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
-| `Transform::Translation` | 必须 | 用模拟结果写回 `world_position` / `world_rotation`（经 `set_global_position` / `set_global_rotation`） |
+| `Transform::Translation` | 必须 | 用模拟结果写回 `world_position` / `world_rotation`（经 `set_global_position` / `set_global_rotation`）；仅当刚体位姿离开了输入阶段记录的实体位姿，静态、休眠或刚被瞬移的刚体不写 |
 | `Transform::LocalPosition` | 必须 | 接收由世界位置换算回的局部位置（`set_global_position` 的回写目标）；缺少该组件的实体不会进入回写切片 |
 | `Transform::LocalRotation` | 必须 | 接收由世界旋转换算回的局部旋转（`set_global_rotation` 的回写目标）；缺少该组件的实体不会进入回写切片 |
 | `Physics2D::Rigidbody` | 必须 | 按 `layerid` 找到物理世界、按 `body_id` 定位该实体的刚体记录 |

@@ -142,6 +142,12 @@ namespace jeecs::physics
                 // only then).
                 const Physics2D::Rigidbody* rigidbody_address;
 
+                // Pose the entity expressed for the body in this frame's
+                // phase_sync_bodies_in. phase_sync_bodies_out writes the
+                // simulated pose back only when the body moved away from it.
+                math::vec2      synced_pos;
+                float           synced_rot_deg;
+
                 BodyRecord()
                     : body()
                     , shape()
@@ -156,6 +162,8 @@ namespace jeecs::physics
                     , cached_trigger(false)
                     , last_seen_frame(0)
                     , rigidbody_address(nullptr)
+                    , synced_pos()
+                    , synced_rot_deg(0.f)
                 {
                 }
             };
