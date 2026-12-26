@@ -375,7 +375,7 @@ namespace jeecs
             inline void pop_back() noexcept
             {
                 if constexpr (!std::is_trivial_v<ElemT>)
-                    (_elems_ptr_end--)->~ElemT();
+                    (--_elems_ptr_end)->~ElemT();
                 else
                     _elems_ptr_end--;
             }
