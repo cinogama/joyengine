@@ -146,9 +146,9 @@ UPDATE!
         {
             match (contact)
             {
-                trigger? continue;       // 触发器重叠没有碰撞响应，不算接触
-                ray((_, _, _))? continue; // 射线命中（实体类型不同，此处不适用）
-                solid((_, _))?;
+                trigger? continue;        // 触发器重叠没有碰撞响应，不算接触
+                ray(_)? continue;         // 射线命中（实体类型不同，此处不适用）
+                solid(_)?;
             }
 
             let v = vel.value->get;
@@ -159,10 +159,10 @@ UPDATE!
 }
 ```
 
-`collide_result` 是一个 `pub union`，变体与 `ContactKind` 对应：
-- `solid((position, normalize))`：实心接触（第一个世界接触点、自身指向对方的法线）；
+`collide_result` 是一个 `pub union`，变体与 `ContactKind` 对应，载荷为两个结构体类型：
+- `solid(solid_result)`：实心接触；`solid_result` 含 `position`（第一个世界接触点）、`normal`（自身指向对方的法线）；
 - `trigger`：触发器重叠（无几何载荷）；
-- `ray((position, normalize, distance))`：射线命中（命中点、表面法线、距射线原点的距离）。
+- `ray(ray_result)`：射线命中；`ray_result` 含 `position`（命中点）、`normal`（表面法线）、`distance`（距射线原点的距离）。
 
 用 `match` 取出对应载荷；冲量等其余字段只在 C++ 侧可见。
 
@@ -206,7 +206,7 @@ struct BounceSystem : public game_system
 
 #### Woolang（`je::towoo::components`）
 
-射线结果与碰撞结果共用 `CollisionResult::all(cr)` / `CollisionResult::check(cr, another)`；射线命中是 `collide_result` 的 `ray((position, normalize, distance))` 变体（见上节）。`all` 以对方 `Rigidbody::Id` 为键返回字典（不保证遍历顺序，需要最近命中时按 `distance` 取最小；C++ 侧 `contacts` 已按距离排好序）。
+射线结果与碰撞结果共用 `CollisionResult::all(cr)` / `CollisionResult::check(cr, another)`；射线命中是 `collide_result` 的 `ray(ray_result)` 变体（见上节）。`all` 以对方 `Rigidbody::Id` 为键返回字典（不保证遍历顺序，需要最近命中时按 `distance` 取最小；C++ 侧 `contacts` 已按距离排好序）。
 
 ```woolang
 UPDATE!
@@ -219,9 +219,9 @@ UPDATE!
         {
             match (hit)
             {
-                ray((_, _, distance))?
+                ray(result)?
                     // other_id 为对方 Rigidbody::Id，可按映射查到对方实体/组件
-                    std::println(F"命中距离 {distance}");
+                    std::println(F"命中距离 {result.distance}");
                 _?;
             }
         }
@@ -308,7 +308,7 @@ UPDATE!
 
 回调忽略 `fraction == 0` 的初始重叠（返回 `-1` 跳过该形状）、命中时返回 `1.0f` 不做裁剪，从而收集路径上的全部形状；通过 `b2Shape_GetBody` 找到所属刚体。每个命中的对方刚体对应 `CollisionResult::contacts` 中一条 `Contact`：`kind = ContactKind::RAY`，`ray` 联合成员填 `point`（命中点）、`normal`（表面法线）、`distance = fraction * length`；同一刚体的多个形状（`Collider::Mesh` 复合形状）只保留 `ray.distance` 最近的一次。投射结束后对 `contacts` 按 `ray.distance` 升序排序，因此射线实体的 `contacts` 从近到远排列。`Collider::Ray` 不创建 `BodyRecord`；射线实体本身没有可被其它射线命中的夹具，命中也不会回写被命中方的 `CollisionResult`。
 
-`Contact` 是带标签联合：`kind` 为 `SOLID`/`TRIGGER` 时 `points` 成员有效（`TRIGGER` 为空），为 `RAY` 时 `ray` 成员有效；联合成员的构造、析构、复制/移动与重置由 `Contact::reset` 及构造函数/析构函数/赋值运算符管理（`contact_list_writer::claim` 复用槽位时调用 `reset`）。Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`all` 和 `check` 读同一份 pair 级数据：`all` 以对方 id 为键构造字典（每个对方一条，不再互相覆盖多个接触点），`check` 走 `CollisionResult::find` 返回同一记录。Woolang 的 `collide_result` 是与 `ContactKind` 对应的 `pub union`：`solid((position, normalize))`（取 `points` 首点）、`trigger`（无载荷）、`ray((position, normalize, distance))`（取 `ray` 成员）。
+`Contact` 是带标签联合：`kind` 为 `SOLID`/`TRIGGER` 时 `points` 成员有效（`TRIGGER` 为空），为 `RAY` 时 `ray` 成员有效；联合成员的构造、析构、复制/移动与重置由 `Contact::reset` 及构造函数/析构函数/赋值运算符管理（`contact_list_writer::claim` 复用槽位时调用 `reset`）。Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`all` 和 `check` 读同一份 pair 级数据：`all` 以对方 id 为键构造字典（每个对方一条，不再互相覆盖多个接触点），`check` 走 `CollisionResult::find` 返回同一记录。Woolang 的 `collide_result` 是与 `ContactKind` 对应的 `pub union`：`solid(solid_result)`（取 `points` 首点填 `position` / `normal`）、`trigger`（无载荷）、`ray(ray_result)`（取 `ray` 成员填 `position` / `normal` / `distance`）。
 
 ### 关键源码位置
 

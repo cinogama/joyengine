@@ -552,18 +552,34 @@ namespace Physics2D
     
     namespace CollisionResult
     {
+        // Solid-contact payload of `collide_result::solid`: first
+        // world-space contact point and direction from self to other body.
+        // 成员必须标 pub（Woolang 结构成员默认私有，否则脚本侧无法访问）。
+        pub type solid_result: struct
+        {
+            pub position: vec2,
+            pub normal: vec2,
+        };
+
+        // Ray-hit payload of `collide_result::ray`: hit point, surface
+        // normal and distance from the ray origin.
+        pub type ray_result: struct
+        {
+            pub position: vec2,
+            pub normal: vec2,
+            pub distance: real,
+        };
+
         // One entry per other body; the variant is the contact kind and
         // carries its geometry:
-        //   solid((position, normalize)) — solid contact: first world-space
-        //       contact point and direction from self to other body;
+        //   solid(solid_result) — solid contact;
         //   trigger — IsTrigger overlap (no geometry, no collision response);
-        //   ray((position, normalize, distance)) — Collider::Ray hit: hit
-        //       point, surface normal and distance from the ray origin.
+        //   ray(ray_result) — Collider::Ray hit.
         pub union collide_result
         {
-            solid((vec2, vec2)),
+            solid(solid_result),
             trigger,
-            ray((vec2, vec2, real)),
+            ray(ray_result),
         }
         
         extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")
