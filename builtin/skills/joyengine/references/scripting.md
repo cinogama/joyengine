@@ -199,7 +199,7 @@ UPDATE!
 - 收集进 `Context` 的组件结构体/成员句柄只在**当帧**有效，每帧重新收集（示例每帧清空）。不要跨帧保存普通实体句柄（需要长期模板用预制体）。
 - 结构变更（创建/销毁实体、增删组件）下一帧生效，不要在收集阶段依赖本帧新建的实体。
 
-**碰撞结果映射**：`Physics2D::CollisionResult` 每条结果只有对方的 `other_body_id`；Woolang 侧 `collide_result` 是 `pub union`：`SOLID((position, normalize))`（实心接触）、`TRIGGER`（触发器重叠，无载荷）、`RAY((position, normalize, distance))`（`Collider::Ray` 命中，`contacts` 按 `distance` 从近到远）。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表；`CollisionResult::all(cr)` 返回 `dict<Physics2D::Rigidbody::Id, collide_result>`（射线命中取最近命中时按 `distance` 最小者）：
+**碰撞结果映射**：`Physics2D::CollisionResult` 每条结果只有对方的 `other_body_id`；Woolang 侧 `collide_result` 是 `pub union`：`solid((position, normalize))`（实心接触）、`trigger`（触发器重叠，无载荷）、`ray((position, normalize, distance))`（`Collider::Ray` 命中，`contacts` 按 `distance` 从近到远）。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表；`CollisionResult::all(cr)` 返回 `dict<Physics2D::Rigidbody::Id, collide_result>`（射线命中取最近命中时按 `distance` 最小者）：
 
 ```woolang
 // Context 中：
@@ -232,7 +232,7 @@ UPDATE!
         {
             match (contact)
             {
-                SOLID((hit_pos, _))?
+                solid((hit_pos, _))?
                 {
                     match (context.m_bodies->get(other_id))
                     {
@@ -244,8 +244,8 @@ UPDATE!
                         none?;
                     }
                 }
-                TRIGGER?;               // 触发器重叠：没有接触点/法线
-                RAY((_, _, _))?;        // 射线命中：同构，payload 为 (position, normalize, distance)
+                trigger?;               // 触发器重叠：没有接触点/法线
+                ray((_, _, _))?;        // 射线命中：同构，payload 为 (position, normalize, distance)
             }
         }
     }

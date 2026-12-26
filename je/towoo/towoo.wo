@@ -554,16 +554,16 @@ namespace Physics2D
     {
         // One entry per other body; the variant is the contact kind and
         // carries its geometry:
-        //   SOLID((position, normalize)) — solid contact: first world-space
+        //   solid((position, normalize)) — solid contact: first world-space
         //       contact point and direction from self to other body;
-        //   TRIGGER — IsTrigger overlap (no geometry, no collision response);
-        //   RAY((position, normalize, distance)) — Collider::Ray hit: hit
+        //   trigger — IsTrigger overlap (no geometry, no collision response);
+        //   ray((position, normalize, distance)) — Collider::Ray hit: hit
         //       point, surface normal and distance from the ray origin.
         pub union collide_result
         {
-            SOLID((vec2, vec2)),
-            TRIGGER,
-            RAY((vec2, vec2, real)),
+            solid((vec2, vec2)),
+            trigger,
+            ray((vec2, vec2, real)),
         }
         
         extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")

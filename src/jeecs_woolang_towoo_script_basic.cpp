@@ -1682,9 +1682,9 @@ WOORT_API woort_api wojeapi_towoo_math_mat4_transform(void)
 }
 
 // Fill a woolang `collide_result` union from one Contact:
-//   SOLID((position, normalize))         — solid contact (first manifold point)
-//   TRIGGER                              — IsTrigger overlap (no geometry)
-//   RAY((position, normalize, distance)) — Collider::Ray hit
+//   solid((position, normalize))         — solid contact (first manifold point)
+//   trigger                              — IsTrigger overlap (no geometry)
+//   ray((position, normalize, distance)) — Collider::Ray hit
 // `elem` and `payload` are scratch stack slots, `val` receives the union.
 void _wo_set_collide_result(
     woort_value elem,
@@ -1722,7 +1722,7 @@ void _wo_set_collide_result(
     }
     else
     {
-        // TRIGGER: unit variant, no payload.
+        // trigger: unit variant, no payload.
         woort_set_union_without_value(val, 1);
     }
 }
