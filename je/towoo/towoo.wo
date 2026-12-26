@@ -552,17 +552,19 @@ namespace Physics2D
     
     namespace CollisionResult
     {
-        // One entry per other body. `position` is the first world-space
-        // contact point; `normalize` is the direction from self to the other
-        // body. Trigger overlaps (is_trigger = true) have no manifold points,
-        // so both vectors are (0, 0).
-        // 成员必须标 pub（Woolang 结构成员默认私有，否则脚本侧无法访问）。
-        pub type collide_result: struct
+        // One entry per other body; the variant is the contact kind and
+        // carries its geometry:
+        //   SOLID((position, normalize)) — solid contact: first world-space
+        //       contact point and direction from self to other body;
+        //   TRIGGER — IsTrigger overlap (no geometry, no collision response);
+        //   RAY((position, normalize, distance)) — Collider::Ray hit: hit
+        //       point, surface normal and distance from the ray origin.
+        pub union collide_result
         {
-            pub position: vec2,
-            pub normalize: vec2,
-            pub is_trigger: bool,
-        };
+            SOLID((vec2, vec2)),
+            TRIGGER,
+            RAY((vec2, vec2, real)),
+        }
         
         extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")
             pub func all(self: CollisionResult)=> dict<Rigidbody::Id, collide_result>;

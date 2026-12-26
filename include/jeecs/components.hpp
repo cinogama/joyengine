@@ -14,6 +14,8 @@
 #include "jeecs/game.hpp"
 #include "jeecs/typing.hpp"
 
+#include <new>
+
 #ifdef __cplusplus
 namespace jeecs
 {
@@ -1238,6 +1240,30 @@ namespace jeecs
                     typing::register_member(guard, &Mesh::vertices, "vertices");
                 }
             };
+            // Special collider: casts a ray every PhysicsUpdate instead of
+            // creating a Box2D body/fixture (the entity is not simulated or
+            // written back). The ray starts at the collider frame center
+            // (entity world pose + Offset::Position) and points along
+            // `direction` (collider-local; normalized by the physics system,
+            // rotated by entity + Offset::Rotation; zero => no cast) for
+            // `length` world units (entity scale is ignored, like the other
+            // colliders). Hits are written into the entity's
+            // Physics2D::CollisionResult as contacts (nearest first) when the
+            // entity has that component. Box/Circle/Capsule/Mesh take
+            // priority over Ray when several colliders are present.
+            struct Ray
+            {
+                JECS_DISABLE_MOVE_AND_COPY_OPERATOR(Ray);
+                JECS_DEFAULT_CONSTRUCTOR(Ray);
+
+                math::vec2 direction = math::vec2(1.f, 0.f);
+                float length = 1.f;
+                static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
+                {
+                    typing::register_member(guard, &Ray::direction, "direction");
+                    typing::register_member(guard, &Ray::length, "length");
+                }
+            };
         }
 
         // ===================== Material (orthogonal) =====================
@@ -1309,37 +1335,188 @@ namespace jeecs
         }
 
         // ===================== Output: per-frame collisions =====================
-        // One entry per other body, symmetric on both sides. Solid contacts
-        // carry their manifold points; IsTrigger overlaps (either side is a
-        // sensor) carry none and set is_trigger = true. Filled every
-        // PhysicsUpdate for entities that have this component.
+        // Filled every PhysicsUpdate for entities that have this component.
+        // Solid contacts: one entry per other body, symmetric on both sides,
+        // kind SOLID with their manifold points. IsTrigger overlaps (either
+        // side is a sensor) have kind TRIGGER and carry no geometry.
+        // Collider::Ray entities instead get one entry per hit body along the
+        // ray (nearest first), kind RAY with a single hit point/normal and
+        // its distance from the ray origin.
         struct CollisionResult
         {
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(CollisionResult);
 
+            // Selects the active union payload of Contact: SOLID and TRIGGER
+            // use `points` (empty for TRIGGER), RAY uses `ray`.
+            enum class ContactKind : uint8_t
+            {
+                SOLID,
+                TRIGGER,
+                RAY,
+            };
+
             struct ContactPoint
             {
-                math::vec2  point;             // World-space contact point.
-                math::vec2  normal;            // Direction from self to other.
+                math::vec2  point;             // World-space contact / hit point.
+                math::vec2  normal;            // Self->other (contact) or surface normal (ray hit).
                 float       normal_impulse = 0.f;
                 float       tangent_impulse = 0.f;
             };
 
+            struct RayHit
+            {
+                math::vec2  point;             // World-space hit point.
+                math::vec2  normal;            // Surface normal at the hit point.
+                float       distance = 0.f;    // Distance from the ray origin.
+            };
+
             struct Contact
             {
+                using Points = basic::vector<ContactPoint>;
+
                 // Stable identifier matching the other body's Rigidbody::body_id.
                 // Safe to compare across frame boundaries (it's a value, not a pointer).
-                uint64_t    other_body_id = 0;
+                uint64_t    other_body_id;
 
-                // True when either side is a sensor (IsTrigger): overlap only,
-                // no physical response was applied, and `points` is empty.
-                bool        is_trigger = false;
+                // Selects the active union member: `points` for SOLID/TRIGGER
+                // (empty for TRIGGER), `ray` for RAY.
+                ContactKind kind;
 
-                // Manifold contact points; empty for trigger overlaps.
-                basic::vector<ContactPoint> points;
+                // Payload: solid manifold points or ray hit data. Lifetime
+                // follows `kind` and is managed by the constructors,
+                // destructor and assignment operators below.
+                union
+                {
+                    Points points;
+                    RayHit ray;
+                };
+
+                Contact()
+                    : other_body_id(0)
+                    , kind(ContactKind::SOLID)
+                    , points()
+                {
+                }
+                Contact(ContactKind contact_kind, uint64_t body_id)
+                    : other_body_id(body_id)
+                    , kind(contact_kind)
+                    , points()
+                {
+                    if (kind == ContactKind::RAY)
+                    {
+                        destroy_points();
+                        new (&ray) RayHit();
+                    }
+                }
+                Contact(const Contact& another)
+                    : other_body_id(another.other_body_id)
+                    , kind(another.kind)
+                    , points()
+                {
+                    if (kind == ContactKind::RAY)
+                    {
+                        destroy_points();
+                        new (&ray) RayHit(another.ray);
+                    }
+                    else
+                    {
+                        destroy_points();
+                        new (&points) Points(another.points);
+                    }
+                }
+                Contact(Contact&& another) noexcept
+                    : other_body_id(another.other_body_id)
+                    , kind(another.kind)
+                    , points()
+                {
+                    if (kind == ContactKind::RAY)
+                    {
+                        destroy_points();
+                        new (&ray) RayHit(another.ray);
+                    }
+                    else
+                    {
+                        destroy_points();
+                        new (&points) Points(std::move(another.points));
+                    }
+                }
+                ~Contact()
+                {
+                    destroy_payload();
+                }
+
+                Contact& operator=(const Contact& another)
+                {
+                    if (this != &another)
+                    {
+                        destroy_payload();
+                        other_body_id = another.other_body_id;
+                        kind = another.kind;
+                        if (kind == ContactKind::RAY)
+                            new (&ray) RayHit(another.ray);
+                        else
+                            new (&points) Points(another.points);
+                    }
+                    return *this;
+                }
+                Contact& operator=(Contact&& another) noexcept
+                {
+                    if (this != &another)
+                    {
+                        destroy_payload();
+                        other_body_id = another.other_body_id;
+                        kind = another.kind;
+                        if (kind == ContactKind::RAY)
+                            new (&ray) RayHit(another.ray);
+                        else
+                            new (&points) Points(std::move(another.points));
+                    }
+                    return *this;
+                }
+
+                // Replaces the content with a fresh entry of `contact_kind`
+                // (empty points for SOLID/TRIGGER, zeroed ray hit for RAY).
+                // Reusing a points slot keeps its allocated buffer.
+                void reset(ContactKind contact_kind, uint64_t body_id)
+                {
+                    if (contact_kind == ContactKind::RAY)
+                    {
+                        if (kind != ContactKind::RAY)
+                        {
+                            destroy_points();
+                            new (&ray) RayHit();
+                        }
+                        else
+                            ray = RayHit();
+                    }
+                    else if (kind == ContactKind::RAY)
+                    {
+                        new (&points) Points();
+                    }
+                    else
+                    {
+                        points.clear();
+                    }
+
+                    other_body_id = body_id;
+                    kind = contact_kind;
+                }
+
+            private:
+                void destroy_payload() noexcept
+                {
+                    if (kind != ContactKind::RAY)
+                        destroy_points();
+                }
+                void destroy_points() noexcept
+                {
+                    points.~Points();
+                }
             };
-            // One Contact per other body. Linear-scan lookup; expected
-            // per-entity contact count is small (<8), so this beats a map.
+            // One Contact per other body; for Collider::Ray entities the
+            // contacts are the ray hits sorted nearest first. Linear-scan
+            // lookup; expected per-entity contact count is small (<8), so
+            // this beats a map.
             basic::vector<Contact> contacts;
 
             CollisionResult() = default;

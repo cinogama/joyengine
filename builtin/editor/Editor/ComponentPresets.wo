@@ -146,6 +146,9 @@ namespace JEEditor::Editor::ComponentPresets
             ("触发器", [
                 "Physics2D::Rigidbody", "Physics2D::Collider::Box",
                 "Physics2D::IsTrigger", "Physics2D::CollisionResult"]),
+            ("射线", [
+                "Physics2D::Rigidbody", "Physics2D::Collider::Ray",
+                "Physics2D::CollisionResult"]),
             ("物理场景", PHYSICS2D_SCENE_COMPONENTS),
         ]),
         ("音频与房间", [

@@ -1681,34 +1681,56 @@ WOORT_API woort_api wojeapi_towoo_math_mat4_transform(void)
     return woort_ret();
 }
 
-// Fill a woolang `collide_result` struct (position, normalize, is_trigger)
-// from one pair-level Contact. Trigger overlaps carry no manifold points,
-// so both vectors are zero.
+// Fill a woolang `collide_result` union from one Contact:
+//   SOLID((position, normalize))         — solid contact (first manifold point)
+//   TRIGGER                              — IsTrigger overlap (no geometry)
+//   RAY((position, normalize, distance)) — Collider::Ray hit
+// `elem` and `payload` are scratch stack slots, `val` receives the union.
 void _wo_set_collide_result(
     woort_value elem,
+    woort_value payload,
     woort_value val,
     const Physics2D::CollisionResult::Contact& contact)
 {
-    const bool has_point = !contact.is_trigger;
-    const math::vec2 position = has_point
-        ? contact.points.front().point
-        : math::vec2(0.f, 0.f);
-    const math::vec2 normal = has_point
-        ? contact.points.front().normal
-        : math::vec2(0.f, 0.f);
+    using ContactKind = Physics2D::CollisionResult::ContactKind;
 
-    woort_set_struct(val, 3);
-    wo_set_vec2(elem, position);
-    woort_struct_set(val, 0, elem);
-    wo_set_vec2(elem, normal);
-    woort_struct_set(val, 1, elem);
-    woort_struct_set_bool(val, 2, contact.is_trigger);
+    if (contact.kind == ContactKind::SOLID)
+    {
+        const math::vec2 position = contact.points.empty()
+            ? math::vec2(0.f, 0.f)
+            : contact.points.front().point;
+        const math::vec2 normal = contact.points.empty()
+            ? math::vec2(0.f, 0.f)
+            : contact.points.front().normal;
+
+        woort_set_struct(payload, 2);
+        wo_set_vec2(elem, position);
+        woort_struct_set(payload, 0, elem);
+        wo_set_vec2(elem, normal);
+        woort_struct_set(payload, 1, elem);
+        woort_set_union_value(val, 0, payload);
+    }
+    else if (contact.kind == ContactKind::RAY)
+    {
+        woort_set_struct(payload, 3);
+        wo_set_vec2(elem, contact.ray.point);
+        woort_struct_set(payload, 0, elem);
+        wo_set_vec2(elem, contact.ray.normal);
+        woort_struct_set(payload, 1, elem);
+        woort_struct_set_float(payload, 2, contact.ray.distance);
+        woort_set_union_value(val, 2, payload);
+    }
+    else
+    {
+        // TRIGGER: unit variant, no payload.
+        woort_set_union_without_value(val, 1);
+    }
 }
 
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 {
     woort_value stack_base;
-    if (!woort_push_reserve(3, &stack_base))
+    if (!woort_push_reserve(4, &stack_base))
         return woort_ret_panic("Stack overflow.");
 
     auto& collisionResult =
@@ -1717,13 +1739,14 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
     const woort_value result_container = stack_base + 0;
     const woort_value elem = stack_base + 1;
     const woort_value val = stack_base + 2;
+    const woort_value payload = stack_base + 3;
 
     woort_set_map(result_container);
     woort_map_reserve(result_container, collisionResult.contacts.size());
 
     for (auto& contact : collisionResult.contacts)
     {
-        _wo_set_collide_result(elem, val, contact);
+        _wo_set_collide_result(elem, payload, val, contact);
 
         // Encode the stable body_id as a fake handle. Woolang treats it as an
         // opaque map key; C++ consumers can recover it via static_cast<uintptr_t>.
@@ -1738,7 +1761,7 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
 {
     woort_value stack_base;
-    if (!woort_push_reserve(2, &stack_base))
+    if (!woort_push_reserve(3, &stack_base))
         return woort_ret_panic("Stack overflow.");
 
     auto& collisionResult =
@@ -1754,7 +1777,7 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
     if (contact != nullptr)
     {
         woort_value ret = stack_base + 0;
-        _wo_set_collide_result(stack_base + 1, ret, *contact);
+        _wo_set_collide_result(stack_base + 1, stack_base + 2, ret, *contact);
         return woort_ret_option_value(ret);
     }
     return woort_ret_option_none();

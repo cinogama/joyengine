@@ -739,9 +739,13 @@ namespace JEEditor::Editor::WorldEditorViewport
                             | COLLIDER_GIZMO_COLOR;
                         if (!layer_active)
                             color = dimColor(color, GIZMO_CONTEXT_WIRE_ALPHA);
-                        for (let mut i = 0; i < outline->len; i += 1)
+                        // 开放链依次连边；3 点以上才闭合（射线线框只
+                        // 有原点与终点两点，闭合会重复画同一条线段）
+                        for (let mut i = 0; i + 1 < outline->len; i += 1)
+                            drawColliderEdge(outline[i], outline[i + 1], color);
+                        if (outline->len > 2)
                             drawColliderEdge(
-                                outline[i], outline[(i + 1) % outline->len], color);
+                                outline[outline->len - 1], outline[0], color);
                                 
                         // 为选中实体绘制编辑手柄（仅碰撞体层激活时）
                         if (is_selected && layer_active)

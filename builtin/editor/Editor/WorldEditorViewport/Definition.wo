@@ -629,7 +629,7 @@ namespace JEEditor::Editor
             GLOBAL,
         }
         
-        // 碰撞体种类（与 Physics2D::Collider 的四个互斥组件对应；
+        // 碰撞体种类（与 Physics2D::Collider 的五个互斥组件对应；
         // 枚举成员可见性继承声明，跨文件使用的枚举须为 pub）
         pub enum ColliderKind
         {
@@ -637,6 +637,7 @@ namespace JEEditor::Editor
             CIRCLE,
             CAPSULE,
             MESH,
+            RAY,
         }
         
         // 可编辑形状的 2D 光源组件种类（Light2D::Range / Light2D::BlockShadow
@@ -762,7 +763,8 @@ namespace JEEditor::Editor
                 && (!(e->towoo::get_component:<Physics2D::Collider::Box>->is_none)
                     || !(e->towoo::get_component:<Physics2D::Collider::Circle>->is_none)
                     || !(e->towoo::get_component:<Physics2D::Collider::Capsule>->is_none)
-                    || !(e->towoo::get_component:<Physics2D::Collider::Mesh>->is_none));
+                    || !(e->towoo::get_component:<Physics2D::Collider::Mesh>->is_none)
+                    || !(e->towoo::get_component:<Physics2D::Collider::Ray>->is_none));
         }
 
         internal func hasAudioComponents(e: entity)=> bool

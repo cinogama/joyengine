@@ -58,7 +58,7 @@
 ### 状态式设计的引擎内实例
 
 * **命令缓冲**：即便是结构变更（增删组件/实体/系统）这种“副作用”，也被改写为“提交状态变更请求”——命令先作为数据进入缓冲，在下一帧的单线程同步点统一应用（见[世界](world.md)第二部分）。
-* **碰撞结果即数据**：物理系统不回调游戏逻辑，而是把当前碰撞对写进 `Physics2D::CollisionResult` 组件（每个对方一条 `Contact`，含接触点数组与 `is_trigger` 标记），由游戏系统当帧消费（见[物理](physics.md)）。
+* **碰撞结果即数据**：物理系统不回调游戏逻辑，而是把当前碰撞对（以及 `Collider::Ray` 的射线命中）写进 `Physics2D::CollisionResult` 组件（每个对方一条 `Contact`，以 `kind` 枚举区分实心接触 / 触发器重叠 / 射线命中，载荷为接触点或射线命中点/法线/距离的联合），由游戏系统当帧消费（见[物理](physics.md)）。
 * **输入即状态**：输入子系统每帧泵取设备状态并更新可查询的数据面，没有按键消息队列（见[输入](input.md)）。
 * **动画事件即数据**：动画系统把当帧命中的事件写入实体的动画事件数据，供系统当帧读取（见[动画](animation.md)）。
 
@@ -80,7 +80,7 @@
 | 内容 | 位置 |
 | --- | --- |
 | 命令缓冲（副作用转状态请求） | `src/jeecs_basic_arch_system.cpp` |
-| 碰撞结果组件 | `include/jeecs/components.hpp`（`Physics2D::CollisionResult`） |
+| 碰撞 / 射线结果组件 | `include/jeecs/components.hpp`（`Physics2D::CollisionResult`） |
 | 输入状态面 | `src/jeecs_core_input_system.cpp`、`include/jeecs/io.hpp` |
 | UI 悬停状态 | `include/jeecs/components.hpp`（`UserInterface::MouseOn`） |
 

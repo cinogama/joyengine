@@ -96,6 +96,7 @@ namespace jeecs
             jeecs::typing::register_type<Physics2D::Collider::Circle>(guard, "Physics2D::Collider::Circle");
             jeecs::typing::register_type<Physics2D::Collider::Capsule>(guard, "Physics2D::Collider::Capsule");
             jeecs::typing::register_type<Physics2D::Collider::Mesh>(guard, "Physics2D::Collider::Mesh");
+            jeecs::typing::register_type<Physics2D::Collider::Ray>(guard, "Physics2D::Collider::Ray");
 
             jeecs::typing::register_type<Physics2D::Density>(guard, "Physics2D::Density");
             jeecs::typing::register_type<Physics2D::Friction>(guard, "Physics2D::Friction");

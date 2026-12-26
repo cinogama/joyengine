@@ -89,7 +89,7 @@
 | `Camera` | `Projection`、`OrthoProjection`、`PerspectiveProjection`、`Viewport`、`Clear`、`FrustumCulling`、`RendToFramebuffer` | [engine-render.md](engine-render.md) |
 | `Light2D` | `Point`/`Parallel`/`Range`、`Gain`、`TopDown`、`ShadowOffset`、`ShadowBuffer`、`CameraPostPass`、阴影组件族 | [engine-render.md](engine-render.md) |
 | `UserInterface` | `Element`、`WorldLayout`、`Rotation`、`Text`、`MouseOn` | [engine-render.md](engine-render.md) |
-| `Physics2D` | `Scene`、`Rigidbody`、`DynamicBody`、`KinematicBody`、`Bullet`、速度/阻尼/重力/密度/摩擦/弹性/锁轴/偏移/`IsTrigger`/`CollisionResult`、`Collider::Box/Circle/Capsule/Mesh` | [engine-features.md](engine-features.md) |
+| `Physics2D` | `Scene`、`Rigidbody`、`DynamicBody`、`KinematicBody`、`Bullet`、速度/阻尼/重力/密度/摩擦/弹性/锁轴/偏移/`IsTrigger`/`CollisionResult`、`Collider::Box/Circle/Capsule/Mesh/Ray` | [engine-features.md](engine-features.md) |
 | `Animation` | `Animator` | [engine-features.md](engine-features.md) |
 | `Tilemap` | `Map`、`Wall`、`RenderPart`、`WallPart` | [engine-features.md](engine-features.md) |
 | `Audio` | `Source`、`Spatial`、`Listener`、`Occluder`、`ReverbZone`、`Portal` | [engine-features.md](engine-features.md) |

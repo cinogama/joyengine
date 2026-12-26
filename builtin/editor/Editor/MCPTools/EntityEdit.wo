@@ -2105,7 +2105,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         circle_fit: string?: "圆形碰撞体半径取法：circumscribed（外接圆，缺省）| max_half（按最大边一半）| min_half（按最小边一半）",
     }
 
-    decorator![Tool::register("editor_collider_autofit", "按 LocalScale×模型包围盒自动适配实体的 2D 物理碰撞体尺寸（与检视面板右键“自动适配”同口径，不调整 Offset）：Box 设 size=(w,h)；Circle 设 radius（按 circle_fit 取外接圆/最大边一半/最小边一半，缺省 circumscribed）；Capsule 设 radius=min(w,h)/2 与 height=max(w,h)。要求实体带 Transform::LocalScale；Mesh 碰撞体不支持。每个修改的成员是一条可撤销的 ModifyComponentMember 记录。返回目标尺寸 extent 与修改列表。")]
+    decorator![Tool::register("editor_collider_autofit", "按 LocalScale×模型包围盒自动适配实体的 2D 物理碰撞体尺寸（与检视面板右键“自动适配”同口径，不调整 Offset）：Box 设 size=(w,h)；Circle 设 radius（按 circle_fit 取外接圆/最大边一半/最小边一半，缺省 circumscribed）；Capsule 设 radius=min(w,h)/2 与 height=max(w,h)。要求实体带 Transform::LocalScale；Mesh/Ray 碰撞体不支持。每个修改的成员是一条可撤销的 ModifyComponentMember 记录。返回目标尺寸 extent 与修改列表。")]
     async! func editor_collider_autofit(
         req: ColliderAutofitRequest)=> result<Tool::Response, string>
     {
@@ -2150,8 +2150,10 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             collider = "Physics2D::Collider::Capsule";
         else if (e->towoo::get_component:<Physics2D::Collider::Mesh>->is_value)
             throw! "Mesh 碰撞体不支持自动适配（顶点是自由多边形）";
+        else if (e->towoo::get_component:<Physics2D::Collider::Ray>->is_value)
+            throw! "Ray 碰撞体不支持自动适配";
         else
-            throw! "实体没有 2D 物理碰撞体组件（Physics2D::Collider::Box / Circle / Capsule）";
+            throw! "实体没有 2D 物理碰撞体组件（Physics2D::Collider::Box / Circle / Capsule / Mesh / Ray）";
 
         // 先提交可能存在的进行中编辑手势，避免旧值过时
         EditSession::commit();

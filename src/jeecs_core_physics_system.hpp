@@ -91,6 +91,7 @@ namespace jeecs::physics
     //                                (parallel across worlds)
     //   4. phase_sync_bodies_out   — write box2d result back to components
     //   5. phase_collect_contacts  — populate CollisionResult
+    //   6. phase_cast_rays         — append Collider::Ray hits into CollisionResult
     // ================================================================
     struct Physics2DUpdatingSystem : public game_system
     {
@@ -224,6 +225,11 @@ namespace jeecs::physics
         // Phase 5: collect contacts into CollisionResult.
         // ------------------------------------------------------------
         void phase_collect_contacts();
+
+        // ------------------------------------------------------------
+        // Phase 6: cast Collider::Ray queries into CollisionResult.
+        // ------------------------------------------------------------
+        void phase_cast_rays();
 
         // ------------------------------------------------------------
         // Top-level update.

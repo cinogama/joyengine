@@ -610,9 +610,11 @@ namespace jeecs::physics
             }
 
             // Claims the slot of the pair with `other_body_id`; a slot not yet
-            // claimed for this frame is reset. The reference is invalidated by
-            // a later claim that grows the list.
-            Physics2D::CollisionResult::Contact& claim(uint64_t other_body_id)
+            // claimed for this frame is reset to `kind`. The reference is
+            // invalidated by a later claim that grows the list.
+            Physics2D::CollisionResult::Contact& claim(
+                uint64_t other_body_id,
+                Physics2D::CollisionResult::ContactKind kind)
             {
                 for (size_t i = 0; i < m_written; ++i)
                 {
@@ -626,9 +628,7 @@ namespace jeecs::physics
                     : m_contacts.emplace_back();
                 m_written += 1;
 
-                contact.other_body_id = other_body_id;
-                contact.is_trigger = false;
-                contact.points.clear();
+                contact.reset(kind, other_body_id);
                 return contact;
             }
 
@@ -639,6 +639,66 @@ namespace jeecs::physics
                     m_contacts.pop_back();
             }
         };
+
+        // ------------------------------------------------------------
+        // Ray cast callback: collects every shape along the ray without
+        // clipping; duplicates for one body keep the nearest hit and the
+        // caller sorts the final contacts by distance.
+        // ------------------------------------------------------------
+        struct ray_cast_context
+        {
+            const Physics2DUpdatingSystem::PhysicsWorld* world;
+            basic::vector<Physics2D::CollisionResult::Contact>* contacts;
+            float                                               length;
+        };
+
+        inline void set_ray_hit_contact(
+            Physics2D::CollisionResult::Contact& contact,
+            uint64_t other_body_id, float distance,
+            b2Vec2 point, b2Vec2 normal)
+        {
+            contact.reset(
+                Physics2D::CollisionResult::ContactKind::RAY, other_body_id);
+            contact.ray.point = math::vec2(point.x, point.y);
+            contact.ray.normal = math::vec2(normal.x, normal.y);
+            contact.ray.distance = distance;
+        }
+
+        float ray_cast_callback(
+            b2ShapeId shape_id, b2Vec2 point, b2Vec2 normal,
+            float fraction, void* context)
+        {
+            auto& ctx = *static_cast<ray_cast_context*>(context);
+
+            // Ignore initial overlap (fraction 0), same as b2World_CastRayClosest.
+            if (fraction <= 0.f)
+                return -1.f;
+
+            const b2BodyId hit_body = b2Shape_GetBody(shape_id);
+            const uint64_t hit_body_id = physics2d_detail::b2_body_to_u64(hit_body);
+            assert(ctx.world->bodies.find(hit_body) != ctx.world->bodies.end());
+
+            const float distance = fraction * ctx.length;
+
+            // One Contact per body along the ray; compound shapes report
+            // several shapes on one body, so keep only the nearest hit.
+            for (Physics2D::CollisionResult::Contact& existing : *ctx.contacts)
+            {
+                if (existing.other_body_id != hit_body_id)
+                    continue;
+                if (distance < existing.ray.distance)
+                    set_ray_hit_contact(
+                        existing, hit_body_id, distance, point, normal);
+                return 1.0f;
+            }
+
+            Physics2D::CollisionResult::Contact& contact = ctx.contacts->emplace_back();
+            set_ray_hit_contact(
+                contact, hit_body_id, distance, point, normal);
+
+            // 1 = keep the ray unclipped so later shapes along it are visited.
+            return 1.0f;
+        }
     }
 
     Physics2DUpdatingSystem::Physics2DUpdatingSystem(game_world w)
@@ -1341,7 +1401,9 @@ namespace jeecs::physics
                             ? math::vec2(cd.manifold.normal.x, cd.manifold.normal.y)
                             : math::vec2(-cd.manifold.normal.x, -cd.manifold.normal.y);
 
-                        Contact& contact = writer.claim(other_body_id);
+                        Contact& contact = writer.claim(
+                            other_body_id,
+                            Physics2D::CollisionResult::ContactKind::SOLID);
                         for (int p = 0; p < cd.manifold.pointCount; ++p)
                         {
                             const b2ManifoldPoint& mp = cd.manifold.points[p];
@@ -1367,7 +1429,9 @@ namespace jeecs::physics
             if (auto* cr = side.entity.get_component<Physics2D::CollisionResult>())
             {
                 contact_list_writer writer(cr->contacts, cr->contacts.size());
-                writer.claim(other_body_id).is_trigger = true;
+                writer.claim(
+                    other_body_id,
+                    Physics2D::CollisionResult::ContactKind::TRIGGER);
             }
         };
 
@@ -1423,6 +1487,78 @@ namespace jeecs::physics
         }
     }
 
+    void Physics2DUpdatingSystem::phase_cast_rays()
+    {
+        // phase_collect_contacts already cleared every CollisionResult this
+        // frame; entities whose active collider is Ray (no solid collider)
+        // get their ray hits appended here as contacts, nearest first.
+        for (auto&& [e, result, ray, rb, trans, opos, orot,
+            box, circle, capsule, mesh] :
+            query_entity<view typesof(
+                Physics2D::CollisionResult&,
+                Physics2D::Collider::Ray*,
+                Physics2D::Rigidbody*,
+                Transform::Translation*,
+                Physics2D::Offset::Position*,
+                Physics2D::Offset::Rotation*,
+                Physics2D::Collider::Box*,
+                Physics2D::Collider::Circle*,
+                Physics2D::Collider::Capsule*,
+                Physics2D::Collider::Mesh*
+            )>())
+        {
+            if (ray == nullptr || rb == nullptr || trans == nullptr)
+                continue;
+            // Solid colliders take priority over Ray (Ray is last in the
+            // Box -> Circle -> Capsule -> Mesh -> Ray order).
+            if (box || circle || capsule || mesh)
+                continue;
+
+            auto world_it = m_worlds.find(rb->layerid);
+            if (world_it == m_worlds.end() || world_it->second == nullptr)
+            {
+                debug::logerr(
+                    "Ray collider belongs to layer %zu, but the Physics2D scene config "
+                    "does not define a layer with that index (declared layer count: %zu).",
+                    rb->layerid, m_scene_config.layers.size());
+                continue;
+            }
+            PhysicsWorld* pw = world_it->second.get();
+
+            const float length = abs(ray->length);
+            const math::vec2 local_dir = ray->direction.unit();
+            if (length <= 0.f || (local_dir.x == 0.f && local_dir.y == 0.f))
+                continue;
+
+            math::vec2 origin;
+            float       world_rot_deg;
+            compute_body_pose(*trans, opos, orot, origin, world_rot_deg);
+
+            const math::vec2 world_dir = local_dir.rotate(world_rot_deg);
+
+            uint64_t cat = 0, msk = 0;
+            physics2d_detail::compute_collision_filter(pw->groups, e, cat, msk);
+            const b2QueryFilter query_filter{ cat, msk };
+
+            ray_cast_context ctx{ pw, &result.contacts, length };
+            b2World_CastRay(
+                pw->world,
+                b2Vec2{ origin.x, origin.y },
+                b2Vec2{ world_dir.x * length, world_dir.y * length },
+                query_filter,
+                ray_cast_callback,
+                &ctx);
+
+            // Nearest first.
+            std::sort(result.contacts.begin(), result.contacts.end(),
+                [](const Physics2D::CollisionResult::Contact& a,
+                    const Physics2D::CollisionResult::Contact& b)
+                {
+                    return a.ray.distance < b.ray.distance;
+                });
+        }
+    }
+
     void Physics2DUpdatingSystem::PhysicsUpdate()
     {
         ++m_frame;
@@ -1437,5 +1573,6 @@ namespace jeecs::physics
         // Now query against the promoted m_worlds for write-back & contact collection.
         phase_sync_bodies_out();
         phase_collect_contacts();
+        phase_cast_rays();
     }
 }

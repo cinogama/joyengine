@@ -237,7 +237,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 2. 创建场景配置实体：`editor_entity_create_preset(handle, "物理场景配置")` → EUID；`editor_component_set_member(handle, euid, "Physics2D::Scene", "physics_config", "@/physics/main.je4physics.wo")`。
 3. 加物理系统：`editor_world_system_add(handle, "Physics::Physics2DUpdatingSystem", group="play")`（仅调试运行/导出模拟）或 `group="always"`（编辑器内立即模拟，实时预览碰撞）。
 4. 地面/墙体：`editor_entity_create_preset(handle, "基本渲染实体")`（或贴图实体）后 `editor_component_add_preset(handle, euid, "静态刚体")`；动态物体同理加 `"动力学刚体"`（带 `Density`/`Friction`）。碰撞体尺寸是世界单位、**不读实体缩放**；需要按模型包围盒自动适配时用 `editor_collider_autofit(handle, euid, circle_fit?)`（要求实体有 `Transform::LocalScale`）。
-5. 需要在脚本中读碰撞时给实体加 `Physics2D::CollisionResult`；进入调试运行验证。
+5. 需要在脚本中读碰撞时给实体加 `Physics2D::CollisionResult`；射线检测给实体加 `Physics2D::Collider::Ray` + `Physics2D::CollisionResult`（可用组件组合 `"射线"`）；进入调试运行验证。
 6. 默认模板的碰撞组与碰撞关系即可让场景物体互相碰撞；自定义碰撞组时注意：不属于任何组的刚体不会与任何东西碰撞。（详见 [engine-features.md](engine-features.md#2d-物理)）
 
 ### D. 2D 光照（DeferLight2D）场景

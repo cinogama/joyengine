@@ -199,7 +199,7 @@ UPDATE!
 - 收集进 `Context` 的组件结构体/成员句柄只在**当帧**有效，每帧重新收集（示例每帧清空）。不要跨帧保存普通实体句柄（需要长期模板用预制体）。
 - 结构变更（创建/销毁实体、增删组件）下一帧生效，不要在收集阶段依赖本帧新建的实体。
 
-**碰撞结果映射**：`Physics2D::CollisionResult` 每条结果只有对方的 `other_body_id`。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表；`CollisionResult::all(cr)` 返回 `dict<Physics2D::Rigidbody::Id, collide_result>`（`collide_result` 含 `position`/`normalize`/`is_trigger`，触发器重叠的 `position`/`normalize` 为 `(0, 0)`）：
+**碰撞结果映射**：`Physics2D::CollisionResult` 每条结果只有对方的 `other_body_id`；Woolang 侧 `collide_result` 是 `pub union`：`SOLID((position, normalize))`（实心接触）、`TRIGGER`（触发器重叠，无载荷）、`RAY((position, normalize, distance))`（`Collider::Ray` 命中，`contacts` 按 `distance` 从近到远）。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表；`CollisionResult::all(cr)` 返回 `dict<Physics2D::Rigidbody::Id, collide_result>`（射线命中取最近命中时按 `distance` 最小者）：
 
 ```woolang
 // Context 中：
@@ -230,17 +230,22 @@ UPDATE!
     {
         for (let (other_id, contact) : contacts->all)
         {
-            if (contact.is_trigger)
-                continue;                   // 触发器重叠：没有接触点/法线
-            match (context.m_bodies->get(other_id))
+            match (contact)
             {
-                value(other_trans)?
+                SOLID((hit_pos, _))?
                 {
-                    let other_pos = other_trans->get_global_pos;
-                    let hit_pos = contact.position;
-                    do (other_pos, hit_pos, rb);
+                    match (context.m_bodies->get(other_id))
+                    {
+                        value(other_trans)?
+                        {
+                            let other_pos = other_trans->get_global_pos;
+                            do (other_pos, hit_pos, rb);
+                        }
+                        none?;
+                    }
                 }
-                none?;
+                TRIGGER?;               // 触发器重叠：没有接触点/法线
+                RAY((_, _, _))?;        // 射线命中：同构，payload 为 (position, normalize, distance)
             }
         }
     }

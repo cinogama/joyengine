@@ -15,22 +15,23 @@
 
 ### 刚体组件集
 
-实体参与物理至少需要：`Transform::Translation` + `Transform::LocalPosition` + `Transform::LocalRotation`（写回目标；缺 LocalPosition/LocalRotation 的实体不会进入回写切片）、`Physics2D::Rigidbody`（`layerid` 指定层）、**恰好一种**碰撞体 `Collider::Box` / `Circle` / `Capsule` / `Mesh`（同时挂多个时按 Box → Circle → Capsule → Mesh 的优先级取第一个；没有碰撞体的 Rigidbody 不创建/保留 Box2D 刚体）。
+实体参与物理至少需要：`Transform::Translation` + `Transform::LocalPosition` + `Transform::LocalRotation`（写回目标；缺 LocalPosition/LocalRotation 的实体不会进入回写切片）、`Physics2D::Rigidbody`（`layerid` 指定层）、**恰好一种**碰撞体 `Collider::Box` / `Circle` / `Capsule` / `Mesh`，或特殊的查询型碰撞体 `Collider::Ray`（同时挂多个时按 Box → Circle → Capsule → Mesh → Ray 的优先级取第一个；没有实体碰撞体的 Rigidbody 不创建/保留 Box2D 刚体）。`Collider::Ray` 不创建刚体/夹具、不参与模拟与写回，只需要 `Translation` + `Rigidbody` 即可工作。
 
 刚体类型与角色控制方式（Dynamic 改 `LinearVelocity`、Kinematic、或直接改 `LocalPosition`）以及着地判定属于游戏业务，引擎不规定写法。
 
 - 刚体类型由标记组件决定（至多一个）：无 → 静态；`DynamicBody` → 动态（受重力/碰撞）；`KinematicBody` → 运动学（不受力，按速度运动）。同时挂两者按动态处理并报错移除 `KinematicBody`。`Bullet` 标记高速物体单体 CCD 防穿透。
-- 碰撞体（尺寸以**世界单位**解释，**物理系统不读实体缩放**）：`Collider::Box::size`（默认 1,1，全宽高）、`Collider::Circle::radius`（0.5）、`Collider::Capsule::radius`（0.25）+ `height`（1，总高；总高≤直径退化为圆）、`Collider::Mesh::vertices`（单位正方形；任意简单多边形、凹凸、绕序任意，自动分解凸块/耳切）。
+- 碰撞体（尺寸以**世界单位**解释，**物理系统不读实体缩放**）：`Collider::Box::size`（默认 1,1，全宽高）、`Collider::Circle::radius`（0.5）、`Collider::Capsule::radius`（0.25）+ `height`（1，总高；总高≤直径退化为圆）、`Collider::Mesh::vertices`（单位正方形；任意简单多边形、凹凸、绕序任意，自动分解凸块/耳切）、`Collider::Ray::direction`（碰撞体局部空间方向，默认 (1,0)，系统归一化后叠加实体旋转与 `Offset::Rotation`）+ `length`（默认 1）。
 - 偏移：`Offset::Position` / `Offset::Rotation`（度）为刚体相对实体的局部偏移（输入阶段加到世界位姿，回写阶段扣除）。
 - 材质：`Density`（默认 1）、`Friction`（默认 0.2）、`Restitution`（默认 0）。**括号中是“组件被添加时”的默认值；实体没有该组件时按 0 处理**——没有 `Density` 的动态刚体质量为零，Box2D 不会对其施加重力；“动力学刚体”预设自带 `Density` 与 `Friction`。
-- `IsTrigger` 使碰撞体成为传感器（不产生碰撞响应）；触发器与普通刚体、触发器与触发器之间的重叠会**对称**写入双方的 `CollisionResult`：`is_trigger = true`、`points` 为空。
+- `IsTrigger` 使碰撞体成为传感器（不产生碰撞响应）；触发器与普通刚体、触发器与触发器之间的重叠会**对称**写入双方的 `CollisionResult`：`kind = TRIGGER`（`ContactKind::TRIGGER` / Woolang `collide_result` 的 `TRIGGER` 变体）、`points` 为空。
 - 速度与其它：`LinearVelocity`（vec2）/ `AngularVelocity`（弧度/秒）是**双向**（物理每帧写回；脚本写入后下次物理更新设置给刚体）；`LinearDamping`、`AngularDamping`、`GravityScale`（默认 1）是单向（组件→刚体）；`LockRotation` 禁止旋转；`LockTranslationX/Y` 使对应轴不被写回且速度读数为 0。
 - 物理与变换（阶段 5 物理，晚于阶段 4 变换结算、早于阶段 6 `LATE_UPDATE!`）：
   1. 读入：实体世界位姿（叠加偏移）与刚体当前位姿不一致时刚体被**瞬移**到实体位置（在 `UPDATE!` 中直接改 `LocalPosition` 就是瞬移）；
   2. 推进模拟（按层的子步数与 deltatime）；
   3. 写回：刚体位置（x、y）与绕 Z 旋转写回 `Translation` 并反算 `LocalPosition`/`LocalRotation`；z 坐标保持；速度写回。
   - 所以 `LATE_UPDATE!` 读到本帧模拟结果，`PRE_UPDATE`/`UPDATE` 读到上一帧的；刚体实体的子实体本帧按物理前父变换结算（比父刚体滞后一帧）。
-- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前碰撞对：每个对方 body 一条 `Contact`（双方对称），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`is_trigger`（含 `IsTrigger` 的重叠）、`points`（接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；触发器重叠为空）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变、复制实体不继承的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条）、`CollisionResult::check(cr, another)`（与 all 同口径）、`collide_result` 含 `position`/`normalize`（第一接触点，触发器为零）与 `is_trigger`；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
+- 碰撞结果：实体需**自行添加** `Physics2D::CollisionResult`，物理系统每帧清空并重填当前碰撞对：每个对方 body 一条 `Contact`（双方对称，带标签联合：`kind` 选 `points` 或 `ray`），字段 `other_body_id`（对方 `Rigidbody::body_id`）、`kind`（`ContactKind`：`SOLID` 实心接触 / `TRIGGER` 含 `IsTrigger` 重叠 / `RAY` 射线命中）、`points`（`SOLID`/`TRIGGER` 时有效：接触点数组，每点含 `point` 世界接触点、`normal` 自身指向对方、`normal_impulse`/`tangent_impulse`；触发器重叠为空）。`Rigidbody::body_id` 由物理系统写入（未创建刚体为 0，可跨帧比较且原型迁移后不变、复制实体不继承的数值）；Woolang：`Rigidbody::get_id(rb)`、`CollisionResult::all(cr)`（以对方 id 为键的字典，每个对方一条）、`CollisionResult::check(cr, another)`（与 all 同口径）、`collide_result` 为 `pub union`：`SOLID((position, normalize))`（实心接触第一点与自身指向对方的法线）、`TRIGGER`（触发器重叠，无载荷）、`RAY((position, normalize, distance))`（射线命中点、表面法线与距原点距离）；C++：`CollisionResult::find(rigidbody)`。只提供当前帧状态，不提供进入/离开事件（需要时自行比较前后帧）。
+- 射线检测：实体需**自行添加** `Physics2D::CollisionResult`，并挂 `Collider::Ray`（+ `Rigidbody` + `Translation`）。物理阶段末尾（步进并写回后）沿每条射线投射，遵守碰撞组过滤；命中直接作为 `Contact`（`kind = ContactKind::RAY`）写入该实体的 `CollisionResult::contacts`（每个对方一条，`other_body_id`、联合成员 `ray` 含 `point` 命中点 / `normal` 表面法线 / `distance` 距原点距离），按 `ray.distance` 从近到远排序；忽略初始重叠（起点在形状内不命中），传感器也会命中。Woolang 与碰撞结果共用 `CollisionResult::all(cr)` / `check(cr, another)`（射线命中为 `collide_result` 的 `RAY((position, normalize, distance))` 变体；`all` 为以对方 `Rigidbody::Id` 为键的字典，取最近命中按 `distance` 最小者）；C++：`CollisionResult::contacts` / `find`。同一刚体多个形状只保留 `ray.distance` 最近一条；射线不会对称写入被命中方的 `CollisionResult`；无有效射线时 `contacts` 为空。
 - 瓦片地图 `Tilemap::Wall` 会把不可通行格贪心合并成静态 `Collider::Box` 子实体（见下文瓦片地图）。
 
 ## 2. 音频（Audio）
@@ -148,7 +149,7 @@ for (let (x, y) : map->collect_cells(-1, "spawn", true))   // 全部图层(-1)�
 | `Input::VirtualGamepadInputSystem` | 2 StateUpdate | `Input::VirtualGamepad` | — |
 | `Tilemap::TilemapSystem` | 2 StateUpdate | 根：`Tilemap::Map`；分片/墙体：`Tilemap::RenderPart` / `WallPart` | `Tilemap::Wall`、根 `Transform::LocalScale` |
 | `Translation::TranslationUpdatingSystem` | 4 TransformUpdate + 7 CommitUpdate | 变换：`Translation` + `LocalToWorld` 或 `LocalToParent`；UI：`Element` + `WorldLayout`；矩阵提交：`Translation` | `Anchor`、`LocalPosition`、`LocalRotation`、`LocalScale`、`Rotation` |
-| `Physics::Physics2DUpdatingSystem` | 5 PhysicsUpdate | 输入：`Translation`+`Rigidbody`+任一 `Collider::*`；回写：`Translation`+`LocalPosition`+`LocalRotation`+`Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult` | 刚体类型/速度/阻尼/材质/偏移/锁轴等 |
+| `Physics::Physics2DUpdatingSystem` | 5 PhysicsUpdate | 输入：`Translation`+`Rigidbody`+任一 `Collider::*`；回写：`Translation`+`LocalPosition`+`LocalRotation`+`Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult`（碰撞对与射线命中） | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等 |
 | `Particle::ParticleSystem` | 7 CommitUpdate | `Particle::Emitter`+`Renderer::Shape` | `Transform::Translation` |
 | `Audio::AudioUpdatingSystem` | 7 CommitUpdate | 各音频组件+`Transform::Translation`；`Audio::Source` 单独查询 | `Audio::Spatial`、`Translation`（对 Source 可选） |
 | `Graphic::UserInterfaceGraphicPipelineSystem` | 8 GraphicUpdate | UI 实体：`Element`+`WorldLayout`+`Shaders`+（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`Rendqueue`、`Color`、`MouseOn` |

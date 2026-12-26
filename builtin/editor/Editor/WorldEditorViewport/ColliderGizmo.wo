@@ -1,6 +1,6 @@
 // 世界编辑器视口 —— 碰撞体 gizmo（编辑手柄）交互。
-// 为选中实体的 Physics2D::Collider（Box/Circle/Capsule/Mesh）显示可
-// 拖拽手柄：盒四角 / 圆半径点 / 胶囊高度点与半径点 / 网格各顶点；
+// 为选中实体的 Physics2D::Collider（Box/Circle/Capsule/Mesh/Ray）显示可
+// 拖拽手柄：盒四角 / 圆半径点 / 胶囊高度点与半径点 / 网格各顶点 / 射线端点；
 // 实体带 Offset::Position / Offset::Rotation 组件时另提供碰撞体中心
 // 拖拽把手与旋转环把手（直接编辑这两个偏移组件）。拖拽在碰撞体平面
 //（实体 Z 轴为法线）内进行，命中点换算回组件局部坐标后直接写回组件
@@ -107,7 +107,8 @@ namespace JEEditor::Editor::WorldEditorViewport
 
     // 选中实体碰撞体的（种类, 手柄世界坐标列表）；无碰撞体时为 none。
     // 手柄含义按种类：Box=四角；Circle=半径点(+r,0)；Capsule=0 高度点
-    // (0,+h/2)、1 半径点(+r,0)；Mesh=各顶点
+    // (0,+h/2)、1 半径点(+r,0)；Mesh=各顶点；Ray=端点（原点 +
+    // direction 单位向量 * |length|，拖拽改 length）
     internal func getColliderHandles(e: entity)=> option<(ColliderKind, array<vec3>)>
     {
         return or(option::none: option<(ColliderKind, array<vec3>)>) <| try!{
@@ -161,6 +162,19 @@ namespace JEEditor::Editor::WorldEditorViewport
                     for (let p : mesh.vertices->get as array<vec2>)
                         pts->add(colliderShapeToWorld(center, rotation, p));
                     return_value! option::value((ColliderKind::MESH, pts->to_array));
+                }
+                none?;
+            }
+
+            match (e->towoo::get_component:<Physics2D::Collider::Ray>())
+            {
+                value(ray)?
+                {
+                    let dir = ray.direction->get->unit;
+                    let len = mathf::abs(ray.length->get);
+                    let pts = []mut: vec<vec3>;
+                    pts->add(colliderShapeToWorld(center, rotation, dir * len));
+                    return_value! option::value((ColliderKind::RAY, pts->to_array));
                 }
                 none?;
             }
@@ -249,6 +263,20 @@ namespace JEEditor::Editor::WorldEditorViewport
                     let pts = []mut: vec<vec3>;
                     for (let p : mesh.vertices->get as array<vec2>)
                         pts->add(colliderShapeToWorld(center, rotation, p));
+                    return_value! option::value(pts->to_array);
+                }
+                none?;
+            }
+
+            match (e->towoo::get_component:<Physics2D::Collider::Ray>())
+            {
+                value(ray)?
+                {
+                    let dir = ray.direction->get->unit;
+                    let len = mathf::abs(ray.length->get);
+                    let pts = []mut: vec<vec3>;
+                    pts->add(center);
+                    pts->add(colliderShapeToWorld(center, rotation, dir * len));
                     return_value! option::value(pts->to_array);
                 }
                 none?;
@@ -515,6 +543,11 @@ namespace JEEditor::Editor::WorldEditorViewport
                 undo_component = "Physics2D::Collider::Capsule";
                 undo_member = (handle == 0) ? "height" | "radius";
             }
+            else if (kind == ColliderKind::RAY)
+            {
+                undo_component = "Physics2D::Collider::Ray";
+                undo_member = "length";
+            }
             else
             {
                 undo_component = "Physics2D::Collider::Mesh";
@@ -650,6 +683,18 @@ namespace JEEditor::Editor::WorldEditorViewport
                     capsule.radius->set(r);
                 }
             }
+            else if (kind == ColliderKind::RAY)
+            {
+                try! ray =
+                    selected_entity->towoo::get_component:<Physics2D::Collider::Ray>();
+                try! frame = colliderFrame(selected_entity);
+                let p = colliderWorldToLocal(frame.0, frame.1, hit);
+                let dir = ray.direction->get->unit;
+                let mut len = p->dot(dir);
+                if (len < COLLIDER_MIN_SIZE)
+                    len = COLLIDER_MIN_SIZE;
+                ray.length->set(len);
+            }
             else
             {
                 try! mesh =
@@ -725,6 +770,8 @@ namespace JEEditor::Editor::WorldEditorViewport
                             label = "碰撞体半径";
                         else if (kind == ColliderKind::CAPSULE)
                             label = (handle == 0) ? "碰撞体高度" | "碰撞体半径";
+                        else if (kind == ColliderKind::RAY)
+                            label = "射线长度";
                         else
                             label = F"碰撞体顶点 {handle + 1}";
                     }

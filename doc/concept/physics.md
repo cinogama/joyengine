@@ -59,7 +59,9 @@ PHYSICS2D_COLLISIONS!
 
 * `Transform::Translation`，以及用于写回结果的 `Transform::LocalPosition`、`Transform::LocalRotation`（编辑器“一般变换”预设已包含）；
 * `Physics2D::Rigidbody`——刚体本体，`layerid` 指定所属的层；
-* **恰好一种**碰撞体：`Collider::Box` / `Circle` / `Capsule` / `Mesh`。
+* **恰好一种**碰撞体：`Collider::Box` / `Circle` / `Capsule` / `Mesh`，或特殊的查询型碰撞体 `Collider::Ray`。
+
+> `Collider::Ray` 不创建 Box2D 刚体/夹具，实体不会被模拟也不会被写回，因此只需要 `Transform::Translation`（定位）与 `Physics2D::Rigidbody`（定层），不需要 `LocalPosition` / `LocalRotation` 也能工作。同时挂多个碰撞体时按 Box → Circle → Capsule → Mesh → Ray 的优先级取第一个（`Ray` 优先级最低，存在实体碰撞体时射线不生效）。
 
 刚体类型由标记组件决定（至多一个）：
 
@@ -79,6 +81,7 @@ PHYSICS2D_COLLISIONS!
 | `Collider::Circle` | `radius`（0.5） | 圆形 |
 | `Collider::Capsule` | `radius`（0.25）、`height`（1） | 沿 Y 轴的胶囊，`height` 为总高；总高不超过直径时退化为圆 |
 | `Collider::Mesh` | `vertices`（单位正方形） | 任意简单多边形（凹凸均可、绕序任意），自动分解为凸块 |
+| `Collider::Ray` | `direction`（1, 0）、`length`（1） | 查询型碰撞体：从碰撞体框架中心沿 `direction` 方向（碰撞体局部空间，系统会归一化并叠加实体旋转与 `Offset::Rotation`）投射长度为 `length`（世界单位）的射线；不创建刚体/夹具 |
 
 碰撞体尺寸直接以世界单位解释，**物理系统不读取实体的缩放**。`Offset::Position` / `Offset::Rotation`（角度）为刚体相对实体的局部偏移。
 
@@ -86,7 +89,7 @@ PHYSICS2D_COLLISIONS!
 
 ⚠️ 注意 括号中是**组件被添加时**的默认值；**实体没有该组件时按 0 处理**。尤其是没有 `Density` 的动态刚体质量为零，Box2D 不会对它施加重力——编辑器的“动力学刚体”预设因此自带 `Density` 与 `Friction`。
 
-`IsTrigger` 把碰撞体变为*触发器*（传感器）：不产生碰撞响应。触发器与普通刚体、触发器与触发器之间的重叠会**对称地**写入双方的 `CollisionResult`：对应 `Contact` 的 `is_trigger` 为 `true`，`points` 为空。
+`IsTrigger` 把碰撞体变为*触发器*（传感器）：不产生碰撞响应。触发器与普通刚体、触发器与触发器之间的重叠会**对称地**写入双方的 `CollisionResult`：对应 `Contact` 的 `kind` 为 `ContactKind::TRIGGER`，`points` 为空。
 
 ### 运动状态与自由度锁定
 
@@ -106,15 +109,16 @@ PHYSICS2D_COLLISIONS!
 
 ### 读取碰撞结果
 
-需要碰撞信息的实体请**自行添加** `Physics2D::CollisionResult` 组件。物理系统每帧清空并重新填写它：**每有一个接触或重叠的对方刚体就有一条 `Contact`**（同一对方最多一条；结果对称，A 的结果里有 B，B 的结果里也有 A）：
+需要碰撞信息的实体请**自行添加** `Physics2D::CollisionResult` 组件。物理系统每帧清空并重新填写它：**每有一个接触或重叠的对方刚体就有一条 `Contact`**（同一对方最多一条；结果对称，A 的结果里有 B，B 的结果里也有 A）；`Collider::Ray` 的射线命中同样写入这里（见下文“射线检测”）：
 
 | 字段 | 含义 |
 | --- | --- |
 | `other_body_id` | 对方刚体的标识，与对方 `Rigidbody::body_id` 对应 |
-| `is_trigger` | 此对含 `IsTrigger`（传感器重叠）：仅重叠，无碰撞响应 |
-| `points` | 接触点数组；每个 `ContactPoint` 含 `point`（世界空间接触点）、`normal`（从自身指向对方的法线）、`normal_impulse` / `tangent_impulse`。触发器重叠为空 |
+| `kind` | 接触种类枚举 `ContactKind`：`SOLID`（实心接触）、`TRIGGER`（`IsTrigger` 重叠，仅重叠无碰撞响应）、`RAY`（`Collider::Ray` 射线命中） |
+| `points` | `kind` 为 `SOLID` / `TRIGGER` 时有效的联合成员：接触点数组；每个 `ContactPoint` 含 `point`（世界空间接触点）、`normal`（从自身指向对方的法线）、`normal_impulse` / `tangent_impulse`。触发器重叠为空 |
+| `ray` | `kind` 为 `RAY` 时有效的联合成员 `RayHit`：`point`（世界空间命中点）、`normal`（命中表面法线）、`distance`（距射线原点的距离） |
 
-实心接触的 `points` 包含 Box2D 流形给出的全部接触点（同一对方的不同形状接触合并到同一条 `Contact`）；触发器重叠没有接触点。
+`Contact` 是带标签联合：`kind` 选择有效载荷——`SOLID` / `TRIGGER` 使用 `points`（`TRIGGER` 为空），`RAY` 使用 `ray`；联合成员的构造、析构与复制/移动由 `Contact` 自身的构造函数、析构函数与赋值运算符管理。实心接触的 `points` 包含 Box2D 流形给出的全部接触点（同一对方的不同形状接触合并到同一条 `Contact`）；触发器重叠没有接触点。
 
 `Rigidbody::body_id` 由物理系统写入（尚未创建刚体时为 0），是数值而非指针，可以跨帧比较，并且在实体原型迁移或碎片整理后保持不变；复制实体不会继承它，副本会得到自己的标识。C++ 侧可用 `CollisionResult::find(rigidbody)` 按对方刚体查找整条 `Contact`。
 
@@ -125,8 +129,8 @@ PHYSICS2D_COLLISIONS!
 | 函数 | 说明 |
 | --- | --- |
 | `Rigidbody::get_id(rb)` | 取刚体标识，尚未创建刚体时为 `none` |
-| `CollisionResult::all(cr)` | 以对方标识为键的全部碰撞/重叠（`dict<Rigidbody::Id, collide_result>`），每个对方一条 |
-| `CollisionResult::check(cr, another)` | 是否与给定刚体碰撞/重叠（`option<collide_result>`），与 `all` 共用同一份数据 |
+| `CollisionResult::all(cr)` | 以对方标识为键的全部碰撞/重叠（射线实体为全部射线命中；`dict<Rigidbody::Id, collide_result>`），每个对方一条 |
+| `CollisionResult::check(cr, another)` | 是否与给定刚体碰撞/重叠/被射线命中（`option<collide_result>`），与 `all` 共用同一份数据 |
 
 ```woolang
 UPDATE!
@@ -140,9 +144,11 @@ UPDATE!
     {
         for (let (_, contact) : contacts->all)
         {
-            if (contact.is_trigger)
+            match (contact)
             {
-                continue; // 触发器重叠没有碰撞响应，不算接触
+                TRIGGER? continue;       // 触发器重叠没有碰撞响应，不算接触
+                RAY((_, _, _))? continue; // 射线命中（实体类型不同，此处不适用）
+                SOLID((_, _))?;
             }
 
             let v = vel.value->get;
@@ -153,7 +159,12 @@ UPDATE!
 }
 ```
 
-`collide_result` 的 `position`（第一个接触点；触发器为 `(0, 0)`）、`normalize`（法线；触发器为 `(0, 0)`）与 `is_trigger` 均为 `public`；冲量等其余字段只在 C++ 侧可见。
+`collide_result` 是一个 `pub union`，变体与 `ContactKind` 对应：
+- `SOLID((position, normalize))`：实心接触（第一个世界接触点、自身指向对方的法线）；
+- `TRIGGER`：触发器重叠（无几何载荷）；
+- `RAY((position, normalize, distance))`：射线命中（命中点、表面法线、距射线原点的距离）。
+
+用 `match` 取出对应载荷；冲量等其余字段只在 C++ 侧可见。
 
 #### C++（`jeecs/components.hpp`）
 
@@ -172,8 +183,8 @@ struct BounceSystem : public game_system
         {
             for (auto& contact : result.contacts)
             {
-                if (contact.is_trigger)
-                    continue; // 触发器重叠没有接触点/法线
+                if (contact.kind != Physics2D::CollisionResult::ContactKind::SOLID)
+                    continue; // 触发器重叠/射线命中没有接触点或接触冲量
                 for (auto& point : contact.points)
                     if (point.normal.y < -0.5f) // 对方在下方：着地
                         vel.value.y = 5.f;
@@ -182,6 +193,45 @@ struct BounceSystem : public game_system
     }
 };
 ```
+
+### 射线检测（`Collider::Ray`）
+
+`Collider::Ray` 是特殊的查询型碰撞体，不参与物理模拟。物理系统在每帧物理阶段末尾（刚体步进并写回之后）为每条射线投射一次，把命中作为 `Contact` 写入同实体的 `Physics2D::CollisionResult`——需要射线结果的实体请**自行添加** `Physics2D::CollisionResult`（与碰撞结果共用同一组件；射线实体没有实体碰撞体，其 `contacts` 中只有射线命中）：
+
+* **原点与方向**：原点为碰撞体框架中心（实体世界位姿叠加 `Offset::Position`）；方向为 `direction`（碰撞体局部空间，默认 `(1, 0)`；零向量不投射）归一化后叠加实体旋转与 `Offset::Rotation` 的世界方向；长度 `length` 取绝对值，单位为世界单位。
+* **层与过滤**：射线在 `Rigidbody::layerid` 对应的物理层中投射，并遵守场景配置的碰撞组规则（与实体形状使用同一套位掩码计算）：不属于任何组、或与对方组无碰撞关系时不会命中。
+* **命中语义**：沿射线收集所有命中形状，忽略初始重叠（起点已在形状内不计命中）；传感器（`IsTrigger`）也会被命中（与普通命中一样为 `kind = RAY`）；同一对方刚体的多个形状（如 `Collider::Mesh` 的复合凸块）只保留最近一次命中；命中按距离从近到远排列；不会对称写入被命中方的 `CollisionResult`。
+* **命中记录**：每个命中对方一条 `Contact`，`kind = ContactKind::RAY`：`other_body_id`（对方 `Rigidbody::body_id`），`ray` 联合成员含 `point`（命中点）、`normal`（表面法线）、`distance`（距射线原点的距离）。没有有效射线（缺少 `Collider::Ray`、被更高优先级碰撞体覆盖、无对应层等）时 `contacts` 为空。
+* **时机**：射线读取本帧刚体步进并写回后的位姿；`LATE_UPDATE!` 及之后阶段读到本帧结果。在 `UPDATE!` 中改射线实体的 `LocalPosition` / 旋转会在本帧变换阶段结算后参与本帧投射。
+
+#### Woolang（`je::towoo::components`）
+
+射线结果与碰撞结果共用 `CollisionResult::all(cr)` / `CollisionResult::check(cr, another)`；射线命中是 `collide_result` 的 `RAY((position, normalize, distance))` 变体（见上节）。`all` 以对方 `Rigidbody::Id` 为键返回字典（不保证遍历顺序，需要最近命中时按 `distance` 取最小；C++ 侧 `contacts` 已按距离排好序）。
+
+```woolang
+UPDATE!
+{
+    system! check_ray(
+        contacts: Physics2D::CollisionResult,
+    );
+    {
+        for (let (other_id, hit) : contacts->all)
+        {
+            match (hit)
+            {
+                RAY((_, _, distance))?
+                    // other_id 为对方 Rigidbody::Id，可按映射查到对方实体/组件
+                    std::println(F"命中距离 {distance}");
+                _?;
+            }
+        }
+    }
+}
+```
+
+#### C++（`jeecs/components.hpp`）
+
+物理阶段之后读取 `Physics2D::CollisionResult::contacts`：射线命中的 `Contact` 为 `kind == ContactKind::RAY`，已按 `ray.distance` 升序排列（`front()` 为最近命中），命中点、法线与距离在 `contact.ray` 中。
 
 ### 相关术语
 
@@ -198,7 +248,7 @@ struct BounceSystem : public game_system
 
 > 本部分面向引擎维护者。实现主体位于 `src/jeecs_core_physics_system.cpp` / `.hpp`，Box2D 为子模块 `3rd/box2d`（v3.1.1），配置宏见 `je/physics2d/config.wo`，Woolang 绑定见 `je/towoo/towoo.wo` 与 `src/jeecs_woolang_towoo_script_basic.cpp`。
 
-### PhysicsUpdate 的五个子阶段
+### PhysicsUpdate 的六个子阶段
 
 `Physics2DUpdatingSystem` 只实现 `PhysicsUpdate`（占用 `m_physics_update` 槽位），内部顺序为：
 
@@ -208,6 +258,7 @@ struct BounceSystem : public game_system
 3. phase_step               各层并行：回收本帧未出现的刚体，再 b2World_Step；随后 m_worlds = this_frame
 4. phase_sync_bodies_out    Box2D → 组件：写回位姿与速度
 5. phase_collect_contacts   填写 CollisionResult
+6. phase_cast_rays          投射 Collider::Ray，命中以 Contact 追加进 CollisionResult
 ```
 
 写回改动的是 `Translation` 的 `world_position` / `world_rotation`；物体矩阵 `object2world` 由变换系统在随后的 `CommitUpdate` 阶段统一重算，所以本帧渲染即可看到物理结果。
@@ -247,18 +298,24 @@ struct BounceSystem : public game_system
 `phase_collect_contacts` 分两步，结果直接写进实体的 `CollisionResult::contacts`，没有中间表：
 
 * **实心接触**：遍历 `Rigidbody* + CollisionResult&`（Rigidbody 可选，缺失时清空结果），按 `layerid` 找物理世界、按 `Rigidbody::body_id` 校验记录属于本实体。非传感器刚体用 `b2Body_GetContactCapacity` / `b2Body_GetContactData` 读取自己的接触（复用 `m_contact_data_scratch`），跳过没有接触点的流形，把法线翻转为“自身指向对方”，按 `other_body_id` 聚合成一条 `Contact`，多个流形点收集在 `points`。每个刚体只读自己的接触列表，双方各自读取，所以结果天然对称。
-* **触发器重叠**：只有传感器形状持有重叠列表，所以由触发器把每一对投递给双方。所有形状创建时都设置 `sdef.enableSensorEvents = true`（Box2D 只有在传感器和被探测方都开启该标志时才记录 overlap）。遍历 `phase_sync_bodies_in` 记下的本帧触发器刚体（`trigger_bodies`），对它的每个形状（含 `Collider::Mesh` 分解出的复合形状）调用 `b2Shape_GetSensorCapacity` / `b2Shape_GetSensorOverlaps` 读取**当前重叠快照**（不读取传感器事件），把 `(触发器, 对方)` 这一对分别写进两侧实体的 `CollisionResult`，没有该组件的一侧跳过：`is_trigger = true`、`points` 为空。同一对方的多条重叠（复合形状、触发器对触发器）按 `other_body_id` 合并为一条。
+* **触发器重叠**：只有传感器形状持有重叠列表，所以由触发器把每一对投递给双方。所有形状创建时都设置 `sdef.enableSensorEvents = true`（Box2D 只有在传感器和被探测方都开启该标志时才记录 overlap）。遍历 `phase_sync_bodies_in` 记下的本帧触发器刚体（`trigger_bodies`），对它的每个形状（含 `Collider::Mesh` 分解出的复合形状）调用 `b2Shape_GetSensorCapacity` / `b2Shape_GetSensorOverlaps` 读取**当前重叠快照**（不读取传感器事件），把 `(触发器, 对方)` 这一对分别写进两侧实体的 `CollisionResult`，没有该组件的一侧跳过：`kind = ContactKind::TRIGGER`、`points` 为空。同一对方的多条重叠（复合形状、触发器对触发器）按 `other_body_id` 合并为一条。
 
 写入是**就地**的：`contacts` 里已有的槽位按 `other_body_id` 认领并重置，没被认领的旧槽位丢弃，所以每条 `Contact` 的 `points` 缓冲跨帧复用，稳定场景下没有堆分配。收集的工作量只与带 `CollisionResult` 的实体和触发器重叠数有关。
 
-Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`all` 和 `check` 读同一份 pair 级数据：`all` 以对方 id 为键构造字典（每个对方一条，不再互相覆盖多个接触点），`check` 走 `CollisionResult::find` 返回同一记录。`is_trigger` 已暴露到 `collide_result`；触发器记录的 `position` / `normalize` 为 `(0, 0)`。
+### 射线投射
+
+`phase_cast_rays` 遍历带 `CollisionResult&` 的实体（`Collider::Ray`、`Rigidbody`、`Translation`、偏移与四类实体碰撞体均为可选组件）。`phase_collect_contacts` 已在本帧清空所有实体的 `CollisionResult`，这里只对有效射线追加命中：跳过缺少 `Collider::Ray` / `Rigidbody` / `Translation`、被 Box/Circle/Capsule/Mesh 覆盖、方向为零或长度为 0 的实体（被实体碰撞体覆盖时保留刚体接触结果）。位姿复用 `compute_body_pose`（含 `Offset::Position` / `Offset::Rotation`），`direction` 经 `vec2::unit()` 归一化后再按包含偏移的世界旋转（`vec2::rotate`）转到世界空间。过滤位由 `compute_collision_filter` 每帧现算并作为 `b2QueryFilter` 交给 `b2World_CastRay`。
+
+回调忽略 `fraction == 0` 的初始重叠（返回 `-1` 跳过该形状）、命中时返回 `1.0f` 不做裁剪，从而收集路径上的全部形状；通过 `b2Shape_GetBody` 找到所属刚体。每个命中的对方刚体对应 `CollisionResult::contacts` 中一条 `Contact`：`kind = ContactKind::RAY`，`ray` 联合成员填 `point`（命中点）、`normal`（表面法线）、`distance = fraction * length`；同一刚体的多个形状（`Collider::Mesh` 复合形状）只保留 `ray.distance` 最近的一次。投射结束后对 `contacts` 按 `ray.distance` 升序排序，因此射线实体的 `contacts` 从近到远排列。`Collider::Ray` 不创建 `BodyRecord`；射线实体本身没有可被其它射线命中的夹具，命中也不会回写被命中方的 `CollisionResult`。
+
+`Contact` 是带标签联合：`kind` 为 `SOLID`/`TRIGGER` 时 `points` 成员有效（`TRIGGER` 为空），为 `RAY` 时 `ray` 成员有效；联合成员的构造、析构、复制/移动与重置由 `Contact::reset` 及构造函数/析构函数/赋值运算符管理（`contact_list_writer::claim` 复用槽位时调用 `reset`）。Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`all` 和 `check` 读同一份 pair 级数据：`all` 以对方 id 为键构造字典（每个对方一条，不再互相覆盖多个接触点），`check` 走 `CollisionResult::find` 返回同一记录。Woolang 的 `collide_result` 是与 `ContactKind` 对应的 `pub union`：`SOLID((position, normalize))`（取 `points` 首点）、`TRIGGER`（无载荷）、`RAY((position, normalize, distance))`（取 `ray` 成员）。
 
 ### 关键源码位置
 
 | 内容 | 位置 |
 | --- | --- |
 | 物理组件与字段注释 | `include/jeecs/components.hpp`（`namespace Physics2D`） |
-| 物理系统与五个子阶段 | `src/jeecs_core_physics_system.cpp` / `.hpp` |
+| 物理系统与六个子阶段 | `src/jeecs_core_physics_system.cpp` / `.hpp` |
 | 配置脚本宏与 SceneConfig 结构 | `je/physics2d/config.wo` |
 | 配置脚本模板 | `builtin/editor/Editor/Template/physics.je4physics.wo.template` |
 | Woolang 绑定 | `je/towoo/towoo.wo`、`src/jeecs_woolang_towoo_script_basic.cpp` |

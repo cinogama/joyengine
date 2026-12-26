@@ -957,7 +957,7 @@ namespace JEEditor::Editor
                 defer EndPopup();
 
                 // 碰撞体组件的「自动适配」：按 LocalScale×模型包围盒重设
-                // 大小；需要实体带 LocalScale（否则置灰），Mesh 不支持
+                // 大小；需要实体带 LocalScale（否则置灰），Mesh/Ray 不支持
                 if (cname->begin_with("Physics2D::Collider::"))
                 {
                     let has_scale = e->towoo::get_component:<Transform::LocalScale>()
@@ -984,7 +984,8 @@ namespace JEEditor::Editor
                                     CircleFitMode::MIN_HALF);
                         }
                     }
-                    else if (cname == "Physics2D::Collider::Mesh")
+                    else if (cname == "Physics2D::Collider::Mesh"
+                        || cname == "Physics2D::Collider::Ray")
                         do MenuItemEnabled("自动适配", false);
                     else
                     {
