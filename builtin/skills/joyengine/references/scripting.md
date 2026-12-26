@@ -199,7 +199,7 @@ UPDATE!
 - 收集进 `Context` 的组件结构体/成员句柄只在**当帧**有效，每帧重新收集（示例每帧清空）。不要跨帧保存普通实体句柄（需要长期模板用预制体）。
 - 结构变更（创建/销毁实体、增删组件）下一帧生效，不要在收集阶段依赖本帧新建的实体。
 
-**碰撞结果映射**：实心碰撞、触发器与射线分别写入 `Physics2D::CollisionResult` / `Physics2D::TriggerResult` / `Physics2D::RayResult` 三个独立组件，各自只包含各自的条目（每个对方一条 `other_body_id`）；Woolang 侧：`CollisionResult::all(cr)` 返回 `dict<Rigidbody::Id, solid_result>`（`solid_result` 含 `position` / `normal`）、`CollisionResult::check(cr, another)` 返回 `option<solid_result>`；`TriggerResult::all(tr)` 返回 `array<Rigidbody::Id>`、`TriggerResult::check(tr, another)` 返回 `bool`；`RayResult::all(rr)` 返回 `dict<Rigidbody::Id, ray_hit>`（`ray_hit` 含 `position` / `normal` / `distance`，`hits` 按 `distance` 从近到远）、`RayResult::check(rr, another)` 返回 `option<ray_hit>`。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表：
+**碰撞结果映射**：实心碰撞、触发器与射线分别写入 `Physics2D::CollisionResult` / `Physics2D::TriggerResult` / `Physics2D::RayResult` 三个独立组件，各自只包含各自的条目（每个对方一条 `other_body_id`）；Woolang 侧：`CollisionResult::all(cr)` 返回 `dict<Rigidbody::Id, array<solid_result>>`（每个接触点一项，`solid_result` 含 `position` / `normal`）、`CollisionResult::check(cr, another)` 返回 `option<array<solid_result>>`；`TriggerResult::all(tr)` 返回 `array<Rigidbody::Id>`、`TriggerResult::check(tr, another)` 返回 `bool`；`RayResult::all(rr)` 返回 `dict<Rigidbody::Id, ray_hit>`（`ray_hit` 含 `position` / `normal` / `distance`，`hits` 按 `distance` 从近到远）、`RayResult::check(rr, another)` 返回 `option<ray_hit>`。在收集阶段用 `Physics2D::Rigidbody::get_id(rb)`（`import je::towoo;`，返回 `option<Physics2D::Rigidbody::Id>`）建立 `body_id → 组件/实体` 映射，处理阶段按 `other_id` 查表：
 
 ```woolang
 // Context 中：
@@ -228,16 +228,19 @@ UPDATE!
         rb: Physics2D::Rigidbody,
     )
     {
-        for (let (other_id, hit) : contacts->all)
+        for (let (other_id, points) : contacts->all)
         {
-            match (context.m_bodies->get(other_id))
+            for (let hit : points)
             {
-                value(other_trans)?
+                match (context.m_bodies->get(other_id))
                 {
-                    let other_pos = other_trans->get_global_pos;
-                    do (other_pos, hit.position, rb);
+                    value(other_trans)?
+                    {
+                        let other_pos = other_trans->get_global_pos;
+                        do (other_pos, hit.position, rb);
+                    }
+                    none?;
                 }
-                none?;
             }
         }
     }

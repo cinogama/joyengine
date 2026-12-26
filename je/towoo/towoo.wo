@@ -552,8 +552,8 @@ namespace Physics2D
     
     namespace CollisionResult
     {
-        // Solid contact (first manifold point): world-space contact point and
-        // direction from self to the other body.
+        // One solid contact point: world-space contact point and direction
+        // from self to the other body.
         pub type solid_result: struct
         {
             pub position: vec2,
@@ -561,9 +561,9 @@ namespace Physics2D
         };
 
         extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_all")
-            pub func all(self: CollisionResult)=> dict<Rigidbody::Id, solid_result>;
+            pub func all(self: CollisionResult)=> dict<Rigidbody::Id, array<solid_result>>;
         extern("libjoyecs", "wojeapi_towoo_physics2d_collisionresult_check")
-            pub func check(self: CollisionResult, another: Rigidbody)=> option<solid_result>;
+            pub func check(self: CollisionResult, another: Rigidbody)=> option<array<solid_result>>;
     }
 
     namespace TriggerResult

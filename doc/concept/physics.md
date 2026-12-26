@@ -137,10 +137,10 @@ C++ 侧可用 `CollisionResult::find(rigidbody)` 按对方刚体查找整条 `Co
 | 函数 | 说明 |
 | --- | --- |
 | `Rigidbody::get_id(rb)` | 取刚体标识，尚未创建刚体时为 `none` |
-| `CollisionResult::all(cr)` | 以对方标识为键的全部实心接触（`dict<Rigidbody::Id, solid_result>`），每个对方一条 |
-| `CollisionResult::check(cr, another)` | 与给定刚体接触时为第一条接触点（`option<solid_result>`），与 `all` 共用同一份数据 |
+| `CollisionResult::all(cr)` | 以对方标识为键的全部实心接触点（`dict<Rigidbody::Id, array<solid_result>>`），每个对方一条，数组为该对方的全部接触点 |
+| `CollisionResult::check(cr, another)` | 与给定刚体接触时的全部接触点（`option<array<solid_result>>`），与 `all` 共用同一份数据 |
 
-`solid_result` 含 `position`（第一个世界接触点）与 `normal`（自身指向对方的法线）；冲量等其余字段只在 C++ 侧可见。
+`solid_result` 含 `position`（世界接触点）与 `normal`（自身指向对方的法线），每个接触点一项；冲量等其余字段只在 C++ 侧可见。
 
 ```woolang
 UPDATE!
@@ -152,7 +152,7 @@ UPDATE!
     )
     contains Physics2D::DynamicBody;
     {
-        for (let (_, _contact) : contacts->all)
+        for (let (_, _points) : contacts->all)
         {
             let v = vel.value->get;
             vel.value->set((v[0], 5.0) as vec2);
@@ -328,7 +328,7 @@ UPDATE!
 
 回调忽略 `fraction == 0` 的初始重叠（返回 `-1` 跳过该形状）、命中时返回 `1.0f` 不做裁剪，从而收集路径上的全部形状；通过 `b2Shape_GetBody` 找到所属刚体。每个命中的对方刚体对应 `RayResult::hits` 中一条 `RayHit`：`other_body_id`、`point`（命中点）、`normal`（表面法线）、`distance = fraction * length`；同一刚体的多个形状（`Collider::Mesh` 复合形状）只保留 `distance` 最近的一次。投射结束后对 `hits` 按 `distance` 升序排序，因此射线实体的 `hits` 从近到远排列。`Collider::Ray` 不创建 `BodyRecord`；射线实体本身没有可被其它射线命中的夹具，命中也不会回写被命中方的任何结果组件。
 
-三个结果组件都是普通结构体，不再有标签联合：`CollisionResult::contacts` 里的 `Contact` 只存实心接触点，`TriggerResult::overlaps` 只存对方 body id，`RayResult::hits` 只存命中几何。Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`CollisionResult::all` / `check` 与 `RayResult::all` / `check` 读同一份组件数据：`all` 以对方 id 为键构造字典（每个对方一条），`check` 走对应的 `find` 返回同一记录；`TriggerResult::all` 返回对方 id 数组，`check` 走 `contains`。Woolang 侧 `solid_result` / `ray_hit` 分别是 `CollisionResult::Contact` 首点与 `RayResult::RayHit` 的投影。
+三个结果组件都是普通结构体，不再有标签联合：`CollisionResult::contacts` 里的 `Contact` 只存实心接触点，`TriggerResult::overlaps` 只存对方 body id，`RayResult::hits` 只存命中几何。Woolang 绑定中的 `Rigidbody::Id` 是把 `body_id` 数值伪装成 handle 的不透明值。`CollisionResult::all` / `check` 与 `RayResult::all` / `check` 读同一份组件数据：`all` 以对方 id 为键构造字典（每个对方一条），`check` 走对应的 `find` 返回同一记录；`TriggerResult::all` 返回对方 id 数组，`check` 走 `contains`。Woolang 侧 `solid_result` 是 `CollisionResult::ContactPoint` 的 `position` / `normal` 投影（`all` / `check` 返回该对方全部接触点组成的数组），`ray_hit` 是 `RayResult::RayHit` 的投影。
 
 ### 关键源码位置
 

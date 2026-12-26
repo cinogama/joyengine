@@ -1681,27 +1681,26 @@ WOORT_API woort_api wojeapi_towoo_math_mat4_transform(void)
     return woort_ret();
 }
 
-// Fill the Woolang `solid_result` struct from one solid Contact:
-//   solid_result{position, normal} — first manifold point and
-//                                    self->other normal.
-// Field order must match the declaration in je/towoo/towoo.wo.
-void _wo_set_solid_result(
+// Fill the Woolang `array<solid_result>` from one solid Contact: one entry
+// per manifold point, `solid_result{position, normal}` (world-space contact
+// point and self->other normal).
+// Field order must match the declarations in je/towoo/towoo.wo.
+void _wo_set_solid_results(
     woort_value elem,
     woort_value val,
+    woort_value arr,
     const Physics2D::CollisionResult::Contact& contact)
 {
-    const math::vec2 position = contact.points.empty()
-        ? math::vec2(0.f, 0.f)
-        : contact.points.front().point;
-    const math::vec2 normal = contact.points.empty()
-        ? math::vec2(0.f, 0.f)
-        : contact.points.front().normal;
-
-    woort_set_struct(val, 2);
-    wo_set_vec2(elem, position);
-    woort_struct_set(val, 0, elem);
-    wo_set_vec2(elem, normal);
-    woort_struct_set(val, 1, elem);
+    woort_set_vec(arr);
+    for (const auto& point : contact.points)
+    {
+        woort_set_struct(val, 2);
+        wo_set_vec2(elem, point.point);
+        woort_struct_set(val, 0, elem);
+        wo_set_vec2(elem, point.normal);
+        woort_struct_set(val, 1, elem);
+        woort_vec_push(arr, val);
+    }
 }
 
 // Fill the Woolang `ray_hit` struct from one RayHit:
@@ -1723,7 +1722,7 @@ void _wo_set_ray_hit(
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 {
     woort_value stack_base;
-    if (!woort_push_reserve(3, &stack_base))
+    if (!woort_push_reserve(4, &stack_base))
         return woort_ret_panic("Stack overflow.");
 
     auto& collisionResult =
@@ -1732,19 +1731,20 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
     const woort_value result_container = stack_base + 0;
     const woort_value elem = stack_base + 1;
     const woort_value val = stack_base + 2;
+    const woort_value points = stack_base + 3;
 
     woort_set_map(result_container);
     woort_map_reserve(result_container, collisionResult.contacts.size());
 
     for (auto& contact : collisionResult.contacts)
     {
-        _wo_set_solid_result(elem, val, contact);
+        _wo_set_solid_results(elem, val, points, contact);
 
         // Encode the stable body_id as a fake handle. Woolang treats it as an
         // opaque map key; C++ consumers can recover it via static_cast<uintptr_t>.
         void* fake_handle = reinterpret_cast<void*>(
             static_cast<uintptr_t>(contact.other_body_id));
-        (void)woort_map_set_by_pointer(result_container, fake_handle, val);
+        (void)woort_map_set_by_pointer(result_container, fake_handle, points);
     }
 
     return woort_ret_value(result_container);
@@ -1753,7 +1753,7 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_all(void)
 WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
 {
     woort_value stack_base;
-    if (!woort_push_reserve(2, &stack_base))
+    if (!woort_push_reserve(3, &stack_base))
         return woort_ret_panic("Stack overflow.");
 
     auto& collisionResult =
@@ -1769,7 +1769,7 @@ WOORT_API woort_api wojeapi_towoo_physics2d_collisionresult_check(void)
     if (contact != nullptr)
     {
         woort_value ret = stack_base + 0;
-        _wo_set_solid_result(stack_base + 1, ret, *contact);
+        _wo_set_solid_results(stack_base + 1, stack_base + 2, ret, *contact);
         return woort_ret_option_value(ret);
     }
     return woort_ret_option_none();
