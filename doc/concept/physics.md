@@ -152,8 +152,11 @@ UPDATE!
     )
     contains Physics2D::DynamicBody;
     {
-        for (let (_, _points) : contacts->all)
+        for (let (other_id, points) : contacts->all)
         {
+            // other_id 是对方刚体的标识，points 是与它的全部接触点
+            std::println(F"与刚体 {other_id} 接触，共 {points->len} 个接触点");
+
             let v = vel.value->get;
             vel.value->set((v[0], 5.0) as vec2);
             break;
@@ -208,12 +211,12 @@ UPDATE!
 {
     system! check_doors(
         trigger: Physics2D::TriggerResult,
-    );
+    )
     {
         for (let other_id : trigger->all)
         {
             // other_id 为对方 Rigidbody::Id；按 Rigidbody::get_id 建立的映射查表
-            let _ = other_id;
+            std::println(F"触发器与刚体 {other_id} 重叠");
         }
     }
 }
@@ -238,12 +241,12 @@ UPDATE!
 {
     system! check_ray(
         result: Physics2D::RayResult,
-    );
+    )
     {
         for (let (other_id, hit) : result->all)
         {
             // other_id 为对方 Rigidbody::Id，可按映射查到对方实体/组件
-            std::println(F"命中距离 {hit.distance}");
+            std::println(F"命中刚体 {other_id}，距离 {hit.distance}");
         }
     }
 }
