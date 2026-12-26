@@ -1458,7 +1458,7 @@ namespace jeecs::physics
         // trigger delivers every pair to both sides; a side without the
         // component is skipped. Every TriggerResult is reset first so stale
         // overlaps do not linger.
-        for (auto&& [result] : query_entity<view typesof(Physics2D::TriggerResult&)>())
+        for (auto&& [result] : query<view typesof(Physics2D::TriggerResult&)>())
             result.overlaps.clear();
 
         auto deliver = [](const PhysicsWorld::BodyRecord& side, uint64_t other_body_id)
@@ -1533,7 +1533,7 @@ namespace jeecs::physics
         // components. Clear every RayResult first so entities whose ray is
         // inactive (or missing) do not keep stale hits, then cast every
         // valid Collider::Ray.
-        for (auto&& [result] : query_entity<view typesof(Physics2D::RayResult&)>())
+        for (auto&& [result] : query<view typesof(Physics2D::RayResult&)>())
             result.hits.clear();
 
         for (auto&& [e, result, ray, rb, trans, opos, orot,
