@@ -691,6 +691,12 @@ namespace jeecs::graphic
             glfwWindowHint(GLFW_MAXIMIZED,
                 initial_state == JE_IO_WINDOW_STATE_MAXIMIZED ? GLFW_TRUE : GLFW_FALSE);
             glfwWindowHint(GLFW_SAMPLES, (int)config->m_msaa);
+#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
+            // 引擎按「后备帧缓冲 = 窗口坐标」处理屏幕目标，而 macOS 默认让后备帧缓冲跟随显示器
+            // 的内容缩放（Retina 上是窗口坐标的 2 倍）。这里关掉缩放，让后备帧缓冲在各平台上都
+            // 与窗口坐标一致；Metal 后端自建的 layer 不设 contentsScale，本来就是 1:1
+            glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
+#endif
 
             _m_windows = glfwCreateWindow(
                 interface_width,
