@@ -45,8 +45,11 @@ namespace jeecs::graphic::api::metal
         MTL::Texture* m_main_depth_texture_target;
         NS::AutoreleasePool* m_frame_auto_release;
 
-        // 屏幕后备缓冲像素 / 窗口坐标（点）：Retina 屏幕上为 2，普通屏幕上为 1。
-        // 屏幕目标的视口以窗口坐标记录，按此换算到 drawable 像素
+        // 是否让后备帧缓冲跟随显示器的内容缩放（je_gl_interface_config_t::m_scale_framebuffer）
+        bool m_scale_framebuffer;
+
+        // 屏幕后备缓冲像素 / 窗口坐标（点），即 layer 的 contentsScale：开启 m_scale_framebuffer
+        // 时 Retina 屏幕上为 2，否则恒为 1。屏幕目标的视口以窗口坐标记录，按此换算到 drawable 像素
         double m_screen_scale;
 
         /* Render context */
@@ -202,22 +205,40 @@ namespace jeecs::graphic::api::metal
             create_main_depth_texture(w, h);
         }
 
-        // 按窗口的逻辑尺寸（点）与后备帧缓冲的像素尺寸，更新屏幕 drawable 与深度缓冲。
-        // 逻辑尺寸（je_io_window_size_load）与鼠标坐标、游戏线程记录的屏幕视口同单位，
-        // drawable 与深度缓冲则按后备帧缓冲的像素尺寸（load_framebuffer_size）分配。
-        // RESIZE 同时覆盖逻辑尺寸变化与后备缩放变化（窗口跨显示器移动），只需在这里同步。
+        // 屏幕深度附件必须与本帧 drawable 的像素尺寸一致。drawable 的尺寸由 layer 的
+        // bounds × contentsScale 决定，取到本帧 drawable 时才确定，所以每帧取到后在这里对齐
+        void ensure_main_depth_texture(MTL::Texture* drawable_texture)
+        {
+            const int width = static_cast<int>(drawable_texture->width());
+            const int height = static_cast<int>(drawable_texture->height());
+
+            if (m_main_depth_texture_target == nullptr)
+                create_main_depth_texture(width, height);
+            else if (m_main_depth_texture_target->width() != drawable_texture->width()
+                || m_main_depth_texture_target->height() != drawable_texture->height())
+            {
+                recreate_main_depth_texture(width, height);
+            }
+        }
+
+        // 同步窗口的逻辑尺寸与 layer 的 contentsScale。RESIZE 同时覆盖逻辑尺寸变化与后备
+        // 缩放变化（窗口跨显示器移动），只需在这里同步。
+        // 逻辑尺寸（je_io_window_size_load）与鼠标坐标、游戏线程记录的屏幕视口同单位。
+        // drawable 的像素尺寸不在这里设置：CAMetalLayer 默认按 bounds × contentsScale 创建
+        // drawable，与视图的实际尺寸保持一致，引擎不需要另行簿记。
         void update_screen_size()
         {
             // 最小化时逻辑尺寸为 0，此时无从更新；恢复后会以真实尺寸再同步
             int width = 0, height = 0;
-            int pixel_width = 0, pixel_height = 0;
             je_io_window_size_load(&width, &height);
             if (width <= 0 || height <= 0)
                 return;
-            m_interface->load_framebuffer_size(&pixel_width, &pixel_height);
 
-            // 所有支持的平台上后备缩放两轴等比，按宽度取比例
-            const double scale = (double)pixel_width / (double)width;
+            // 关闭缩放时保持 CAMetalLayer contentsScale 的默认值 1，后备缓冲与窗口坐标 1:1；
+            // 开启时与 GLFW 为其自建 layer 所做的一致：取窗口的后备缩放
+            const double scale = m_scale_framebuffer
+                ? m_interface->load_backing_scale()
+                : 1.;
 
             if (width == m_render_states.m_screen_width
                 && height == m_render_states.m_screen_height
@@ -230,10 +251,9 @@ namespace jeecs::graphic::api::metal
             m_render_states.m_screen_height = height;
             m_screen_scale = scale;
 
-            // 视图的后备缩放（即 load_framebuffer_size 报告的尺寸）由窗口决定，与此处的
-            // layer 无关。但 CAMetalLayer 的 contentsScale 默认是 1，必须设成同一个缩放，
-            // layer 的后备像素才与 drawable 一致，Retina 上才不会把 drawable 拉伸显示。
-            // metal-cpp 未封装该属性（其 sendMessage 是 protected 成员），直接发消息
+            // layer 由引擎自建并挂到视图上，contentsScale 需要自己设置（AppKit 只为它管理的
+            // 后备 layer 自动设置）。metal-cpp 未封装该属性（其 sendMessage 是 protected
+            // 成员），直接发消息
             static const SEL set_contents_scale_selector =
                 sel_registerName("setContentsScale:");
             using set_contents_scale_fn_t = void (*)(id, SEL, CGFloat);
@@ -241,16 +261,9 @@ namespace jeecs::graphic::api::metal
                 reinterpret_cast<id>(m_metal_layer),
                 set_contents_scale_selector,
                 scale);
-            m_metal_layer->setDrawableSize(
-                CGSizeMake((CGFloat)pixel_width, (CGFloat)pixel_height));
-
-            if (m_main_depth_texture_target != nullptr)
-                recreate_main_depth_texture(pixel_width, pixel_height);
-            else
-                create_main_depth_texture(pixel_width, pixel_height);
         }
 
-        jegl_metal_context(bool reboot)
+        jegl_metal_context(bool reboot, bool scale_framebuffer)
         {
             m_metal_device =
                 MTL::CreateSystemDefaultDevice();
@@ -272,6 +285,7 @@ namespace jeecs::graphic::api::metal
             m_main_depth_texture_target = nullptr;
 
             m_frame_auto_release = nullptr;
+            m_scale_framebuffer = scale_framebuffer;
             m_screen_scale = 0.;
             m_render_states.m_frame_counter = 1;
 
@@ -660,17 +674,21 @@ namespace jeecs::graphic::api::metal
         if (!reboot)
             jeecs::debug::log("Graphic thread (Metal) start!");
 
-        jegl_metal_context* context = new jegl_metal_context(reboot);
+        jegl_metal_context* context =
+            new jegl_metal_context(reboot, cfg->m_scale_framebuffer);
 
         // If glfw enabled.
         context->m_interface->create_interface(cfg);
 
         GLFWwindow* glfw_window =
             static_cast<GLFWwindow*>(context->m_interface->interface_handle());
-        NS::Window* metal_window =
-            reinterpret_cast<NS::Window*>(glfwGetCocoaWindow(glfw_window));
 
-        NS::View* metal_content_view = metal_window->contentView();
+        // 通过 GLFW 的公开原生访问接口取得窗口的 content view，把 layer 挂上去。这与 GLFW 为
+        // Vulkan 所做的相同：glfwCreateWindowSurface 在 macOS 上同样自建 CAMetalLayer 并挂到
+        // 自己的 content view。GLFW 没有 Metal 接口，而 Metal 取 drawable 必须有 CAMetalLayer。
+        // 顺序不能反：AppKit 要求 layer-hosting 视图先设置 layer，再启用 wantsLayer
+        NS::View* metal_content_view =
+            reinterpret_cast<NS::View*>(glfwGetCocoaView(glfw_window));
 
         metal_content_view->setLayer(context->m_metal_layer);
         metal_content_view->setWantsLayer(true);
@@ -751,7 +769,8 @@ namespace jeecs::graphic::api::metal
             metal_context->update_screen_size();
         });
 
-        jegui_logic_metal();
+        // 屏幕缓冲的像素密度以 layer 的 contentsScale 为准，ImGui 据此设置 framebuffer scale
+        jegui_logic_metal(metal_context->m_screen_scale);
         return action;
     }
 
@@ -788,14 +807,19 @@ namespace jeecs::graphic::api::metal
             if (metal_context->m_render_states.m_main_this_frame_drawable == nullptr)
                 return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
 
+            MTL::Texture* drawable_texture =
+                metal_context->m_render_states.m_main_this_frame_drawable->texture();
+
+            // 深度附件必须与 drawable 的像素尺寸一致，尺寸到这一步才确定
+            metal_context->ensure_main_depth_texture(drawable_texture);
+
             metal_context->m_render_states.m_main_render_pass_descriptor =
                 MTL::RenderPassDescriptor::renderPassDescriptor();
 
             metal_context->m_render_states.m_main_render_pass_descriptor
                 ->colorAttachments()
                 ->object(0)
-                ->setTexture(
-                    metal_context->m_render_states.m_main_this_frame_drawable->texture());
+                ->setTexture(drawable_texture);
             metal_context->m_render_states.m_main_render_pass_descriptor
                 ->depthAttachment()
                 ->setTexture(metal_context->m_main_depth_texture_target);

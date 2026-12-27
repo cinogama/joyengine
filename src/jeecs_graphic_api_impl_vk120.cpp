@@ -5819,7 +5819,8 @@ namespace jeecs::graphic::api::vk120
             context->recreate_swapchain_and_reinit_imgui();
         }
 
-        jegui_logic_vk120();
+        // 屏幕缓冲的像素密度以交换链为准，ImGui 据此设置 framebuffer scale
+        jegui_logic_vk120(context->_vk_screen_scale);
         return action;
     }
 

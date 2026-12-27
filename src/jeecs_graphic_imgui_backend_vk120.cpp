@@ -49,7 +49,7 @@ void jegui_init_vk120(
     ImGui_ImplVulkan_CreateFontsTexture(cmdbuf);
 }
 
-void jegui_logic_vk120()
+void jegui_logic_vk120(float screen_scale)
 {
 #ifdef JE_GL_USE_EGL_INSTEAD_GLFW
 #   if JE4_CURRENT_PLATFORM == JE4_PLATFORM_ANDROID
@@ -79,6 +79,12 @@ void jegui_logic_vk120()
 #else
     ImGui_ImplGlfw_NewFrame();
 #endif
+
+    // 屏幕目标是交换链图像，ImGui 的 framebuffer scale 以「交换链像素 / 窗口坐标」为准
+    //（Android 上为 1）。ImGui_ImplGlfw 从 glfwGetFramebufferSize 取的值在 macOS 上未必
+    // 与交换链一致，所以不用它
+    ImGui::GetIO().DisplayFramebufferScale =
+        ImVec2(screen_scale, screen_scale);
 
     je_gui_backend_logic_update();
 }
