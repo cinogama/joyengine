@@ -921,5 +921,26 @@ namespace jeecs::graphic
         {
             return _m_windows;
         }
+
+        // 后备帧缓冲的像素尺寸。macOS 上窗口坐标是「点」，Retina 屏幕的帧缓冲像素
+        // 是 点 × 后备缩放（2）；其余平台与窗口尺寸相同。
+        virtual void load_framebuffer_size(int* width, int* height) const override
+        {
+            glfwGetFramebufferSize(_m_windows, width, height);
+        }
+
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
+        // 窗口当前所在屏幕的后备缩放（Retina 为 2，否则为 1）。
+        // GLFW 只为它自己创建的 Vulkan layer 设置 contentsScale；挂了后端自建
+        // CAMetalLayer 的视图，其 load_framebuffer_size 跟随该 layer 的 contentsScale，
+        // 所以 Metal 后端要先把自建 layer 的 contentsScale 设为这个值。
+        double load_backing_scale() const
+        {
+            using backing_scale_fn_t = double (*)(id, SEL);
+            return reinterpret_cast<backing_scale_fn_t>(objc_msgSend)(
+                reinterpret_cast<id>(glfwGetCocoaWindow(_m_windows)),
+                sel_registerName("backingScaleFactor"));
+        }
+#endif
     };
 }

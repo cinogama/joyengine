@@ -34,6 +34,11 @@ namespace jeecs::graphic
 
         virtual void swap_for_opengl() = 0;
         virtual void *interface_handle() const = 0;
+
+        // 后备帧缓冲（默认帧缓冲 / drawable / 交换链 surface）的像素尺寸。
+        // 窗口坐标与帧缓冲像素可以不一致：macOS Retina 上像素 = 点 × 后备缩放。
+        // 图形后端据此把以窗口坐标记录的屏幕视口换算到像素。
+        virtual void load_framebuffer_size(int *width, int *height) const = 0;
     };
 
     // 轮询一次窗口事件并折算为帧动作；CLOSE / PAUSE 的处理只在这里定义一次：
