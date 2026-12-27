@@ -427,15 +427,6 @@ namespace jeecs::graphic
                 context->_m_window_state_paused = false;
             context->_m_window_resized = true;
         }
-        // 后备帧缓冲的像素尺寸变化。窗口在缩放比例不同的显示器之间移动时，窗口坐标
-        // 尺寸不变（不触发窗口尺寸回调），后备帧缓冲的像素尺寸却会变；对图形后端
-        // 而言这与窗口尺寸变化是同一件事，所以置同一个标志
-        static void glfw_callback_framebuffer_size_changed(
-            GLFWwindow* fw, int /*width*/, int /*height*/)
-        {
-            glfw* context = static_cast<glfw*>(glfwGetWindowUserPointer(fw));
-            context->_m_window_resized = true;
-        }
         static void glfw_callback_windows_pos_changed(GLFWwindow* fw, int x, int y)
         {
             // glfw* context = reinterpret_cast<glfw*>(glfwGetWindowUserPointer(fw));
@@ -700,12 +691,6 @@ namespace jeecs::graphic
             glfwWindowHint(GLFW_MAXIMIZED,
                 initial_state == JE_IO_WINDOW_STATE_MAXIMIZED ? GLFW_TRUE : GLFW_FALSE);
             glfwWindowHint(GLFW_SAMPLES, (int)config->m_msaa);
-#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
-            // 关闭时后备帧缓冲不跟随显示器的内容缩放，与窗口坐标 1:1（其余平台本来如此）；
-            // 只在 macOS 这类屏幕坐标可以相对像素缩放的平台上有效
-            glfwWindowHint(GLFW_SCALE_FRAMEBUFFER,
-                config->m_scale_framebuffer ? GLFW_TRUE : GLFW_FALSE);
-#endif
 
             _m_windows = glfwCreateWindow(
                 interface_width,
@@ -775,7 +760,6 @@ namespace jeecs::graphic
             }
             
             glfwSetWindowSizeCallback(_m_windows, glfw_callback_windows_size_changed);
-            glfwSetFramebufferSizeCallback(_m_windows, glfw_callback_framebuffer_size_changed);
             glfwSetWindowPosCallback(_m_windows, glfw_callback_windows_pos_changed);
             glfwSetKeyCallback(_m_windows, glfw_callback_keyboard_stage_changed);
             glfwSetWindowUserPointer(_m_windows, this);
@@ -937,24 +921,5 @@ namespace jeecs::graphic
         {
             return _m_windows;
         }
-
-        // 后备帧缓冲的像素尺寸。macOS 上窗口坐标是「点」，Retina 屏幕的帧缓冲像素
-        // 是 点 × 后备缩放（2）；其余平台与窗口尺寸相同。
-        virtual void load_framebuffer_size(int* width, int* height) const override
-        {
-            glfwGetFramebufferSize(_m_windows, width, height);
-        }
-
-#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
-        // 窗口当前所在屏幕的后备缩放（Retina 为 2，否则为 1）。GLFW 给它自建的 layer 设置
-        // contentsScale 用的是同一个值（cocoa_window.m 里的 backingScaleFactor）。
-        double load_backing_scale() const
-        {
-            using backing_scale_fn_t = double (*)(id, SEL);
-            return reinterpret_cast<backing_scale_fn_t>(objc_msgSend)(
-                reinterpret_cast<id>(glfwGetCocoaWindow(_m_windows)),
-                sel_registerName("backingScaleFactor"));
-        }
-#endif
     };
 }

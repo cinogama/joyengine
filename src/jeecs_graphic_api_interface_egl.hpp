@@ -336,11 +336,5 @@ namespace jeecs::graphic
         {
             return static_cast<void*>(const_cast<egl_context*>(&m_context));
         }
-
-        // ANativeWindow 表面与窗口坐标同为像素，没有缩放
-        virtual void load_framebuffer_size(int* width, int* height) const override
-        {
-            je_io_window_size_load(width, height);
-        }
     };
 }

@@ -94,11 +94,6 @@ typedef struct je_gl_interface_config_t
     // 用户数据，针对一些特殊的平台，可能需要通过此参数传递一些特定的参数
     // * 不同图形库可能以不同的方式使用此参数，请根据额外约定使用。
     void* m_userdata;
-
-    // 是否让后备帧缓冲跟随显示器的内容缩放（macOS Retina 上后备缓冲像素是窗口坐标的 2 倍）
-    //  * false 时后备帧缓冲与窗口坐标 1:1，各平台一致（macOS 上由系统放大显示）
-    //  * 只在屏幕坐标可以相对像素缩放的平台上有效（macOS）
-    bool m_scale_framebuffer;
 } je_gl_interface_config_t;
 
 typedef struct je_gl_context_notifier_t je_gl_context_notifier_t;
@@ -845,10 +840,7 @@ typedef struct je_gl_command_buffer_t je_gl_command_buffer_t;
 
 /*
 je_gl_viewport_t [类型]
-渲染 pass 的视口范围
-    * 目标为离屏帧缓冲时单位为像素
-    * 目标为屏幕（framebuffer 为 NULL）时单位为窗口坐标（与 je_io_window_size_load
-      同单位），由后端按后备缩放换算到帧缓冲像素（macOS Retina 上为 2 倍）
+渲染 pass 的视口范围，单位为像素
     * width 与 height 必须大于 0
 */
 typedef struct je_gl_viewport_t

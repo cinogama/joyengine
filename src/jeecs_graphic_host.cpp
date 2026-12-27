@@ -318,7 +318,6 @@ struct je_graphic_uhost_t
             config.m_fps = 0;            // 使用垂直同步
             config.m_msaa = 4;           // 使用MSAAx4抗锯齿
             config.m_userdata = nullptr; // 用户自定义数据，默认留空
-            config.m_scale_framebuffer = false; // 后备帧缓冲与窗口坐标 1:1
         }
         else
         {

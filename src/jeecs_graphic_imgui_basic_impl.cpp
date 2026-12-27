@@ -379,12 +379,10 @@ void jegui_commit_srgb_encode_pass(je_gl_texture_2d_t* source_texture)
             je_graphic_cmd_create(_je_gui_tls_ctx._jegl_context);
     je_graphic_cmd_reset(cmd);
 
-    // 编码 pass 画满整个屏幕。屏幕目标的视口以窗口坐标（点）记录、由后端换算到像素，
-    // 所以这里取窗口尺寸，而不是线性源纹理的像素尺寸
-    int screen_width = 0, screen_height = 0;
-    je_io_window_size_load(&screen_width, &screen_height);
     const je_gl_viewport_t viewport{
-        0, 0, (uint32_t)screen_width, (uint32_t)screen_height };
+        0, 0,
+        (uint32_t)source_texture->m_width,
+        (uint32_t)source_texture->m_height };
 
     // begin_pass(nullptr) 由后端在编码标志置位时解析为真正的屏幕缓冲区。
     je_graphic_cmd_begin_pass(cmd, nullptr, &viewport);

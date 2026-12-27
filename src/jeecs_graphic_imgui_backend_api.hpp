@@ -59,8 +59,7 @@ void jegui_init_vk120(
     VkCommandBuffer cmdbuf,
     jegui_vkapi_loader_func_t loader_func_maynull,
     void *user_data);
-// screen_scale：屏幕后备缓冲像素 / 窗口坐标，ImGui 据此设置 DisplayFramebufferScale
-void jegui_logic_vk120(float screen_scale);
+void jegui_logic_vk120();
 void jegui_render_vk120(VkCommandBuffer cmdbuf);
 void jegui_shutdown_vk120(bool reboot);
 
@@ -81,8 +80,7 @@ void jegui_init_metal(
     je_gui_user_sampler_loader_t apply_shader_sampler,
     void* window_handle,
     MTL::Device* device);
-// screen_scale：屏幕后备缓冲像素 / 窗口坐标，ImGui 据此设置 DisplayFramebufferScale
-void jegui_logic_metal(double screen_scale);
+void jegui_logic_metal();
 void jegui_render_begin_metal(
     MTL::RenderPassDescriptor* rend_pass_desc);
 void jegui_render_metal(

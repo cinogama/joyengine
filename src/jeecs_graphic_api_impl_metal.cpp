@@ -45,13 +45,6 @@ namespace jeecs::graphic::api::metal
         MTL::Texture* m_main_depth_texture_target;
         NS::AutoreleasePool* m_frame_auto_release;
 
-        // 是否让后备帧缓冲跟随显示器的内容缩放（je_gl_interface_config_t::m_scale_framebuffer）
-        bool m_scale_framebuffer;
-
-        // 屏幕后备缓冲像素 / 窗口坐标（点），即 layer 的 contentsScale：开启 m_scale_framebuffer
-        // 时 Retina 屏幕上为 2，否则恒为 1。屏幕目标的视口以窗口坐标记录，按此换算到 drawable 像素
-        double m_screen_scale;
-
         /* Render context */
         struct render_runtime_states
         {
@@ -205,65 +198,7 @@ namespace jeecs::graphic::api::metal
             create_main_depth_texture(w, h);
         }
 
-        // 屏幕深度附件必须与本帧 drawable 的像素尺寸一致。drawable 的尺寸由 layer 的
-        // bounds × contentsScale 决定，取到本帧 drawable 时才确定，所以每帧取到后在这里对齐
-        void ensure_main_depth_texture(MTL::Texture* drawable_texture)
-        {
-            const int width = static_cast<int>(drawable_texture->width());
-            const int height = static_cast<int>(drawable_texture->height());
-
-            if (m_main_depth_texture_target == nullptr)
-                create_main_depth_texture(width, height);
-            else if (m_main_depth_texture_target->width() != drawable_texture->width()
-                || m_main_depth_texture_target->height() != drawable_texture->height())
-            {
-                recreate_main_depth_texture(width, height);
-            }
-        }
-
-        // 同步窗口的逻辑尺寸与 layer 的 contentsScale。RESIZE 同时覆盖逻辑尺寸变化与后备
-        // 缩放变化（窗口跨显示器移动），只需在这里同步。
-        // 逻辑尺寸（je_io_window_size_load）与鼠标坐标、游戏线程记录的屏幕视口同单位。
-        // drawable 的像素尺寸不在这里设置：CAMetalLayer 默认按 bounds × contentsScale 创建
-        // drawable，与视图的实际尺寸保持一致，引擎不需要另行簿记。
-        void update_screen_size()
-        {
-            // 最小化时逻辑尺寸为 0，此时无从更新；恢复后会以真实尺寸再同步
-            int width = 0, height = 0;
-            je_io_window_size_load(&width, &height);
-            if (width <= 0 || height <= 0)
-                return;
-
-            // 关闭缩放时保持 CAMetalLayer contentsScale 的默认值 1，后备缓冲与窗口坐标 1:1；
-            // 开启时与 GLFW 为其自建 layer 所做的一致：取窗口的后备缩放
-            const double scale = m_scale_framebuffer
-                ? m_interface->load_backing_scale()
-                : 1.;
-
-            if (width == m_render_states.m_screen_width
-                && height == m_render_states.m_screen_height
-                && scale == m_screen_scale)
-            {
-                return;
-            }
-
-            m_render_states.m_screen_width = width;
-            m_render_states.m_screen_height = height;
-            m_screen_scale = scale;
-
-            // layer 由引擎自建并挂到视图上，contentsScale 需要自己设置（AppKit 只为它管理的
-            // 后备 layer 自动设置）。metal-cpp 未封装该属性（其 sendMessage 是 protected
-            // 成员），直接发消息
-            static const SEL set_contents_scale_selector =
-                sel_registerName("setContentsScale:");
-            using set_contents_scale_fn_t = void (*)(id, SEL, CGFloat);
-            reinterpret_cast<set_contents_scale_fn_t>(objc_msgSend)(
-                reinterpret_cast<id>(m_metal_layer),
-                set_contents_scale_selector,
-                scale);
-        }
-
-        jegl_metal_context(bool reboot, bool scale_framebuffer)
+        jegl_metal_context(bool reboot)
         {
             m_metal_device =
                 MTL::CreateSystemDefaultDevice();
@@ -285,8 +220,6 @@ namespace jeecs::graphic::api::metal
             m_main_depth_texture_target = nullptr;
 
             m_frame_auto_release = nullptr;
-            m_scale_framebuffer = scale_framebuffer;
-            m_screen_scale = 0.;
             m_render_states.m_frame_counter = 1;
 
             for (size_t i = 0; i < STREAM_RING_SLOT_COUNT; ++i)
@@ -674,30 +607,31 @@ namespace jeecs::graphic::api::metal
         if (!reboot)
             jeecs::debug::log("Graphic thread (Metal) start!");
 
-        jegl_metal_context* context =
-            new jegl_metal_context(reboot, cfg->m_scale_framebuffer);
+        jegl_metal_context* context = new jegl_metal_context(reboot);
 
         // If glfw enabled.
         context->m_interface->create_interface(cfg);
 
+        int initial_window_width = 0, initial_window_height = 0;
+        je_io_window_size_load(&initial_window_width, &initial_window_height);
+        assert(initial_window_width > 0 && initial_window_height > 0);
+        context->m_render_states.m_screen_width = initial_window_width;
+        context->m_render_states.m_screen_height = initial_window_height;
+        context->m_metal_layer->setDrawableSize(
+            CGSizeMake(initial_window_width, initial_window_height));
+        context->create_main_depth_texture(
+            initial_window_width, initial_window_height);
+
         GLFWwindow* glfw_window =
             static_cast<GLFWwindow*>(context->m_interface->interface_handle());
+        NS::Window* metal_window =
+            reinterpret_cast<NS::Window*>(glfwGetCocoaWindow(glfw_window));
 
-        // 通过 GLFW 的公开原生访问接口取得窗口的 content view，把 layer 挂上去。这与 GLFW 为
-        // Vulkan 所做的相同：glfwCreateWindowSurface 在 macOS 上同样自建 CAMetalLayer 并挂到
-        // 自己的 content view。GLFW 没有 Metal 接口，而 Metal 取 drawable 必须有 CAMetalLayer。
-        // 顺序不能反：AppKit 要求 layer-hosting 视图先设置 layer，再启用 wantsLayer
-        NS::View* metal_content_view =
-            reinterpret_cast<NS::View*>(glfwGetCocoaView(glfw_window));
+        NS::View* metal_content_view = metal_window->contentView();
 
         metal_content_view->setLayer(context->m_metal_layer);
         metal_content_view->setWantsLayer(true);
         metal_content_view->setOpaque(true);
-
-        int initial_window_width = 0, initial_window_height = 0;
-        je_io_window_size_load(&initial_window_width, &initial_window_height);
-        assert(initial_window_width > 0 && initial_window_height > 0);
-        context->update_screen_size();
 
         jegui_init_metal(
             glthread,
@@ -766,11 +700,19 @@ namespace jeecs::graphic::api::metal
 
         const auto action = jegl_poll_frame_action(metal_context->m_interface, [metal_context]
         {
-            metal_context->update_screen_size();
+            je_io_window_size_load(
+                &metal_context->m_render_states.m_screen_width,
+                &metal_context->m_render_states.m_screen_height);
+            metal_context->m_metal_layer->setDrawableSize(
+                CGSizeMake(
+                    metal_context->m_render_states.m_screen_width,
+                    metal_context->m_render_states.m_screen_height));
+            metal_context->recreate_main_depth_texture(
+                metal_context->m_render_states.m_screen_width,
+                metal_context->m_render_states.m_screen_height);
         });
 
-        // 屏幕缓冲的像素密度以 layer 的 contentsScale 为准，ImGui 据此设置 framebuffer scale
-        jegui_logic_metal(metal_context->m_screen_scale);
+        jegui_logic_metal();
         return action;
     }
 
@@ -807,19 +749,14 @@ namespace jeecs::graphic::api::metal
             if (metal_context->m_render_states.m_main_this_frame_drawable == nullptr)
                 return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
 
-            MTL::Texture* drawable_texture =
-                metal_context->m_render_states.m_main_this_frame_drawable->texture();
-
-            // 深度附件必须与 drawable 的像素尺寸一致，尺寸到这一步才确定
-            metal_context->ensure_main_depth_texture(drawable_texture);
-
             metal_context->m_render_states.m_main_render_pass_descriptor =
                 MTL::RenderPassDescriptor::renderPassDescriptor();
 
             metal_context->m_render_states.m_main_render_pass_descriptor
                 ->colorAttachments()
                 ->object(0)
-                ->setTexture(drawable_texture);
+                ->setTexture(
+                    metal_context->m_render_states.m_main_this_frame_drawable->texture());
             metal_context->m_render_states.m_main_render_pass_descriptor
                 ->depthAttachment()
                 ->setTexture(metal_context->m_main_depth_texture_target);
@@ -2311,23 +2248,6 @@ namespace jeecs::graphic::api::metal
         }
     }
 
-    // 由以目标坐标记录的视口得到 Metal 视口。纵向坐标需要翻转，以兼容 opengl3 / dx11
-    // 的约定。target_height 是目标以同一坐标计的高度；viewport_scale 把目标坐标换算到
-    // 目标像素（屏幕目标是后备缩放，离屏目标是 1）
-    MTL::Viewport make_viewport(
-        int32_t x, int32_t y, int32_t w, int32_t h,
-        int32_t target_height, double viewport_scale)
-    {
-        MTL::Viewport viewport;
-        viewport.originX = x * viewport_scale;
-        viewport.originY = (target_height - y - h) * viewport_scale;
-        viewport.width = w * viewport_scale;
-        viewport.height = h * viewport_scale;
-        viewport.znear = 0.;
-        viewport.zfar = 1.;
-        return viewport;
-    }
-
     void bind_framebuffer(
         je_graphic_impl_context_t ctx,
         je_gl_frame_buffer_t* fb,
@@ -2378,23 +2298,32 @@ namespace jeecs::graphic::api::metal
             h = v[3];
         }
 
-        // 宽或高为 0 表示铺满整个目标。屏幕目标的尺寸与视口都是窗口坐标（点），
-        // 按后备缩放换算到 drawable 像素；离屏目标本就是像素，缩放为 1
-        const bool screen_target = target_framebuf_may_null == nullptr;
-        const int32_t target_width = static_cast<int32_t>(screen_target
-            ? metal_context->m_render_states.m_screen_width
-            : target_framebuf_may_null->m_frame_width);
-        const int32_t target_height = static_cast<int32_t>(screen_target
-            ? metal_context->m_render_states.m_screen_height
-            : target_framebuf_may_null->m_frame_height);
+        const int32_t buf_h =
+            static_cast<int32_t>(
+                target_framebuf_may_null != nullptr
+                ? target_framebuf_may_null->m_frame_height
+                : metal_context->m_render_states.m_screen_height);
+
         if (w == 0)
-            w = target_width;
+        {
+            w = static_cast<int32_t>(
+                target_framebuf_may_null != nullptr
+                ? target_framebuf_may_null->m_frame_width
+                : metal_context->m_render_states.m_screen_width);
+        }
         if (h == 0)
-            h = target_height;
+            h = buf_h;
+
+        MTL::Viewport viewport;
+        viewport.originX = (double)x;
+        viewport.originY = (double)(buf_h - y - h);
+        viewport.width = w;
+        viewport.height = h;
+        viewport.znear = 0.0;
+        viewport.zfar = 1.0;
 
         metal_context->m_render_states.m_current_command_encoder->setViewport(
-            make_viewport(x, y, w, h, target_height,
-                screen_target ? metal_context->m_screen_scale : 1.));
+            viewport);
 
         metal_context->m_render_states.m_current_target_framebuffer_may_null =
             target_framebuf_may_null;
@@ -2475,20 +2404,22 @@ namespace jeecs::graphic::api::metal
         states.m_current_command_encoder =
             states.m_current_command_buffer->renderCommandEncoder(target_descriptor);
 
-        // 屏幕目标的视口以窗口坐标（点）记录，按后备缩放换算到 drawable 像素；
-        // 离屏目标的视口本就是像素，缩放为 1
-        const bool screen_target = states.m_pending_target == nullptr;
-        const int32_t target_height = static_cast<int32_t>(screen_target
-            ? states.m_screen_height
-            : states.m_pending_target->m_frame_height);
+        const int32_t buffer_height = states.m_pending_target != nullptr
+            ? (int32_t)states.m_pending_target->m_frame_height
+            : states.m_screen_height;
 
-        states.m_current_command_encoder->setViewport(make_viewport(
-            states.m_pending_viewport[0],
-            states.m_pending_viewport[1],
-            states.m_pending_viewport[2],
-            states.m_pending_viewport[3],
-            target_height,
-            screen_target ? ctx->m_screen_scale : 1.));
+        MTL::Viewport viewport;
+        viewport.originX = (double)states.m_pending_viewport[0];
+        viewport.originY = (double)(
+            buffer_height
+            - states.m_pending_viewport[1]
+            - states.m_pending_viewport[3]);
+        viewport.width = states.m_pending_viewport[2];
+        viewport.height = states.m_pending_viewport[3];
+        viewport.znear = 0.0;
+        viewport.zfar = 1.0;
+
+        states.m_current_command_encoder->setViewport(viewport);
 
         states.m_current_target_framebuffer_may_null = states.m_pending_target;
         states.m_pending_pass = false;

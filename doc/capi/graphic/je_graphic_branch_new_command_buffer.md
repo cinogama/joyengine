@@ -19,7 +19,7 @@ JE_API je_gl_command_buffer_t* /* NOT NULL */ je_graphic_branch_new_command_buff
 |--------|------|------|
 | `branch` | `je_render_branch_t*` | — |
 | `framebuffer` | `je_gl_frame_buffer_t*` | 可选（nullptr 表示屏幕） |
-| `viewport` | `const je_gl_viewport_t*` | 单位：离屏目标为像素，屏幕目标为窗口坐标（由后端按后备缩放换算） |
+| `viewport` | `const je_gl_viewport_t*` | — |
 
 ## 返回值
 
