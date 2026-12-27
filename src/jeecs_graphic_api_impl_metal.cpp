@@ -226,11 +226,14 @@ namespace jeecs::graphic::api::metal
             // contentsScale 决定 AppKit 对该视图的 点→后备像素 换算，也就是
             // glfwGetFramebufferSize 报告的帧缓冲尺寸（ImGui 据此设置
             // DisplayFramebufferScale），必须与 drawable 的实际像素密度一致。
-            // metal-cpp 未封装该属性，直接向 layer 发送消息
+            // metal-cpp 未封装该属性（其 sendMessage 是 protected 成员），直接发消息
             static const SEL set_contents_scale_selector =
                 sel_registerName("setContentsScale:");
-            NS::Object::sendMessage<void>(
-                m_metal_layer, set_contents_scale_selector, scale);
+            using set_contents_scale_fn_t = void (*)(id, SEL, CGFloat);
+            reinterpret_cast<set_contents_scale_fn_t>(objc_msgSend)(
+                reinterpret_cast<id>(m_metal_layer),
+                set_contents_scale_selector,
+                scale);
             m_metal_layer->setDrawableSize(
                 CGSizeMake(width * scale, height * scale));
 
