@@ -216,8 +216,7 @@ namespace jeecs::graphic::api::gl3
         size_t RESOLUTION_HEIGHT;
         // 默认帧缓冲像素 / 窗口坐标（点）：屏幕目标的视口以窗口坐标记录，按此换算到像素
         //（macOS Retina 上为 2，其余情况为 1）
-        double m_screen_scale_x;
-        double m_screen_scale_y;
+        double m_screen_scale;
 
         jegl_gl3_shader* current_active_shader_may_null;
         GLenum ACTIVE_DEPTH_MODE;
@@ -264,8 +263,8 @@ namespace jeecs::graphic::api::gl3
             return m_srgb_output_mode == srgb_output_mode::ENCODE_PASS;
         }
 
-        // 每帧同步默认帧缓冲的像素尺寸与「像素 / 窗口坐标」比例：窗口在缩放比例不同的
-        // 显示器间移动时窗口坐标尺寸可能不变（不触发 RESIZE），像素尺寸却会变。
+        // 同步默认帧缓冲的像素尺寸与「像素 / 窗口坐标」比例。RESIZE 同时覆盖窗口坐标
+        // 尺寸变化与后备缩放变化（窗口跨缩放比例不同的显示器移动），只需在这里同步。
         // 最小化时尺寸为 0，此时无从更新；恢复后会以真实尺寸再同步。
         void update_screen_size()
         {
@@ -281,8 +280,8 @@ namespace jeecs::graphic::api::gl3
 
             RESOLUTION_WIDTH = (size_t)framebuffer_width;
             RESOLUTION_HEIGHT = (size_t)framebuffer_height;
-            m_screen_scale_x = (double)framebuffer_width / (double)window_width;
-            m_screen_scale_y = (double)framebuffer_height / (double)window_height;
+            // 所有支持的平台上后备缩放两轴等比，按宽度取比例
+            m_screen_scale = (double)framebuffer_width / (double)window_width;
         }
 
         std::optional<jeecs::basic::resource<jeecs::graphic::framebuffer>>
@@ -293,8 +292,7 @@ namespace jeecs::graphic::api::gl3
         jegl_gl3_context(je_gl_context_t* gthread, const je_gl_interface_config_t* config, bool reboot)
             : RESOLUTION_WIDTH(0)
             , RESOLUTION_HEIGHT(0)
-            , m_screen_scale_x(1.)
-            , m_screen_scale_y(1.)
+            , m_screen_scale(1.)
             , current_active_shader_may_null(nullptr)
             , ACTIVE_DEPTH_MODE(GL_INVALID_ENUM)
             , ACTIVE_MASK_MODE(GL_INVALID_ENUM)
@@ -664,8 +662,6 @@ namespace jeecs::graphic::api::gl3
         {
             context->update_screen_size();
         });
-        // 跨显示器移动带来的缩放变化不经过 RESIZE，每帧同步一次
-        context->update_screen_size();
 
         jegui_logic_gl330();
         return action;
@@ -2440,10 +2436,10 @@ namespace jeecs::graphic::api::gl3
             // 屏幕目标的视口以窗口坐标（点）记录：默认帧缓冲及其替代品（线性离屏编码
             // 目标）的像素可以是窗口坐标的数倍（macOS Retina 为 2 倍），按比例换算
             glViewport(
-                (GLint)(viewport->x * context->m_screen_scale_x),
-                (GLint)(viewport->y * context->m_screen_scale_y),
-                (GLsizei)(viewport->width * context->m_screen_scale_x),
-                (GLsizei)(viewport->height * context->m_screen_scale_y));
+                (GLint)(viewport->x * context->m_screen_scale),
+                (GLint)(viewport->y * context->m_screen_scale),
+                (GLsizei)(viewport->width * context->m_screen_scale),
+                (GLsizei)(viewport->height * context->m_screen_scale));
         }
         else
         {

@@ -427,6 +427,15 @@ namespace jeecs::graphic
                 context->_m_window_state_paused = false;
             context->_m_window_resized = true;
         }
+        // 后备帧缓冲的像素尺寸变化。窗口在缩放比例不同的显示器之间移动时，窗口坐标
+        // 尺寸不变（不触发窗口尺寸回调），后备帧缓冲的像素尺寸却会变；对图形后端
+        // 而言这与窗口尺寸变化是同一件事，所以置同一个标志
+        static void glfw_callback_framebuffer_size_changed(
+            GLFWwindow* fw, int /*width*/, int /*height*/)
+        {
+            glfw* context = static_cast<glfw*>(glfwGetWindowUserPointer(fw));
+            context->_m_window_resized = true;
+        }
         static void glfw_callback_windows_pos_changed(GLFWwindow* fw, int x, int y)
         {
             // glfw* context = reinterpret_cast<glfw*>(glfwGetWindowUserPointer(fw));
@@ -760,6 +769,7 @@ namespace jeecs::graphic
             }
             
             glfwSetWindowSizeCallback(_m_windows, glfw_callback_windows_size_changed);
+            glfwSetFramebufferSizeCallback(_m_windows, glfw_callback_framebuffer_size_changed);
             glfwSetWindowPosCallback(_m_windows, glfw_callback_windows_pos_changed);
             glfwSetKeyCallback(_m_windows, glfw_callback_keyboard_stage_changed);
             glfwSetWindowUserPointer(_m_windows, this);
@@ -928,19 +938,5 @@ namespace jeecs::graphic
         {
             glfwGetFramebufferSize(_m_windows, width, height);
         }
-
-#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_MACOS
-        // 窗口当前所在屏幕的后备缩放（Retina 为 2，否则为 1）。
-        // GLFW 只为它自己创建的 Vulkan layer 设置 contentsScale；挂了后端自建
-        // CAMetalLayer 的视图，其 load_framebuffer_size 跟随该 layer 的 contentsScale，
-        // 所以 Metal 后端要先把自建 layer 的 contentsScale 设为这个值。
-        double load_backing_scale() const
-        {
-            using backing_scale_fn_t = double (*)(id, SEL);
-            return reinterpret_cast<backing_scale_fn_t>(objc_msgSend)(
-                reinterpret_cast<id>(glfwGetCocoaWindow(_m_windows)),
-                sel_registerName("backingScaleFactor"));
-        }
-#endif
     };
 }

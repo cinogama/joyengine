@@ -840,9 +840,10 @@ typedef struct je_gl_command_buffer_t je_gl_command_buffer_t;
 
 /*
 je_gl_viewport_t [类型]
-渲染 pass 的视口范围，单位为像素
-    * 目标为屏幕（framebuffer 为 NULL）时单位为窗口坐标：在 macOS Retina 上
-      帧缓冲像素是窗口坐标的后备缩放倍（2 倍），由后端换算
+渲染 pass 的视口范围
+    * 目标为离屏帧缓冲时单位为像素
+    * 目标为屏幕（framebuffer 为 NULL）时单位为窗口坐标（与 je_io_window_size_load
+      同单位），由后端按后备缩放换算到帧缓冲像素（macOS Retina 上为 2 倍）
     * width 与 height 必须大于 0
 */
 typedef struct je_gl_viewport_t

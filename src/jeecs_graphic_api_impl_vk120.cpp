@@ -586,9 +586,6 @@ namespace jeecs::graphic::api::vk120
 
         VkFence _vk_queue_commit_fence;
 
-        size_t RESOLUTION_WIDTH;
-        size_t RESOLUTION_HEIGHT;
-
         enum descriptor_set_type : uint32_t
         {
             UNIFORM_VARIABLES = 0,
@@ -1375,14 +1372,9 @@ namespace jeecs::graphic::api::vk120
         uint32_t _vk_pending_present_image_index;
         bool _vk_swapchain_out_of_date;
 
-        // 上次重建交换链时的后备帧缓冲尺寸。窗口在缩放比例不同的显示器间移动时，
-        // 窗口坐标尺寸可能不变（不触发 RESIZE），但帧缓冲像素尺寸会变，据此发现要重建
-        int _vk_swapchain_framebuffer_width;
-        int _vk_swapchain_framebuffer_height;
         // 交换链图像像素 / 窗口坐标（点）：屏幕目标的视口以窗口坐标记录，按此换算到像素
         //（macOS Retina 上为 2，其余情况为 1）
-        float _vk_screen_scale_x;
-        float _vk_screen_scale_y;
+        float _vk_screen_scale;
 
         bool _vk_imgui_initialized;
 
@@ -2062,17 +2054,14 @@ namespace jeecs::graphic::api::vk120
 
         void recreate_swap_chain_for_current_surface()
         {
-            int _w, _h;
-            je_io_window_size_load(&_w, &_h);
-
-            RESOLUTION_WIDTH = (size_t)_w;
-            RESOLUTION_HEIGHT = (size_t)_h;
+            int window_width = 0, window_height = 0;
+            je_io_window_size_load(&window_width, &window_height);
 
             // 在此处开始创建交换链
             JE_VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
                 _vk_device, _vk_surface, &_vk_surface_capabilities));
 
-            VkExtent2D used_extent = { (uint32_t)RESOLUTION_WIDTH, (uint32_t)RESOLUTION_HEIGHT };
+            VkExtent2D used_extent = { (uint32_t)window_width, (uint32_t)window_height };
             if (_vk_surface_capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
             {
                 used_extent = _vk_surface_capabilities.currentExtent;
@@ -2092,14 +2081,11 @@ namespace jeecs::graphic::api::vk120
                             used_extent.height));
             }
 
-            // 屏幕目标的视口以窗口坐标（点）记录，交换链图像是帧缓冲像素
-            //（macOS Retina 上为 点 × 后备缩放）：记录两者的换算比例
-            assert(RESOLUTION_WIDTH > 0 && RESOLUTION_HEIGHT > 0);
-            _vk_screen_scale_x = (float)used_extent.width / (float)RESOLUTION_WIDTH;
-            _vk_screen_scale_y = (float)used_extent.height / (float)RESOLUTION_HEIGHT;
-            _vk_jegl_interface->load_framebuffer_size(
-                &_vk_swapchain_framebuffer_width,
-                &_vk_swapchain_framebuffer_height);
+            // 屏幕目标的视口以窗口坐标（点）记录，交换链图像是后备帧缓冲像素
+            //（macOS Retina 上为 点 × 后备缩放）：记录两者的换算比例。
+            // 所有支持的平台上后备缩放两轴等比，按宽度取比例
+            assert(window_width > 0 && window_height > 0);
+            _vk_screen_scale = (float)used_extent.width / (float)window_width;
 
             // 获取交换链支持的格式
             uint32_t vk_surface_format_count = 0;
@@ -2662,10 +2648,7 @@ namespace jeecs::graphic::api::vk120
             , _vk_pending_present(false)
             , _vk_pending_present_image_index(UINT32_MAX)
             , _vk_swapchain_out_of_date(false)
-            , _vk_swapchain_framebuffer_width(0)
-            , _vk_swapchain_framebuffer_height(0)
-            , _vk_screen_scale_x(1.f)
-            , _vk_screen_scale_y(1.f)
+            , _vk_screen_scale(1.f)
             , _vk_imgui_initialized(false)
             , _vk_pipeline_cache(VK_NULL_HANDLE)
             , _vk_min_uniform_buffer_offset_alignment(1)
@@ -4819,22 +4802,6 @@ namespace jeecs::graphic::api::vk120
                 (_vk_current_frame_index + 1) % FRAMES_IN_FLIGHT;
         }
 
-        // 窗口在缩放比例不同的显示器之间移动时，窗口坐标尺寸可能不变（不触发
-        // RESIZE），但后备帧缓冲的像素尺寸会变：与上次重建交换链时不一致就重建。
-        // 最小化时尺寸为 0，不处理。
-        void mark_swapchain_out_of_date_if_surface_resized()
-        {
-            int width = 0, height = 0;
-            _vk_jegl_interface->load_framebuffer_size(&width, &height);
-
-            if (width <= 0 || height <= 0)
-                return;
-
-            if (width != _vk_swapchain_framebuffer_width
-                || height != _vk_swapchain_framebuffer_height)
-                _vk_swapchain_out_of_date = true;
-        }
-
         void recreate_swapchain_and_reinit_imgui()
         {
             vkDeviceWaitIdle(_vk_logic_device);
@@ -5078,10 +5045,10 @@ namespace jeecs::graphic::api::vk120
             // 屏幕目标的视口以窗口坐标（点）记录，先换算到交换链图像的像素。
             if (framebuf == nullptr)
             {
-                x = (int32_t)(x * _vk_screen_scale_x);
-                y = (int32_t)(y * _vk_screen_scale_y);
-                w = (int32_t)(w * _vk_screen_scale_x);
-                h = (int32_t)(h * _vk_screen_scale_y);
+                x = (int32_t)(x * _vk_screen_scale);
+                y = (int32_t)(y * _vk_screen_scale);
+                w = (int32_t)(w * _vk_screen_scale);
+                h = (int32_t)(h * _vk_screen_scale);
             }
             if (w == 0)
                 w = static_cast<int32_t>(_vk_current_target_framebuffer->m_width);
@@ -5843,12 +5810,9 @@ namespace jeecs::graphic::api::vk120
             context->_vk_swapchain_out_of_date = true;
         });
 
-        // 跨显示器移动带来的缩放变化不经过 RESIZE，每帧检查一次
-        if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
-            context->mark_swapchain_out_of_date_if_surface_resized();
-
-        // 交换链过期（窗口尺寸变化，或获取/呈现返回过期）：在 GUI 逻辑之前重建，
-        // 因为 ImGui 上下文可能随之重建；跳过帧不处理，留到恢复后的第一个正常帧
+        // 交换链过期（窗口坐标尺寸或后备帧缓冲尺寸变化，或获取/呈现返回过期）：在 GUI
+        // 逻辑之前重建，因为 ImGui 上下文可能随之重建；
+        // 跳过帧不处理，留到恢复后的第一个正常帧
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE
             && context->_vk_swapchain_out_of_date)
         {
