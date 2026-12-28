@@ -1,9 +1,10 @@
 import pkg::std;
 import pkg::fsys;
-import pkg::filestream;
 import pkg::worst::macro;
 import pkg::try;
 import pkg::buffer;
+
+import je;
 
 using fsys;
 using filestream;
@@ -58,11 +59,8 @@ namespace JEEditor::Editor::Template
         };
         
         try! template_filename = type_to_filename->get(template_type);
-        try! fstream = open(
-            parent(normalize(__FILE__!)) / F"{template_filename}.template",
-            mode::read);
-        defer do fstream->close;
+        try! content = je::file::readall(F"!/builtin/editor/Editor/Template/{template_filename}.template");
         
-        return_value! fstream->readbuf(fstream->len): buffer as string;
+        return_value! content;
     }
 }
