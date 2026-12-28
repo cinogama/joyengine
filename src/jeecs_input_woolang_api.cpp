@@ -61,6 +61,44 @@ WOORT_API woort_api wojeapi_input_window_size(void)
     return woort_ret_value(result);
 }
 
+WOORT_API woort_api wojeapi_input_screen_size(void)
+{
+    woort_value s;
+
+    if (!woort_push_reserve(2, &s))
+        return woort_ret_panic("Stack overflow.");
+
+    auto screensz = input::screensize();
+
+    const woort_value result = s + 0;
+
+    woort_set_struct(result, 2);
+
+    woort_struct_set_int(result, 0, (woort_Int)screensz.x);
+    woort_struct_set_int(result, 1, (woort_Int)screensz.y);
+
+    return woort_ret_value(result);
+}
+
+WOORT_API woort_api wojeapi_input_framebuffer_size(void)
+{
+    woort_value s;
+
+    if (!woort_push_reserve(2, &s))
+        return woort_ret_panic("Stack overflow.");
+
+    auto framebuffersz = input::framebuffersize();
+
+    const woort_value result = s + 0;
+
+    woort_set_struct(result, 2);
+
+    woort_struct_set_int(result, 0, (woort_Int)framebuffersz.x);
+    woort_struct_set_int(result, 1, (woort_Int)framebuffersz.y);
+
+    return woort_ret_value(result);
+}
+
 WOORT_API woort_api wojeapi_input_window_pos(void)
 {
     woort_value s;
@@ -254,6 +292,13 @@ WOORT_API woort_api wojeapi_input_window_size_update_request(void)
     return woort_ret_void();
 }
 
+WOORT_API woort_api wojeapi_input_framebuffer_size_update_request(void)
+{
+    je_io_framebuffer_size_update_request(
+        (int)woort_int(0), (int)woort_int(1));
+    return woort_ret_void();
+}
+
 WOORT_API woort_api wojeapi_input_window_state_update_request(void)
 {
     je_io_window_state_update_request((je_io_window_state_t)woort_int(0));
@@ -269,6 +314,18 @@ WOORT_API woort_api wojeapi_input_window_title_update_request(void)
 WOORT_API woort_api wojeapi_input_window_size_deploy(void)
 {
     je_io_window_size_deploy((int)woort_int(0), (int)woort_int(1));
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_screen_size_deploy(void)
+{
+    je_io_screen_size_deploy((int)woort_int(0), (int)woort_int(1));
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_input_framebuffer_size_deploy(void)
+{
+    je_io_framebuffer_size_deploy((int)woort_int(0), (int)woort_int(1));
     return woort_ret_void();
 }
 

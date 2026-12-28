@@ -45,6 +45,16 @@ namespace jeecs::graphic::api::metal
         MTL::Texture* m_main_depth_texture_target;
         NS::AutoreleasePool* m_frame_auto_release;
 
+        // 固定分辨率模式：屏幕目标自持的离屏纹理（颜色 + 深度），呈递时线性缩放铺满 drawable
+        bool m_fixed_framebuffer;
+        size_t m_fixed_screen_width;
+        size_t m_fixed_screen_height;
+        MTL::Texture* m_fixed_screen_texture;
+        MTL::Texture* m_fixed_depth_texture;
+        MTL::RenderPassDescriptor* m_fixed_render_pass_descriptor;
+        MTL::RenderPipelineState* m_present_pipeline;
+        MTL::SamplerState* m_present_sampler;
+
         /* Render context */
         struct render_runtime_states
         {
@@ -198,7 +208,167 @@ namespace jeecs::graphic::api::metal
             create_main_depth_texture(w, h);
         }
 
-        jegl_metal_context(bool reboot)
+        void ensure_present_pipeline()
+        {
+            if (m_present_pipeline != nullptr)
+                return;
+
+            const char* msl_source = R"(
+#include <metal_stdlib>
+using namespace metal;
+struct blit_vertex_out
+{
+    float4 position [[position]];
+    float2 uv;
+};
+vertex blit_vertex_out blit_vertex(uint vid [[vertex_id]])
+{
+    float2 uv = float2((float)((vid << 1) & 2), (float)(vid & 2));
+    blit_vertex_out out;
+    out.position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
+    out.uv = uv;
+    return out;
+}
+fragment float4 blit_fragment(
+    blit_vertex_out in [[stage_in]],
+    texture2d<float> source [[texture(0)]],
+    sampler source_sampler [[sampler(0)]])
+{
+    return source.sample(source_sampler, in.uv);
+}
+)";
+
+            NS::Error* error_info = nullptr;
+            MTL::Library* library = m_metal_device->newLibrary(
+                NS::String::string(
+                    msl_source, NS::StringEncoding::UTF8StringEncoding),
+                nullptr,
+                &error_info);
+            if (library == nullptr)
+            {
+                jeecs::debug::logfatal(
+                    "Metal: failed to compile the screen present blit shader.");
+                abort();
+            }
+
+            MTL::Function* vertex_function = library->newFunction(
+                NS::String::string(
+                    "blit_vertex", NS::StringEncoding::UTF8StringEncoding));
+            MTL::Function* fragment_function = library->newFunction(
+                NS::String::string(
+                    "blit_fragment", NS::StringEncoding::UTF8StringEncoding));
+
+            MTL::RenderPipelineDescriptor* pipeline_desc =
+                MTL::RenderPipelineDescriptor::alloc()->init();
+            pipeline_desc->setVertexFunction(vertex_function);
+            pipeline_desc->setFragmentFunction(fragment_function);
+            pipeline_desc->colorAttachments()->object(0)->setPixelFormat(
+                MTL::PixelFormatBGRA8Unorm_sRGB);
+
+            m_present_pipeline = m_metal_device->newRenderPipelineState(
+                pipeline_desc, &error_info);
+            pipeline_desc->release();
+            vertex_function->release();
+            fragment_function->release();
+            library->release();
+
+            if (m_present_pipeline == nullptr)
+            {
+                jeecs::debug::logfatal(
+                    "Metal: failed to create the screen present blit pipeline.");
+                abort();
+            }
+
+            MTL::SamplerDescriptor* sampler_desc =
+                MTL::SamplerDescriptor::alloc()->init();
+            sampler_desc->setMinFilter(MTL::SamplerMinMagFilterLinear);
+            sampler_desc->setMagFilter(MTL::SamplerMinMagFilterLinear);
+            sampler_desc->setSAddressMode(MTL::SamplerAddressModeClampToEdge);
+            sampler_desc->setTAddressMode(MTL::SamplerAddressModeClampToEdge);
+            m_present_sampler = m_metal_device->newSamplerState(sampler_desc);
+            sampler_desc->release();
+        }
+
+        void destroy_fixed_screen_target()
+        {
+            if (m_fixed_render_pass_descriptor != nullptr)
+            {
+                m_fixed_render_pass_descriptor->release();
+                m_fixed_render_pass_descriptor = nullptr;
+            }
+            if (m_fixed_screen_texture != nullptr)
+            {
+                m_fixed_screen_texture->release();
+                m_fixed_screen_texture = nullptr;
+            }
+            if (m_fixed_depth_texture != nullptr)
+            {
+                m_fixed_depth_texture->release();
+                m_fixed_depth_texture = nullptr;
+            }
+            m_fixed_screen_width = 0;
+            m_fixed_screen_height = 0;
+        }
+
+        void ensure_fixed_screen_target(size_t width, size_t height)
+        {
+            if (!m_fixed_framebuffer || width == 0 || height == 0)
+                return;
+
+            if (m_fixed_screen_texture != nullptr
+                && m_fixed_screen_width == width
+                && m_fixed_screen_height == height)
+                return;
+
+            destroy_fixed_screen_target();
+            ensure_present_pipeline();
+
+            MTL::TextureDescriptor* color_desc =
+                MTL::TextureDescriptor::alloc()->init();
+            color_desc->setTextureType(MTL::TextureType2D);
+            color_desc->setWidth(width);
+            color_desc->setHeight(height);
+            color_desc->setPixelFormat(MTL::PixelFormatBGRA8Unorm_sRGB);
+            color_desc->setUsage(
+                MTL::TextureUsageRenderTarget | MTL::TextureUsageShaderRead);
+            color_desc->setStorageMode(MTL::StorageModePrivate);
+            m_fixed_screen_texture =
+                m_metal_device->newTexture(color_desc);
+            color_desc->release();
+
+            MTL::TextureDescriptor* depth_desc =
+                MTL::TextureDescriptor::alloc()->init();
+            depth_desc->setTextureType(MTL::TextureType2D);
+            depth_desc->setWidth(width);
+            depth_desc->setHeight(height);
+            depth_desc->setPixelFormat(MTL::PixelFormatDepth16Unorm);
+            depth_desc->setUsage(MTL::TextureUsageRenderTarget);
+            depth_desc->setStorageMode(MTL::StorageModePrivate);
+            m_fixed_depth_texture =
+                m_metal_device->newTexture(depth_desc);
+            depth_desc->release();
+
+            m_fixed_render_pass_descriptor =
+                MTL::RenderPassDescriptor::renderPassDescriptor();
+            m_fixed_render_pass_descriptor->retain();
+
+            MTL::RenderPassColorAttachmentDescriptor* color_attachment =
+                m_fixed_render_pass_descriptor->colorAttachments()->object(0);
+            color_attachment->setTexture(m_fixed_screen_texture);
+            color_attachment->setLoadAction(MTL::LoadActionLoad);
+            color_attachment->setStoreAction(MTL::StoreActionStore);
+
+            MTL::RenderPassDepthAttachmentDescriptor* depth_attachment =
+                m_fixed_render_pass_descriptor->depthAttachment();
+            depth_attachment->setTexture(m_fixed_depth_texture);
+            depth_attachment->setLoadAction(MTL::LoadActionLoad);
+            depth_attachment->setStoreAction(MTL::StoreActionStore);
+
+            m_fixed_screen_width = width;
+            m_fixed_screen_height = height;
+        }
+
+        jegl_metal_context(bool reboot, const je_gl_interface_config_t* config)
         {
             m_metal_device =
                 MTL::CreateSystemDefaultDevice();
@@ -218,6 +388,16 @@ namespace jeecs::graphic::api::metal
             m_render_states.m_screen_width = 0;
             m_render_states.m_screen_height = 0;
             m_main_depth_texture_target = nullptr;
+
+            m_fixed_framebuffer = config->m_framebuffer_width != 0
+                && config->m_framebuffer_height != 0;
+            m_fixed_screen_width = 0;
+            m_fixed_screen_height = 0;
+            m_fixed_screen_texture = nullptr;
+            m_fixed_depth_texture = nullptr;
+            m_fixed_render_pass_descriptor = nullptr;
+            m_present_pipeline = nullptr;
+            m_present_sampler = nullptr;
 
             m_frame_auto_release = nullptr;
             m_render_states.m_frame_counter = 1;
@@ -245,10 +425,26 @@ namespace jeecs::graphic::api::metal
             m_command_queue->release();
             if (m_main_depth_texture_target != nullptr)
                 m_main_depth_texture_target->release();
+            destroy_fixed_screen_target();
+            if (m_present_pipeline != nullptr)
+                m_present_pipeline->release();
+            if (m_present_sampler != nullptr)
+                m_present_sampler->release();
             m_metal_device->release();
             m_metal_layer->release();
         }
     };
+
+    static void _metal_layer_set_contents_scale(CA::MetalLayer* layer, double scale)
+    {
+        // metal-cpp 的 CA::MetalLayer 未暴露 CALayer 的 contentsScale 属性，
+        // 直接向 Objective-C 对象发送 setContentsScale:
+        using set_contents_scale_fn_t = void (*)(id, SEL, double);
+        reinterpret_cast<set_contents_scale_fn_t>(objc_msgSend)(
+            reinterpret_cast<id>(layer),
+            sel_registerName("setContentsScale:"),
+            scale);
+    }
 
     struct metal_resource_shader_blob
     {
@@ -607,23 +803,35 @@ namespace jeecs::graphic::api::metal
         if (!reboot)
             jeecs::debug::log("Graphic thread (Metal) start!");
 
-        jegl_metal_context* context = new jegl_metal_context(reboot);
+        jegl_metal_context* context = new jegl_metal_context(reboot, cfg);
 
         // If glfw enabled.
         context->m_interface->create_interface(cfg);
 
-        int initial_window_width = 0, initial_window_height = 0;
-        je_io_window_size_load(&initial_window_width, &initial_window_height);
-        assert(initial_window_width > 0 && initial_window_height > 0);
-        context->m_render_states.m_screen_width = initial_window_width;
-        context->m_render_states.m_screen_height = initial_window_height;
-        context->m_metal_layer->setDrawableSize(
-            CGSizeMake(initial_window_width, initial_window_height));
-        context->create_main_depth_texture(
-            initial_window_width, initial_window_height);
+        int framebuffer_width = 0, framebuffer_height = 0;
+        je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+        assert(framebuffer_width > 0 && framebuffer_height > 0);
+        context->m_render_states.m_screen_width = framebuffer_width;
+        context->m_render_states.m_screen_height = framebuffer_height;
+
+        int present_width = 0, present_height = 0;
+        context->m_interface->get_present_size(&present_width, &present_height);
+        assert(present_width > 0 && present_height > 0);
 
         GLFWwindow* glfw_window =
             static_cast<GLFWwindow*>(context->m_interface->interface_handle());
+        float content_scale_x = 1.f, content_scale_y = 1.f;
+        glfwGetWindowContentScale(glfw_window, &content_scale_x, &content_scale_y);
+        _metal_layer_set_contents_scale(context->m_metal_layer, (double)content_scale_x);
+        context->m_metal_layer->setDrawableSize(
+            CGSizeMake(present_width, present_height));
+
+        if (context->m_fixed_framebuffer)
+            context->ensure_fixed_screen_target(
+                (size_t)framebuffer_width, (size_t)framebuffer_height);
+        else
+            context->create_main_depth_texture(present_width, present_height);
+
         NS::Window* metal_window =
             reinterpret_cast<NS::Window*>(glfwGetCocoaWindow(glfw_window));
 
@@ -700,16 +908,41 @@ namespace jeecs::graphic::api::metal
 
         const auto action = jegl_poll_frame_action(metal_context->m_interface, [metal_context]
         {
-            je_io_window_size_load(
-                &metal_context->m_render_states.m_screen_width,
-                &metal_context->m_render_states.m_screen_height);
-            metal_context->m_metal_layer->setDrawableSize(
-                CGSizeMake(
-                    metal_context->m_render_states.m_screen_width,
-                    metal_context->m_render_states.m_screen_height));
-            metal_context->recreate_main_depth_texture(
-                metal_context->m_render_states.m_screen_width,
-                metal_context->m_render_states.m_screen_height);
+            int framebuffer_width = 0, framebuffer_height = 0;
+            je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+            metal_context->m_render_states.m_screen_width = framebuffer_width;
+            metal_context->m_render_states.m_screen_height = framebuffer_height;
+
+            int present_width = 0, present_height = 0;
+            metal_context->m_interface->get_present_size(&present_width, &present_height);
+
+            GLFWwindow* glfw_window = static_cast<GLFWwindow*>(
+                metal_context->m_interface->interface_handle());
+            if (glfw_window != nullptr)
+            {
+                float content_scale_x = 1.f, content_scale_y = 1.f;
+                glfwGetWindowContentScale(glfw_window, &content_scale_x, &content_scale_y);
+                _metal_layer_set_contents_scale(
+                    metal_context->m_metal_layer, (double)content_scale_x);
+            }
+            if (present_width > 0 && present_height > 0)
+            {
+                metal_context->m_metal_layer->setDrawableSize(
+                    CGSizeMake(present_width, present_height));
+            }
+
+            if (metal_context->m_fixed_framebuffer)
+            {
+                metal_context->ensure_fixed_screen_target(
+                    (size_t)framebuffer_width, (size_t)framebuffer_height);
+            }
+            else if (present_width > 0 && present_height > 0)
+            {
+                if (metal_context->m_main_depth_texture_target == nullptr
+                    || metal_context->m_main_depth_texture_target->width() != (NS::UInteger)present_width
+                    || metal_context->m_main_depth_texture_target->height() != (NS::UInteger)present_height)
+                    metal_context->recreate_main_depth_texture(present_width, present_height);
+            }
         });
 
         jegui_logic_metal();
@@ -749,17 +982,39 @@ namespace jeecs::graphic::api::metal
             if (metal_context->m_render_states.m_main_this_frame_drawable == nullptr)
                 return je_gl_update_action_t::JE_GL_UPDATE_SKIP;
 
-            metal_context->m_render_states.m_main_render_pass_descriptor =
-                MTL::RenderPassDescriptor::renderPassDescriptor();
+            if (metal_context->m_fixed_framebuffer)
+            {
+                int framebuffer_width = 0, framebuffer_height = 0;
+                je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+                metal_context->m_render_states.m_screen_width = framebuffer_width;
+                metal_context->m_render_states.m_screen_height = framebuffer_height;
+                metal_context->ensure_fixed_screen_target(
+                    (size_t)framebuffer_width, (size_t)framebuffer_height);
+                metal_context->m_render_states.m_main_render_pass_descriptor =
+                    metal_context->m_fixed_render_pass_descriptor;
+            }
+            else
+            {
+                MTL::Texture* drawable_texture =
+                    metal_context->m_render_states.m_main_this_frame_drawable->texture();
+                if (metal_context->m_main_depth_texture_target == nullptr
+                    || metal_context->m_main_depth_texture_target->width() != drawable_texture->width()
+                    || metal_context->m_main_depth_texture_target->height() != drawable_texture->height())
+                    metal_context->recreate_main_depth_texture(
+                        (int)drawable_texture->width(),
+                        (int)drawable_texture->height());
 
-            metal_context->m_render_states.m_main_render_pass_descriptor
-                ->colorAttachments()
-                ->object(0)
-                ->setTexture(
-                    metal_context->m_render_states.m_main_this_frame_drawable->texture());
-            metal_context->m_render_states.m_main_render_pass_descriptor
-                ->depthAttachment()
-                ->setTexture(metal_context->m_main_depth_texture_target);
+                metal_context->m_render_states.m_main_render_pass_descriptor =
+                    MTL::RenderPassDescriptor::renderPassDescriptor();
+
+                metal_context->m_render_states.m_main_render_pass_descriptor
+                    ->colorAttachments()
+                    ->object(0)
+                    ->setTexture(drawable_texture);
+                metal_context->m_render_states.m_main_render_pass_descriptor
+                    ->depthAttachment()
+                    ->setTexture(metal_context->m_main_depth_texture_target);
+            }
 
             // ImGui 的 Metal NewFrame 只读取附件格式与 sampleCount 来备好管线状态，
             // 不依赖 ImGui 帧状态，因此在这里拿到真实渲染通道后调用即可；
@@ -787,6 +1042,59 @@ namespace jeecs::graphic::api::metal
                 metal_context->m_render_states.m_current_command_encoder);
 
             metal_context->m_render_states.m_current_command_encoder->endEncoding();
+
+            if (metal_context->m_fixed_framebuffer)
+            {
+                // 固定分辨率模式：先提交固定画面（含 GUI）的渲染命令，再把固定画面
+                // 线性采样、拉伸铺满整个 drawable 呈递出去
+                metal_context->note_stream_ring_commit(
+                    metal_context->m_render_states.m_current_command_buffer);
+                metal_context->m_render_states.m_current_command_buffer->commit();
+                metal_context->m_render_states.m_current_command_encoder = nullptr;
+
+                CA::MetalDrawable* drawable =
+                    metal_context->m_render_states.m_main_this_frame_drawable;
+                MTL::Texture* drawable_texture = drawable->texture();
+
+                metal_context->m_render_states.m_main_render_pass_descriptor =
+                    MTL::RenderPassDescriptor::renderPassDescriptor();
+                MTL::RenderPassColorAttachmentDescriptor* color_attachment =
+                    metal_context->m_render_states.m_main_render_pass_descriptor
+                        ->colorAttachments()
+                        ->object(0);
+                color_attachment->setTexture(drawable_texture);
+                color_attachment->setLoadAction(MTL::LoadActionClear);
+                color_attachment->setClearColor(MTL::ClearColor{ 0.f, 0.f, 0.f, 1.f });
+                color_attachment->setStoreAction(MTL::StoreActionStore);
+
+                MTL::CommandBuffer* present_command_buffer =
+                    metal_context->m_command_queue->commandBuffer();
+                MTL::RenderCommandEncoder* present_encoder =
+                    present_command_buffer->renderCommandEncoder(
+                        metal_context->m_render_states.m_main_render_pass_descriptor);
+
+                MTL::Viewport viewport;
+                viewport.originX = 0.0;
+                viewport.originY = 0.0;
+                viewport.width = (double)drawable_texture->width();
+                viewport.height = (double)drawable_texture->height();
+                viewport.znear = 0.0;
+                viewport.zfar = 1.0;
+                present_encoder->setViewport(viewport);
+                present_encoder->setRenderPipelineState(
+                    metal_context->m_present_pipeline);
+                present_encoder->setFragmentTexture(
+                    metal_context->m_fixed_screen_texture, 0);
+                present_encoder->setFragmentSamplerState(
+                    metal_context->m_present_sampler, 0);
+                present_encoder->drawPrimitives(
+                    MTL::PrimitiveTypeTriangle,
+                    (NS::UInteger)0, (NS::UInteger)3);
+                present_encoder->endEncoding();
+
+                metal_context->m_render_states.m_current_command_buffer =
+                    present_command_buffer;
+            }
         }
 
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -1792,7 +2100,16 @@ namespace jeecs::graphic::api::metal
             metal_readback_source::OFFSCREEN_ATTACHMENT;
         if (framebuffer == nullptr)
         {
-            source = metal_context->m_render_states.m_main_this_frame_drawable->texture();
+            if (metal_context->m_fixed_framebuffer)
+            {
+                int framebuffer_width = 0, framebuffer_height = 0;
+                je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+                metal_context->ensure_fixed_screen_target(
+                    (size_t)framebuffer_width, (size_t)framebuffer_height);
+                source = metal_context->m_fixed_screen_texture;
+            }
+            else
+                source = metal_context->m_render_states.m_main_this_frame_drawable->texture();
             source_kind = metal_readback_source::SCREEN_DRAWABLE;
 
             readback->m_width = source->width();

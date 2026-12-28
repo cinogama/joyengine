@@ -59,7 +59,7 @@ je_graphic_readback_close(readback);
 ## 注意事项
 
 - 截取内容是该帧呈递到窗口的完整画面（世界画面与 GUI）
-- 截取尺寸在截取时才确定：窗口尺寸可能在请求与截取之间变化；回执就绪前 `je_graphic_readback_try_fetch` 返回 `PENDING`，取不到宽高
+- 截取尺寸在截取时才确定：尺寸为当时的屏幕缓冲区像素尺寸（见 `je_io_framebuffer_size_load`；跟随窗口模式为窗口 backing 像素，固定分辨率模式为固定分辨率），可能与窗口尺寸不同；窗口尺寸可能在请求与截取之间变化，回执就绪前 `je_graphic_readback_try_fetch` 返回 `PENDING`，取不到宽高
 - 输出像素固定为 RGBA8 紧密排列，`width * height * 4` 字节，行序与帧缓冲区回读一致（第 0 行为画面底部）
 - `je_graphic_readback_try_fetch` 给出的是指向回执内部像素的指针，只在 `je_graphic_readback_close` 之前有效；需要留过 close 使用时由调用方拷贝
 - 截取的时机由引擎掌握：引擎在图形线程的 `frame_render_end` 之后、`frame_present` 之前发起待处理的屏幕回读，图形实现只需以空 `framebuffer` 实现 `je_gl_graphic_api_t::framebuffer_readback_begin`，不参与时机

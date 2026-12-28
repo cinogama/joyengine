@@ -506,7 +506,7 @@ namespace JEEditor::Editor::MCPTools::GameInputTools
         group: int?: "要查询的鼠标组号（0~15，缺省 0；桌面平台通常只用组 0）",
     }
 
-    decorator![Tool::register_with_access("editor_game_input_get", "查询引擎当前观察到的游戏输入状态（只读）：debug_run_running、窗口客户区尺寸 window_size 与位置 window_position、指定鼠标组（group，缺省 0）的 position（窗口像素，左上原点）、view_position（-1~1，y 向上）、wheel 滚轮计数与 buttons_down（按下的鼠标按键名）、keys_down（当前按住的已知按键名，表顺序 A~Z、0~9、修饰键、方向键、F1~F16 等）、gamepads（每个虚拟手柄的 index、active（actived 时间戳有效即活跃）、按下的按钮名 buttons_down、摇杆 sticks 的 L/R/LT/RT [x,y]）以及 mcp_virtual_gamepad（MCP 是否持有专用虚拟手柄）。用于核对 editor_game_input_* 部署结果或调试游戏输入读取。", Tool::WorldAccess::NONE)]
+    decorator![Tool::register_with_access("editor_game_input_get", "查询引擎当前观察到的游戏输入状态（只读）：debug_run_running、窗口客户区尺寸 window_size 与位置 window_position、屏幕画面逻辑尺寸 screen_size、帧缓冲像素尺寸 framebuffer_size、指定鼠标组（group，缺省 0）的 position（窗口坐标，左上原点）、view_position（-1~1，y 向上）、wheel 滚轮计数与 buttons_down（按下的鼠标按键名）、keys_down（当前按住的已知按键名，表顺序 A~Z、0~9、修饰键、方向键、F1~F16 等）、gamepads（每个虚拟手柄的 index、active（actived 时间戳有效即活跃）、按下的按钮名 buttons_down、摇杆 sticks 的 L/R/LT/RT [x,y]）以及 mcp_virtual_gamepad（MCP 是否持有专用虚拟手柄）。用于核对 editor_game_input_* 部署结果或调试游戏输入读取。", Tool::WorldAccess::NONE)]
     async! func editor_game_input_get(
         req: GameInputGetRequest)=> result<Tool::Response, string>
     {
@@ -517,6 +517,8 @@ namespace JEEditor::Editor::MCPTools::GameInputTools
         let running = DebugRun::isDebugRunning();
         let (win_w, win_h) = input::windowsize();
         let (win_x, win_y) = input::windowpos();
+        let (screen_w, screen_h) = input::screensize();
+        let (fb_w, fb_h) = input::framebuffer_size();
         let (mx, my) = input::mousepos(group);
         let (vx, vy) = input::mouseviewpos(group);
         let (wx, wy) = input::wheel(group);
@@ -541,12 +543,14 @@ namespace JEEditor::Editor::MCPTools::GameInputTools
         Shared::put(r, "debug_run_running", running as dynamic);
         Shared::put(r, "window_size", intPair(win_w, win_h));
         Shared::put(r, "window_position", intPair(win_x, win_y));
+        Shared::put(r, "screen_size", intPair(screen_w, screen_h));
+        Shared::put(r, "framebuffer_size", intPair(fb_w, fb_h));
         Shared::put(r, "mouse", mouseSnapshotJson(group));
         Shared::put(r, "keys_down", namesToJson(key_down_names));
         Shared::put(r, "gamepads", pads_json as dynamic);
         Shared::put(r, "mcp_virtual_gamepad", GameInput::hasVirtualGamepad() as dynamic);
 
-        let mut text = F"调试运行：{running ? "运行中" | "未运行"}；窗口 {win_w}x{win_h}（位置 {win_x},{win_y}）。";
+        let mut text = F"调试运行：{running ? "运行中" | "未运行"}；窗口 {win_w}x{win_h}（位置 {win_x},{win_y}），画面 {screen_w}x{screen_h}，帧缓冲 {fb_w}x{fb_h}。";
         text += F"\n鼠标组 {group}：位置 ({mx}, {my})，视图坐标 ({formatReal2(vx)}, {formatReal2(vy)})，滚轮 ({formatReal2(wx)}, {formatReal2(wy)})";
         if (mouse_down_names->empty)
             text += "，无按下按钮。";
@@ -673,8 +677,8 @@ namespace JEEditor::Editor::MCPTools::GameInputTools
 
     mcp_object! GameInputMouseRequest
     {
-        x: int?: "鼠标移动到窗口客户区像素坐标 x（左上原点，向右为正；与 y 需同时给出；范围以 editor_game_input_get 返回的 window_size 为准）",
-        y: int?: "鼠标移动到窗口客户区像素坐标 y（左上原点，向下为正；与 x 需同时给出）",
+        x: int?: "鼠标移动到窗口客户区坐标 x（窗口坐标，左上原点，向右为正；与 y 需同时给出；范围以 editor_game_input_get 返回的 window_size 为准）",
+        y: int?: "鼠标移动到窗口客户区坐标 y（窗口坐标，左上原点，向下为正；与 x 需同时给出）",
         button: string?: "鼠标按键：LEFT / MID / RIGHT / CUSTOM_0~CUSTOM_8（不区分大小写，MID 也接受 MIDDLE）",
         action: string?: "按钮动作（给 button 时必填）：down 按下保持；up 抬起；tap 或 click 按下 hold_frames 帧后自动抬起",
         wheel_x: real?: "滚轮水平增量（在当前计数上累加，正负由游戏按 GLFW 约定解释）",
@@ -684,7 +688,7 @@ namespace JEEditor::Editor::MCPTools::GameInputTools
         wait_frames: int?: "动作完成后的等待帧数（0~6000，缺省 0）",
     }
 
-    decorator![Tool::register_with_access("editor_game_input_mouse", "在调试运行中向游戏部署鼠标状态（写入引擎 input::mousedown / mousepos / mouseviewpos / wheel 读到的状态，不影响真实光标与编辑器 UI）。可一次给出移动（x,y）、按键动作（button+action）和/或滚轮增量（wheel_x/wheel_y），至少给出一项：x/y 为窗口客户区像素坐标（左上原点，范围以 editor_game_input_get 返回的 window_size 为准；若 editor_screen_screenshot 尺寸与 window_size 不同按比例换算），同时给出移动与按键时会先移动并等待一帧再执行按键动作；button 需配 action：down 按下保持、up 抬起、tap/click 按下 hold_frames 帧后自动抬起；滚轮按增量累加到当前计数。余下动作以 wait_frames 等待若干游戏帧。仅调试运行中（且非冻结流程）可用；开始/停止调试运行会自动释放 MCP 部署的输入。", Tool::WorldAccess::NONE)]
+    decorator![Tool::register_with_access("editor_game_input_mouse", "在调试运行中向游戏部署鼠标状态（写入引擎 input::mousedown / mousepos / mouseviewpos / wheel 读到的状态，不影响真实光标与编辑器 UI）。可一次给出移动（x,y）、按键动作（button+action）和/或滚轮增量（wheel_x/wheel_y），至少给出一项：x/y 为窗口客户区坐标（窗口坐标，左上原点，范围以 editor_game_input_get 返回的 window_size 为准；editor_screen_screenshot 输出的是帧缓冲像素尺寸，高 DPI 下可能大于 window_size，按 framebuffer_size / window_size 换算），同时给出移动与按键时会先移动并等待一帧再执行按键动作；button 需配 action：down 按下保持、up 抬起、tap/click 按下 hold_frames 帧后自动抬起；滚轮按增量累加到当前计数。余下动作以 wait_frames 等待若干游戏帧。仅调试运行中（且非冻结流程）可用；开始/停止调试运行会自动释放 MCP 部署的输入。", Tool::WorldAccess::NONE)]
     async! func editor_game_input_mouse(
         req: GameInputMouseRequest)=> result<Tool::Response, string>
     {

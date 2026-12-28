@@ -162,7 +162,8 @@ namespace jeecs::graphic::ui
         UserInterface::Text& text,
         const UserInterface::Element& elem,
         const UserInterface::WorldLayout& world,
-        float win_w, float win_h,
+        float display_w, float display_h,
+        float pixel_scale_x, float pixel_scale_y,
         je_gl_command_buffer_t* update_cmd)
     {
         using Element = UserInterface::Element;
@@ -175,10 +176,10 @@ namespace jeecs::graphic::ui
                 cache.block_w = cache.block_h = 0.f;
             };
 
-        const auto rect = elem.resolve_layout(world, win_w, win_h);
+        const auto rect = elem.resolve_layout(world, display_w, display_h);
         const float base =
             elem.unit_kind == Element::ratio_unit::WIDTH_UNIT
-            ? rect.size.x : rect.size.y;
+            ? rect.size.x * pixel_scale_x : rect.size.y * pixel_scale_y;
         if (base <= 0.f)
             return invalidate();
 
@@ -190,7 +191,7 @@ namespace jeecs::graphic::ui
         const int font_px = (int)std::lround(base);
         const int wrap_w =
             text.wrap == UserInterface::Text::wrap_mode::WORD
-            ? (int)std::lround(rect.size.x) : -1;
+            ? (int)std::lround(rect.size.x * pixel_scale_x) : -1;
 
         // 脏检查：键完全一致则沿用上一帧布局。
         if (cache.valid

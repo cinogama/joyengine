@@ -20,6 +20,20 @@
 * 世界里没有装入渲染系统，这个世界的内容就不会出现在画面上；
 * 世界被停用时，渲染系统随其他系统一起停止，并释放它占用的渲染分支——该世界的内容随之从画面上消失。
 
+### 屏幕缓冲区与尺寸
+
+渲染相关的尺寸分成两套，避免高 DPI 下窗口坐标与像素混淆：
+
+* **窗口尺寸**（`je_io_window_size_load` / `input::windowsize`）：OS 窗口客户区，窗口坐标单位（macOS Retina 上是点，Windows 上是物理像素）；
+* **画面逻辑尺寸**（`je_io_screen_size_load` / `input::screensize`）：UI/布局的逻辑空间。跟随窗口模式下等于窗口尺寸；固定分辨率模式下等于固定分辨率；
+* **帧缓冲尺寸**（`je_io_framebuffer_size_load` / `input::framebuffer_size`）：屏幕缓冲区的像素尺寸，屏幕 pass 的 viewport、清屏、投影宽高比与屏幕回读都以此为准。
+
+`je_gl_interface_config_t` 的两个字段 `m_framebuffer_width` / `m_framebuffer_height` 决定屏幕缓冲区策略：
+
+* 两者均为 0（默认）：**跟随窗口模式**。窗口与帧缓冲按平台原生像素比联动（窗口坐标 → backing 像素；macOS Retina 为 2 倍，无缩放语义的平台为 1:1），`je_io_framebuffer_size_update_request` 会按平台像素比换算并调整窗口，设置窗口尺寸也会同步改变帧缓冲尺寸；
+* 两者均大于 0：**固定分辨率模式**。屏幕缓冲区固定为该像素尺寸，不随窗口尺寸或 DPI 改变；整个画面（世界、UI、ImGui）渲染到内部固定尺寸屏幕目标后，以后端线性采样拉伸铺满窗口呈递；窗口缩放只重建呈递表面。`je_io_framebuffer_size_update_request` 将更新固定分辨率并按像素比调整窗口；`je_io_window_size_update_request` 只改窗口尺寸；
+* 仅其中一个为 0 为非法配置，图形线程启动时 `logfatal`。
+
 ### 内置的三条渲染管线
 
 引擎内置三个渲染系统，以类型名注册，像其他系统一样添加到世界中即可工作：
@@ -229,11 +243,11 @@ game_system
 
 `UnlitGraphicPipelineSystem::GraphicUpdate` 依次执行：
 
-1. `begin_frame()`：读取窗口尺寸，`branch_allocate_begin()` 重置分支分配计数，并由 `update_camera_matrices()` 更新全部摄像机的视图 / 投影矩阵与视锥平面（见[摄像机](camera.md)）；
+1. `begin_frame()`：读取屏幕画面逻辑尺寸与屏幕缓冲区像素尺寸，`branch_allocate_begin()` 重置分支分配计数，并由 `update_camera_matrices()` 更新全部摄像机的视图 / 投影矩阵与视锥平面（见[摄像机](camera.md)）；
 2. `collect_cameras()`：查询所有带 `Camera::Projection` 的实体，每个摄像机 `allocate_branch(rend_queue)` 取得一个渲染分支（优先级即摄像机的 `rend_queue`），再按 `rend_queue` 稳定排序；
 3. 按第一部分的切片收集待渲染实体（`world_renderer_arch`，可选组件为空指针），`sort_by_rend_queue` 稳定排序；
 4. `end_frame()`：`branch_allocate_end()` 回收本帧未用到的分支；
-5. `DrawFrame()`：逐摄像机先 `resolve_camera_target`（`RendToFramebuffer` 存在但未设置帧缓冲时**本帧跳过该摄像机**），再 `update_default_uniform_buffer` 把 V / P / VP 与着色器时间作为本帧完整 UBO 内容录制进更新命令缓冲，然后 `begin_camera_pass`——申请命令缓冲（视口 = `Viewport` 归一化矩形 × 目标像素尺寸）、有 `Clear` 时清颜色附件 0、**总是**把深度清为 1.0、绑定摄像机的 uniform 缓冲——最后 `draw_world_renderers`。
+5. `DrawFrame()`：逐摄像机先 `resolve_camera_target`（`RendToFramebuffer` 存在但未设置帧缓冲时**本帧跳过该摄像机**；屏幕目标携带目标像素尺寸、画面逻辑尺寸与像素比）、再 `update_default_uniform_buffer` 把 V / P / VP 与着色器时间作为本帧完整 UBO 内容录制进更新命令缓冲，然后 `begin_camera_pass`——申请命令缓冲（视口 = `Viewport` 归一化矩形 × 目标像素尺寸）、有 `Clear` 时清颜色附件 0、**总是**把深度清为 1.0、绑定摄像机的 uniform 缓冲——最后 `draw_world_renderers`。
 
 `draw_world_renderers` 对每个实体：摄像机带 `FrustumCulling` 时先做包围球剔除；计算 `MV = V × M`、`MVP = VP × M`（M 取 `Translation::object2world`）；`bind_entity_textures` 按“通道 0 兜底纹理 → `Textures2D` → `Textures2DArray`”的顺序绑定；`draw_shader_passes` 遍历着色器列表（空列表换成默认着色器列表），为每个着色器绑定 pipeline 与顶点，只为着色器**实际声明**的内置 uniform 赋值（`JE_CHECK_NEED_AND_SET_UNIFORM`），然后 `draw_indexed`。
 
@@ -242,11 +256,11 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 ### DeferLight2D 与 UI 的差异
 
 * **DeferLight2D**：摄像机查询额外要求 `Translation`，并读取 `Light2D::CameraPostPass`、`Shaders`、`Textures2D` 与 `Color`。带 `CameraPostPass` 的摄像机走延迟路径（合成 pass 直接使用摄像机的 `Shaders`，因此这类摄像机必须同时挂 `Renderer::Shaders`）：尺寸变化时重建 G-buffer（漫反射、自发光、视空间坐标、视空间法线四个颜色附件 + 深度）与按 `light_rend_ratio` 缩放的光照缓冲；每帧先把各光源的阴影画进其 `ShadowBuffer`，再把场景画进 G-buffer、把光照画进光照缓冲，最后用摄像机自身的 `Shaders` 以全屏四边形合成到摄像机的渲染目标。不带 `CameraPostPass` 的摄像机与 Unlit 一样直接绘制。
-* **UI**：收集带 `UserInterface::Element`、`WorldLayout`、`Shaders` 且带 `Shape` 或 `Text` 的实体；不做视锥剔除；投影为单位矩阵，视图矩阵把摄像机目标的像素坐标映射到 NDC；逐摄像机更新 `MouseOn` 命中状态；文本按（字形图集页, 着色器）合批写入动态顶点缓冲。
+* **UI**：收集带 `UserInterface::Element`、`WorldLayout`、`Shaders` 且带 `Shape` 或 `Text` 的实体；不做视锥剔除；元素按画面的逻辑尺寸布局后乘以目标像素比（`pixel_scale = 帧缓冲像素尺寸 / 画面逻辑尺寸`）得到渲染像素矩形，投影为单位矩阵、视图矩阵把目标像素坐标映射到 NDC；逐摄像机更新 `MouseOn` 命中状态；文本按参考像素密度（屏幕当前像素比）光栅化，并按（字形图集页, 着色器）合批写入动态顶点缓冲。
 
 ### 录制与提交：图形宿主、渲染分支、命令缓冲
 
-* **图形宿主**（`je_graphic_uhost_t`）：每个宇宙至多一个，在首次经 `je_graphic_uhost_get_or_create_for_universe` 请求时惰性创建（管线系统在 `BasePipelineInterface` 构造时请求）。它启动图形线程（后端的 `interface_startup` 负责创建窗口；未提供配置时为 640×480 窗口、可缩放、垂直同步、MSAA×4），并在宇宙上注册一个提交任务（after call-once job）；宇宙退出时经退出回调释放。
+* **图形宿主**（`je_graphic_uhost_t`）：每个宇宙至多一个，在首次经 `je_graphic_uhost_get_or_create_for_universe` 请求时惰性创建（管线系统在 `BasePipelineInterface` 构造时请求）。它启动图形线程（后端的 `interface_startup` 负责创建窗口；未提供配置时为 640×480 窗口、可缩放、垂直同步、MSAA×4、跟随窗口模式的屏幕缓冲区），并在宇宙上注册一个提交任务（after call-once job）；宇宙退出时经退出回调释放。
 * **渲染分支**（`je_render_branch_t`）：一组命令缓冲 + 一个优先级。`new_frame(priority)` 清空本帧计数并设置优先级；申请绘制命令缓冲时复用池中实例，`reset` 后立即以目标（空指针 = 屏幕）和视口 `begin_pass`；申请更新命令缓冲（`je_graphic_branch_new_update_command`）时只 `reset`、不开启 pass。`BRANCH_CHAIN_POOL_SIZE = 2`：双缓冲——下一帧逻辑录制写入链时，图形线程仍在提交上一帧的读取链；链缓冲的翻转由 `je_graphic_update` 在上一帧渲染完毕、发出本帧请求前调用回调完成。
 * **命令缓冲**（`je_gl_command_buffer_t`）：录制可在任意线程进行，只写 CPU 内存（命令流 + uniform 区 + 资源更新数据区），并**持有所有被引用资源的引用**直到 `reset` / `close`；提交只在图形线程进行，按需初始化资源、落实资源更新，再把命令流分发给后端虚表。
 
@@ -265,7 +279,7 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 
 逻辑帧此后立即进入下一帧世界逻辑，与图形线程的渲染阶段（含 Present/swap 等待）并行；GUI 逻辑阶段与世界逻辑严格串行。
 
-`_frame_rend_impl` 在正常帧先把窗口清为 (0,0,0,0)、深度清为 1.0，再把宇宙内**所有**分支（跨世界、跨管线）按优先级升序稳定排序，依次提交各分支的命令缓冲。资源更新链以最低优先级（`INT32_MIN`）申请，因此先于所有绘制链提交。后端请求跳过本帧（如窗口最小化）时默认跳过全部绘制，但**更新命令缓冲仍会被提交**（资源更新不丢失）；`je_graphic_uhost_set_skip_behavior(host, false)` 可改为只跳过以屏幕为目标的命令缓冲。
+`_frame_rend_impl` 在正常帧先按帧缓冲像素尺寸把屏幕目标清为 (0,0,0,0)、深度清为 1.0（固定分辨率模式下该屏幕目标是后端内部的固定尺寸离屏目标，呈递时缩放铺满窗口），再把宇宙内**所有**分支（跨世界、跨管线）按优先级升序稳定排序，依次提交各分支的命令缓冲。资源更新链以最低优先级（`INT32_MIN`）申请，因此先于所有绘制链提交。后端请求跳过本帧（如窗口最小化）时默认跳过全部绘制，但**更新命令缓冲仍会被提交**（资源更新不丢失）；`je_graphic_uhost_set_skip_behavior(host, false)` 可改为只跳过以屏幕为目标的命令缓冲。
 
 渲染阶段与下一帧世界更新并行，资源的有效期不依赖呈现时序，而由引用计数保证（命令缓冲持有被引用资源的引用，引用计数归零后排队、由图形线程关闭），见[世界](world.md#宇宙主循环中的一帧)。在 jedriver 中，图形线程就是主线程（`game_engine_context::loop()` → `graphic_syncer_host::loop()`），宇宙循环运行在自己的线程上。
 

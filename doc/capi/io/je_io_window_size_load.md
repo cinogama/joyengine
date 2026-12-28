@@ -8,7 +8,7 @@ JE_API void je_io_window_size_load(int* out_x, int* out_y);
 
 ## 描述
 
-获取窗口的大小。
+获取窗口的大小（窗口坐标单位；与屏幕缓冲区的像素尺寸不同，像素尺寸见 `je_io_framebuffer_size_load`）。
 
 ## 参数
 

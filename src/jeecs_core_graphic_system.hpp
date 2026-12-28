@@ -81,12 +81,21 @@ namespace jeecs::graphic
             const Textures2DArray* textures_array;
         };
 
-        // 相机的渲染目标：RendToFramebuffer 指定的帧缓冲，或窗口。
+        // 相机的渲染目标：RendToFramebuffer 指定的帧缓冲，或屏幕。
+        // width/height 为目标像素尺寸（渲染/视口/投影使用）；
+        // display_width/display_height 为布局/显示区尺寸（UI 布局使用）：
+        //   屏幕目标 = 屏幕画面逻辑尺寸（跟随窗口=窗口尺寸，固定分辨率=固定分辨率），
+        //   离屏目标 = 帧缓冲像素尺寸；
+        // pixel_scale = width / display_width。
         struct camera_target
         {
-            graphic::framebuffer* framebuffer; // 可空：为空时渲染到窗口
+            graphic::framebuffer* framebuffer; // 可空：为空时渲染到屏幕
             size_t width;
             size_t height;
+            size_t display_width;
+            size_t display_height;
+            float pixel_scale_x;
+            float pixel_scale_y;
         };
 
         // Bind default texture at slot 0, then any user-supplied textures.
@@ -132,9 +141,12 @@ namespace jeecs::graphic
         // their fixed state; topology comes from the vertex resource.
         std::map<std::pair<je_gl_shader_t*, uint8_t>, je_gl_pipeline_t*> m_pipeline_cache;
 
-        // 窗口尺寸，帧首（begin_frame）读取。
-        size_t m_window_width;
-        size_t m_window_height;
+        // 屏幕画面逻辑/布局尺寸（窗口坐标；固定分辨率模式下为固定分辨率），帧首（begin_frame）读取。
+        size_t m_screen_width;
+        size_t m_screen_height;
+        // 屏幕缓冲区像素尺寸，帧首（begin_frame）读取。
+        size_t m_framebuffer_width;
+        size_t m_framebuffer_height;
 
         GraphicPipelineBase(game_world w);
         ~GraphicPipelineBase();
@@ -307,7 +319,7 @@ namespace jeecs::graphic
         void UpdateMouseOn(
             const camera_arch& camera,
             bool render_to_window,
-            size_t buffer_w, size_t buffer_h);
+            const camera_target& target);
 
         void DrawFrame();
 

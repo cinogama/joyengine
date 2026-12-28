@@ -46,7 +46,7 @@ JoyEngine 内置的光照是一套 *2D 延迟光照*（Light2D）：场景物体
 
 ### 阴影
 
-光源挂了 `ShadowBuffer` 才会投射阴影；`resolution_ratio`（默认 0.5）是阴影缓冲相对窗口尺寸的比例，`block_shadow_length`（默认 2000 世界单位）是 BlockShadow 的挤出长度。
+光源挂了 `ShadowBuffer` 才会投射阴影；`resolution_ratio`（默认 0.5）是阴影缓冲相对屏幕缓冲区像素尺寸的比例，`block_shadow_length`（默认 2000 世界单位）是 BlockShadow 的挤出长度。
 
 各阴影组件都有 `factor`（强度）：BlockShadow、ShapeShadow、SpriteShadow、WallShadow 在 `factor` ≤ 0 时不绘制；SelfShadow 则总会作为“接收面”参与绘制（受光时写 0，借此清除位于其后方的阴影）。其它要点：
 
@@ -129,7 +129,7 @@ void TorchSystem::Update()
 
 * **摄像机**：`Translation&` + `Projection&`，其余可选。带 `CameraPostPass` 时按（渲染目标 × 视口）尺寸懒创建/重建 `post_rend_target`——四个颜色附件（漫反射为 RGBA，自发光 / 视空间坐标 / 视空间法线为 16 位浮点 RGBA）加深度——以及按 `light_rend_ratio`（钳制到 [0, 1]）缩放的 `post_light_target`（16 位浮点 RGBA）；
 * **普通渲染体**：与 Unlit 相同，但 `except` 了 `Point` / `Parallel` / `Range` / `Element`——光源与 UI 不作为普通物体绘制；
-* **光源**：`Translation&` + `Shape&` + `Shaders&`，且 `anyof(Point, Parallel, Range)`。`ShadowBuffer` 的帧缓冲按**窗口尺寸** × `resolution_ratio` 懒创建（RGBA + 深度），尺寸变化时重建；`Range` 的光照网格在缺失时由各层轮廓点生成三角带（顶点 = 位置 + 强度），脚本写入 `shape` 会清掉旧网格触发重建；
+* **光源**：`Translation&` + `Shape&` + `Shaders&`，且 `anyof(Point, Parallel, Range)`。`ShadowBuffer` 的帧缓冲按**屏幕缓冲区像素尺寸** × `resolution_ratio` 懒创建（RGBA + 深度），尺寸变化时重建；`Range` 的光照网格在缺失时由各层轮廓点生成三角带（顶点 = 位置 + 强度），脚本写入 `shape` 会清掉旧网格触发重建；
 * **遮挡物**：`Translation&` + `Shape&`，且挂有任一阴影组件。BlockShadow 网格懒生成（每个轮廓点一对顶点，挤出因子 0/1）；同时按形状局部 AABB 的 8 个角点算出世界包围盒的底边与顶边中点，供 TopDown 排序、高度判定与接触阴影复用。
 
 ### 每个摄像机的绘制流程（`DrawFrame`）
@@ -157,7 +157,7 @@ ShadowBuffer 的 R 通道存阴影强度（`BLEND(MAX)` 合并），深度附件
 
 阴影的投射原点为 `world_position + world_rotation * ShadowOffset::offset`；非平行光只处理距离不超过“遮挡物半径 + 光源半径”的遮挡物。
 
-⚠️ 注意 每个光源只有**一块** ShadowBuffer，每个带 CameraPostPass 的摄像机都会在自己的视空间里把它清空并重画一次；其尺寸始终跟随窗口而非摄像机目标，渲染到较大帧缓冲的摄像机拿到的阴影分辨率仍按窗口计算。
+⚠️ 注意 每个光源只有**一块** ShadowBuffer，每个带 CameraPostPass 的摄像机都会在自己的视空间里把它清空并重画一次；其尺寸始终跟随屏幕缓冲区像素尺寸（高 DPI 下为 backing 像素；固定分辨率模式下为固定分辨率）而非摄像机目标，渲染到较大离屏帧缓冲的摄像机拿到的阴影分辨率仍按屏幕缓冲区计算。
 
 ### 关键源码位置
 

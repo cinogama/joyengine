@@ -110,8 +110,10 @@ namespace jeecs::graphic
 
     GraphicPipelineBase::GraphicPipelineBase(game_world w)
         : BasePipelineInterface(w, nullptr)
-        , m_window_width(0)
-        , m_window_height(0)
+        , m_screen_width(0)
+        , m_screen_height(0)
+        , m_framebuffer_width(0)
+        , m_framebuffer_height(0)
     {
     }
 
@@ -124,9 +126,13 @@ namespace jeecs::graphic
 
     void GraphicPipelineBase::begin_frame()
     {
-        const auto window_size = jeecs::input::windowsize();
-        m_window_width = (size_t)window_size.x;
-        m_window_height = (size_t)window_size.y;
+        const auto screen_size = jeecs::input::screensize();
+        m_screen_width = (size_t)screen_size.x;
+        m_screen_height = (size_t)screen_size.y;
+
+        const auto framebuffer_size = jeecs::input::framebuffersize();
+        m_framebuffer_width = (size_t)framebuffer_size.x;
+        m_framebuffer_height = (size_t)framebuffer_size.y;
 
         this->branch_allocate_begin();
         update_camera_matrices();
@@ -190,17 +196,30 @@ namespace jeecs::graphic
         }
 
         const size_t target_width =
-            framebuffer != nullptr ? framebuffer->width() : m_window_width;
+            framebuffer != nullptr ? framebuffer->width() : m_framebuffer_width;
         const size_t target_height =
-            framebuffer != nullptr ? framebuffer->height() : m_window_height;
+            framebuffer != nullptr ? framebuffer->height() : m_framebuffer_height;
 
-        // 目标尺寸为 0（窗口最小化）时没有可绘制区域：本帧跳过该相机。
-        // 渲染线程在同样情况下（update_result::PAUSE）也会丢弃以屏幕为
-        // 目标的绘制命令，游戏线程侧因此不必录制。
-        if (target_width == 0 || target_height == 0)
+        const size_t display_width =
+            framebuffer != nullptr ? target_width : m_screen_width;
+        const size_t display_height =
+            framebuffer != nullptr ? target_height : m_screen_height;
+
+        // 目标尺寸为 0（窗口最小化）或显示区尺寸为 0 时没有可绘制区域：
+        // 本帧跳过该相机。渲染线程在同样情况下（update_result::PAUSE）也会
+        // 丢弃以屏幕为目标的绘制命令，游戏线程侧因此不必录制。
+        if (target_width == 0 || target_height == 0
+            || display_width == 0 || display_height == 0)
             return std::nullopt;
 
-        return camera_target{ framebuffer, target_width, target_height };
+        return camera_target{
+            framebuffer,
+            target_width,
+            target_height,
+            display_width,
+            display_height,
+            (float)target_width / (float)display_width,
+            (float)target_height / (float)display_height };
     }
 
     je_gl_command_buffer_t* GraphicPipelineBase::begin_camera_pass(
@@ -468,11 +487,11 @@ namespace jeecs::graphic
                 RENDAIMBUFFER_WIDTH =
                 (size_t)llround(
                     (viewport ? viewport->viewport.z : 1.0f) *
-                    (rend_aim_buffer ? rend_aim_buffer->width() : m_window_width)),
+                    (rend_aim_buffer ? rend_aim_buffer->width() : m_framebuffer_width)),
                 RENDAIMBUFFER_HEIGHT =
                 (size_t)llround(
                     (viewport ? viewport->viewport.w : 1.0f) *
-                    (rend_aim_buffer ? rend_aim_buffer->height() : m_window_height));
+                    (rend_aim_buffer ? rend_aim_buffer->height() : m_framebuffer_height));
 
             // 目标尺寸为 0（窗口最小化）：投影矩阵会退化为 NaN，视锥平面
             // 也无意义。本帧不会为该相机录制 pass（见 resolve_camera_target），

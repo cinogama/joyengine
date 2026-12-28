@@ -370,8 +370,8 @@ let score = s_score->apply(func(v){ return v->get; }); // 读取
 ### 输入（`import je::input;`）
 
 - `input::keydown(keycode::A)` / `keycode::_`（空格）/ `keycode::UP` 等：返回**按住状态**（没有边沿事件，自己把上一帧状态存进 Context 比较）。
-- `input::mousedown(group, mousecode::LEFT)`、`input::mousepos(group)`、`input::mouseviewpos(group)`（−1~1，y 向上）、`input::wheel(group)`、`input::windowsize()` / `windowpos()`、`input::set_lock_mouse(true)`。
-- 窗口控制：`input::set_window_size(w, h)`、`input::set_window_state(windowstate::MAXIMIZED)`（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`）、`input::set_window_title(title)`。
+- `input::mousedown(group, mousecode::LEFT)`、`input::mousepos(group)`（窗口坐标）、`input::mouseviewpos(group)`（−1~1，y 向上）、`input::wheel(group)`、`input::windowsize()` / `windowpos()` / `input::screensize()`（画面逻辑尺寸）/ `input::framebuffer_size()`（帧缓冲像素尺寸）、`input::set_lock_mouse(true)`。
+- 窗口控制：`input::set_window_size(w, h)`（窗口坐标）、`input::set_framebuffer_size(w, h)`（帧缓冲像素分辨率，后端按平台像素比换算窗口尺寸）、`input::set_window_state(windowstate::MAXIMIZED)`（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`）、`input::set_window_title(title)`。
 - 手柄：`input::gamepad::last()`（`option`）、`pad->button(gamepadcode::A)`、`pad->axis(joystickcode::L)`、`input::gamepad::get_all()`；`input::gamepad::create(name)` 创建独立虚拟手柄、`pad->close()` 关闭。`Input::VirtualGamepad` 组件把键盘映射为手柄（方向键、Enter/Space、WASD 左摇杆默认映射）。
 
 ### 渲染资源（`import je::graphic;`）

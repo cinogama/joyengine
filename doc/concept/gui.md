@@ -128,14 +128,14 @@ Debug 构建下 `je_graphic_sync_update` 用帧阶段标记校验这一约定：
 ### 初始化：`je_gui_backend_init`
 
 1. 把图形上下文与两个回调存入**线程局部**的 `_je_gui_tls_ctx`，加载 `imgui_image_displayer.shader`；
-2. `ImGui::CreateContext()`，开启停靠（Docking）；仅在窗口模式且未使用 EGL 时开启多视口（Viewports）；布局保存在用户数据路径下的 `imgui.ini`（纯文本 ImGui 配置，不是 je4cache；路径由引擎按操作系统标准位置推导，见 `je_file_user_path_set`）；
-3. 加载字体：通用字体缺省为 `HarmonyOS_Sans_SC_Regular.ttf`，拉丁字体缺省为 `JetBrainsMono_Regular.ttf`，缺省字号 18。拉丁字体按默认字符区间载入，通用字体以合并模式补齐 CJK 标点、假名、半角与 CJK 表意字符；拉丁字体缺失时改用通用字体的完整中文区间。
+2. `ImGui::CreateContext()`，开启停靠（Docking）；仅在窗口模式、未使用 EGL 且非固定分辨率模式时开启多视口（Viewports）；布局保存在用户数据路径下的 `imgui.ini`（纯文本 ImGui 配置，不是 je4cache；路径由引擎按操作系统标准位置推导，见 `je_file_user_path_set`）；
+3. 加载字体：通用字体缺省为 `HarmonyOS_Sans_SC_Regular.ttf`，拉丁字体缺省为 `JetBrainsMono_Regular.ttf`，缺省逻辑字号 18。字体按当前有效像素比以 `字号 × 像素比` 光栅化，并设 `io.FontGlobalScale = 1 / 像素比` 保持逻辑字号不变（Retina 下清晰）；拉丁字体按默认字符区间载入，通用字体以合并模式补齐 CJK 标点、假名、半角与 CJK 表意字符；拉丁字体缺失时改用通用字体的完整中文区间。
 
 `graphic::gui::specify_font` 只把路径与字号写进静态上下文，由下一次 init 读取——这就是“仅在 init 前调用生效”的原因（图形接口重启时 init 会再次执行）。
 
 ### 每帧更新：逻辑阶段 `je_gui_backend_logic_update`
 
-1. 确认 ImGui 图片着色器就绪，`ImGui::NewFrame()`；
+1. 确认 ImGui 图片着色器就绪；从引擎 IO 取屏幕画面逻辑尺寸与帧缓冲像素尺寸，覆盖 `io.DisplaySize = 画面逻辑尺寸`、`io.DisplayFramebufferScale = 帧缓冲尺寸 / 画面逻辑尺寸`（跟随窗口模式=平台像素比；固定分辨率模式=1）；固定分辨率模式下会把排队中的鼠标位置事件按 `画面尺寸 / 窗口尺寸` 映射到画面逻辑坐标（多视口模式下不转换），随后 `ImGui::NewFrame()`；
 2. 铺一个覆盖主视口的透明宿主窗口 “Main DockSpace”（中央节点穿透），作为所有窗口的停靠空间；
 3. 刷新按键记录（`input::keystate` 首次查询某键时登记，此后每帧滚动“上一帧/本帧”状态）；
 4. 未被停止时恢复全部 GUI 协程：每个协程运行在独立的 VM 上，首次执行为 spawn、之后为 resume；返回 YIELD 的放回队列，其余关闭 VM 并释放；本帧新启动的协程此时才并入队列——所以它们从下一帧开始；

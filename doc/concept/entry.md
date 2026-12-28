@@ -128,7 +128,8 @@ main();
 | `je::universe::create()` / `u->wait()` / `u->close()` | 创建宇宙 / 阻塞直到宇宙退出 / 关闭宇宙 |
 | `je::file::get_runtime_path()` / `get_user_path()` | 获取运行时目录 / 用户数据目录 |
 | `je::unsafe::init_graphic_pipeline_for_editor(u)` | 为宇宙开启图形管线 |
-| `je::input::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸与标题 |
+| `je::input::set_window_size(w, h)` / `set_window_title(t)` | 设置窗口尺寸（窗口坐标）与标题 |
+| `je::input::set_framebuffer_size(w, h)` / `screensize()` / `framebuffer_size()` | 以帧缓冲像素分辨率设置窗口与屏幕缓冲区，或读取画面逻辑尺寸 / 帧缓冲像素尺寸 |
 | `je::input::set_window_state(je::windowstate::...)` | 设置窗口状态（`WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN` / `FULLSCREEN_NATIVE`） |
 | `std::cmdlines()` | 读取命令行参数 |
 

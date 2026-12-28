@@ -9,7 +9,7 @@
 //   LOAD_TOWOO_COMPONENT 注册项目的 ToWoo 组件
 //   LOAD_TOWOO_SYSTEM    注册项目的 ToWoo 系统
 //   LOAD_TYPE_LOADER     装载动态类型序列化器
-//   APPLY_RESOLUTION     设置初始窗口尺寸
+//   APPLY_RESOLUTION     设置初始帧缓冲像素分辨率（窗口尺寸由引擎按像素比换算）
 //   APPLY_TITLE          设置窗口标题
 //   LOAD_WORLD_INSTANCE  加载启动世界
 

@@ -137,12 +137,25 @@ namespace je
             
         extern("libjoyecs", "wojeapi_input_window_size")
             pub func windowsize()=> (int, int);
+
+        // 屏幕画面的逻辑/布局尺寸：跟随窗口模式下等于窗口尺寸，固定分辨率模式下等于固定分辨率
+        extern("libjoyecs", "wojeapi_input_screen_size")
+            pub func screensize()=> (int, int);
+
+        // 屏幕缓冲区的像素尺寸：跟随窗口模式下为窗口尺寸按平台像素比缩放后的像素尺寸，
+        // 固定分辨率模式下为固定分辨率
+        extern("libjoyecs", "wojeapi_input_framebuffer_size")
+            pub func framebuffer_size()=> (int, int);
             
         extern("libjoyecs", "wojeapi_input_window_pos")
             pub func windowpos()=> (int, int);
             
         extern("libjoyecs", "wojeapi_input_window_size_update_request")
             pub func set_window_size(x: int, y: int)=> void;
+
+        // 以帧缓冲像素分辨率请求屏幕缓冲区尺寸；后端按平台像素比换算窗口尺寸并调整窗口
+        extern("libjoyecs", "wojeapi_input_framebuffer_size_update_request")
+            pub func set_framebuffer_size(x: int, y: int)=> void;
             
         extern("libjoyecs", "wojeapi_input_window_state_update_request")
             pub func set_window_state(state: windowstate)=> void;

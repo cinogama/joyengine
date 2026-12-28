@@ -28,6 +28,7 @@
 #   include <objc/runtime.h>
 #endif
 
+#include <cmath>
 #include <string>
 
 namespace jeecs::graphic
@@ -46,6 +47,10 @@ namespace jeecs::graphic
         GLFWwindow* _m_windows;
         bool _m_window_resized;
         bool _m_window_state_paused;
+        // 固定分辨率模式：屏幕缓冲区不随窗口尺寸/DPI 变化
+        bool _m_fixed_framebuffer;
+        int _m_fixed_framebuffer_width;
+        int _m_fixed_framebuffer_height;
         mouse_lock_state_t _m_mouse_locked;
         je_io_window_state_t _m_last_reported_state;
         bool _m_state_reported;
@@ -200,6 +205,63 @@ namespace jeecs::graphic
             glfwGetWindowPos(_m_windows, &_m_windowed_x, &_m_windowed_y);
             glfwGetWindowSize(_m_windows, &_m_windowed_width, &_m_windowed_height);
         }
+        // 查询当前窗口（或主显示器）的窗口坐标到 backing 像素的像素比
+        void _query_pixel_scale(float* out_scale_x, float* out_scale_y) const
+        {
+#if JE4_CURRENT_PLATFORM == JE4_PLATFORM_WEBGL
+            *out_scale_x = 1.f;
+            *out_scale_y = 1.f;
+#else
+            float scale_x = 1.f, scale_y = 1.f;
+            if (_m_windows != nullptr)
+                glfwGetWindowContentScale(_m_windows, &scale_x, &scale_y);
+            else if (GLFWmonitor* primary_monitor = glfwGetPrimaryMonitor())
+                glfwGetMonitorContentScale(primary_monitor, &scale_x, &scale_y);
+            *out_scale_x = scale_x > 0.f ? scale_x : 1.f;
+            *out_scale_y = scale_y > 0.f ? scale_y : 1.f;
+#endif
+        }
+        // 部署跟随窗口模式的尺寸：窗口尺寸、画面尺寸 = 窗口尺寸、帧缓冲尺寸 = backing 像素
+        void _deploy_follow_window_sizes(int window_width, int window_height)
+        {
+            je_io_window_size_deploy(window_width, window_height);
+            je_io_screen_size_deploy(window_width, window_height);
+            if (_m_windows != nullptr)
+            {
+                int fb_width = 0, fb_height = 0;
+                glfwGetFramebufferSize(_m_windows, &fb_width, &fb_height);
+                je_io_framebuffer_size_deploy(fb_width, fb_height);
+            }
+            else
+                je_io_framebuffer_size_deploy(window_width, window_height);
+        }
+        // 部署固定分辨率模式的尺寸：画面尺寸 = 帧缓冲尺寸 = 固定分辨率
+        void _deploy_fixed_framebuffer_sizes()
+        {
+            je_io_screen_size_deploy(
+                _m_fixed_framebuffer_width, _m_fixed_framebuffer_height);
+            je_io_framebuffer_size_deploy(
+                _m_fixed_framebuffer_width, _m_fixed_framebuffer_height);
+        }
+        void _update_pause_state()
+        {
+            if (_m_windows == nullptr)
+                return;
+
+            int window_width = 0, window_height = 0;
+            glfwGetWindowSize(_m_windows, &window_width, &window_height);
+
+            if (_m_fixed_framebuffer)
+                _m_window_state_paused = (window_width == 0 || window_height == 0);
+            else
+            {
+                int fb_width = 0, fb_height = 0;
+                glfwGetFramebufferSize(_m_windows, &fb_width, &fb_height);
+                _m_window_state_paused = (window_width == 0 || window_height == 0
+                    || fb_width == 0 || fb_height == 0);
+            }
+        }
+
         void _restore_windowed_geometry()
         {
             int width = _m_windowed_width;
@@ -419,12 +481,25 @@ namespace jeecs::graphic
         {
             glfw* context = static_cast<glfw*>(glfwGetWindowUserPointer(fw));
 
-            je_io_window_size_deploy(x, y);
-
-            if (x == 0 || y == 0)
-                context->_m_window_state_paused = true;
+            if (context->_m_fixed_framebuffer)
+            {
+                // 固定分辨率模式：窗口尺寸变化只影响呈递表面，画面/帧缓冲尺寸保持不变
+                je_io_window_size_deploy(x, y);
+            }
             else
-                context->_m_window_state_paused = false;
+                context->_deploy_follow_window_sizes(x, y);
+
+            context->_update_pause_state();
+            context->_m_window_resized = true;
+        }
+        static void glfw_callback_framebuffer_size_changed(GLFWwindow* fw, int x, int y)
+        {
+            glfw* context = static_cast<glfw*>(glfwGetWindowUserPointer(fw));
+            if (context->_m_fixed_framebuffer)
+                return;
+
+            je_io_framebuffer_size_deploy(x, y);
+            context->_update_pause_state();
             context->_m_window_resized = true;
         }
         static void glfw_callback_windows_pos_changed(GLFWwindow* fw, int x, int y)
@@ -579,6 +654,9 @@ namespace jeecs::graphic
             : _m_windows(nullptr)
             , _m_window_resized(true)
             , _m_window_state_paused(false)
+            , _m_fixed_framebuffer(false)
+            , _m_fixed_framebuffer_width(0)
+            , _m_fixed_framebuffer_height(0)
             , _m_mouse_locked(mouse_lock_state_t::NO_SPECIFY)
             , _m_last_reported_state(JE_IO_WINDOW_STATE_WINDOWED)
             , _m_state_reported(false)
@@ -665,8 +743,58 @@ namespace jeecs::graphic
             je_io_window_update_t initial_window = {};
             (void)je_io_window_fetch_update_request(&initial_window);
 
+            if ((config->m_framebuffer_width == 0) != (config->m_framebuffer_height == 0))
+                jeecs::debug::logfatal(
+                    "Invalid graphic interface config: m_framebuffer_width (%zu) and "
+                    "m_framebuffer_height (%zu) must both be 0 (follow window) or both "
+                    "be non-zero (fixed resolution).",
+                    config->m_framebuffer_width,
+                    config->m_framebuffer_height);
+
+            _m_fixed_framebuffer = config->m_framebuffer_width != 0
+                && config->m_framebuffer_height != 0;
+            _m_fixed_framebuffer_width = (int)config->m_framebuffer_width;
+            _m_fixed_framebuffer_height = (int)config->m_framebuffer_height;
+
+            const bool has_framebuffer_request =
+                initial_window.m_framebuffer_width > 0
+                && initial_window.m_framebuffer_height > 0;
+
+            float monitor_scale_x = 1.f, monitor_scale_y = 1.f;
+            if (has_framebuffer_request || _m_fixed_framebuffer)
+                _query_pixel_scale(&monitor_scale_x, &monitor_scale_y);
+
+            if (has_framebuffer_request && _m_fixed_framebuffer)
+            {
+                // 分辨率请求在窗口创建前覆盖固定分辨率的初始值
+                _m_fixed_framebuffer_width = initial_window.m_framebuffer_width;
+                _m_fixed_framebuffer_height = initial_window.m_framebuffer_height;
+            }
+
             int interface_width = initial_window.m_width;
             int interface_height = initial_window.m_height;
+
+            if (has_framebuffer_request)
+            {
+                // 帧缓冲像素分辨率请求：按平台像素比换算窗口尺寸
+                interface_width = (int)std::lround(
+                    (double)initial_window.m_framebuffer_width / (double)monitor_scale_x);
+                interface_height = (int)std::lround(
+                    (double)initial_window.m_framebuffer_height / (double)monitor_scale_y);
+            }
+            else if (_m_fixed_framebuffer && !initial_window.m_size_requested)
+            {
+                // 固定分辨率模式且未显式指定窗口尺寸：窗口按固定分辨率 / 平台像素比推导
+                interface_width = (int)std::lround(
+                    (double)_m_fixed_framebuffer_width / (double)monitor_scale_x);
+                interface_height = (int)std::lround(
+                    (double)_m_fixed_framebuffer_height / (double)monitor_scale_y);
+            }
+            if (interface_width < 1)
+                interface_width = 1;
+            if (interface_height < 1)
+                interface_height = 1;
+
             bool window_resizable = initial_window.m_resizable;
             je_io_window_state_t initial_state = initial_window.m_state;
             std::string window_title = initial_window.m_title;
@@ -691,12 +819,6 @@ namespace jeecs::graphic
             glfwWindowHint(GLFW_MAXIMIZED,
                 initial_state == JE_IO_WINDOW_STATE_MAXIMIZED ? GLFW_TRUE : GLFW_FALSE);
             glfwWindowHint(GLFW_SAMPLES, (int)config->m_msaa);
-#if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
-            // 引擎按「后备帧缓冲 = 窗口坐标」处理屏幕目标，而 macOS 默认让后备帧缓冲跟随显示器
-            // 的内容缩放（Retina 上是窗口坐标的 2 倍）。这里关掉缩放，让后备帧缓冲在各平台上都
-            // 与窗口坐标一致；Metal 后端自建的 layer 不设 contentsScale，本来就是 1:1
-            glfwWindowHint(GLFW_SCALE_FRAMEBUFFER, GLFW_FALSE);
-#endif
 
             _m_windows = glfwCreateWindow(
                 interface_width,
@@ -766,6 +888,7 @@ namespace jeecs::graphic
             }
             
             glfwSetWindowSizeCallback(_m_windows, glfw_callback_windows_size_changed);
+            glfwSetFramebufferSizeCallback(_m_windows, glfw_callback_framebuffer_size_changed);
             glfwSetWindowPosCallback(_m_windows, glfw_callback_windows_pos_changed);
             glfwSetKeyCallback(_m_windows, glfw_callback_keyboard_stage_changed);
             glfwSetWindowUserPointer(_m_windows, this);
@@ -782,6 +905,8 @@ namespace jeecs::graphic
             int actual_width = interface_width, actual_height = interface_height;
             glfwGetWindowSize(_m_windows, &actual_width, &actual_height);
             glfw_callback_windows_size_changed(_m_windows, actual_width, actual_height);
+            if (_m_fixed_framebuffer)
+                _deploy_fixed_framebuffer_sizes();
 
             // We will process mouse event in javascript(WebGL).
 #if JE4_CURRENT_PLATFORM != JE4_PLATFORM_WEBGL
@@ -844,15 +969,42 @@ namespace jeecs::graphic
                 const bool need_state_change =
                     window_update.m_state != current_state;
 
-                auto apply_window_size = [this, &window_update]()
+                int target_width = window_update.m_width;
+                int target_height = window_update.m_height;
+                if (window_update.m_framebuffer_width > 0
+                    && window_update.m_framebuffer_height > 0)
+                {
+                    // 帧缓冲像素分辨率请求：按平台像素比换算窗口尺寸
+                    float scale_x = 1.f, scale_y = 1.f;
+                    _query_pixel_scale(&scale_x, &scale_y);
+
+                    target_width = (int)std::lround(
+                        (double)window_update.m_framebuffer_width / (double)scale_x);
+                    target_height = (int)std::lround(
+                        (double)window_update.m_framebuffer_height / (double)scale_y);
+                    if (target_width < 1)
+                        target_width = 1;
+                    if (target_height < 1)
+                        target_height = 1;
+
+                    if (_m_fixed_framebuffer)
+                    {
+                        _m_fixed_framebuffer_width = window_update.m_framebuffer_width;
+                        _m_fixed_framebuffer_height = window_update.m_framebuffer_height;
+                        _deploy_fixed_framebuffer_sizes();
+                        _m_window_resized = true;
+                    }
+                }
+
+                auto apply_window_size = [this, target_width, target_height]()
                 {
                     int current_width = 0, current_height = 0;
                     glfwGetWindowSize(_m_windows, &current_width, &current_height);
-                    if (window_update.m_width != current_width
-                        || window_update.m_height != current_height)
+                    if (target_width != current_width
+                        || target_height != current_height)
                     {
                         glfwSetWindowSize(
-                            _m_windows, window_update.m_width, window_update.m_height);
+                            _m_windows, target_width, target_height);
                     }
                 };
 
@@ -870,8 +1022,24 @@ namespace jeecs::graphic
                         _apply_window_state(window_update.m_state);
                 }
 #else
-                glfwSetWindowSize(
-                    _m_windows, window_update.m_width, window_update.m_height);
+                if (window_update.m_framebuffer_width > 0
+                    && window_update.m_framebuffer_height > 0)
+                {
+                    glfwSetWindowSize(
+                        _m_windows,
+                        window_update.m_framebuffer_width,
+                        window_update.m_framebuffer_height);
+                    if (_m_fixed_framebuffer)
+                    {
+                        _m_fixed_framebuffer_width = window_update.m_framebuffer_width;
+                        _m_fixed_framebuffer_height = window_update.m_framebuffer_height;
+                        _deploy_fixed_framebuffer_sizes();
+                        _m_window_resized = true;
+                    }
+                }
+                else
+                    glfwSetWindowSize(
+                        _m_windows, window_update.m_width, window_update.m_height);
 #endif
             }
 
@@ -926,6 +1094,16 @@ namespace jeecs::graphic
         virtual void* interface_handle() const override
         {
             return _m_windows;
+        }
+        virtual void get_present_size(int* out_width, int* out_height) const override
+        {
+            if (_m_windows == nullptr)
+            {
+                *out_width = 0;
+                *out_height = 0;
+                return;
+            }
+            glfwGetFramebufferSize(_m_windows, out_width, out_height);
         }
     };
 }

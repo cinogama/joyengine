@@ -262,6 +262,18 @@ namespace jeecs::graphic::api::gl3
         std::optional<jeecs::basic::resource<jeecs::graphic::framebuffer>>
             m_srgb_encode_screen_target;
 
+        // 固定分辨率模式：屏幕目标自持的离屏 FBO（颜色 + 深度）。
+        // 硬件 sRGB 模式下颜色格式为 SRGB8_ALPHA8；编码 pass 模式下为线性 RGBA8，
+        // 另有一个固定尺寸的编码输出 FBO（m_fixed_present_fbo）用于呈递与回读。
+        bool m_fixed_framebuffer;
+        GLuint m_fixed_screen_fbo;
+        GLuint m_fixed_screen_color;
+        GLuint m_fixed_screen_depth;
+        GLuint m_fixed_present_fbo;
+        GLuint m_fixed_present_color;
+        size_t m_fixed_screen_width;
+        size_t m_fixed_screen_height;
+
         JECS_DISABLE_MOVE_AND_COPY(jegl_gl3_context);
 
         jegl_gl3_context(je_gl_context_t* gthread, const je_gl_interface_config_t* config, bool reboot)
@@ -283,6 +295,16 @@ namespace jeecs::graphic::api::gl3
             , m_render_target_is_default(false)
             , m_srgb_output_mode(srgb_output_mode::ENCODE_PASS)
             , m_encoding_srgb_screen(false)
+            , m_fixed_framebuffer(
+                config->m_framebuffer_width != 0
+                && config->m_framebuffer_height != 0)
+            , m_fixed_screen_fbo(0)
+            , m_fixed_screen_color(0)
+            , m_fixed_screen_depth(0)
+            , m_fixed_present_fbo(0)
+            , m_fixed_present_color(0)
+            , m_fixed_screen_width(0)
+            , m_fixed_screen_height(0)
         {
             m_interface =
 #ifdef JE_GL_USE_EGL_INSTEAD_GLFW
@@ -480,7 +502,7 @@ namespace jeecs::graphic::api::gl3
         int width = (int)context->RESOLUTION_WIDTH;
         int height = (int)context->RESOLUTION_HEIGHT;
         if (width <= 0 || height <= 0)
-            je_io_window_size_load(&width, &height);
+            je_io_framebuffer_size_load(&width, &height);
         if (width <= 0 || height <= 0)
             return false;
 
@@ -533,6 +555,141 @@ namespace jeecs::graphic::api::gl3
         return attachment.has_value()
             ? attachment.value()->resource()
             : nullptr;
+    }
+
+    static void _gl_destroy_fixed_screen_target(jegl_gl3_context* context)
+    {
+        if (context->m_fixed_screen_fbo != 0)
+        {
+            glDeleteFramebuffers(1, &context->m_fixed_screen_fbo);
+            context->m_fixed_screen_fbo = 0;
+        }
+        if (context->m_fixed_screen_color != 0)
+        {
+            glDeleteTextures(1, &context->m_fixed_screen_color);
+            context->m_fixed_screen_color = 0;
+        }
+        if (context->m_fixed_screen_depth != 0)
+        {
+            glDeleteRenderbuffers(1, &context->m_fixed_screen_depth);
+            context->m_fixed_screen_depth = 0;
+        }
+        if (context->m_fixed_present_fbo != 0)
+        {
+            glDeleteFramebuffers(1, &context->m_fixed_present_fbo);
+            context->m_fixed_present_fbo = 0;
+        }
+        if (context->m_fixed_present_color != 0)
+        {
+            glDeleteTextures(1, &context->m_fixed_present_color);
+            context->m_fixed_present_color = 0;
+        }
+        context->m_fixed_screen_width = 0;
+        context->m_fixed_screen_height = 0;
+    }
+
+    static bool _gl_ensure_fixed_screen_target(jegl_gl3_context* context)
+    {
+        if (!context->m_fixed_framebuffer)
+            return true;
+
+        const size_t width = context->RESOLUTION_WIDTH;
+        const size_t height = context->RESOLUTION_HEIGHT;
+        if (width == 0 || height == 0)
+            return false;
+
+        if (context->m_fixed_screen_fbo != 0
+            && context->m_fixed_screen_width == width
+            && context->m_fixed_screen_height == height)
+            return true;
+
+        _gl_destroy_fixed_screen_target(context);
+
+        auto create_color_texture = [width, height](GLint internal_format) -> GLuint
+        {
+            GLuint texture = 0;
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexImage2D(
+                GL_TEXTURE_2D, 0, internal_format,
+                (GLsizei)width, (GLsizei)height, 0,
+                GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            return texture;
+        };
+
+        GLuint color_texture = create_color_texture(
+            context->is_srgb_hardware() ? GL_SRGB8_ALPHA8 : GL_RGBA8);
+
+        GLuint depth_rb = 0;
+        glGenRenderbuffers(1, &depth_rb);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth_rb);
+        glRenderbufferStorage(
+            GL_RENDERBUFFER, GL_DEPTH24_STENCIL8,
+            (GLsizei)width, (GLsizei)height);
+
+        GLuint fbo = 0;
+        glGenFramebuffers(1, &fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+        glFramebufferTexture2D(
+            GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+            GL_TEXTURE_2D, color_texture, 0);
+        glFramebufferRenderbuffer(
+            GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
+            GL_RENDERBUFFER, depth_rb);
+
+        GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        if (status != GL_FRAMEBUFFER_COMPLETE)
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glDeleteFramebuffers(1, &fbo);
+            glDeleteTextures(1, &color_texture);
+            glDeleteRenderbuffers(1, &depth_rb);
+            jeecs::debug::logfatal(
+                "GL: fixed screen framebuffer incomplete (0x%x).",
+                (unsigned)status);
+        }
+
+        GLuint present_fbo = 0;
+        GLuint present_color = 0;
+        if (context->is_srgb_encode_pass())
+        {
+            present_color = create_color_texture(GL_RGBA8);
+
+            glGenFramebuffers(1, &present_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, present_fbo);
+            glFramebufferTexture2D(
+                GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                GL_TEXTURE_2D, present_color, 0);
+
+            status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+            if (status != GL_FRAMEBUFFER_COMPLETE)
+            {
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                glDeleteFramebuffers(1, &present_fbo);
+                glDeleteTextures(1, &present_color);
+                glDeleteFramebuffers(1, &fbo);
+                glDeleteTextures(1, &color_texture);
+                glDeleteRenderbuffers(1, &depth_rb);
+                jeecs::debug::logfatal(
+                    "GL: fixed present framebuffer incomplete (0x%x).",
+                    (unsigned)status);
+            }
+        }
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+        context->m_fixed_screen_fbo = fbo;
+        context->m_fixed_screen_color = color_texture;
+        context->m_fixed_screen_depth = depth_rb;
+        context->m_fixed_present_fbo = present_fbo;
+        context->m_fixed_present_color = present_color;
+        context->m_fixed_screen_width = width;
+        context->m_fixed_screen_height = height;
+        return true;
     }
 
     je_graphic_impl_context_t gl_startup(je_gl_context_t* gthread, const je_gl_interface_config_t* config, bool reboot)
@@ -595,6 +752,15 @@ namespace jeecs::graphic::api::gl3
                 jegl_gl3_context::srgb_output_mode::HARDWARE;
         }
 #endif
+        {
+            int fb_width = 0, fb_height = 0;
+            je_io_framebuffer_size_load(&fb_width, &fb_height);
+            context->RESOLUTION_WIDTH = (size_t)fb_width;
+            context->RESOLUTION_HEIGHT = (size_t)fb_height;
+            if (context->m_fixed_framebuffer)
+                _gl_ensure_fixed_screen_target(context);
+        }
+
         jegui_init_gl330(
             gthread,
             [](je_gl_context_t*, je_gl_texture_2d_t* res)
@@ -634,10 +800,12 @@ namespace jeecs::graphic::api::gl3
         const auto action = jegl_poll_frame_action(context->m_interface, [context]
         {
             int width, height;
-            je_io_window_size_load(&width, &height);
+            je_io_framebuffer_size_load(&width, &height);
 
             context->RESOLUTION_WIDTH = (size_t)width;
             context->RESOLUTION_HEIGHT = (size_t)height;
+            if (context->m_fixed_framebuffer)
+                _gl_ensure_fixed_screen_target(context);
         });
 
         jegui_logic_gl330();
@@ -677,6 +845,11 @@ namespace jeecs::graphic::api::gl3
         // 残留在 GL_READ_FRAMEBUFFER 上会让驱动在 gldUpdateReadFramebuffer 崩溃。
         if (encode_pass)
             _gl_bind_srgb_encode_target(context);
+        else if (context->m_fixed_framebuffer)
+        {
+            _gl_ensure_fixed_screen_target(context);
+            glBindFramebuffer(GL_FRAMEBUFFER, context->m_fixed_screen_fbo);
+        }
         else
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
 
@@ -697,19 +870,53 @@ namespace jeecs::graphic::api::gl3
         if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
             return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
+        auto* context = static_cast<jegl_gl3_context*>(ctx);
+
+        if (context->m_fixed_framebuffer)
+        {
+            _gl_ensure_fixed_screen_target(context);
+
+            int present_width = 0, present_height = 0;
+            context->m_interface->get_present_size(
+                &present_width, &present_height);
+
+            if (present_width > 0 && present_height > 0
+                && context->RESOLUTION_WIDTH > 0
+                && context->RESOLUTION_HEIGHT > 0)
+            {
+                // 固定分辨率画面线性缩放铺满窗口（暂不做宽高比适配/黑边）
+                const GLuint read_fbo = context->is_srgb_hardware()
+                    ? context->m_fixed_screen_fbo
+                    : context->m_fixed_present_fbo;
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+                glDisable(GL_SCISSOR_TEST);
+                glBlitFramebuffer(
+                    0, 0,
+                    (GLint)context->RESOLUTION_WIDTH,
+                    (GLint)context->RESOLUTION_HEIGHT,
+                    0, 0, present_width, present_height,
+                    GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            }
+        }
+
         // 将绘制命令异步地提交给GPU
         glFlush();
 
-        static_cast<jegl_gl3_context*>(ctx)->m_interface->swap_for_opengl();
+        context->m_interface->swap_for_opengl();
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
     }
     void gl_pre_shutdown(
         je_gl_context_t*, je_graphic_impl_context_t userdata, bool)
     {
+        auto* context = static_cast<jegl_gl3_context*>(userdata);
+
         // 该目标是上下文自持的 framebuffer，在资源层释放前显式释放，
         // 让颜色/深度附件与资源句柄走正常的回收流程。
-        static_cast<jegl_gl3_context*>(userdata)
-            ->m_srgb_encode_screen_target.reset();
+        context->m_srgb_encode_screen_target.reset();
+        if (context->m_fixed_framebuffer)
+            _gl_destroy_fixed_screen_target(context);
     }
     void gl_shutdown(je_gl_context_t*, je_graphic_impl_context_t userdata, bool reboot)
     {
@@ -1891,7 +2098,16 @@ namespace jeecs::graphic::api::gl3
             readback->m_height = context->RESOLUTION_HEIGHT;
             readback->m_pixels.resize(
                 context->RESOLUTION_WIDTH * context->RESOLUTION_HEIGHT * 4);
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+            if (context->m_fixed_framebuffer)
+            {
+                _gl_ensure_fixed_screen_target(context);
+                const GLuint read_fbo = context->is_srgb_hardware()
+                    ? context->m_fixed_screen_fbo
+                    : context->m_fixed_present_fbo;
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo);
+            }
+            else
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
         }
         else
         {
@@ -2385,7 +2601,13 @@ namespace jeecs::graphic::api::gl3
         context->current_active_shader_may_null = nullptr;
         context->m_render_current_shader_resource = nullptr;
         context->m_render_current_vertex = nullptr;
-        context->m_render_target_is_default = (target == nullptr);
+        const bool encoding_pass_binding =
+            target == nullptr
+            && context->is_srgb_encode_pass()
+            && context->m_encoding_srgb_screen;
+
+        context->m_render_target_is_default =
+            (target == nullptr) && !encoding_pass_binding;
 
         const bool encode_fallback =
             target == nullptr
@@ -2394,6 +2616,17 @@ namespace jeecs::graphic::api::gl3
 
         if (encode_fallback)
             _gl_bind_srgb_encode_target(context);
+        else if (encoding_pass_binding && context->m_fixed_framebuffer)
+        {
+            _gl_ensure_fixed_screen_target(context);
+            glBindFramebuffer(GL_FRAMEBUFFER, context->m_fixed_present_fbo);
+        }
+        else if (target == nullptr && context->m_fixed_framebuffer
+            && context->is_srgb_hardware())
+        {
+            _gl_ensure_fixed_screen_target(context);
+            glBindFramebuffer(GL_FRAMEBUFFER, context->m_fixed_screen_fbo);
+        }
         else if (target != nullptr)
         {
             auto* framebuffer = static_cast<jegl_gl3_framebuf*>(

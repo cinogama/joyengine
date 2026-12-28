@@ -34,6 +34,10 @@ namespace jeecs::graphic
 
         virtual void swap_for_opengl() = 0;
         virtual void *interface_handle() const = 0;
+
+        // 呈递表面的实际 backing 像素尺寸（窗口尺寸 × 平台像素比）。
+        // 固定分辨率模式下它可能与屏幕缓冲区像素尺寸不同。
+        virtual void get_present_size(int* out_width, int* out_height) const = 0;
     };
 
     // 轮询一次窗口事件并折算为帧动作；CLOSE / PAUSE 的处理只在这里定义一次：

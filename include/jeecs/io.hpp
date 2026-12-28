@@ -210,6 +210,11 @@ je_io_window_update_t [类型]
       任意一项被请求更新时该标记置位，由图形后端一次性取走全部属性
     * m_title 指向线程局部的字符串副本，仅在当前线程内有效，
       直到下一次调用 je_io_window_fetch_update_request 或 je_io_window_title_load
+    * m_framebuffer_width / m_framebuffer_height 为帧缓冲像素尺寸请求，
+      两者均为 0 表示无请求；仅 je_io_framebuffer_size_update_request 置位后的
+      一次快照中非零（取走后清零）
+    * m_size_requested 为 true 表示本次窗口尺寸请求由
+      je_io_window_size_update_request 显式指定（一次性快照；标题等其它属性更新时为 false）
 */
 typedef struct je_io_window_update_t
 {
@@ -218,6 +223,10 @@ typedef struct je_io_window_update_t
     const char* m_title;
     bool m_resizable;
     je_io_window_state_t m_state;
+
+    int m_framebuffer_width;
+    int m_framebuffer_height;
+    bool m_size_requested;
 } je_io_window_update_t;
 JE_FORCE_CAPI
 
@@ -246,6 +255,23 @@ je_io_window_size_deploy [基本接口]
     * 此操作`不会`影响窗口的实际大小
 */
 JE_API void je_io_window_size_deploy(int x, int y);
+
+/*
+je_io_screen_size_deploy [基本接口]
+更新屏幕画面的逻辑尺寸
+    * 窗口坐标单位；跟随窗口模式下等于窗口尺寸，固定分辨率模式下等于固定分辨率
+    * 此操作`不会`影响窗口或屏幕缓冲区的实际大小
+*/
+JE_API void je_io_screen_size_deploy(int x, int y);
+
+/*
+je_io_framebuffer_size_deploy [基本接口]
+更新屏幕缓冲区的像素尺寸
+    * 像素单位；跟随窗口模式下为窗口尺寸按平台像素比缩放后的 backing 像素尺寸，
+      固定分辨率模式下为固定分辨率
+    * 此操作`不会`影响窗口或屏幕缓冲区的实际大小
+*/
+JE_API void je_io_framebuffer_size_deploy(int x, int y);
 
 /*
 je_io_window_pos_deploy [基本接口]
@@ -286,6 +312,22 @@ je_io_window_size_load [基本接口]
 JE_API void je_io_window_size_load(int* out_x, int* out_y);
 
 /*
+je_io_screen_size_load [基本接口]
+获取屏幕画面的逻辑尺寸
+    * 窗口坐标单位；跟随窗口模式下等于窗口尺寸，固定分辨率模式下等于固定分辨率
+    * UI 布局与 ImGui 逻辑坐标使用此尺寸
+*/
+JE_API void je_io_screen_size_load(int* out_x, int* out_y);
+
+/*
+je_io_framebuffer_size_load [基本接口]
+获取屏幕缓冲区的像素尺寸
+    * 像素单位；屏幕渲染目标/视口/回读的尺寸以此为准
+    * 窗口最小化等情况下可为 0；窗口创建前返回默认/上一次已知值
+*/
+JE_API void je_io_framebuffer_size_load(int* out_x, int* out_y);
+
+/*
 je_io_window_pos_load [基本接口]
 获取窗口的位置
 */
@@ -317,6 +359,16 @@ je_io_window_size_update_request [基本接口]
     * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update_request 取走
 */
 JE_API void je_io_window_size_update_request(int x, int y);
+
+/*
+je_io_framebuffer_size_update_request [基本接口]
+请求将屏幕缓冲区调整为指定像素尺寸
+    * 可在窗口创建前调用以指定初始分辨率，也可在运行时调用
+    * 图形后端按平台像素比将像素分辨率换算为窗口尺寸并调整窗口：
+      跟随窗口模式下窗口与帧缓冲同步变化，固定分辨率模式下更新固定分辨率
+    * 会置位窗口共用更新标记，图形后端通过 je_io_window_fetch_update_request 取走
+*/
+JE_API void je_io_framebuffer_size_update_request(int x, int y);
 
 /*
 je_io_window_title_update_request [基本接口]
@@ -555,6 +607,18 @@ namespace jeecs
         {
             int x, y;
             je_io_window_size_load(&x, &y);
+            return { x, y };
+        }
+        inline math::ivec2 screensize()
+        {
+            int x, y;
+            je_io_screen_size_load(&x, &y);
+            return { x, y };
+        }
+        inline math::ivec2 framebuffersize()
+        {
+            int x, y;
+            je_io_framebuffer_size_load(&x, &y);
             return { x, y };
         }
         inline math::ivec2 windowpos()

@@ -257,10 +257,10 @@ struct je_graphic_uhost_t
     {
         if (action == je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
         {
-            int window_w = 0, window_h = 0;
-            je_io_window_size_load(&window_w, &window_h);
+            int framebuffer_w = 0, framebuffer_h = 0;
+            je_io_framebuffer_size_load(&framebuffer_w, &framebuffer_h);
 
-            if (window_w > 0 && window_h > 0)
+            if (framebuffer_w > 0 && framebuffer_h > 0)
             {
                 if (m_screen_clear_command_buffer == nullptr)
                     m_screen_clear_command_buffer =
@@ -270,7 +270,7 @@ struct je_graphic_uhost_t
 
                 const je_gl_viewport_t viewport{
                     0, 0,
-                    (uint32_t)window_w, (uint32_t)window_h };
+                    (uint32_t)framebuffer_w, (uint32_t)framebuffer_h };
                 const float clear_color[4] = { 0.f, 0.f, 0.f, 0.f };
 
                 je_graphic_cmd_begin_pass(
@@ -315,9 +315,11 @@ struct je_graphic_uhost_t
         je_gl_interface_config_t config = {};
         if (_config == nullptr)
         {
-            config.m_fps = 0;            // 使用垂直同步
-            config.m_msaa = 4;           // 使用MSAAx4抗锯齿
-            config.m_userdata = nullptr; // 用户自定义数据，默认留空
+            config.m_fps = 0;                // 使用垂直同步
+            config.m_msaa = 4;               // 使用MSAAx4抗锯齿
+            config.m_userdata = nullptr;     // 用户自定义数据，默认留空
+            config.m_framebuffer_width = 0;  // 跟随窗口
+            config.m_framebuffer_height = 0; // 跟随窗口
         }
         else
         {

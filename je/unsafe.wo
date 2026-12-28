@@ -84,6 +84,12 @@ namespace je
         extern("libjoyecs", "wojeapi_input_window_size_deploy")
             pub func window_size_deploy(x: int, y: int)=> void;
 
+        extern("libjoyecs", "wojeapi_input_screen_size_deploy")
+            pub func screen_size_deploy(x: int, y: int)=> void;
+
+        extern("libjoyecs", "wojeapi_input_framebuffer_size_deploy")
+            pub func framebuffer_size_deploy(x: int, y: int)=> void;
+
         extern("libjoyecs", "wojeapi_input_window_pos_deploy")
             pub func window_pos_deploy(x: int, y: int)=> void;
 

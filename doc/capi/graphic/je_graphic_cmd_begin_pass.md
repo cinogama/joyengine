@@ -29,3 +29,4 @@ JE_API void je_graphic_cmd_begin_pass(
 
 - 不允许嵌套 pass
 - viewport 的 width/height 必须大于 0
+- viewport 单位为**目标像素**、原点左下；target 为空（屏幕目标）时，目标像素尺寸即屏幕缓冲区像素尺寸（见 `je_io_framebuffer_size_load`；跟随窗口模式为窗口 backing 像素，固定分辨率模式为固定分辨率），固定分辨率模式下其内容随后由后端线性缩放铺满窗口呈递

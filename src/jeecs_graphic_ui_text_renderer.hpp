@@ -150,16 +150,19 @@ namespace jeecs::graphic::ui
         // 结果写入 Text::runtime_layout。仅当脏检查键变化时重建；
         // 字体缺失 / 基准轴无尺寸时缓存置为无效（不渲染）。
         //
-        // 文本空间约定：原点=块左下角，y 向上，单位=基准字号像素；
-        // win_w/win_h 为布局参照分辨率（窗口尺寸），与
-        // RasterizeDirtyTexts 旧路径的字号推导一致：基准轴取
-        // width_unit 的 x 分量，否则取 y 分量（per_axis 亦取 y，
+        // 文本空间约定：原点=块左下角，y 向上；布局结果在“参考像素空间”
+        // 中计算：先用 display_w/display_h（屏幕画面逻辑尺寸）解析元素矩形，
+        // 再乘参考像素密度 pixel_scale_x/pixel_scale_y 得到参考像素字号与
+        // 折行宽度（字形按该像素密度光栅化，屏幕相机下 1:1 映射到设备像素）。
+        // 绘制端按目标相机像素比例对字形四边形做统一缩放。
+        // 基准轴取 width_unit 的 x 分量，否则取 y 分量（per_axis 亦取 y，
         // 文本以字高为基准更自然）。
         void layout_text(
             UserInterface::Text& text,
             const UserInterface::Element& elem,
             const UserInterface::WorldLayout& world,
-            float win_w, float win_h,
+            float display_w, float display_h,
+            float pixel_scale_x, float pixel_scale_y,
             je_gl_command_buffer_t* update_cmd);
 
     private:

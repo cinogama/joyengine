@@ -12,6 +12,7 @@
 
 #include "jeecs_graphic_imgui_backend_api.hpp"
 
+#include <cfloat>
 #include <string>
 #include <unordered_set>
 #include <optional>
@@ -135,13 +136,36 @@ void je_gui_backend_init(
 
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
 
+    const bool fixed_framebuffer =
+        gl_context->m_config.m_framebuffer_width != 0
+        && gl_context->m_config.m_framebuffer_height != 0;
+
 #ifndef JE_GL_USE_EGL_INSTEAD_GLFW
-    // 普通窗口与最大化窗口下启用多视口支持；全屏模式下禁用
+    // 普通窗口与最大化窗口下启用多视口支持；全屏模式或固定分辨率模式下禁用
     const auto window_state = je_io_window_state_load();
-    if (window_state != JE_IO_WINDOW_STATE_FULLSCREEN
+    if (!fixed_framebuffer
+        && window_state != JE_IO_WINDOW_STATE_FULLSCREEN
         && window_state != JE_IO_WINDOW_STATE_FULLSCREEN_NATIVE)
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
 #endif
+
+    // ImGui 字体按当前有效像素比光栅化（Retina 下 2× 字号），并通过
+    // FontGlobalScale 还原逻辑字号，保持布局尺寸与字体清晰度
+    float font_raster_scale = 1.f;
+    {
+        int screen_width = 0, screen_height = 0;
+        int framebuffer_width = 0, framebuffer_height = 0;
+        je_io_screen_size_load(&screen_width, &screen_height);
+        je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+        if (screen_width > 0 && screen_height > 0
+            && framebuffer_width > 0 && framebuffer_height > 0)
+            font_raster_scale = (float)framebuffer_width / (float)screen_width;
+        if (font_raster_scale < 1.f)
+            font_raster_scale = 1.f;
+    }
+    const float font_pixel_size =
+        (float)_je_gui_static_ctx._jegui_specify_font_size * font_raster_scale;
+    io.FontGlobalScale = 1.f / font_raster_scale;
 
     io.IniFilename = _je_gui_tls_ctx._jegui_imgui_config_path.c_str();
 
@@ -232,7 +256,7 @@ void je_gui_backend_init(
             io.Fonts->AddFontFromMemoryTTF(
                 latin_file_buf,
                 (int)latin_ttf_size,
-                (float)_je_gui_static_ctx._jegui_specify_font_size,
+                font_pixel_size,
                 nullptr,
                 latin_ranges);
 
@@ -242,7 +266,7 @@ void je_gui_backend_init(
             io.Fonts->AddFontFromMemoryTTF(
                 file_buf,
                 (int)general_ttf_size,
-                (float)_je_gui_static_ctx._jegui_specify_font_size,
+                font_pixel_size,
                 &merge_config,
                 ranges);
 
@@ -279,7 +303,7 @@ void je_gui_backend_init(
                 io.Fonts->AddFontFromMemoryTTF(
                     emoji_file_buf,
                     (int)emoji_ttf_size,
-                    (float)_je_gui_static_ctx._jegui_specify_font_size,
+                    font_pixel_size,
                     &emoji_config,
                     emoji_ranges);
             }
@@ -290,7 +314,7 @@ void je_gui_backend_init(
             io.Fonts->AddFontFromMemoryTTF(
                 file_buf,
                 (int)general_ttf_size,
-                (float)_je_gui_static_ctx._jegui_specify_font_size,
+                font_pixel_size,
                 nullptr,
                 io.Fonts->GetGlyphRangesChineseFull());
 
@@ -472,6 +496,73 @@ void je_gui_backend_logic_update(void)
     const auto prepare_result = prepare_shader_resource(imgui_shader);
     assert(prepare_result != ResourcePrepareResult::INVALID);
     (void)prepare_result;
+
+    {
+        int screen_width = 0, screen_height = 0;
+        int framebuffer_width = 0, framebuffer_height = 0;
+        je_io_screen_size_load(&screen_width, &screen_height);
+        je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+
+        ImGuiIO& io = ImGui::GetIO();
+        io.DisplaySize = ImVec2((float)screen_width, (float)screen_height);
+        if (screen_width > 0 && screen_height > 0
+            && framebuffer_width > 0 && framebuffer_height > 0)
+            io.DisplayFramebufferScale = ImVec2(
+                (float)framebuffer_width / (float)screen_width,
+                (float)framebuffer_height / (float)screen_height);
+
+        // 固定分辨率模式画面拉伸铺满窗口：ImGui 输入事件按
+        // 画面尺寸 / 窗口尺寸 逐轴映射到画面逻辑坐标（跟随窗口模式下为 1:1）。
+        // 多视口模式下 io.MousePos 使用 OS 绝对坐标，不做转换。
+        if (0 == (io.ConfigFlags & ImGuiConfigFlags_ViewportsEnable))
+        {
+            int window_width = 0, window_height = 0;
+            je_io_window_size_load(&window_width, &window_height);
+            if (window_width > 0 && window_height > 0
+                && screen_width > 0 && screen_height > 0
+                && (window_width != screen_width || window_height != screen_height))
+            {
+                const float scale_x =
+                    (float)screen_width / (float)window_width;
+                const float scale_y =
+                    (float)screen_height / (float)window_height;
+
+                static thread_local float last_mouse_scale_x = 1.f;
+                static thread_local float last_mouse_scale_y = 1.f;
+                if (last_mouse_scale_x != scale_x || last_mouse_scale_y != scale_y)
+                {
+                    if (io.MousePos.x > -FLT_MAX && io.MousePos.y > -FLT_MAX)
+                    {
+                        io.MousePos.x *= scale_x / last_mouse_scale_x;
+                        io.MousePos.y *= scale_y / last_mouse_scale_y;
+                    }
+                    if (io.MousePosPrev.x > -FLT_MAX && io.MousePosPrev.y > -FLT_MAX)
+                    {
+                        io.MousePosPrev.x *= scale_x / last_mouse_scale_x;
+                        io.MousePosPrev.y *= scale_y / last_mouse_scale_y;
+                    }
+                    last_mouse_scale_x = scale_x;
+                    last_mouse_scale_y = scale_y;
+                }
+
+                ImGuiContext* ctx = ImGui::GetCurrentContext();
+                if (ctx != nullptr)
+                {
+                    for (int n = 0; n < ctx->InputEventsQueue.Size; ++n)
+                    {
+                        ImGuiInputEvent& event = ctx->InputEventsQueue[n];
+                        if (event.Type == ImGuiInputEventType_MousePos
+                            && event.MousePos.PosX > -FLT_MAX
+                            && event.MousePos.PosY > -FLT_MAX)
+                        {
+                            event.MousePos.PosX *= scale_x;
+                            event.MousePos.PosY *= scale_y;
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     ImGui::NewFrame();
     auto* viewport = ImGui::GetMainViewport();

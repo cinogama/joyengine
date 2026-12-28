@@ -94,6 +94,17 @@ typedef struct je_gl_interface_config_t
     // 用户数据，针对一些特殊的平台，可能需要通过此参数传递一些特定的参数
     // * 不同图形库可能以不同的方式使用此参数，请根据额外约定使用。
     void* m_userdata;
+
+    // 屏幕缓冲区的像素分辨率：
+    //  * m_framebuffer_width == 0 且 m_framebuffer_height == 0：
+    //      跟随窗口模式（默认）。缓冲区尺寸随窗口尺寸按平台像素比缩放
+    //      （窗口坐标到 backing 像素的原生比例；无缩放语义的平台为 1:1）
+    //  * m_framebuffer_width > 0 且 m_framebuffer_height > 0：
+    //      固定分辨率模式。屏幕缓冲区固定为该像素尺寸，不随窗口尺寸或 DPI 改变；
+    //      呈递时线性缩放铺满窗口
+    //  * 仅其中一个为 0 为非法配置，图形线程启动时 logfatal
+    size_t m_framebuffer_width;
+    size_t m_framebuffer_height;
 } je_gl_interface_config_t;
 
 typedef struct je_gl_context_notifier_t je_gl_context_notifier_t;

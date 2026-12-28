@@ -26,7 +26,7 @@
 鼠标状态按*组*（group）区分，共 16 组：桌面平台只使用第 0 组；触摸屏平台（Android、WebGL）把每一根手指作为一个组上报，多点触控因此可以直接用组号区分。每组各自维护：
 
 * 按键状态（`mousecode`：左 / 中 / 右与自定义键位）；
-* 坐标：`mousepos` 返回窗口像素坐标；`mouseviewpos` 返回屏幕空间坐标——x、y 各自归一到 −1~+1，y 向上为正，常用于[射线](ray.md)拾取；
+* 坐标：`mousepos` 返回**窗口坐标**（OS 客户区坐标，高 DPI 下不等于物理像素）；`mouseviewpos` 返回屏幕画面归一化坐标——x、y 各自归一到 −1~+1，y 向上为正，常用于[射线](ray.md)拾取（固定分辨率画面拉伸铺满窗口时与窗口归一化坐标一致）；
 * 滚轮计数 `wheel`：随滚动累积，负值表示向另一方向滚动。
 
 坐标的更新不会移动真实光标，只记录位置。`input::set_lock_mouse(true)` 可以请求锁定（隐藏并禁用）鼠标。
@@ -103,7 +103,9 @@ UPDATE!
 }
 ```
 
-键盘与鼠标的其它查询：`input::mousedown(group, mousecode)`、`input::mousepos(group)`、`input::mouseviewpos(group)`、`input::wheel(group)`，以及窗口信息 `input::windowsize()` / `windowpos()`。
+键盘与鼠标的其它查询：`input::mousedown(group, mousecode)`、`input::mousepos(group)`、`input::mouseviewpos(group)`、`input::wheel(group)`，以及尺寸信息 `input::windowsize()` / `windowpos()` / `input::screensize()` / `input::framebuffer_size()` 和请求 `input::set_window_size(w, h)`（窗口坐标）/ `input::set_framebuffer_size(w, h)`（帧缓冲像素分辨率，后端按平台像素比换算窗口尺寸并调整窗口）。
+
+三套尺寸：**窗口尺寸**（OS 客户区，窗口坐标）、**画面尺寸**（`screensize`，UI/布局逻辑尺寸：跟随窗口模式=窗口尺寸，固定分辨率模式=固定分辨率）、**帧缓冲尺寸**（`framebuffer_size`，屏幕缓冲区像素尺寸：跟随窗口模式=窗口尺寸按平台像素比缩放后的 backing 像素，固定分辨率模式=固定分辨率）。跟随窗口模式下窗口与帧缓冲双向联动；固定分辨率模式下只有帧缓冲尺寸决定渲染分辨率，窗口可自由缩放。
 
 #### C++（`jeecs::input`，头文件 `jeecs/io.hpp`）
 
@@ -147,11 +149,11 @@ void MySystem::Update()
 
 ### 全局状态与状态更新
 
-`jeecs::io` 匿名命名空间中的 `GlobalState` 持有全部输入状态：按键状态表、16 组鼠标状态（按键、位置、滚轮）、窗口尺寸与位置、窗口状态与是否可调整大小、待处理的窗口标题/尺寸/状态/可调整大小请求，以及手柄实例列表。窗口相关字段由独立互斥锁保护（逻辑线程与图形线程会并发访问）。`je_io_*_deploy` 系列接口直接写这些字段——它们描述的是“引擎观察到的输入”，与真实设备解耦：
+`jeecs::io` 匿名命名空间中的 `GlobalState` 持有全部输入状态：按键状态表、16 组鼠标状态（按键、位置、滚轮）、窗口尺寸与位置、画面逻辑尺寸与帧缓冲像素尺寸、窗口状态与是否可调整大小、待处理的窗口标题/尺寸/状态/可调整大小请求及帧缓冲像素尺寸请求，以及手柄实例列表。窗口相关字段由独立互斥锁保护（逻辑线程与图形线程会并发访问）。`je_io_*_deploy` 系列接口直接写这些字段——它们描述的是“引擎观察到的输入”，与真实设备解耦：
 
-* 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 deploy；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
+* 桌面平台：GLFW 的键盘、鼠标、滚轮、窗口回调把事件翻译成 `je_keycode_t` / `je_mousecode_t` 后调用 deploy；GLFW 同时注册窗口尺寸与帧缓冲尺寸回调：跟随窗口模式下两者变化（包括跨屏 DPI 变化导致的仅帧缓冲尺寸变化）都触发 RESIZE 并更新尺寸记录，固定分辨率模式下帧缓冲尺寸保持配置值不变；可打印字符的 GLFW 键码与 ASCII 一致（实现里有 `static_assert(GLFW_KEY_A == 'A')`）；
 * 触摸平台：WebGL 与 Android 端把触摸点映射为鼠标组（单点用组 0，多点以触摸 id 为组号），同样走 deploy 接口；
-* 逆向通道：`je_io_window_size_update_request` / `je_io_window_title_update_request` / `je_io_window_state_update_request` / `je_io_window_resizable_update_request` 只更新请求值并置位共用的窗口更新标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `je_io_window_fetch_update_request` 一次性取走包含全部窗口属性的快照并在当前窗口上应用；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_deploy` 报告实际状态并可用 `je_io_window_state_load` 查询。鼠标锁定同理。
+* 逆向通道：`je_io_window_size_update_request` / `je_io_framebuffer_size_update_request` / `je_io_window_title_update_request` / `je_io_window_state_update_request` / `je_io_window_resizable_update_request` 只更新请求值并置位共用的窗口更新标记（窗口创建前发出则作为初始值），由图形后端在创建窗口时及 `update()` 中经 `je_io_window_fetch_update_request` 一次性取走包含全部窗口属性的快照并在当前窗口上应用；帧缓冲尺寸请求按平台像素比换算窗口尺寸并调整窗口（跟随窗口模式下与窗口双向联动；固定分辨率模式下更新固定分辨率），与窗口尺寸请求互斥、最后一次请求生效；窗口状态支持 `WINDOWED` / `MAXIMIZED` / `MINIMIZED` / `FULLSCREEN`（无边框全屏窗口）/ `FULLSCREEN_NATIVE`（macOS 原生全屏 Space；其它平台退化为平台全屏），后端通过 `je_io_window_state_deploy` 报告实际状态并可用 `je_io_window_state_load` 查询。鼠标锁定同理。
 
 滚轮按事件累加：GLFW 滚轮回调先读旧值再加上本次增量，负值表示另一方向。
 
@@ -178,7 +180,7 @@ GLFW 后端为每个物理手柄创建一个虚拟手柄实例（以设备名与
 
 ### Woolang 绑定
 
-`je/input.wo` 暴露枚举（`windowstate` / `keycode` / `mousecode` / `gamepadcode` / `joystickcode`）、查询函数与窗口调整请求 `input::set_window_size(w, h)` / `set_window_state(windowstate::...)` / `set_window_title(title)`；`input::gamepad::create(name)` 创建独立虚拟手柄（`pad->close()` 关闭），`input::gamepad::get_all()` / `last()` 枚举现有手柄。`je/unsafe.wo` 另有 `input::unsafe::*_deploy` 系列（`key_state_deploy` / `mouse_state_deploy` / `mouse_pos_deploy` / `wheel_deploy` / `gamepad_button_state_deploy` / `gamepad_stick_deploy`）与 `unsafe::window_size_deploy` / `window_pos_deploy` / `window_state_deploy`，供平台胶水层与编辑器向引擎部署输入与窗口状态。`gamepad` 是 gchandle，包装 C++ 的 `input::gamepad` 实例，GC 回收时随之析构（句柄类不持有手柄所有权，关闭手柄由创建方负责）。
+`je/input.wo` 暴露枚举（`windowstate` / `keycode` / `mousecode` / `gamepadcode` / `joystickcode`）、查询函数 `windowsize()` / `screensize()` / `framebuffer_size()` 与调整请求 `input::set_window_size(w, h)`（窗口坐标）/ `set_framebuffer_size(w, h)`（帧缓冲像素分辨率）/ `set_window_state(windowstate::...)` / `set_window_title(title)`；`input::gamepad::create(name)` 创建独立虚拟手柄（`pad->close()` 关闭），`input::gamepad::get_all()` / `last()` 枚举现有手柄。`je/unsafe.wo` 另有 `input::unsafe::*_deploy` 系列（`key_state_deploy` / `mouse_state_deploy` / `mouse_pos_deploy` / `wheel_deploy` / `gamepad_button_state_deploy` / `gamepad_stick_deploy`）与 `unsafe::window_size_deploy` / `screen_size_deploy` / `framebuffer_size_deploy` / `window_pos_deploy` / `window_state_deploy`，供平台胶水层与编辑器向引擎部署输入与窗口状态。`gamepad` 是 gchandle，包装 C++ 的 `input::gamepad` 实例，GC 回收时随之析构（句柄类不持有手柄所有权，关闭手柄由创建方负责）。
 
 ### 关键源码位置
 

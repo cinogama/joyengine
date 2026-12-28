@@ -177,6 +177,7 @@ namespace jeecs::graphic::api::vk120
     VK_API_DECL(vkCmdBindDescriptorSets);                   \
     VK_API_DECL(vkCmdCopyBufferToImage);                    \
     VK_API_DECL(vkCmdCopyImageToBuffer);                    \
+    VK_API_DECL(vkCmdBlitImage);                            \
     VK_API_DECL(vkCmdPipelineBarrier);                      \
     VK_API_DECL(vkCmdPushConstants);                        \
     VK_API_DECL(vkCmdDrawIndexed);                          \
@@ -583,6 +584,16 @@ namespace jeecs::graphic::api::vk120
         bool _vk_encoding_srgb_screen;
         std::optional<jeecs::basic::resource<jeecs::graphic::framebuffer>>
             _vk_srgb_encode_screen_target;
+
+        // 固定分辨率模式：屏幕目标自持的离屏 framebuffer（与交换链同格式/采样/
+        // render pass），呈递时经 vkCmdBlitImage 线性缩放铺满交换链图像。
+        bool _vk_fixed_framebuffer;
+        size_t _vk_fixed_screen_width;
+        size_t _vk_fixed_screen_height;
+        jevk12_framebuffer* _vk_fixed_screen_framebuffer;
+        jevk12_texture* _vk_fixed_screen_color;
+        jevk12_texture* _vk_fixed_screen_msaa_color;
+        jevk12_texture* _vk_fixed_screen_depth;
 
         VkFence _vk_queue_commit_fence;
 
@@ -2050,10 +2061,106 @@ namespace jeecs::graphic::api::vk120
             }
         }
 
+        void destroy_fixed_screen_target()
+        {
+            if (_vk_fixed_screen_framebuffer != nullptr)
+            {
+                destroy_frame_buffer(_vk_fixed_screen_framebuffer);
+                _vk_fixed_screen_framebuffer = nullptr;
+            }
+            if (_vk_fixed_screen_color != nullptr)
+            {
+                destroy_texture_instance(_vk_fixed_screen_color);
+                _vk_fixed_screen_color = nullptr;
+            }
+            if (_vk_fixed_screen_msaa_color != nullptr)
+            {
+                destroy_texture_instance(_vk_fixed_screen_msaa_color);
+                _vk_fixed_screen_msaa_color = nullptr;
+            }
+            if (_vk_fixed_screen_depth != nullptr)
+            {
+                destroy_texture_instance(_vk_fixed_screen_depth);
+                _vk_fixed_screen_depth = nullptr;
+            }
+            _vk_fixed_screen_width = 0;
+            _vk_fixed_screen_height = 0;
+        }
+
+        void ensure_fixed_screen_target(size_t width, size_t height)
+        {
+            if (!_vk_fixed_framebuffer || width == 0 || height == 0)
+                return;
+
+            if (_vk_fixed_screen_framebuffer != nullptr
+                && _vk_fixed_screen_width == width
+                && _vk_fixed_screen_height == height)
+                return;
+
+            destroy_fixed_screen_target();
+
+            auto* single_color = new jevk12_texture{};
+            single_color->m_width = (uint32_t)width;
+            single_color->m_height = (uint32_t)height;
+            create_image(
+                single_color,
+                _vk_surface_format.format,
+                VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+                    | VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                    | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                    | VK_IMAGE_USAGE_SAMPLED_BIT,
+                VK_IMAGE_TYPE_2D, 1, 1,
+                VK_SAMPLE_COUNT_1_BIT, 0, VK_IMAGE_VIEW_TYPE_2D);
+            clear_framebuf_texture_content(
+                single_color, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+
+            jevk12_texture* msaa_color = nullptr;
+            jevk12_texture* color_attachment = single_color;
+            jevk12_texture* resolve_attachment = nullptr;
+            if (_vk_active_msaa_samples != VK_SAMPLE_COUNT_1_BIT)
+            {
+                msaa_color = new jevk12_texture{};
+                msaa_color->m_width = (uint32_t)width;
+                msaa_color->m_height = (uint32_t)height;
+                create_image(
+                    msaa_color,
+                    _vk_surface_format.format,
+                    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                        | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                    VK_IMAGE_TYPE_2D, 1, 1,
+                    _vk_active_msaa_samples, 0, VK_IMAGE_VIEW_TYPE_2D);
+                clear_framebuf_texture_content(
+                    msaa_color, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+                color_attachment = msaa_color;
+                resolve_attachment = single_color;
+            }
+
+            auto* depth = create_framebuf_texture(
+                (je_gl_texture_format_t)(
+                    JE_GL_TEXTURE_FORMAT_DEPTH
+                    | JE_GL_TEXTURE_FORMAT_FRAMEBUF),
+                width, height, _vk_active_msaa_samples);
+
+            auto* framebuffer = create_frame_buffer(
+                width, height,
+                { color_attachment },
+                resolve_attachment,
+                depth,
+                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                true);
+
+            _vk_fixed_screen_framebuffer = framebuffer;
+            _vk_fixed_screen_color = single_color;
+            _vk_fixed_screen_msaa_color = msaa_color;
+            _vk_fixed_screen_depth = depth;
+            _vk_fixed_screen_width = width;
+            _vk_fixed_screen_height = height;
+        }
+
         void recreate_swap_chain_for_current_surface()
         {
-            int _w, _h;
-            je_io_window_size_load(&_w, &_h);
+            int _w = 0, _h = 0;
+            je_io_framebuffer_size_load(&_w, &_h);
 
             RESOLUTION_WIDTH = (size_t)_w;
             RESOLUTION_HEIGHT = (size_t)_h;
@@ -2062,7 +2169,14 @@ namespace jeecs::graphic::api::vk120
             JE_VK_CHECK(vkGetPhysicalDeviceSurfaceCapabilitiesKHR(
                 _vk_device, _vk_surface, &_vk_surface_capabilities));
 
-            VkExtent2D used_extent = { (uint32_t)RESOLUTION_WIDTH, (uint32_t)RESOLUTION_HEIGHT };
+            // 呈递表面尺寸：窗口客户区按平台像素比缩放后的 backing 像素尺寸；
+            // 固定分辨率模式下与屏幕缓冲区像素尺寸（RESOLUTION_*）不同。
+            int _present_w = 0, _present_h = 0;
+            _vk_jegl_interface->get_present_size(&_present_w, &_present_h);
+
+            VkExtent2D used_extent = {
+                (uint32_t)(_present_w > 0 ? _present_w : _w),
+                (uint32_t)(_present_h > 0 ? _present_h : _h) };
             if (_vk_surface_capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max())
             {
                 used_extent = _vk_surface_capabilities.currentExtent;
@@ -2315,6 +2429,8 @@ namespace jeecs::graphic::api::vk120
             swapchain_create_info.imageUsage = VkImageUsageFlagBits::VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
             if (0 != (_vk_surface_capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
                 swapchain_create_info.imageUsage |= VkImageUsageFlagBits::VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+            if (0 != (_vk_surface_capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+                swapchain_create_info.imageUsage |= VkImageUsageFlagBits::VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
             uint32_t queueFamilyIndices[] = {
                 _vk_device_queue_graphic_family_index,
@@ -2457,10 +2573,16 @@ namespace jeecs::graphic::api::vk120
                         msaa_attachment);
             }
 
+            if (_vk_fixed_framebuffer)
+            {
+                ensure_fixed_screen_target(
+                    (size_t)_w, (size_t)_h);
+            }
+
             if (_vk_use_srgb_encode_pass)
             {
                 ensure_srgb_encode_screen_target(
-                    used_extent.width, used_extent.height);
+                    (size_t)_w, (size_t)_h);
             }
         }
 
@@ -2656,6 +2778,15 @@ namespace jeecs::graphic::api::vk120
             _vk_jegl_interface->create_interface(config);
 
             _vk_jegl_context = ctx;
+
+            _vk_fixed_framebuffer = config->m_framebuffer_width != 0
+                && config->m_framebuffer_height != 0;
+            _vk_fixed_screen_width = 0;
+            _vk_fixed_screen_height = 0;
+            _vk_fixed_screen_framebuffer = nullptr;
+            _vk_fixed_screen_color = nullptr;
+            _vk_fixed_screen_msaa_color = nullptr;
+            _vk_fixed_screen_depth = nullptr;
 
             _vk_msaa_config = config->m_msaa;
             if (_vk_msaa_config == 0)
@@ -3087,6 +3218,7 @@ namespace jeecs::graphic::api::vk120
             jegui_shutdown_vk120(reboot);
             _vk_imgui_initialized = false;
 
+            destroy_fixed_screen_target();
             destroy_swap_chain();
             destroy_frame_resources();
 
@@ -4755,7 +4887,8 @@ namespace jeecs::graphic::api::vk120
             VkSemaphore wait_semaphore = frame.m_image_available;
             VkSemaphore signal_semaphore = VK_NULL_HANDLE;
             VkPipelineStageFlags wait_stage =
-                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+                VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT
+                | VK_PIPELINE_STAGE_TRANSFER_BIT;
 
             if (frame.m_has_swapchain_image)
             {
@@ -4932,6 +5065,48 @@ namespace jeecs::graphic::api::vk120
                     srgb_encode_screen_source());
                 _vk_encoding_srgb_screen = false;
             }
+
+            if (_vk_fixed_framebuffer && _vk_fixed_screen_framebuffer != nullptr)
+            {
+                // 固定分辨率模式：把固定画面线性缩放铺满交换链图像（暂不做宽高比适配/黑边）
+                jevk12_texture* source = _vk_fixed_screen_color;
+                jevk12_texture* dest =
+                    _vk_current_swapchain_image_content->m_color_attachment;
+
+                record_image_layout_transition(
+                    source, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+                record_image_layout_transition(
+                    dest, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+
+                VkImageBlit blit = {};
+                blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                blit.srcSubresource.mipLevel = 0;
+                blit.srcSubresource.baseArrayLayer = 0;
+                blit.srcSubresource.layerCount = 1;
+                blit.srcOffsets[0] = { 0, 0, 0 };
+                blit.srcOffsets[1] = {
+                    (int32_t)source->m_width,
+                    (int32_t)source->m_height, 1 };
+                blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+                blit.dstSubresource.mipLevel = 0;
+                blit.dstSubresource.baseArrayLayer = 0;
+                blit.dstSubresource.layerCount = 1;
+                blit.dstOffsets[0] = { 0, 0, 0 };
+                blit.dstOffsets[1] = {
+                    (int32_t)dest->m_width,
+                    (int32_t)dest->m_height, 1 };
+
+                vkCmdBlitImage(
+                    _vk_current_command_buffer,
+                    source->m_vk_texture_image,
+                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                    dest->m_vk_texture_image,
+                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    1, &blit, VK_FILTER_LINEAR);
+
+                record_image_layout_transition(
+                    dest, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+            }
         }
 
         /////////////////////////////////////////////////////
@@ -4979,9 +5154,17 @@ namespace jeecs::graphic::api::vk120
                     (_vk_use_srgb_encode_pass && !_vk_encoding_srgb_screen)
                     ? srgb_encode_screen_framebuffer()
                     : nullptr;
-                resolved_framebuffer = encode_target != nullptr
-                    ? encode_target
-                    : _vk_current_swapchain_image_content->m_framebuffer;
+                if (_vk_fixed_framebuffer)
+                {
+                    resolved_framebuffer = encode_target != nullptr
+                        ? encode_target
+                        : _vk_fixed_screen_framebuffer;
+                    assert(resolved_framebuffer != nullptr);
+                }
+                else
+                    resolved_framebuffer = encode_target != nullptr
+                        ? encode_target
+                        : _vk_current_swapchain_image_content->m_framebuffer;
             }
 
             _vk_current_target_framebuffer = resolved_framebuffer;
@@ -6005,12 +6188,17 @@ namespace jeecs::graphic::api::vk120
     je_gl_readback_state_t screen_readback_begin(
         jegl_vk120_context* context, je_gl_readback_t* readback)
     {
-        // 创建交换链时只有表面支持才申请了传输源用法；没有它交换链图像不能作为拷贝源
-        if (0 == (context->_vk_surface_capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
+        // 创建交换链时只有表面支持才申请了传输源用法；没有它交换链图像不能作为拷贝源。
+        // 固定分辨率模式回读固定屏幕目标（缩放前），不依赖交换链图像传输源用法。
+        if (!context->_vk_fixed_framebuffer
+            && 0 == (context->_vk_surface_capabilities.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
             return je_gl_readback_state_t::FAILED;
 
-        // 交换链图像是屏幕 framebuffer 的颜色附件（开启 MSAA 时为 resolve 附件）
-        jevk12_texture* image = context->_vk_current_swapchain_image_content->m_color_attachment;
+        // 交换链图像是屏幕 framebuffer 的颜色附件（开启 MSAA 时为 resolve 附件）；
+        // 固定分辨率模式使用固定屏幕目标的单采样颜色附件
+        jevk12_texture* image = context->_vk_fixed_framebuffer
+            ? context->_vk_fixed_screen_color
+            : context->_vk_current_swapchain_image_content->m_color_attachment;
         readback->m_width = image->m_width;
         readback->m_height = image->m_height;
         readback->m_pixels.resize(readback->m_width * readback->m_height * 4);

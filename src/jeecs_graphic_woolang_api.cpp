@@ -1270,10 +1270,10 @@ WOORT_API woort_api wojeapi_branch_new_command_buffer(void)
         }
         else
         {
-            int window_w = 0, window_h = 0;
-            je_io_window_size_load(&window_w, &window_h);
-            w = (uint32_t)window_w;
-            h = (uint32_t)window_h;
+            int framebuffer_w = 0, framebuffer_h = 0;
+            je_io_framebuffer_size_load(&framebuffer_w, &framebuffer_h);
+            w = (uint32_t)framebuffer_w;
+            h = (uint32_t)framebuffer_h;
         }
     }
 

@@ -65,6 +65,18 @@ namespace jeecs::io
             int _requested_windows_width;
             int _requested_windows_height;
 
+            // 屏幕画面逻辑尺寸与屏幕缓冲区像素尺寸
+            int _screen_width;
+            int _screen_height;
+            int _framebuffer_width;
+            int _framebuffer_height;
+
+            // 待取走的帧缓冲像素尺寸请求；两者均为 0 表示无请求
+            int _requested_framebuffer_width;
+            int _requested_framebuffer_height;
+            // 是否有待取走的显式窗口尺寸请求（一次性快照标记）
+            bool _window_size_requested;
+
             int _windows_pos_x,
                 _windows_pos_y;
 
@@ -91,6 +103,13 @@ namespace jeecs::io
                 , _windows_height(480)
                 , _requested_windows_width(640)
                 , _requested_windows_height(480)
+                , _screen_width(640)
+                , _screen_height(480)
+                , _framebuffer_width(640)
+                , _framebuffer_height(480)
+                , _requested_framebuffer_width(0)
+                , _requested_framebuffer_height(0)
+                , _window_size_requested(false)
                 , _windows_pos_x(0)
                 , _windows_pos_y(0)
                 , _shoudle_lock_mouse(false)
@@ -150,6 +169,18 @@ void je_io_window_size_deploy(int x, int y)
         _state._requested_windows_height = y;
     }
 }
+void je_io_screen_size_deploy(int x, int y)
+{
+    lock_guard g(_state._window_mx);
+    _state._screen_width = x;
+    _state._screen_height = y;
+}
+void je_io_framebuffer_size_deploy(int x, int y)
+{
+    lock_guard g(_state._window_mx);
+    _state._framebuffer_width = x;
+    _state._framebuffer_height = y;
+}
 void je_io_window_pos_deploy(int x, int y)
 {
     lock_guard g(_state._window_mx);
@@ -204,6 +235,18 @@ void je_io_window_size_load(int *out_x, int *out_y)
     *out_x = _state._windows_width;
     *out_y = _state._windows_height;
 }
+void je_io_screen_size_load(int *out_x, int *out_y)
+{
+    lock_guard g(_state._window_mx);
+    *out_x = _state._screen_width;
+    *out_y = _state._screen_height;
+}
+void je_io_framebuffer_size_load(int *out_x, int *out_y)
+{
+    lock_guard g(_state._window_mx);
+    *out_x = _state._framebuffer_width;
+    *out_y = _state._framebuffer_height;
+}
 void je_io_window_pos_load(int *out_x, int *out_y)
 {
     lock_guard g(_state._window_mx);
@@ -215,6 +258,18 @@ void je_io_window_size_update_request(int x, int y)
     lock_guard g(_state._window_mx);
     _state._requested_windows_width = x;
     _state._requested_windows_height = y;
+    // 窗口尺寸请求与帧缓冲尺寸请求互斥：最后一次请求生效
+    _state._requested_framebuffer_width = 0;
+    _state._requested_framebuffer_height = 0;
+    _state._window_size_requested = true;
+    _state._should_update_window = true;
+}
+void je_io_framebuffer_size_update_request(int x, int y)
+{
+    lock_guard g(_state._window_mx);
+    _state._requested_framebuffer_width = x;
+    _state._requested_framebuffer_height = y;
+    _state._window_size_requested = false;
     _state._should_update_window = true;
 }
 
@@ -282,6 +337,15 @@ bool je_io_window_fetch_update_request(je_io_window_update_t *out_update)
     out_update->m_title = requested_title_snapshot.c_str();
     out_update->m_resizable = _state._window_resizable;
     out_update->m_state = _state._requested_window_state;
+
+    out_update->m_framebuffer_width = _state._requested_framebuffer_width;
+    out_update->m_framebuffer_height = _state._requested_framebuffer_height;
+    out_update->m_size_requested = _state._window_size_requested;
+
+    // 帧缓冲请求与显式窗口尺寸请求均为一次性快照
+    _state._requested_framebuffer_width = 0;
+    _state._requested_framebuffer_height = 0;
+    _state._window_size_requested = false;
 
     const bool has_update = _state._should_update_window;
     _state._should_update_window = false;

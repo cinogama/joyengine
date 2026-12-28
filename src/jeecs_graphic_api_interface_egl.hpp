@@ -68,6 +68,8 @@ namespace jeecs::graphic
 
         int32_t _m_recorded_width;
         int32_t _m_recorded_height;
+        int _m_fixed_framebuffer_width;
+        int _m_fixed_framebuffer_height;
         ANativeWindow** _m_live_window_ptr;
 
         // True when the EGL window surface was created with the sRGB
@@ -84,6 +86,8 @@ namespace jeecs::graphic
         egl(interface_type type)
             : _m_recorded_width(0)
             , _m_recorded_height(0)
+            , _m_fixed_framebuffer_width(0)
+            , _m_fixed_framebuffer_height(0)
             , _m_live_window_ptr(nullptr)
             , _m_surface_srgb_capable(false)
         {
@@ -102,6 +106,8 @@ namespace jeecs::graphic
             assert(data != nullptr);
 
             _m_surface_srgb_capable = false;
+            _m_fixed_framebuffer_width = (int)config->m_framebuffer_width;
+            _m_fixed_framebuffer_height = (int)config->m_framebuffer_height;
 
             m_context.m_window = data->m_android_window;
             m_context.m_app = data->m_android_app;
@@ -265,6 +271,23 @@ namespace jeecs::graphic
                 abort();
             }
 
+            // 初始部署尺寸：窗口尺寸与（跟随/固定）画面/帧缓冲尺寸
+            _m_recorded_width = ANativeWindow_getWidth(m_context.m_window);
+            _m_recorded_height = ANativeWindow_getHeight(m_context.m_window);
+            je_io_window_size_deploy(_m_recorded_width, _m_recorded_height);
+
+            if (_m_fixed_framebuffer_width > 0 && _m_fixed_framebuffer_height > 0)
+            {
+                je_io_screen_size_deploy(
+                    _m_fixed_framebuffer_width, _m_fixed_framebuffer_height);
+                je_io_framebuffer_size_deploy(
+                    _m_fixed_framebuffer_width, _m_fixed_framebuffer_height);
+            }
+            else
+            {
+                je_io_screen_size_deploy(_m_recorded_width, _m_recorded_height);
+                je_io_framebuffer_size_deploy(_m_recorded_width, _m_recorded_height);
+            }
         }
         virtual void swap_for_opengl() override
         {
@@ -290,6 +313,13 @@ namespace jeecs::graphic
                 _m_recorded_height = height;
 
                 je_io_window_size_deploy(static_cast<int>(width), static_cast<int>(height));
+                if (!(_m_fixed_framebuffer_width > 0 && _m_fixed_framebuffer_height > 0))
+                {
+                    je_io_screen_size_deploy(
+                        static_cast<int>(width), static_cast<int>(height));
+                    je_io_framebuffer_size_deploy(
+                        static_cast<int>(width), static_cast<int>(height));
+                }
 
                 _window_size_resized = true;
             }
@@ -335,6 +365,17 @@ namespace jeecs::graphic
         virtual void* interface_handle() const override
         {
             return static_cast<void*>(const_cast<egl_context*>(&m_context));
+        }
+        virtual void get_present_size(int* out_width, int* out_height) const override
+        {
+            if (m_context.m_window == nullptr)
+            {
+                *out_width = 0;
+                *out_height = 0;
+                return;
+            }
+            *out_width = ANativeWindow_getWidth(m_context.m_window);
+            *out_height = ANativeWindow_getHeight(m_context.m_window);
         }
     };
 }

@@ -78,6 +78,21 @@ namespace jeecs::graphic::api::dx11
         MSWRLComPtr<ID3D11Texture2D> m_dx_main_renderer_target_depth_buffer;      // 深度模板缓冲区
         MSWRLComPtr<ID3D11RenderTargetView> m_dx_main_renderer_target_view;       // 渲染目标视图
 
+        // 固定分辨率模式：屏幕目标自持的离屏目标与线性采样呈递资源
+        bool m_fixed_framebuffer;
+        size_t m_fixed_screen_width;
+        size_t m_fixed_screen_height;
+        MSWRLComPtr<ID3D11Texture2D> m_dx_fixed_screen_color;
+        MSWRLComPtr<ID3D11RenderTargetView> m_dx_fixed_screen_rtv;
+        MSWRLComPtr<ID3D11ShaderResourceView> m_dx_fixed_screen_srv;
+        MSWRLComPtr<ID3D11Texture2D> m_dx_fixed_screen_depth_buffer;
+        MSWRLComPtr<ID3D11DepthStencilView> m_dx_fixed_screen_depth_view;
+        MSWRLComPtr<ID3D11VertexShader> m_dx_present_vertex_shader;
+        MSWRLComPtr<ID3D11PixelShader> m_dx_present_pixel_shader;
+        MSWRLComPtr<ID3D11SamplerState> m_dx_present_sampler;
+        MSWRLComPtr<ID3D11RasterizerState> m_dx_present_rasterizer;
+        MSWRLComPtr<ID3D11DepthStencilState> m_dx_present_depth_state;
+
         jegl_dx11_context::MSWRLComPtr<ID3D11RasterizerState> m_rasterizers[3];
         jegl_dx11_context::MSWRLComPtr<ID3D11RasterizerState> m_rasterizers_r2b[3];
 
@@ -213,32 +228,214 @@ namespace jeecs::graphic::api::dx11
 #define JEDX11_TRACE_DEBUG_NAME(OB, NAME) _jedx11_trace_debug(OB, NAME)
 #endif
 
+    void dx11_ensure_present_resources(jegl_dx11_context* context)
+    {
+        if (context->m_dx_present_vertex_shader.Get() != nullptr)
+            return;
+
+        const char* vertex_src = R"(
+struct vs_out
+{
+    float4 position : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
+vs_out vs_main(uint vertex_id : SV_VertexID)
+{
+    float2 uv = float2((float)((vertex_id << 1) & 2), (float)(vertex_id & 2));
+    vs_out result;
+    result.position = float4(uv.x * 2.0f - 1.0f, 1.0f - uv.y * 2.0f, 0.0f, 1.0f);
+    result.uv = uv;
+    return result;
+}
+)";
+        const char* pixel_src = R"(
+struct vs_out
+{
+    float4 position : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
+Texture2D source_texture : register(t0);
+SamplerState source_sampler : register(s0);
+float4 ps_main(vs_out input) : SV_Target
+{
+    return source_texture.Sample(source_sampler, input.uv);
+}
+)";
+        jegl_dx11_context::MSWRLComPtr<ID3DBlob> vertex_blob;
+        jegl_dx11_context::MSWRLComPtr<ID3DBlob> pixel_blob;
+        ID3DBlob* error_blob = nullptr;
+
+        auto compile = [&error_blob](
+            const char* source, const char* entry, const char* target,
+            jegl_dx11_context::MSWRLComPtr<ID3DBlob>& blob) -> bool
+        {
+            HRESULT hr = D3DCompile(
+                source, strlen(source), entry, nullptr, nullptr,
+                entry, target, D3DCOMPILE_ENABLE_STRICTNESS, 0,
+                blob.GetAddressOf(), &error_blob);
+            if (FAILED(hr))
+            {
+                if (error_blob != nullptr)
+                {
+                    jeecs::debug::logfatal(
+                        "DX11 present shader compile failed: %s",
+                        static_cast<const char*>(error_blob->GetBufferPointer()));
+                    error_blob->Release();
+                    error_blob = nullptr;
+                }
+                return false;
+            }
+            if (error_blob != nullptr)
+            {
+                error_blob->Release();
+                error_blob = nullptr;
+            }
+            return true;
+        };
+
+        if (!compile(vertex_src, "vs_main", "vs_5_0", vertex_blob)
+            || !compile(pixel_src, "ps_main", "ps_5_0", pixel_blob))
+        {
+            abort();
+        }
+
+        JERCHECK(context->m_dx_device->CreateVertexShader(
+            vertex_blob->GetBufferPointer(),
+            vertex_blob->GetBufferSize(),
+            nullptr,
+            context->m_dx_present_vertex_shader.GetAddressOf()));
+        JERCHECK(context->m_dx_device->CreatePixelShader(
+            pixel_blob->GetBufferPointer(),
+            pixel_blob->GetBufferSize(),
+            nullptr,
+            context->m_dx_present_pixel_shader.GetAddressOf()));
+
+        D3D11_SAMPLER_DESC sampler_desc = {};
+        sampler_desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler_desc.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler_desc.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler_desc.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler_desc.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampler_desc.MinLOD = 0;
+        sampler_desc.MaxLOD = D3D11_FLOAT32_MAX;
+        JERCHECK(context->m_dx_device->CreateSamplerState(
+            &sampler_desc,
+            context->m_dx_present_sampler.GetAddressOf()));
+
+        D3D11_RASTERIZER_DESC rasterizer_desc = {};
+        rasterizer_desc.FillMode = D3D11_FILL_SOLID;
+        rasterizer_desc.CullMode = D3D11_CULL_NONE;
+        rasterizer_desc.FrontCounterClockwise = TRUE;
+        rasterizer_desc.DepthClipEnable = TRUE;
+        rasterizer_desc.MultisampleEnable = FALSE;
+        JERCHECK(context->m_dx_device->CreateRasterizerState(
+            &rasterizer_desc,
+            context->m_dx_present_rasterizer.GetAddressOf()));
+
+        D3D11_DEPTH_STENCIL_DESC depth_desc = {};
+        depth_desc.DepthEnable = FALSE;
+        depth_desc.DepthWriteMask = D3D11_DEPTH_WRITE_MASK_ZERO;
+        depth_desc.DepthFunc = D3D11_COMPARISON_ALWAYS;
+        depth_desc.StencilEnable = FALSE;
+        JERCHECK(context->m_dx_device->CreateDepthStencilState(
+            &depth_desc,
+            context->m_dx_present_depth_state.GetAddressOf()));
+    }
+
+    void dx11_ensure_fixed_screen_target(jegl_dx11_context* context)
+    {
+        if (!context->m_fixed_framebuffer)
+            return;
+
+        int framebuffer_width = 0, framebuffer_height = 0;
+        je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+        if (framebuffer_width <= 0 || framebuffer_height <= 0)
+            return;
+
+        if (context->m_dx_fixed_screen_color.Get() != nullptr
+            && context->m_fixed_screen_width == (size_t)framebuffer_width
+            && context->m_fixed_screen_height == (size_t)framebuffer_height)
+            return;
+
+        context->m_dx_fixed_screen_rtv.Reset();
+        context->m_dx_fixed_screen_srv.Reset();
+        context->m_dx_fixed_screen_depth_view.Reset();
+        context->m_dx_fixed_screen_depth_buffer.Reset();
+        context->m_dx_fixed_screen_color.Reset();
+
+        dx11_ensure_present_resources(context);
+
+        D3D11_TEXTURE2D_DESC color_desc = {};
+        color_desc.Width = (UINT)framebuffer_width;
+        color_desc.Height = (UINT)framebuffer_height;
+        color_desc.MipLevels = 1;
+        color_desc.ArraySize = 1;
+        color_desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
+        color_desc.SampleDesc.Count = 1;
+        color_desc.SampleDesc.Quality = 0;
+        color_desc.Usage = D3D11_USAGE_DEFAULT;
+        color_desc.BindFlags =
+            D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+
+        JERCHECK(context->m_dx_device->CreateTexture2D(
+            &color_desc, nullptr,
+            context->m_dx_fixed_screen_color.GetAddressOf()));
+        JERCHECK(context->m_dx_device->CreateRenderTargetView(
+            context->m_dx_fixed_screen_color.Get(), nullptr,
+            context->m_dx_fixed_screen_rtv.GetAddressOf()));
+        JERCHECK(context->m_dx_device->CreateShaderResourceView(
+            context->m_dx_fixed_screen_color.Get(), nullptr,
+            context->m_dx_fixed_screen_srv.GetAddressOf()));
+
+        D3D11_TEXTURE2D_DESC depth_desc = color_desc;
+        depth_desc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+        depth_desc.BindFlags = D3D11_BIND_DEPTH_STENCIL;
+        JERCHECK(context->m_dx_device->CreateTexture2D(
+            &depth_desc, nullptr,
+            context->m_dx_fixed_screen_depth_buffer.GetAddressOf()));
+        JERCHECK(context->m_dx_device->CreateDepthStencilView(
+            context->m_dx_fixed_screen_depth_buffer.Get(), nullptr,
+            context->m_dx_fixed_screen_depth_view.GetAddressOf()));
+
+        JEDX11_TRACE_DEBUG_NAME(
+            context->m_dx_fixed_screen_color, "JoyEngineDx11FixedScreenColor");
+        JEDX11_TRACE_DEBUG_NAME(
+            context->m_dx_fixed_screen_rtv, "JoyEngineDx11FixedScreenRtv");
+
+        context->m_fixed_screen_width = (size_t)framebuffer_width;
+        context->m_fixed_screen_height = (size_t)framebuffer_height;
+    }
+
     void dx11_callback_windows_size_changed(jegl_dx11_context* context)
     {
         if (context->m_dx_context_finished == false)
             return;
 
-        int w, h;
-        je_io_window_size_load(&w, &h);
-
-        if (w == 0 || h == 0)
+        int framebuffer_width = 0, framebuffer_height = 0;
+        je_io_framebuffer_size_load(&framebuffer_width, &framebuffer_height);
+        if (framebuffer_width <= 0 || framebuffer_height <= 0)
             return;
 
-        context->RESOLUTION_WIDTH = (size_t)w;
-        context->RESOLUTION_HEIGHT = (size_t)h;
+        context->RESOLUTION_WIDTH = (size_t)framebuffer_width;
+        context->RESOLUTION_HEIGHT = (size_t)framebuffer_height;
+
+        int present_width = 0, present_height = 0;
+        context->m_interface->get_present_size(&present_width, &present_height);
+        if (present_width <= 0 || present_height <= 0)
+            return;
 
         // 释放渲染管线输出用到的相关资源
         context->m_dx_main_renderer_target_depth_view.Reset();
         context->m_dx_main_renderer_target_depth_buffer.Reset();
         context->m_dx_main_renderer_target_view.Reset();
 
-        // 重设交换链并且重新创建渲染目标视图
+        // 重设交换链并且重新创建渲染目标视图（呈递表面始终为窗口 backing 像素）
         jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> back_buffer;
 
         // sRGB swapchain: shaders render linear and the backbuffer write
         // performs the final linear-to-sRGB encode.
         JERCHECK(context->m_dx_swapchain->ResizeBuffers(
-            1, (UINT)context->RESOLUTION_WIDTH, (UINT)context->RESOLUTION_HEIGHT,
+            1, (UINT)present_width, (UINT)present_height,
             DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, 0));
         JERCHECK(context->m_dx_swapchain->GetBuffer(
             0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(back_buffer.GetAddressOf())));
@@ -252,8 +449,8 @@ namespace jeecs::graphic::api::dx11
 
         D3D11_TEXTURE2D_DESC depthStencilDesc;
 
-        depthStencilDesc.Width = (UINT)context->RESOLUTION_WIDTH;
-        depthStencilDesc.Height = (UINT)context->RESOLUTION_HEIGHT;
+        depthStencilDesc.Width = (UINT)present_width;
+        depthStencilDesc.Height = (UINT)present_height;
         depthStencilDesc.MipLevels = 1;
         depthStencilDesc.ArraySize = 1;
         depthStencilDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
@@ -302,12 +499,15 @@ namespace jeecs::graphic::api::dx11
         D3D11_VIEWPORT viewport;
         viewport.TopLeftX = 0;
         viewport.TopLeftY = 0;
-        viewport.Width = (float)w;
-        viewport.Height = (float)h;
+        viewport.Width = (float)present_width;
+        viewport.Height = (float)present_height;
         viewport.MinDepth = 0.0f;
         viewport.MaxDepth = 1.0f;
 
         context->m_dx_context->RSSetViewports(1, &viewport);
+
+        if (context->m_fixed_framebuffer)
+            dx11_ensure_fixed_screen_target(context);
     }
 
     void dx11_create_rasterizer_states(jegl_dx11_context* context)
@@ -372,11 +572,20 @@ namespace jeecs::graphic::api::dx11
         context->m_interface = new glfw(reboot ? glfw::HOLD : glfw::DIRECTX11);
         context->m_interface->create_interface(config);
 
-        int initial_window_width = 0, initial_window_height = 0;
-        je_io_window_size_load(&initial_window_width, &initial_window_height);
-        assert(initial_window_width > 0 && initial_window_height > 0);
-        context->RESOLUTION_WIDTH = (size_t)initial_window_width;
-        context->RESOLUTION_HEIGHT = (size_t)initial_window_height;
+        int initial_framebuffer_width = 0, initial_framebuffer_height = 0;
+        je_io_framebuffer_size_load(&initial_framebuffer_width, &initial_framebuffer_height);
+        assert(initial_framebuffer_width > 0 && initial_framebuffer_height > 0);
+        context->RESOLUTION_WIDTH = (size_t)initial_framebuffer_width;
+        context->RESOLUTION_HEIGHT = (size_t)initial_framebuffer_height;
+
+        int initial_present_width = 0, initial_present_height = 0;
+        context->m_interface->get_present_size(&initial_present_width, &initial_present_height);
+        assert(initial_present_width > 0 && initial_present_height > 0);
+
+        context->m_fixed_framebuffer = config->m_framebuffer_width != 0
+            && config->m_framebuffer_height != 0;
+        context->m_fixed_screen_width = 0;
+        context->m_fixed_screen_height = 0;
 
         context->WINDOWS_HANDLE =
             glfwGetWin32Window(
@@ -490,8 +699,8 @@ namespace jeecs::graphic::api::dx11
         // 填充DXGI_SWAP_CHAIN_DESC用以描述交换链
         DXGI_SWAP_CHAIN_DESC sd;
         ZeroMemory(&sd, sizeof(sd));
-        sd.BufferDesc.Width = (UINT)context->RESOLUTION_WIDTH;
-        sd.BufferDesc.Height = (UINT)context->RESOLUTION_HEIGHT;
+        sd.BufferDesc.Width = (UINT)initial_present_width;
+        sd.BufferDesc.Height = (UINT)initial_present_height;
         sd.BufferDesc.RefreshRate.Numerator = (UINT)context->FPS;
         sd.BufferDesc.RefreshRate.Denominator = 1;
         sd.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM_SRGB;
@@ -659,11 +868,21 @@ namespace jeecs::graphic::api::dx11
         if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
             return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
 
-        // 回到默认帧缓冲区
-        context->m_dx_context->OMSetRenderTargets(1,
-            context->m_dx_main_renderer_target_view.GetAddressOf(),
-            context->m_dx_main_renderer_target_depth_view.Get());
+        // 回到屏幕目标（固定分辨率模式下为固定离屏目标）
         context->m_current_target_framebuffer = nullptr;
+        if (context->m_fixed_framebuffer)
+        {
+            dx11_ensure_fixed_screen_target(context);
+            context->m_dx_context->OMSetRenderTargets(1,
+                context->m_dx_fixed_screen_rtv.GetAddressOf(),
+                context->m_dx_fixed_screen_depth_view.Get());
+        }
+        else
+        {
+            context->m_dx_context->OMSetRenderTargets(1,
+                context->m_dx_main_renderer_target_view.GetAddressOf(),
+                context->m_dx_main_renderer_target_depth_view.Get());
+        }
 
         jegui_render_dx11();
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -676,6 +895,65 @@ namespace jeecs::graphic::api::dx11
 
         if (action != je_gl_update_action_t::JE_GL_UPDATE_CONTINUE)
             return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
+
+        if (context->m_fixed_framebuffer)
+        {
+            dx11_ensure_fixed_screen_target(context);
+
+            // 把固定分辨率画面线性缩放铺满交换链后备缓冲区（暂不做宽高比适配/黑边）
+            jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> back_buffer;
+            JERCHECK(context->m_dx_swapchain->GetBuffer(
+                0, __uuidof(ID3D11Texture2D),
+                reinterpret_cast<void**>(back_buffer.GetAddressOf())));
+
+            D3D11_TEXTURE2D_DESC back_buffer_desc;
+            back_buffer->GetDesc(&back_buffer_desc);
+
+            ID3D11RenderTargetView* back_buffer_rtv =
+                context->m_dx_main_renderer_target_view.Get();
+            context->m_dx_context->OMSetRenderTargets(
+                1, &back_buffer_rtv, nullptr);
+
+            const float clear_color[4] = { 0.f, 0.f, 0.f, 1.f };
+            context->m_dx_context->ClearRenderTargetView(
+                back_buffer_rtv, clear_color);
+
+            D3D11_VIEWPORT viewport = {};
+            viewport.Width = (float)back_buffer_desc.Width;
+            viewport.Height = (float)back_buffer_desc.Height;
+            viewport.MinDepth = 0.0f;
+            viewport.MaxDepth = 1.0f;
+            context->m_dx_context->RSSetViewports(1, &viewport);
+
+            context->m_dx_context->IASetInputLayout(nullptr);
+            context->m_dx_context->IASetPrimitiveTopology(
+                D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            context->m_dx_context->VSSetShader(
+                context->m_dx_present_vertex_shader.Get(), nullptr, 0);
+            context->m_dx_context->PSSetShader(
+                context->m_dx_present_pixel_shader.Get(), nullptr, 0);
+            context->m_dx_context->GSSetShader(nullptr, nullptr, 0);
+            context->m_dx_context->HSSetShader(nullptr, nullptr, 0);
+            context->m_dx_context->DSSetShader(nullptr, nullptr, 0);
+            context->m_dx_context->CSSetShader(nullptr, nullptr, 0);
+
+            context->m_dx_context->OMSetBlendState(nullptr, nullptr, 0xffffffff);
+            context->m_dx_context->OMSetDepthStencilState(
+                context->m_dx_present_depth_state.Get(), 0);
+            context->m_dx_context->RSSetState(
+                context->m_dx_present_rasterizer.Get());
+
+            ID3D11ShaderResourceView* source_srv =
+                context->m_dx_fixed_screen_srv.Get();
+            context->m_dx_context->PSSetShaderResources(0, 1, &source_srv);
+            context->m_dx_context->PSSetSamplers(
+                0, 1, context->m_dx_present_sampler.GetAddressOf());
+
+            context->m_dx_context->Draw(3, 0);
+
+            ID3D11ShaderResourceView* null_srv = nullptr;
+            context->m_dx_context->PSSetShaderResources(0, 1, &null_srv);
+        }
 
         JERCHECK(context->m_dx_swapchain->Present(context->FPS == 0 ? 1 : 0, 0));
         return je_gl_update_action_t::JE_GL_UPDATE_CONTINUE;
@@ -1968,6 +2246,16 @@ namespace jeecs::graphic::api::dx11
     jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> dx11_screen_readback_source(
         jegl_dx11_context* context, je_gl_readback_t* readback)
     {
+        if (context->m_fixed_framebuffer)
+        {
+            dx11_ensure_fixed_screen_target(context);
+            readback->m_width = context->m_fixed_screen_width;
+            readback->m_height = context->m_fixed_screen_height;
+            readback->m_pixels.resize(
+                context->m_fixed_screen_width * context->m_fixed_screen_height * 4);
+            return context->m_dx_fixed_screen_color;
+        }
+
         jegl_dx11_context::MSWRLComPtr<ID3D11Texture2D> back_buffer;
         JERCHECK(context->m_dx_swapchain->GetBuffer(
             0, __uuidof(ID3D11Texture2D),
@@ -2470,10 +2758,21 @@ namespace jeecs::graphic::api::dx11
         if (target == nullptr)
         {
             context->m_current_target_framebuffer = nullptr;
-            context->m_dx_context->OMSetRenderTargets(
-                1,
-                context->m_dx_main_renderer_target_view.GetAddressOf(),
-                context->m_dx_main_renderer_target_depth_view.Get());
+            if (context->m_fixed_framebuffer)
+            {
+                dx11_ensure_fixed_screen_target(context);
+                context->m_dx_context->OMSetRenderTargets(
+                    1,
+                    context->m_dx_fixed_screen_rtv.GetAddressOf(),
+                    context->m_dx_fixed_screen_depth_view.Get());
+            }
+            else
+            {
+                context->m_dx_context->OMSetRenderTargets(
+                    1,
+                    context->m_dx_main_renderer_target_view.GetAddressOf(),
+                    context->m_dx_main_renderer_target_depth_view.Get());
+            }
         }
         else
         {
@@ -2511,8 +2810,17 @@ namespace jeecs::graphic::api::dx11
         if (context->m_current_target_framebuffer == nullptr)
         {
             if (attachment == 0)
-                context->m_dx_context->ClearRenderTargetView(
-                    context->m_dx_main_renderer_target_view.Get(), rgba);
+            {
+                if (context->m_fixed_framebuffer)
+                {
+                    dx11_ensure_fixed_screen_target(context);
+                    context->m_dx_context->ClearRenderTargetView(
+                        context->m_dx_fixed_screen_rtv.Get(), rgba);
+                }
+                else
+                    context->m_dx_context->ClearRenderTargetView(
+                        context->m_dx_main_renderer_target_view.Get(), rgba);
+            }
         }
         else if (attachment
             < context->m_current_target_framebuffer->m_target_views.size())
@@ -2528,10 +2836,21 @@ namespace jeecs::graphic::api::dx11
         auto* context = static_cast<jegl_dx11_context*>(ctx);
 
         if (context->m_current_target_framebuffer == nullptr)
-            context->m_dx_context->ClearDepthStencilView(
-                context->m_dx_main_renderer_target_depth_view.Get(),
-                D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
-                depth, 0);
+        {
+            if (context->m_fixed_framebuffer)
+            {
+                dx11_ensure_fixed_screen_target(context);
+                context->m_dx_context->ClearDepthStencilView(
+                    context->m_dx_fixed_screen_depth_view.Get(),
+                    D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
+                    depth, 0);
+            }
+            else
+                context->m_dx_context->ClearDepthStencilView(
+                    context->m_dx_main_renderer_target_depth_view.Get(),
+                    D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
+                    depth, 0);
+        }
         else if (context->m_current_target_framebuffer->m_target_depth_view_may_null != nullptr)
             context->m_dx_context->ClearDepthStencilView(
                 context->m_current_target_framebuffer->m_target_depth_view_may_null,

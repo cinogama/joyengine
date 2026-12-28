@@ -94,12 +94,24 @@ namespace jeecs::graphic
 
     void UserInterfaceGraphicPipelineSystem::PrepareTextLayouts()
     {
+        const float display_w = (float)m_screen_width;
+        const float display_h = (float)m_screen_height;
+        const float pixel_scale_x =
+            m_screen_width != 0
+            ? (float)m_framebuffer_width / (float)m_screen_width
+            : 1.f;
+        const float pixel_scale_y =
+            m_screen_height != 0
+            ? (float)m_framebuffer_height / (float)m_screen_height
+            : 1.f;
+
         for (auto&& [text, elem, layout] : query<view typesof(
             Text&, Element&, WorldLayout&)>())
         {
             m_text_renderer.layout_text(
                 text, elem, layout,
-                (float)m_window_width, (float)m_window_height,
+                display_w, display_h,
+                pixel_scale_x, pixel_scale_y,
                 update_command());
         }
     }
@@ -107,20 +119,16 @@ namespace jeecs::graphic
     void UserInterfaceGraphicPipelineSystem::UpdateMouseOn(
         const camera_arch& camera,
         bool render_to_window,
-        size_t buffer_w, size_t buffer_h)
+        const camera_target& target)
     {
         if (!render_to_window
-            || m_window_width == 0 || m_window_height == 0
-            || buffer_w == 0 || buffer_h == 0)
+            || target.display_width == 0 || target.display_height == 0)
             return;
 
-        const math::ivec2 mouse = jeecs::input::mousepos(0);
-
-        // 窗口鼠标 -> 渲染目标空间 NDC（-1..1，y 向上），与
-        // resolved_rect::hit_test 的 mouse_view_pos 约定一致。
-        const math::vec2 mouse_view(
-            ((float)mouse.x / (float)m_window_width - 0.5f) * 2.0f,
-            ((float)mouse.y / (float)m_window_height - 0.5f) * -2.0f);
+        // 鼠标视图坐标（-1..1，y 向上），与 resolved_rect::hit_test 的
+        // mouse_view_pos 约定一致。固定分辨率画面拉伸铺满窗口时，
+        // 画面归一化坐标与窗口归一化坐标一致。
+        const math::vec2 mouse_view = jeecs::input::mouseviewpos(0);
 
         if (camera.viewport != nullptr)
         {
@@ -128,10 +136,9 @@ namespace jeecs::graphic
             if (vp.z <= 0.f || vp.w <= 0.f)
                 return;
 
-            // 视口以渲染目标左下角为原点；鼠标也折算到左下原点后
-            // 做包含判定。
-            const float x = (float)mouse.x / (float)m_window_width;
-            const float y = 1.0f - (float)mouse.y / (float)m_window_height;
+            // 视口以渲染目标左下角为原点；鼠标折算到左下原点后做包含判定。
+            const float x = (mouse_view.x + 1.0f) * 0.5f;
+            const float y = (mouse_view.y + 1.0f) * 0.5f;
             if (x < vp.x || x > vp.x + vp.z
                 || y < vp.y || y > vp.y + vp.w)
                 return;
@@ -141,11 +148,14 @@ namespace jeecs::graphic
             Element&, WorldLayout&, MouseOn&)>())
         {
             const auto rect = elem.resolve_display_rect(
-                layout, (float)buffer_w, (float)buffer_h);
+                layout,
+                (float)target.display_width,
+                (float)target.display_height);
 
             if (!rect.hit_test(
                     layout.rotation, mouse_view,
-                    (float)buffer_w, (float)buffer_h))
+                    (float)target.display_width,
+                    (float)target.display_height))
                 continue;
 
             mouse_on.is_mouse_on = true;
@@ -174,10 +184,14 @@ namespace jeecs::graphic
 
             const size_t RENDAIMBUFFER_WIDTH = target->width,
                 RENDAIMBUFFER_HEIGHT = target->height;
+            const float display_width = (float)target->display_width;
+            const float display_height = (float)target->display_height;
+            const float pixel_scale_x = target->pixel_scale_x;
+            const float pixel_scale_y = target->pixel_scale_y;
 
             // 逐摄像机更新鼠标命中状态；离屏 Framebuffer 不参与。
             UpdateMouseOn(current_camera, target->framebuffer == nullptr,
-                RENDAIMBUFFER_WIDTH, RENDAIMBUFFER_HEIGHT);
+                *target);
 
             const float MAT4_UI_VIEW[4][4] = {
                 {2.0f / (float)RENDAIMBUFFER_WIDTH, 0.0f, 0.0f, 0.0f},
@@ -199,10 +213,25 @@ namespace jeecs::graphic
                     && rendentity.layout != nullptr);
 
                 // 布局阶段已把父子层级与祖先旋转链复合进 WorldLayout 的
-                // 仿射系数，此处只按本相机目标尺寸像素化。
-                const auto rect = rendentity.elem->resolve_display_rect(
+                // 仿射系数：先按显示区逻辑尺寸像素化，再按本相机像素比例
+                // 换算到渲染目标像素空间。
+                const auto display_rect = rendentity.elem->resolve_display_rect(
                     *rendentity.layout,
-                    (float)RENDAIMBUFFER_WIDTH, (float)RENDAIMBUFFER_HEIGHT);
+                    display_width, display_height);
+                const auto rect = [&display_rect, pixel_scale_x, pixel_scale_y]()
+                {
+                    auto scaled = display_rect;
+                    scaled.center = math::vec2(
+                        display_rect.center.x * pixel_scale_x,
+                        display_rect.center.y * pixel_scale_y);
+                    scaled.size = math::vec2(
+                        display_rect.size.x * pixel_scale_x,
+                        display_rect.size.y * pixel_scale_y);
+                    scaled.pivot_offset = math::vec2(
+                        display_rect.pivot_offset.x * pixel_scale_x,
+                        display_rect.pivot_offset.y * pixel_scale_y);
+                    return scaled;
+                }();
 
                 // 总旋转角 = 布局阶段缓存的 WorldLayout::rotation（祖先累计
                 // + 自身，度，quat::euler 按度消费）；祖先累计角 = 总角 −

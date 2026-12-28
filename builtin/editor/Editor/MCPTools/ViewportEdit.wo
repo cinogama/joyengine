@@ -795,7 +795,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
     }
 
-    decorator![Tool::register("editor_screen_screenshot", "捕获编辑器窗口当前画面的 PNG 截图：通过图形上下文的屏幕后备缓冲区异步回读，内容为下一个被渲染的帧呈递到窗口的完整画面——调试运行时的游戏画面与游戏 UI，或编辑态的编辑器界面（ImGui 面板、弹窗与世界视口）。默认同时返回标准 MCP 图片内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，保存到项目 .temp/screenshots/screen.png（可用 output 指定项目内其他路径）；include_image=false 时不返回图片块，仅保存文件并返回元数据。调试运行中想要不含编辑器界面的纯游戏画面，可先用 editor_debug_run_set_ui_visible 隐藏界面。窗口最小化等被跳过的帧不会截取，请求顺延到下一个被渲染的帧。")]
+    decorator![Tool::register("editor_screen_screenshot", "捕获编辑器窗口当前画面的 PNG 截图：通过图形上下文的屏幕缓冲区异步回读，内容为下一个被渲染的帧呈递到窗口的完整画面——调试运行时的游戏画面与游戏 UI，或编辑态的编辑器界面（ImGui 面板、弹窗与世界视口）。默认同时返回标准 MCP 图片内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据（width/height 为屏幕缓冲区像素尺寸，高 DPI 或固定分辨率模式下可能与窗口尺寸 window_size 不同），保存到项目 .temp/screenshots/screen.png（可用 output 指定项目内其他路径）；include_image=false 时不返回图片块，仅保存文件并返回元数据。调试运行中想要不含编辑器界面的纯游戏画面，可先用 editor_debug_run_set_ui_visible 隐藏界面。窗口最小化等被跳过的帧不会截取，请求顺延到下一个被渲染的帧。")]
     async! func editor_screen_screenshot(
         req: ScreenScreenshotRequest)=> result<Tool::Response, string>
     {

@@ -2027,6 +2027,17 @@ void je_graphic_sync_thread_callback_register(
     _jegl_sync_callback_arg = arg;
 }
 
+static void _jegl_validate_interface_config(const je_gl_interface_config_t& config)
+{
+    if ((config.m_framebuffer_width == 0) != (config.m_framebuffer_height == 0))
+        jeecs::debug::logfatal(
+            "Invalid graphic interface config: m_framebuffer_width (%zu) and "
+            "m_framebuffer_height (%zu) must both be 0 (follow window) or both "
+            "be non-zero (fixed resolution).",
+            config.m_framebuffer_width,
+            config.m_framebuffer_height);
+}
+
 /* OPTIONAL: If failed to start up */ je_gl_context_t* je_graphic_thread_start(
     je_gl_interface_config_t config,
     /* OPTIONAL: If no universe attached */ je_game_universe_t* universe_instance,
@@ -2034,6 +2045,8 @@ void je_graphic_sync_thread_callback_register(
     je_gl_frame_job_func_t frame_rend_work,
     /* OPTIONAL */ void* arg)
 {
+    _jegl_validate_interface_config(config);
+
     je_gl_context_t* thread_handle = nullptr;
 
     if (register_func != nullptr)
@@ -2227,7 +2240,10 @@ bool je_graphic_update(
 void je_graphic_thread_reboot(je_gl_context_t* thread_handle, /* OPTIONAL: nullptr to keep current config */ const je_gl_interface_config_t* config_may_null)
 {
     if (config_may_null != nullptr)
+    {
+        _jegl_validate_interface_config(*config_may_null);
         thread_handle->m_config = *config_may_null;
+    }
 
     thread_handle->_m_thread_notifier->m_graphic_reboot = true;
 }

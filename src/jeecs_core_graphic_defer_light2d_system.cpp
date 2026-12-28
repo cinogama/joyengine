@@ -242,11 +242,11 @@ namespace jeecs::graphic
                 const size_t RENDAIMBUFFER_WIDTH =
                     (size_t)llround(
                         (cameraviewport ? cameraviewport->viewport.z : 1.0f) *
-                        (rend_aim_buffer ? rend_aim_buffer->width() : m_window_width));
+                        (rend_aim_buffer ? rend_aim_buffer->width() : m_framebuffer_width));
                 const size_t RENDAIMBUFFER_HEIGHT =
                     (size_t)llround(
                         (cameraviewport ? cameraviewport->viewport.w : 1.0f) *
-                        (rend_aim_buffer ? rend_aim_buffer->height() : m_window_height));
+                        (rend_aim_buffer ? rend_aim_buffer->height() : m_framebuffer_height));
 
                 const size_t LIGHT_BUFFER_WIDTH =
                     scaled_buffer_size(RENDAIMBUFFER_WIDTH, light2dpostpass->light_rend_ratio);
@@ -367,9 +367,9 @@ namespace jeecs::graphic
             if (shadowbuffer != nullptr)
             {
                 const size_t SHADOW_BUFFER_WIDTH =
-                    scaled_buffer_size(m_window_width, shadowbuffer->resolution_ratio);
+                    scaled_buffer_size(m_framebuffer_width, shadowbuffer->resolution_ratio);
                 const size_t SHADOW_BUFFER_HEIGHT =
-                    scaled_buffer_size(m_window_height, shadowbuffer->resolution_ratio);
+                    scaled_buffer_size(m_framebuffer_height, shadowbuffer->resolution_ratio);
 
                 bool generate_new_framebuffer = !shadowbuffer->buffer.has_value();
                 if (!generate_new_framebuffer)
@@ -1329,9 +1329,9 @@ namespace jeecs::graphic
                     if (light2d.shadowbuffer != nullptr)
                     {
                         light2d_resolution.x = (float)scaled_buffer_size(
-                            m_window_width, light2d.shadowbuffer->resolution_ratio);
+                            m_framebuffer_width, light2d.shadowbuffer->resolution_ratio);
                         light2d_resolution.y = (float)scaled_buffer_size(
-                            m_window_height, light2d.shadowbuffer->resolution_ratio);
+                            m_framebuffer_height, light2d.shadowbuffer->resolution_ratio);
                     }
 
                     // 衰减系数仅对 Point / Range 光源存在
