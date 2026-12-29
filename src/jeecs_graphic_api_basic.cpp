@@ -1222,12 +1222,22 @@ namespace jeecs::graphic
                         shader_wrapper::ShaderWrapper* const shader_graph =
                             static_cast<shader_wrapper::ShaderWrapper*>(woort_gcpointer(result));
 
-                        instance = shader_wrapper::_jegl_create_shader_instance_and_init();
+                        je_gl_shader_t* const shader_instance =
+                            shader_wrapper::_jegl_create_shader_instance_and_init();
 
-                        shader_wrapper::jegl_shader_generate_shader_source(shader_graph, instance);
+                        if (shader_wrapper::jegl_shader_generate_shader_source(shader_graph, shader_instance))
+                        {
+                            init_resource_handle(&shader_instance->m_handle, path);
+                            shader_wrapper::_jegl_create_shader_cache(
+                                shader_instance, is_virtual_file ? wo_crc64_str(src) : 0);
 
-                        init_resource_handle(&instance->m_handle, path);
-                        shader_wrapper::_jegl_create_shader_cache(instance, is_virtual_file ? wo_crc64_str(src) : 0);
+                            instance = shader_instance;
+                        }
+                        else
+                        {
+                            debug::logerr("Fail to load shader: %s.\nFailed to compile the generated hlsl.", path);
+                            free(shader_instance);
+                        }
                     }
 
                     (void)woort_vm_swap(last);

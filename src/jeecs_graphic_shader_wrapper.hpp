@@ -77,7 +77,9 @@ namespace jeecs::graphic::shader_wrapper
 
 #ifdef JE4_ENABLE_SHADER_WRAP_GENERATOR
     void _jegl_create_shader_cache(je_gl_shader_t* shader_resource, uint64_t virtual_file_crc64);
-    void jegl_shader_generate_shader_source(ShaderWrapper* shader_generator, je_gl_shader_t* write_to_shader);
+    // Returns false, leaving the shader with nothing but its config, when glslang
+    // rejects either generated stage.
+    bool jegl_shader_generate_shader_source(ShaderWrapper* shader_generator, je_gl_shader_t* write_to_shader);
 #endif
 
     je_gl_shader_t* _jegl_create_shader_instance_and_init(void);

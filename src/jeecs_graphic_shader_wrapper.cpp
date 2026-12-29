@@ -149,7 +149,11 @@ namespace jeecs::graphic::shader_wrapper
         }
 
 #ifdef JE4_ENABLE_SHADER_WRAP_GENERATOR
-        je_gl_shader_spirv_code_t* _jegl_parse_spir_v_from_hlsl(const char* hlsl_src, bool is_fragment, size_t* out_codelen)
+        // Returns nullptr (with *out_codelen = 0) when glslang rejects the HLSL.
+        // spirv-cross aborts the process on empty or invalid SPIR-V, so the module
+        // of a failed compile must never be handed on to it.
+        /* OPTIONAL */ je_gl_shader_spirv_code_t* _jegl_parse_spir_v_from_hlsl(
+            const char* hlsl_src, bool is_fragment, size_t* out_codelen)
         {
             glslang_input_t hlsl_shader_input;
             hlsl_shader_input.language = glslang_source_t::GLSLANG_SOURCE_HLSL;
@@ -177,23 +181,35 @@ namespace jeecs::graphic::shader_wrapper
             glslang_shader_set_entry_point(hlsl_shader, is_fragment ? "fragment_main" : "vertex_main");
             glslang_shader_set_preamble(hlsl_shader, "#define GLSLANG_HLSL_TO_SPIRV 1");
 
+            const char* const stage_name = is_fragment ? "fragment" : "vertex";
+            auto fail = [&]() -> je_gl_shader_spirv_code_t*
+                {
+                    glslang_shader_delete(hlsl_shader);
+                    glslang_program_delete(program);
+                    *out_codelen = 0;
+                    return nullptr;
+                };
+
             if (!glslang_shader_preprocess(hlsl_shader, &hlsl_shader_input))
             {
-                debug::logfatal("Failed to preprocess hlsl shader: %s.",
-                    glslang_shader_get_info_log(hlsl_shader));
+                debug::logerr("Failed to preprocess hlsl %s shader: %s.",
+                    stage_name, glslang_shader_get_info_log(hlsl_shader));
+                return fail();
             }
             if (!glslang_shader_parse(hlsl_shader, &hlsl_shader_input))
             {
-                debug::logfatal("Failed to preprocess hlsl shader: %s.",
-                    glslang_shader_get_info_log(hlsl_shader));
+                debug::logerr("Failed to parse hlsl %s shader: %s.",
+                    stage_name, glslang_shader_get_info_log(hlsl_shader));
+                return fail();
             }
 
             glslang_program_add_shader(program, hlsl_shader);
 
             if (!glslang_program_link(program, GLSLANG_MSG_SPV_RULES_BIT))
             {
-                debug::logfatal("Failed to preprocess hlsl program: %s.",
-                    glslang_program_get_info_log(program));
+                debug::logerr("Failed to link hlsl %s program: %s.",
+                    stage_name, glslang_program_get_info_log(program));
+                return fail();
             }
 
             glslang_spv_options_t spv_options{};
@@ -208,14 +224,22 @@ namespace jeecs::graphic::shader_wrapper
             spv_options.compile_only = false;
 
             glslang_program_SPIRV_generate_with_options(program, hlsl_shader_input.stage, &spv_options);
-            if (glslang_program_SPIRV_get_messages(program))
-            {
-                debug::logfatal("Failed to generate code hlsl vertex program: %s.",
-                    glslang_program_SPIRV_get_messages(program));
-            }
+
+            // The logger also carries notes and warnings, so its messages are
+            // reported but do not decide the outcome.
+            if (const char* const messages = glslang_program_SPIRV_get_messages(program))
+                debug::logwarn("Generating spir-v from hlsl %s shader reported: %s.",
+                    stage_name, messages);
 
             auto spir_v_code_len = glslang_program_SPIRV_get_size(program);
             auto spir_v_codes = glslang_program_SPIRV_get_ptr(program);
+
+            // GlslangToSpv yields an empty module when the stage has no tree.
+            if (spir_v_code_len == 0)
+            {
+                debug::logerr("Failed to generate spir-v from hlsl %s shader.", stage_name);
+                return fail();
+            }
 
             *out_codelen = spir_v_code_len;
             je_gl_shader_spirv_code_t* codes =
@@ -699,7 +723,9 @@ namespace jeecs::graphic::shader_wrapper
         }
     }
 
-    void jegl_shader_generate_shader_source(ShaderWrapper* shader_generator, je_gl_shader_t* write_to_shader)
+    // Returns false, leaving write_to_shader with nothing but the shader config
+    // copied above, when glslang rejects either generated stage.
+    bool jegl_shader_generate_shader_source(ShaderWrapper* shader_generator, je_gl_shader_t* write_to_shader)
     {
         ShaderWrapper* shader_wrapper_ptr = (ShaderWrapper*)shader_generator;
 
@@ -712,23 +738,35 @@ namespace jeecs::graphic::shader_wrapper
         write_to_shader->m_blend_dst_mode = shader_config.m_blend_dst;
         write_to_shader->m_cull_mode = shader_config.m_cull_mode;
 
-        // 1. Generate original hlsl source.
+        // 1. Generate spir-v by original hlsl source. Both stages are always
+        // compiled so that a broken shader reports every glslang error at once.
+        size_t vertex_spirv_count = 0;
+        size_t fragment_spirv_count = 0;
+        je_gl_shader_spirv_code_t* vertex_spirv_codes = _jegl_parse_spir_v_from_hlsl(
+            shader_wrapper_ptr->m_vertex_hlsl_source.c_str(),
+            false,
+            &vertex_spirv_count);
+        je_gl_shader_spirv_code_t* fragment_spirv_codes = _jegl_parse_spir_v_from_hlsl(
+            shader_wrapper_ptr->m_fragment_hlsl_source.c_str(),
+            true,
+            &fragment_spirv_count);
+
+        if (vertex_spirv_codes == nullptr || fragment_spirv_codes == nullptr)
+        {
+            je_mem_free(vertex_spirv_codes);
+            je_mem_free(fragment_spirv_codes);
+            return false;
+        }
+
+        // 2. Generate original hlsl source.
         write_to_shader->m_vertex_hlsl_src =
             basic::make_new_string(shader_wrapper_ptr->m_vertex_hlsl_source);
         write_to_shader->m_fragment_hlsl_src =
             basic::make_new_string(shader_wrapper_ptr->m_fragment_hlsl_source);
-
-        // 2. Generate spir-v by original hlsl source.
-        write_to_shader->m_vertex_spirv_codes =
-            _jegl_parse_spir_v_from_hlsl(
-                write_to_shader->m_vertex_hlsl_src,
-                false,
-                &write_to_shader->m_vertex_spirv_count);
-        write_to_shader->m_fragment_spirv_codes =
-            _jegl_parse_spir_v_from_hlsl(
-                write_to_shader->m_fragment_hlsl_src,
-                true,
-                &write_to_shader->m_fragment_spirv_count);
+        write_to_shader->m_vertex_spirv_codes = vertex_spirv_codes;
+        write_to_shader->m_vertex_spirv_count = vertex_spirv_count;
+        write_to_shader->m_fragment_spirv_codes = fragment_spirv_codes;
+        write_to_shader->m_fragment_spirv_count = fragment_spirv_count;
 
         // 3. Generate glsl by spir-v
         _jegl_regenerate_and_alloc_glsl_from_spir_v_combined(
@@ -877,6 +915,8 @@ namespace jeecs::graphic::shader_wrapper
             sampler_methods[i].m_pass_ids = passids;
         }
         write_to_shader->m_sampler_methods = sampler_methods;
+
+        return true;
     }
 #endif
 

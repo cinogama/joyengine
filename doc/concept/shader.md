@@ -192,6 +192,8 @@ if (auto* shaders = entity.get_component<Renderer::Shaders>(); shaders && shad.h
 
 生成的 HLSL 中，`WOSHADER_FUNCTION!` 声明的函数按“被调用者先于调用者”输出：`combine` 对顶点、片元各自沿调用关系做一次依赖优先的遍历，只输出实际用到的函数，一个函数在它调用的全部函数输出之后才输出（HLSL 与 SPIR-V 都不允许调用尚未定义的函数）。
 
+编译失败按加载失败处理：glslang 预处理、解析或链接任一阶段失败时，`_jegl_parse_spir_v_from_hlsl` 以错误级别输出 glslang 日志并返回 `nullptr`，`jegl_shader_generate_shader_source` 返回 `false`，`_jegl_load_shader_source_impl` 释放实例并返回 `nullptr`（`shader::load` 得到 `none`），不写缓存。spirv-cross 以 `SPIRV_CROSS_EXCEPTIONS_TO_ASSERTIONS` 构建——遇到空或非法的 SPIR-V 会直接 `abort()` 整个进程，且这类错误不会体现在 `spvc_result` 返回码里——因此编译链只在 glslang 成功且模块非空时才调用它。
+
 ⚠️ 注意 着色器包装在**着色器首次加载时**由引擎生成，而不是在构建或 CMake 预构建阶段——`script/prebuild/prebuild.wo` 并不处理着色器。关闭 `JE4_ENABLE_SHADER_WRAP_GENERATOR` 构建的引擎不链接 glslang / spirv-cross，只能读取已有缓存（日志 “Shader generator has been disabled.”）。
 
 ### Uniform 布局
