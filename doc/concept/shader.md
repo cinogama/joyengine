@@ -190,6 +190,8 @@ if (auto* shaders = entity.get_component<Renderer::Shaders>(); shaders && shad.h
 
 各后端取用其中一种：DX11 用 HLSL，Vulkan 用 SPIR-V，OpenGL 3.3 用 GLSL 330，OpenGL ES 3.0 / WebGL 2.0 用 GLSL ES 300，Metal 用 MSL 2.0。
 
+生成的 HLSL 中，`WOSHADER_FUNCTION!` 声明的函数按“被调用者先于调用者”输出：`combine` 对顶点、片元各自沿调用关系做一次依赖优先的遍历，只输出实际用到的函数，一个函数在它调用的全部函数输出之后才输出（HLSL 与 SPIR-V 都不允许调用尚未定义的函数）。
+
 ⚠️ 注意 着色器包装在**着色器首次加载时**由引擎生成，而不是在构建或 CMake 预构建阶段——`script/prebuild/prebuild.wo` 并不处理着色器。关闭 `JE4_ENABLE_SHADER_WRAP_GENERATOR` 构建的引擎不链接 glslang / spirv-cross，只能读取已有缓存（日志 “Shader generator has been disabled.”）。
 
 ### Uniform 布局

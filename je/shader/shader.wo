@@ -1080,6 +1080,10 @@ namespace je::shader
                 0,
                 global.generated_codes->len);
                 
+            // Emit a function only after every function it calls has been
+            // emitted, so HLSL never sees a call to a function defined later.
+            // A dependency that is already emitted stays where it is: moving
+            // it to the front would also move it ahead of its own callees.
             func fetch_used_functions(
                 f: ShaderGeneratorContext,
                 functions: map<string, ShaderGeneratorContext>,
@@ -1088,21 +1092,14 @@ namespace je::shader
             {
                 for (let (name, _) : f.used_function_names)
                 {
+                    if (used->contains(name))
+                        continue;
+                    
                     let ff = functions[name];
                     
-                    if (used->contains(name))
-                    {
-                        let idx = ordered->find(ff)->unwrap;
-                        assert(ordered->remove(idx));
-                        
-                        ordered->insert(0, ff);
-                        continue;
-                    }
-                    
-                    ordered->insert(0, ff);
                     used->set(name, do nil);
-                    
                     do fetch_used_functions(ff, functions, used, ordered);
+                    ordered->add(ff);
                 }
                 return ordered;
             }
