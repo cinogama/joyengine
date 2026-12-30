@@ -149,7 +149,7 @@ let angles = mid->euler_angle;                        // 欧拉角（度）
 | 颜色 → sRGB（显示用） | `c.to_srgb()` | `c->to_srgb` |
 | 线性 `vec4` ↔ 颜色 | `color::from_linear(v)`、`c.to_linear()` | `color::from_linear(v)`、`c->to_linear` |
 
-编辑器的颜色选择器显示与拾取的是 sRGB 值，写回组件时再转换为线性值，所以检视器里看到的颜色与组件中存储的数字并不相同（例如 sRGB 的 0.5 约等于线性的 0.214）。从 0~255 的 8 位 sRGB 数值换算时，先除以 255，再经 `from_srgb` 转为颜色。
+编辑器的颜色选择器显示与拾取的是 sRGB 值，写回组件时再转换为线性值，所以检视器里看到的颜色与组件中存储的数字并不相同（例如 sRGB 的 0.5 约等于线性的 0.214）。从 0~255 的 8 位 sRGB 数值换算时，先除以 255，再经 `from_srgb` 转为颜色。在 `.shader` 中书写颜色字面量时用 `color(r, g, b)`，同样按 sRGB 分量填写、生成时转为线性 `float3`（见[着色器](shader.md)）。
 
 ```cpp
 math::color white;                                   // (1, 1, 1, 1)

@@ -58,6 +58,7 @@ pub func frag(vf: v2f)
 * **`WOSHADER_VERTEX_TO_FRAGMENT!`**：顶点到片元的插值结构，**第一个字段是裁剪空间位置**；
 * **`WOSHADER_FRAGMENT_OUT!`**：片元输出，每个字段对应一个渲染目标附件（2D 光照管线的前向着色器输出 4 个）；`vert` / `frag` 分别是顶点与片元着色函数；
 * **`WOSHADER_UNIFORM!`**：声明 uniform 及默认值，如 `vec1!(1.)`（float）、`color::uniform(r, g, b, a)`（颜色，按 sRGB 填写，声明时转为线性）、`texture2d::uniform(通道, 采样器)`（纹理，另有 `texture2darray` / `texture3d` / `texturecube` / `texture2dms`）；
+* **颜色字面量**：引擎内部统一使用线性颜色空间，`vec3!` / `vec4!` 的分量就是线性值；要按直观的 sRGB 分量（0~1）书写颜色时用 `color(r, g, b)`，它在生成着色器时转换为线性 `float3`（与 `color::uniform` 同一转换，见[颜色](math.md#颜色)），带 alpha 时写 `vec4!(color(r, g, b), a)`；
 * **采样器**：`Sampler2D::create(缩小, 放大, mip, U 寻址, V 寻址)`，过滤取 `NEAREST` / `LINEAR`，寻址取 `CLAMP` / `REPEAT`；`WOSHADER_FUNCTION!` 可声明复用的着色函数。
 
 ### 引擎提供的内置 uniform

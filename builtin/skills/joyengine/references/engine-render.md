@@ -102,6 +102,7 @@ pub func frag(vf: v2f)
 - 状态声明：`SHARED(bool)`（是否按路径共享）、`ZTEST`（深度测试函数）、`ZWRITE`（`ENABLE`/`DISABLE`）、`BLEND(方程, 源因子, 目标因子)`、`CULL`（面剔除）。
 - 结构宏：`WOSHADER_VERTEX_IN!` 顶点输入（字段按顺序对应网格属性；网格可提供更多属性但前缀顺序须匹配）；`WOSHADER_VERTEX_TO_FRAGMENT!` 插值结构（**第一个字段是裁剪空间位置**）；`WOSHADER_FRAGMENT_OUT!` 片元输出（字段对应渲染目标附件；2D 光照前向着色器输出 4 个）；`vert`/`frag` 是顶点/片元着色函数；`WOSHADER_UNIFORM!` 宣读 uniform 及默认值；`WOSHADER_FUNCTION!` 声明可复用着色函数。
 - uniform 构造：`vec1!(1.)`、`color::uniform(r,g,b,a)`（按 sRGB 填写、声明时转线性）、`texture2d::uniform(通道号, 采样器)`（另有 `texture2darray`/`texture3d`/`texturecube`/`texture2dms`）；`vec2!/vec3!/vec4!`。
+- 颜色字面量：引擎内部统一线性空间，`vec3!/vec4!` 的分量是线性值；按 sRGB 分量（0~1）书写颜色用 `color(r, g, b)`（生成时转线性 `float3`，与 `color::uniform` 同一转换），带 alpha 写 `vec4!(color(r, g, b), a)`。
 - 采样器：`Sampler2D::create(缩小, 放大, mip, U寻址, V寻址)`，过滤 `NEAREST`/`LINEAR`，寻址 `CLAMP`/`REPEAT`。
 - 内置 uniform：`JE_M`/`JE_MV`/`JE_MVP`（模型、模型-视图、模型-视图-投影矩阵）、`JE_LOCAL_SCALE`、`JE_UV_TILING`、`JE_UV_OFFSET`、`JE_COLOR`（线性；无 `Renderer::Color` 为白）、`JE_V`/`JE_P`/`JE_VP`、`JE_TIME`（x 为时间，y/z/w 为 0.5/1/2 秒周期三角波）、`JE_LIGHT2D_*`/`JE_SHADOW_*`（2D 光照专用）。渲染系统每次绘制前写入；只有着色器实际用到的 uniform 会保留在生成代码中。**`JE_` 前缀保留给引擎**：编辑器材质面板不展示、场景保存不记录、材质 uniform 工具禁止写入。
 - 加载与共享：`shader::load(universe_opt, path)` 失败（文件不存在/编译或生成失败）返回 `none`；`shader::create(universe_opt, vpath, src)` 从源码字符串创建（`vpath` 为共享与缓存键）。**`SHARED(true)` 在传入宇宙加载时按路径共享**（同一路径同一实例，改 uniform 影响所有使用者）；`SHARED(false)` 每次加载独立实例。`SHARED` 缺省 false。

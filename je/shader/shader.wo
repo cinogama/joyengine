@@ -5,6 +5,7 @@ import pkg::interface;
 import pkg::iterator;
 import pkg::worst;
 import pkg::buffer;
+import pkg::math;
 
 namespace je::shader
 {
@@ -1225,5 +1226,23 @@ namespace je::shader
             m->woshader::col(0)->woshader::w,
             m->woshader::col(1)->woshader::w,
             m->woshader::col(2)->woshader::w);
+    }
+
+    // 引擎内部统一使用线性颜色空间：着色器里的颜色字面量按 sRGB 分量（0..1）
+    // 书写，生成着色器时在此转换为线性 RGB（与 color::uniform 的转换一致）。
+    func _srgb_to_linear(c: real)=> real
+    {
+        if (c <= 0.)
+            return 0.;
+        if (c <= 0.04045)
+            return c / 12.92;
+        return math::pow((c + 0.055) / 1.055, 2.4);
+    }
+    pub func color(r: real, g: real, b: real)=> woshader::float3
+    {
+        return woshader::vec3!(
+            _srgb_to_linear(r),
+            _srgb_to_linear(g),
+            _srgb_to_linear(b));
     }
 }
