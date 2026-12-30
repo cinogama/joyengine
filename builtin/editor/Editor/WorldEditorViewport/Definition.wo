@@ -437,6 +437,10 @@ namespace JEEditor::Editor
         internal let GIZMO_COLOR_CENTER = (0.85, 0.85, 0.85, 0.9);
         internal let GIZMO_COLOR_HOVER = (1., 1., 0.25, 1.);
         
+        // ---- 选中实体高亮参数 ----
+        // 轮廓描边厚度（屏幕像素）；描边色在 SelectedEntity.shader 中定义
+        internal let SELECTED_ENTITY_OUTLINE_PX = 2.5;
+        
         // ---- 摄像机实体 gizmo 参数 ----
         internal let CAMERA_GIZMO_ICON_SIZE_PX = 48.;   // 摄像机图标边长（像素）
         // 视锥体线框配色：常态浅蓝，悬停提亮，选中复用游标高亮黄

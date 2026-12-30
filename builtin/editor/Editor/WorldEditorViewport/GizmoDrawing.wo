@@ -1,5 +1,5 @@
 // 世界编辑器视口 —— gizmo 绘制。
-// 世界坐标网格、被选中实体高亮、摄像机实体 gizmo（视锥体线框 + 图标）、
+// 世界坐标网格、被选中实体轮廓描边高亮、摄像机实体 gizmo（视锥体线框 + 图标）、
 // 2D 光源实体图标、粒子发射器实体图标、变换游标本体、2D 物理碰撞体
 // 线框与编辑手柄、2D 光源形状（Range 同心环 / BlockShadow 遮挡多边形）
 // 线框与编辑手柄、粒子发射器（发射形状 / 方向箭头 / 散布角环）线框
@@ -86,17 +86,20 @@ namespace JEEditor::Editor::WorldEditorViewport
             // 世界坐标网格铺在最底层，先于其余 gizmo 绘制
             drawWorldGrid(camera_entity, camera_projection, gizmo_rend_chain);
             
-            func drawGizmo(
+            // 绘制选中实体轮廓描边高亮：几何为按描边宽度外扩后的实体
+            // 四边形，着色器按 alpha 轮廓只在轮廓外侧绘制描边、轮廓内
+            // 保持透明（不覆盖实体自身颜色）
+            func drawSelectedEntityOutline(
                 pos: vec3,
                 rot: quat,
                 scale: vec3,
-                shader: option<shader>,
                 texture: option<(texture2d, vec2, vec2)>,
-                shape: option<vertex>)
+                outline_pad: (real, real),
+                outline_width: real)=> void
             {
                 do try!{
-                    try! shader_instance = shader;
-                    try! shape_instance = shape;
+                    try! shader_instance = SELECTED_ENTITY_HILIGHT;
+                    try! shape_instance = DEFAULT_SQUARE_SHAPE;
                     
                     let model = mat4::transform(pos, rot, scale);
                     let model_view = camera_projection->get_view_mat * model;
@@ -125,6 +128,8 @@ namespace JEEditor::Editor::WorldEditorViewport
                             bound->set_uniform("JE_UV_OFFSET", offset as raw vec2);
                         }
                     }
+                    bound->set_uniform("JE_OUTLINE_PAD", outline_pad);
+                    bound->set_uniform("JE_OUTLINE_WIDTH", outline_width);
                     bound->draw();
                     return_value!;
                 };
@@ -168,7 +173,7 @@ namespace JEEditor::Editor::WorldEditorViewport
                 };
             }
             
-            // 绘制被选中的实体
+            // 绘制被选中的实体：沿精灵轮廓外侧描边高亮
             do try!{
                 try! selected_euid = self.m_selected_entity_id;
                 try! selected_entity = self->findEntityByEuid(selected_euid);
@@ -178,14 +183,40 @@ namespace JEEditor::Editor::WorldEditorViewport
                     || isParticleEmitterEntity(selected_entity))
                     return_value!;
                     
+                try! debug_camera_trans =
+                    camera_entity->towoo::get_component:<Transform::Translation>();
+                let (fbw, fbh) = fb->size();
+                let fb_rsize = (fbw as real, fbh as real) as vec2;
+                let debug_view_proj = camera_projection->get_view_proj_mat;
+                    
                 let trans = selected_entity->towoo::get_component:<Transform::Translation>->unwrap;
                 let texture = selected_entity->towoo::get_component:<Renderer::Textures2D>;
+                let pos = trans->get_global_pos;
+                let rot = trans->get_global_rot;
+                let scale = trans->get_local_scale;
                 
-                drawGizmo(
-                    trans->get_global_pos,
-                    trans->get_global_rot,
-                    trans->get_local_scale,
-                    SELECTED_ENTITY_HILIGHT,
+                // 外扩量（世界单位）：描边宽度 + 1 像素采样余量；按当前
+                // 摄像机投影换算为每像素世界尺寸后加到四边形两轴尺寸上，
+                // 保证外扩边带足以容纳整个描边（不因投影估算被裁掉）
+                let mut margin = (SELECTED_ENTITY_OUTLINE_PX + 1.)
+                    * gizmoWorldPerPixel(
+                        camera_entity, debug_camera_trans,
+                        debug_view_proj, pos, fb_rsize);
+                if (margin < 0.0001)
+                    margin = 0.0001;
+                let outline_scale = (
+                    scale[0] + (scale[0] < 0. ? -2. * margin | 2. * margin),
+                    scale[1] + (scale[1] < 0. ? -2. * margin | 2. * margin),
+                    scale[2]) as vec3;
+                // 外扩边占外扩后四边形 UV 的比例，供着色器还原实体 UV
+                let outline_pad = (
+                    margin / (mathf::abs(scale[0]) + 2. * margin),
+                    margin / (mathf::abs(scale[1]) + 2. * margin));
+                
+                drawSelectedEntityOutline(
+                    pos,
+                    rot,
+                    outline_scale,
                     option::value <|
                         texture
                             =>> \textures = textures->get_texture(0)
@@ -196,7 +227,8 @@ namespace JEEditor::Editor::WorldEditorViewport
                                     ;
                                 ;
                             -> or((WHITE, (1., 1.) as vec2, (0.,0.) as vec2)),
-                        DEFAULT_SQUARE_SHAPE);
+                    outline_pad,
+                    SELECTED_ENTITY_OUTLINE_PX);
                 return_value!;
             };
             

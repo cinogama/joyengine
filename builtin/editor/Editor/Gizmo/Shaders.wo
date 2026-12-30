@@ -5,6 +5,8 @@ using je::graphic;
 
 namespace JEEditor::Editor::Gizmo::Shaders
 {
+    // 选中实体高亮使用的轮廓描边着色器：沿实体 alpha 轮廓外侧绘制描边，
+    // 轮廓内保持透明，不覆盖实体本身的渲染颜色
     pub let SELECTED_ENTITY_HILIGHT = shader::load(
         option::none,
         "!/builtin/editor/Editor/Gizmo/Shaders/SelectedEntity.shader");
