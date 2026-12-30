@@ -80,7 +80,7 @@ pub func frag(vf: v2f)
 
 `shader::load(universe, path)` 从 `.shader` 文件加载，失败（文件不存在、编译或生成失败）时返回 `none`。首次加载会编译并生成各后端代码，写入 `<路径>.je4cache`，源码不变时之后直接读取缓存（见[缓存](cache.md)）。`shader::create(universe, vpath, src)` 则从内存中的源码字符串创建，`vpath` 是这份着色器的虚拟路径，作为共享与缓存的键，缓存按源码内容校验。
 
-**共享规则**：声明 `SHARED(true)` 的着色器在传入宇宙加载时按路径共享——同一路径得到**同一个实例**，修改它的 uniform 会影响所有使用者；`SHARED(false)` 的着色器每次加载都得到独立实例，可以为不同实体设置不同的参数。`builtin/shader/` 下带可调参数的着色器（如 `Forward2DSelfGlowing`、`CameraDefer2DFogPass`）都声明为 `SHARED(false)`。
+**共享规则**：声明 `SHARED(true)` 的着色器在传入宇宙加载时按路径共享——同一路径得到**同一个实例**，修改它的 uniform 会影响所有使用者；`SHARED(false)` 的着色器每次加载都得到独立实例，可以为不同实体设置不同的参数。`builtin/shader/` 下带可调参数的着色器（如 `Forward2DSelfGlowing`、`CameraDefer2DFogPass`、`*Array` 系列）都声明为 `SHARED(false)`。
 
 ### Uniform 的读写
 
@@ -99,8 +99,8 @@ pub func frag(vf: v2f)
 
 内置着色器位于 `!/builtin/shader/`：
 
-* 无光照：`Unlit`、`UnlitBlend`（混合）、`Mono`（纯色，输出 `JE_COLOR`）；
-* 2D 光照前向：`Forward2D`、`Forward2DNormal`、`Forward2DMono`、`Forward2DAura`、`Forward2DParticle` 及各 `*SelfGlowing` 变体；
+* 无光照：`Unlit`、`UnlitBlend`（混合）、`Mono`（纯色，输出 `JE_COLOR`）；纹理数组版本 `UnlitArray`、`UnlitBlendArray`（通道 0 绑定 `Renderer::Textures2DArray`，以 `Layer` 浮点 uniform 选层）；
+* 2D 光照前向：`Forward2D`、`Forward2DNormal`、`Forward2DMono`、`Forward2DAura`、`Forward2DParticle` 及各 `*SelfGlowing` 变体；纹理数组版本 `Forward2DArray`、`Forward2DNormalArray`（同样以 `Layer` uniform 选层，`Forward2DNormalArray` 的通道 1 为法线数组）；
 * 2D 光源与后处理：`Light2DPoint`、`Light2DParallel`、`Light2DRange`、`CameraDefer2DPass`、`CameraDefer2DBloomPass`、`CameraDefer2DFogPass`；
 * 粒子 / 瓦片地图 / UI：`ParticleAdd`、`ParticleBlend`；`TilemapForward2D`、`TilemapForward2DNormal`、`TilemapUnlitBlend`；`UIText`；
 * 引擎内部（`internal/`）：默认着色器、2D 光照阴影 pass、ImGui 图像显示、sRGB 编码。

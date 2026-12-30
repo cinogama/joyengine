@@ -114,8 +114,9 @@ pub func frag(vf: v2f)
   - `Particle*`：粒子发射器（`ParticleAdd`、`ParticleBlend`）；
   - `Tilemap*`：瓦片地图（`TilemapForward2D`、`TilemapForward2DNormal`、`TilemapUnlitBlend`，含不同管线版本）；
   - `UIText`：UI 管线文本；`Unlit*`：无光管线与 UI 管线（`Unlit`、`UnlitBlend`、`Mono`）；
+  - `*Array`：Texture2DArray 精灵预制（`UnlitArray`、`UnlitBlendArray`、`Forward2DArray`、`Forward2DNormalArray`），通道 0/1 绑定 `Renderer::Textures2DArray`，uniform `Layer`（float）选数组层（整数值）；`SHARED(false)`，每个实体独立 `Layer`；
   - `internal/`：引擎内部着色器（默认着色器、2D 阴影、ImGui、sRGB 编码等）。
-- **PNG 精灵用哪个着色器**：只有全透明/不透明像素（二值 alpha，像素画常见）：用非 Blend 的 `Unlit.shader`（`alphatest(...)` 丢弃透明像素、写深度）；含半透明像素：用 `UnlitBlend.shader`（alpha 混合、不写深度），并给实体设置 `Renderer::Rendqueue.rend_queue`（半透明物体推荐 3000 以上，排在不透明物体之后）。
+- **PNG 精灵用哪个着色器**：只有全透明/不透明像素（二值 alpha，像素画常见）：用非 Blend 的 `Unlit.shader`（`alphatest(...)` 丢弃透明像素、写深度）；含半透明像素：用 `UnlitBlend.shader`（alpha 混合、不写深度），并给实体设置 `Renderer::Rendqueue.rend_queue`（半透明物体推荐 3000 以上，排在不透明物体之后）。用配置了 `[texture_array]` 的行走图/精灵表时对应换用 `UnlitArray.shader` / `UnlitBlendArray.shader`（2D 光照管线用 `Forward2DArray.shader` / `Forward2DNormalArray.shader`），绑定 `Renderer::Textures2DArray`，用 `Layer` uniform 切帧。
 - **遮挡与排序**：非 UI 物体的前后遮挡用 **z 深度**（世界 z 参与深度测试，2D 光照管线同理）；UI 用 `Renderer::Rendqueue`（UI 相机也设 `Rendqueue`，「基本UI摄像机」默认 100）。
 - 修改/新增 `.shader` 后：`editor_shader_update(path?)` 失效共享缓存并重新加载，刷新世界实体与瓦片地图图层的同路径实例（保留用户 uniform）。源码不变时后续直接读 `.je4cache`。
 
@@ -127,7 +128,7 @@ pub func frag(vf: v2f)
 - 绑定：实体通过 `Renderer::Textures2D` 的**纹理通道**（通道号 → 2D 纹理）绑定，通道号与着色器 `texture2d::uniform(通道号, 采样器)` 对应；`tiling`/`offset` 作为 `JE_UV_TILING`/`JE_UV_OFFSET`。Woolang 实体接口 `e->bind_texture(pass, option::value(tex))`（`none` 解绑）、`e->get_textures()`——只在实体已挂 `Renderer::Textures2D` 时生效（否则静默无效）；当帧刚添加时用 `add_component` 返回实例上的 `bind_texture`。通道 0 绘制前先绑兜底棋盘格，再被实体纹理覆盖。
 - 场景保存按**路径**记录纹理，没有路径的纹理不保存；恢复按路径重新加载（失败保持原状）。`texture2d::bind_path(tex, path)` 只改写记录的路径，不读写文件；程序化纹理绑定路径后要被场景保存引用，该路径必须指向真实图片否则重载取不回。
 - 纹理数组：`texture_array::load(universe_opt, path)` 要求 `<图片>.je4texture` 配置 `[texture_array]` 的 `columns`/`rows`（正整数且分别整除图片宽高，否则加载失败返回 `none`；`texture2d::load` 不受影响）。每格一层，层号从左上角起按行优先（`layer = row * columns + column`），层尺寸 = 图片尺寸 / 列行数；`layers()` / `size()` / `path()` 可查询。传入宇宙时按路径共享（2D 与数组分别缓存）。场景/预设体以 `texture_arrays = { 通道 = 路径 }` 保存。
-- 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（实体接口 `e->bind_texture_array(pass, option::value(tex))` / `e->get_texture_arrays()`，towoo `Textures2DArray::bind_texture` / `get_texture`；瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。着色器用 `texture2darray::uniform(通道, 采样器)` 声明采样器、`tex2darray(tex, vec3!(u, v, layer))` 采样；层号可由顶点属性或用户 uniform（如 `Frame`，可经动画 uniform 轨道驱动）提供。编辑器材质面板有「纹理数组」分区按 `texture2darray` 通道绑定。
+- 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（实体接口 `e->bind_texture_array(pass, option::value(tex))` / `e->get_texture_arrays()`，towoo `Textures2DArray::bind_texture` / `get_texture`；瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。着色器用 `texture2darray::uniform(通道, 采样器)` 声明采样器、`tex2darray(tex, vec3!(u, v, layer))` 采样；层号可由顶点属性或用户 uniform（如预制 `*Array` 着色器的 `Layer`，可经动画 uniform 轨道驱动）提供。编辑器材质面板有「纹理数组」分区按 `texture2darray` 通道绑定。
 
 ## 5. 网格（Mesh）
 

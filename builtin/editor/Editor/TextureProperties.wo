@@ -476,7 +476,6 @@ namespace JEEditor::Editor
                         }
                     }
                 }
-                SameLine();
                 SetNextItemWidth(half_w);
                 match (InputInt("行数##texture_array_rows",
                         self.m_array_rows))

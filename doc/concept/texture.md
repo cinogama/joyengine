@@ -84,7 +84,7 @@ rows = 4
 
 * Woolang：`entity::bind_texture_array(e, 通道, option::value(tex))` / `entity::get_texture_arrays(e)`，以及 towoo 组件方法 `Textures2DArray::bind_texture` / `get_texture`；只在实体已挂 `Renderer::Textures2DArray` 时生效。
 * 编辑器：材质面板的「纹理数组」分区按着色器声明的 `texture2darray` 通道列出可绑定项，拖入配置了 `[texture_array]` 的图片即可绑定；场景/预设体保存时记录在 `texture_arrays` 表（通道 → 路径）。
-* 层号由着色器决定：可以把层号作为顶点属性（如瓦片地图分片使用 `uv.z`），也可以声明用户 uniform（例如 `Frame`）并由脚本/`Renderer::Shaders` 的 uniform 动画轨道驱动。当前自带的 `Unlit`/`UnlitBlend` 是 2D 纹理着色器，使用纹理数组时需要自定义 `texture2darray` 着色器。
+* 层号由着色器决定：内置的数组精灵预制着色器 `UnlitArray`、`UnlitBlendArray`、`Forward2DArray`、`Forward2DNormalArray` 通过 `Layer` 浮点 uniform 选层（取整数值 0、1、2...），并可配合脚本或 `Renderer::Shaders` 的 uniform 动画轨道逐实体切换帧；`*Array` 系列声明为 `SHARED(false)`，每个实体的 `Layer` 互相独立。也可以自定义 `texture2darray` 着色器，把层号编码为顶点属性（如瓦片地图分片使用 `uv.z`）。
 
 ### 路径与场景保存
 
