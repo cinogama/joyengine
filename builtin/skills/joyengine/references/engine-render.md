@@ -65,7 +65,7 @@
 
 ## 3. 着色器（Shader）
 
-`.shader` 是 Woolang 脚本，用 `pkg::woshader` 的着色器 DSL 编写；加载时翻译为所有后端着色语言（DX11/OpenGL/GLES/WebGL/Vulkan/Metal），同一份源码通用。必须 `import je::shader;`（渲染状态常量、内置 uniform、`uvtrans` 等）与 `import pkg::woshader;`。
+`.shader` 是 Woolang 脚本（不是 GLSL/HLSL），用 `pkg::woshader` 的着色器 DSL 编写；加载时翻译为所有后端着色语言（DX11/OpenGL/GLES/WebGL/Vulkan/Metal），同一份源码通用。必须 `import je::shader;`（渲染状态常量、内置 uniform、`uvtrans` 等）与 `import pkg::woshader;`。
 
 ```woolang
 import pkg::std;

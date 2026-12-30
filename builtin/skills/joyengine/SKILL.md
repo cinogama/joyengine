@@ -1,6 +1,6 @@
 ---
 name: joyengine
-description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用：通过编辑器内置 MCP 服务（editor_* 与 woolang_repl_* 工具）读取项目/世界/实体/组件/资源，编辑场景、材质、预制体、动画、瓦片地图与图集、Workflow 与原生模块，编写 ToWoo 组件/系统脚本与 je 引擎脚本，并用状态查询、日志、Panic 查询与视口截图验证结果。只要用户提到 JoyEngine、JoyECS、编辑器 MCP、editor_* 工具、je4world、je4component、je4system、ToWoo、JoyECS Editor，或要求操作/检查 JoyEngine 编辑器中的项目，就应加载本 Skill。
+description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用：通过编辑器内置 MCP 服务（editor_* 与 woolang_repl_* 工具）读取项目/世界/实体/组件/资源，编辑场景、材质、预制体、动画、瓦片地图与图集、Workflow 与原生模块，编写 ToWoo 组件/系统脚本、je 引擎脚本与 Woolang 着色器脚本，并用状态查询、日志、Panic 查询与视口截图验证结果。只要用户提到 JoyEngine、JoyECS、编辑器 MCP、editor_* 工具、je4world、je4component、je4system、ToWoo、JoyECS Editor、着色器、.shader，或要求操作/检查 JoyEngine 编辑器中的项目，就应加载本 Skill。
 ---
 
 # JoyEngine（JoyECS）与编辑器
@@ -11,7 +11,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 
 - **先读后写**：不要猜组件名、成员名、实体 EUID、世界句柄或资源路径，先查工具再编辑。
 - **优先结构化工具**：`editor_*` 工具走编辑器的可撤销动作并等待落实；只有结构化工具没覆盖、需要批量操作或读取引擎内部状态时才用 `woolang_repl_*`。
-- **世界/动画/瓦片/图集等资产用工具维护**：不要手工编辑 `.je4world`、`.je4animation`、`.je4tilemap`、`.je4tileset` 的源文件或 `.je4cache`；`.wo` 脚本源文件可以用文件工具编辑，之后触发重编译/重载。
+- **世界/动画/瓦片/图集等资产用工具维护**：不要手工编辑 `.je4world`、`.je4animation`、`.je4tilemap`、`.je4tileset` 的源文件或 `.je4cache`；`.wo` 与 `.shader` 脚本源文件可以用文件工具编辑，之后触发重编译/重载（`.shader` 也是用 Woolang 编写的脚本）。
 - **写后验证**：读回状态，查日志与 Panic，必要时调整调试相机并截取视口截图。
 
 ## 开始任何操作前
@@ -54,6 +54,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 | 预制体 `.je4entity` | `editor_prefab_save`、`_update`、`_update_data`、`_unlink`、`_get`、`editor_entity_instantiate_prefab` |
 | 资源文件操作 | `editor_resource_list`、`editor_resource_create`、`editor_resource_mkdir` / `_rename` / `_move` / `_delete`、`editor_resource_open` |
 | 编写 ToWoo 组件/系统 | 用文件工具直接写 `.je4component.wo` / `.je4system.wo` → `editor_towoo_register(path)` 或 `editor_towoo_rescan()` 注册 → `editor_towoo_recompile`（或等自动检测）；也可 `editor_resource_create(kind=towoo_component|towoo_system)` 生成模板（`overwrite=true` 会清空已有文件为空白模板）。见 [references/scripting.md](references/scripting.md) |
+| 编写着色器 `.shader` | `.shader` 也是 Woolang 脚本（`import je::shader;` + `pkg::woshader` 的 woshader DSL，不是 GLSL/HLSL）：用文件工具直接写 → `editor_shader_update(path)`；也可 `editor_resource_create(kind="shader", template=...)` 生成模板。见 [references/engine-render.md](references/engine-render.md) |
 | 编译/热更 | `editor_shader_update`、`editor_towoo_list`（含每项状态/编译时间）、`editor_towoo_register`、`editor_towoo_rescan`、`editor_towoo_recompile`、`editor_types_reload`、`editor_module_list`、`editor_module_build` |
 | C++ 模块与类型 | `editor_module_create`、`editor_module_type_create`、`editor_module_build`（debug 构建成功会冻结世界并热重载，未保存世界句柄可能变化） |
 | 动画编辑器 | `editor_animation_get`、`_status_get`、`_action_*`、`_track_*`、`_key_*`、`_event_*`、`_spritesheet_generate`、`_save`、`_undo`、`_redo` |
@@ -85,6 +86,7 @@ description: 在 JoyEngine（JoyECS）项目中用编辑器开发游戏时使用
 - **PNG 精灵与着色器**：二值透明（只有全透明/不透明像素）用非 Blend 的 `Unlit.shader`（`alphatest` 丢弃透明像素、写深度）；含半透明像素用 `UnlitBlend.shader` 并给实体设 `Renderer::Rendqueue`（推荐 3000+，排在不透明物体之后）。非 UI 前后遮挡用 z 深度，UI 叠放排序用 `Renderer::Rendqueue`。图片默认 sRGB 贴图；法线/遮罩等非颜色纹理用 `editor_texture_properties_set(path, color_space="linear")`。
 - **脚本**：`.je4component.wo`（文件名即组件名）用 `component! { 字段: 类型, }`；成员类型没有裸 `int`，整数用 `int32` 等。`.je4system.wo`（文件名即系统名）必须提供 `extern func create/close`，在 `PRE_UPDATE!` / `UPDATE!` / `LATE_UPDATE!` 阶段块内用 `system!`（组件切片筛选实体）与 `work!`（每帧一次）。**隐式变量**：`system!` 函数体内可直接使用 `e`（当前切片命中的实体）与 `context`（`create` 返回的系统上下文）；`work!` 函数体内可直接使用 `context`——不需要也不需要在参数表里声明它们。状态一律放 `Context` 里经 `context` 读写，**不要用脚本全局变量保存系统状态**：全局变量被同一系统类型的所有实例共享，脚本热重载/再次调试时还可能残留上一次运行的值。**系统应保持无状态/弱状态**：调试运行中允许热更新脚本，重载时世界的实体与组件数据（含运行期生成的实体）会保存保留，但系统实例与 `Context` 会按新脚本重新创建；重要游戏状态放组件里。**实体来源**：场景实体在编辑态用 `editor_entity_create*` 创建（不要在系统脚本里用大段 `w->add_entity([...])` 硬编码组件搭场景，也不要用 `create_selector`/手动遍历取实体——`create_selector` 是编辑器内部高级用法），系统用 `system!` 的组件切片筛选。**运行时动态生成**（子弹/敌人/掉落物）：用预设体 `.je4entity`——`JEGaming::Loading::Entity::loadPrefab(w, path)` 载入为持久预制体模板（句柄可跨帧存 `Context`）再 `w->instance(prefab)` 实例化，或 `load(w, path)` 直接创建实体（见 [references/scripting.md](references/scripting.md)）。尤其不要在 `create` 里创建或查询实体——热重载/恢复时系统 `create` 与实体重建同帧执行，而实体创建要到下一帧才进入可见集合。组件成员通过 `->get` / `->set(v)` 读写。
 - **脚本库**：`import je;` 提供日志（`log/logerr/...`）、时间（`deltatime` 仅系统更新函数内可用）、文件读取（`file::readall`）；`je::ecs` 宇宙/世界/实体；`je::input` 输入；`je::graphic` 资源；`je::animation`、`je::audio`、`je::tilemap`、`je::unsafe`、`je::typeinfo`；`je::towoo` 成员访问、数学类型与 `component!`/`system!` 宏。第三方 Woolang 包用 `import pkg::std;` 等。
+- **着色器**：`.shader` 也是 Woolang 脚本（不是 GLSL/HLSL）：必须 `import je::shader;` 与 `import pkg::woshader;`，用 `SHARED`/`ZTEST`/`ZWRITE`/`BLEND`/`CULL` 状态声明和 `WOSHADER_VERTEX_IN!`/`WOSHADER_VERTEX_TO_FRAGMENT!`/`WOSHADER_FRAGMENT_OUT!`/`WOSHADER_UNIFORM!` 等宏写顶点/片元函数；加载时由引擎翻译成 DX11/OpenGL/GLES/WebGL/Vulkan/Metal 各后端代码。内置着色器在 `!/builtin/shader/`，项目通常在 `@/resource/shader/`；修改或新增后用 `editor_shader_update(path?)` 失效缓存并重载（保留用户 uniform），编译失败用 `editor_compile_error_query` 查看。详见 [references/engine-render.md](references/engine-render.md)。
 - **资产与缓存**：图片纹理、`.shader`、`.je4animation`、`.je4tileset`、`.je4tilemap` 运行时读取同目录 `<源文件>.je4cache`；缺失或源变化时自动重建，对使用者透明。导出项目只打包缓存；编辑器导出向导同时预生成全部缓存。`.je4cache` 文件、`.je4texture`/`.je4audio` 是由引擎与工具管理的伴生文件，不要手改。
 
 ## 常见陷阱
