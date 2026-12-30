@@ -52,10 +52,11 @@ pub func vert(v: vin)
     let shadow_dir_world = dir_raw / max(length(dir_raw), 0.000001);
 
     // JE_COLOR.xy：脚底椭圆中心（世界空间），.z：光源到椭圆的平面距离，
-    // .w：中心世界 Z；JE_SHADOW_ELLIPSE：x=长轴全长（视空间 X），
-    // y=短轴全长（视空间 Y），z=尾迹延伸长度，w=有效消隐距离
-    let half_a = max(JE_SHADOW_ELLIPSE->x, 0.) * 0.5;
-    let half_b = max(JE_SHADOW_ELLIPSE->y, 0.) * 0.5;
+    // .w：中心世界 Z；四边形无纹理 UV，JE_UV_TILING 复用为椭圆
+    // 长轴/短轴全长（视空间 X/Y），JE_UV_OFFSET 复用为尾迹延伸长度/
+    // 有效消隐距离
+    let half_a = max(JE_UV_TILING->x, 0.) * 0.5;
+    let half_b = max(JE_UV_TILING->y, 0.) * 0.5;
 
     // 椭圆中心（世界空间）与阴影方向变换到视空间；中心不走 JE_MV，
     // 避免实体旋转把脚下椭圆带离世界空间底部
@@ -88,9 +89,9 @@ pub func vert(v: vin)
             + half_b * half_b * dir_view->x * dir_view->x);
 
     // 尾迹延伸范围与光源距离
-    let tail = max(JE_SHADOW_ELLIPSE->z, 0.);
+    let tail = max(JE_UV_OFFSET->x, 0.);
     let tail_on = step(tail, 0.0001);
-    let fade_len = max(JE_SHADOW_ELLIPSE->w, 0.0001);
+    let fade_len = max(JE_UV_OFFSET->y, 0.0001);
     let s_end = along + tail;
     let light_dist = max(JE_COLOR->z, 0.0001);
 

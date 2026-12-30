@@ -1327,8 +1327,6 @@ namespace jeecs::graphic::api::gl3
                 shared_blob_data->get_built_in_location("JE_LIGHT2D_RESOLUTION");
             builtin_uniforms.m_builtin_uniform_light2d_decay =
                 shared_blob_data->get_built_in_location("JE_LIGHT2D_DECAY");
-            builtin_uniforms.m_builtin_uniform_shadow_ellipse =
-                shared_blob_data->get_built_in_location("JE_SHADOW_ELLIPSE");
 
             // ATTENTION: 注意，以下参数特殊shader可能挪作他用
             builtin_uniforms.m_builtin_uniform_local_scale = shared_blob_data->get_built_in_location("JE_LOCAL_SCALE");
@@ -2452,7 +2450,6 @@ namespace jeecs::graphic::api::gl3
         check_builtin_offset(pipeline->m_builtin_slots.m_color, builtin.m_builtin_uniform_color);
         check_builtin_offset(pipeline->m_builtin_slots.m_light2d_resolution, builtin.m_builtin_uniform_light2d_resolution);
         check_builtin_offset(pipeline->m_builtin_slots.m_light2d_decay, builtin.m_builtin_uniform_light2d_decay);
-        check_builtin_offset(pipeline->m_builtin_slots.m_shadow_ellipse, builtin.m_builtin_uniform_shadow_ellipse);
 #endif
 
         context->m_render_current_shader_resource = pipeline->m_shader;

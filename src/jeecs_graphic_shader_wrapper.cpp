@@ -145,7 +145,6 @@ namespace jeecs::graphic::shader_wrapper
             shader->m_builtin_uniforms.m_builtin_uniform_color = resolve("JE_COLOR");
             shader->m_builtin_uniforms.m_builtin_uniform_light2d_resolution = resolve("JE_LIGHT2D_RESOLUTION");
             shader->m_builtin_uniforms.m_builtin_uniform_light2d_decay = resolve("JE_LIGHT2D_DECAY");
-            shader->m_builtin_uniforms.m_builtin_uniform_shadow_ellipse = resolve("JE_SHADOW_ELLIPSE");
         }
 
 #ifdef JE4_ENABLE_SHADER_WRAP_GENERATOR
@@ -940,7 +939,7 @@ namespace jeecs::graphic::shader_wrapper
 
         assert(shader_instance != nullptr);
         static_assert(
-            sizeof(shader_instance->m_builtin_uniforms) == 11 * sizeof(uint32_t));
+            sizeof(shader_instance->m_builtin_uniforms) == 10 * sizeof(uint32_t));
 
         shader_instance->m_builtin_uniforms.m_builtin_uniform_ndc_scale =
             shader_instance->m_builtin_uniforms.m_builtin_uniform_m =
@@ -952,7 +951,6 @@ namespace jeecs::graphic::shader_wrapper
             shader_instance->m_builtin_uniforms.m_builtin_uniform_color =
             shader_instance->m_builtin_uniforms.m_builtin_uniform_light2d_resolution =
             shader_instance->m_builtin_uniforms.m_builtin_uniform_light2d_decay =
-            shader_instance->m_builtin_uniforms.m_builtin_uniform_shadow_ellipse =
         {
             PENDING_UNIFORM_LOCATION
         };

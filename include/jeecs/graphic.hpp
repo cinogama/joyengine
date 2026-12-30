@@ -499,10 +499,6 @@ typedef struct je_gl_shader_builtin_uniform_location_t
 
     uint32_t m_builtin_uniform_light2d_resolution;
     uint32_t m_builtin_uniform_light2d_decay;
-
-    // SpriteShadow 接触椭圆参数：x=长轴全长，y=短轴全长，
-    // z=背光尾迹延伸长度，w=有效消隐距离（视图空间长度）
-    uint32_t m_builtin_uniform_shadow_ellipse;
 } je_gl_shader_builtin_uniform_location_t;
 
 /*
@@ -2412,7 +2408,6 @@ typedef struct je_gl_builtin_uniform_slots_t
 
     je_gl_uniform_slot_t m_light2d_resolution;
     je_gl_uniform_slot_t m_light2d_decay;
-    je_gl_uniform_slot_t m_shadow_ellipse;
 
     // DeferLight2D 阴影逐像素排序：x=key，y=缩放，z=偏移，w=模式位。
     // 仅 shadow pass 的 shader 声明该 uniform，其余 shader 解析为 NONE。

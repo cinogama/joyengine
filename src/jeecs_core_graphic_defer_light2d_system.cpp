@@ -722,10 +722,18 @@ namespace jeecs::graphic
         JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_shadow_key, float4,
             shadow_key.x, shadow_key.y, shadow_key.z, shadow_key.w);
 
+        // JE_UV_TILING / JE_UV_OFFSET：普通遮挡物用于 UV 平铺/偏移；
+        // SpriteShadow 的四边形不带纹理 UV，这两个槽位改传接触椭圆参数：
+        // JE_UV_TILING =（长轴全长, 短轴全长），
+        // JE_UV_OFFSET =（尾迹延伸长度, 有效消隐距离）
         const math::vec2 uv_tiling =
-            uv_transform != nullptr ? uv_transform->tiling : math::vec2(1.f, 1.f);
+            ellipse_params != nullptr
+                ? math::vec2(ellipse_params->x, ellipse_params->y)
+                : (uv_transform != nullptr ? uv_transform->tiling : math::vec2(1.f, 1.f));
         const math::vec2 uv_offset =
-            uv_transform != nullptr ? uv_transform->offset : math::vec2(0.f, 0.f);
+            ellipse_params != nullptr
+                ? math::vec2(ellipse_params->z, ellipse_params->w)
+                : (uv_transform != nullptr ? uv_transform->offset : math::vec2(0.f, 0.f));
         JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_tiling, float2,
             uv_tiling.x, uv_tiling.y);
         JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_offset, float2,
@@ -755,16 +763,6 @@ namespace jeecs::graphic
                 shadow_cast_pos.y,
                 shadow_cast_pos.z,
                 color_w);
-        }
-
-        // SpriteShadow 接触椭圆参数（其余遮挡物不使用）
-        if (ellipse_params != nullptr)
-        {
-            JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_shadow_ellipse, float4,
-                ellipse_params->x,
-                ellipse_params->y,
-                ellipse_params->z,
-                ellipse_params->w);
         }
 
         je_graphic_cmd_draw_indexed(

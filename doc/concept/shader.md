@@ -205,7 +205,7 @@ if (auto* shaders = entity.get_component<Renderer::Shaders>(); shaders && shad.h
 
 ### 内置 uniform 与 set_uniform 的写入
 
-`je_graphic_pipeline_create` 为 pipeline 缓存 `je_gl_builtin_uniform_slots_t`：`m_model`（`JE_M`）、`m_model_view`（`JE_MV`）、`m_model_view_projection`（`JE_MVP`）、`m_local_scale`、`m_uv_tiling`、`m_uv_offset`、`m_color`、`m_light2d_resolution`、`m_light2d_decay`、`m_shadow_ellipse`、`m_shadow_key`；着色器未声明的项 `m_offset == JE_GL_UNIFORM_SLOT_NONE`。渲染系统的 `draw_shader_passes` 对每个 pass 绑定 pipeline 与顶点，经 `JE_CHECK_NEED_AND_SET_UNIFORM` 只写入已声明的项，再发出索引绘制；pipeline 按（着色器, 图元拓扑）缓存在 `GraphicPipelineBase::m_pipeline_cache` 中。
+`je_graphic_pipeline_create` 为 pipeline 缓存 `je_gl_builtin_uniform_slots_t`：`m_model`（`JE_M`）、`m_model_view`（`JE_MV`）、`m_model_view_projection`（`JE_MVP`）、`m_local_scale`、`m_uv_tiling`、`m_uv_offset`、`m_color`、`m_light2d_resolution`、`m_light2d_decay`、`m_shadow_key`；着色器未声明的项 `m_offset == JE_GL_UNIFORM_SLOT_NONE`。渲染系统的 `draw_shader_passes` 对每个 pass 绑定 pipeline 与顶点，经 `JE_CHECK_NEED_AND_SET_UNIFORM` 只写入已声明的项，再发出索引绘制；pipeline 按（着色器, 图元拓扑）缓存在 `GraphicPipelineBase::m_pipeline_cache` 中。
 
 `graphic::shader::set_uniform` 沿 `m_custom_uniforms` 链表按名字查找，类型匹配时写入 `m_value` 并置 `m_updated` 与 `m_handle.m_modified`。绘制时 `je_graphic_cmd_bind_pipeline` 调用 `reset_uniform_staging`，把着色器全部自定义 uniform 的当前值拷入本次绘制的暂存块（float3x3 每行按 16 字节填充），随后写入内建 uniform——这就是“资源上的值是每次绘制的初始值”的实现，也是共享实例上的修改全局可见的原因。`bound_shader` 的各 setter 则只改写本次绘制的暂存块。
 

@@ -594,9 +594,10 @@ namespace jeecs::graphic
         //（着色器用 JE_V 转到视空间，避免实体非等比缩放扭曲方向）；
         // JE_COLOR.xy 传椭圆中心（世界空间），.z 传阴影计算点到实体的
         // 平面距离（点光用于切线张开率，平行光不用），.w 传中心世界 Z；
-        // JE_SHADOW_ELLIPSE 传轴长/延伸/消隐距离。点光方向取"阴影计算点
-        // →脚底"（而非→实体中心），尾迹从接触点向外延伸；平行光方向由
-        // 光源自身朝向决定，与实体位置无关。
+        // 四边形无纹理 UV，JE_UV_TILING 复用为（长轴全长, 短轴全长）、
+        // JE_UV_OFFSET 复用为（尾迹延伸长度, 有效消隐距离）。点光方向取
+        // "阴影计算点→脚底"（而非→实体中心），尾迹从接触点向外延伸；
+        // 平行光方向由光源自身朝向决定，与实体位置无关。
         void draw_sprite_shadow(
             je_gl_command_buffer_t* shadow_chain,
             const shadow_pass_set& passes,
