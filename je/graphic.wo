@@ -222,6 +222,7 @@ namespace je
         
         // 帧缓冲区 / 屏幕异步像素回读回执；由 framebuffer::readback_request 或
         // glcontext::screen_readback_request 创建。反复调用 try_fetch，直到结果不再是 pending。
+        // 像素颜色空间随来源不同：帧缓冲区回读是线性值，屏幕回读是 sRGB 编码值。
         pub type readback: pub gchandle
         {
             // try_fetch 的结果：pending 尚未完成，ready((宽, 高, RGBA8 像素)) 已取到，failed 回读失败。
@@ -270,6 +271,7 @@ namespace je
             }
 
             // 取出回读结果（见 state）。像素自底向上行序，是回执内像素的拷贝（close 之后仍可使用）。
+            // 帧缓冲区回读的像素为线性值，屏幕回读的像素为 sRGB 编码值。
             extern("libjoyecs", "wojeapi_readback_try_fetch")
                 pub func try_fetch(self: readback)=> state;
         }
@@ -296,6 +298,9 @@ namespace je
             extern("libjoyecs", "wojeapi_framebuffer_get_size")
                 pub func size(self: framebuffer)=> (int, int);
 
+            // 为该帧缓冲区的 attachment_index 号颜色附件发起异步像素回读，图形上下文
+            // 关闭或附件不可回读时返回 none。回读到的 RGB 为线性值（引擎约定帧缓冲区
+            // 渲染结果为线性颜色空间），alpha 始终线性。
             extern("libjoyecs", "wojeapi_framebuffer_readback_request")
                 pub func readback_request(self: framebuffer, attachment_index: int)=> option<readback>;
         }
@@ -443,7 +448,8 @@ namespace je
         {
             // 为该图形上下文的屏幕后备缓冲区发起异步像素回读：截取下一个被渲染的帧呈递到
             // 窗口的完整画面（世界画面与 GUI），图形上下文正在关闭时返回 none。
-            // 回执的轮询与读取方式同 framebuffer::readback_request。
+            // 回执的轮询与读取方式同 framebuffer::readback_request；像素为已呈递画面的
+            // sRGB 编码值（alpha 始终线性），可直接按 sRGB 解释。
             extern("libjoyecs", "wojeapi_screen_readback_request")
                 pub func screen_readback_request(self: glcontext)=> option<readback>;
         }

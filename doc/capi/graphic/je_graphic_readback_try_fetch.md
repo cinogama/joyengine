@@ -61,6 +61,7 @@ je_graphic_readback_close(readback);
 
 - 仅当返回 `READY` 时输出参数有效；返回 `PENDING` 或 `FAILED` 时不写入任何输出参数
 - 像素固定为 RGBA8 紧密排列，`width * height * 4` 字节，行序与引擎纹理像素约定一致（第 0 行为 V=0 侧，自底向上），不包含对齐填充
+- 像素颜色空间取决于回读来源：帧缓冲区回读为线性值（RGB 线性、alpha 线性），屏幕回读为 sRGB 编码值（RGB sRGB、alpha 线性）；回读本身不做颜色空间转换，需要 sRGB 输出的调用方自行做线性→sRGB 转换
 - **像素指针只在 `je_graphic_readback_close` 之前有效**：close 之后回执连同其像素一并释放，不得再访问或解引用该指针；需要留过 close 使用时，调用方必须在 close 之前自行拷贝
 - 结果可以重复取出：回执关闭前，每次返回 `READY` 时写入的内容相同
 - 回执关闭后不得再调用本接口

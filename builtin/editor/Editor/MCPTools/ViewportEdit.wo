@@ -669,6 +669,38 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         }
     }
 
+    // 帧缓冲区回读的像素是线性空间值（引擎约定帧缓冲区渲染结果为线性），
+    // 而 PNG 显示约定为 sRGB：编码图片前将 RGB 分量按线性→sRGB 传输函数映射为
+    // sRGB 字节，alpha 保持线性（与屏幕回读的 sRGB 像素语义对齐）。屏幕回读的
+    // 像素已是呈递用的 sRGB 值，不需要经本函数处理。
+    func linearPixelsToSrgb(pixels: buffer)=> buffer
+    {
+        // 线性字节值 → sRGB 字节值查找表（沿用引擎的颜色转换）
+        let mut lut = []mut: vec<int>;
+        for (let mut i = 0; i < 256; i += 1)
+        {
+            let linear = (i as real) / 255.;
+            let srgb = color::from_linear((linear, linear, linear, 1.) as vec4)->to_srgb;
+            let mut encoded = (srgb.0 * 255. + 0.5) as int;
+            if (encoded > 255)
+                encoded = 255;
+            lut->add(encoded);
+        }
+
+        let byte_len = pixels->len;
+        let builder = buffer::builder::frombuffer(pixels);
+        defer do builder->close();
+        let mut offset = 0;
+        while (offset + 3 < byte_len)
+        {
+            builder->writeui8(offset, lut[pixels->peekui8(offset)]);
+            builder->writeui8(offset + 1, lut[pixels->peekui8(offset + 1)]);
+            builder->writeui8(offset + 2, lut[pixels->peekui8(offset + 2)]);
+            offset += 4;
+        }
+        return builder->readbuffer(byte_len);
+    }
+
     // 把回读像素编码为 PNG 保存到 out_path，返回 (PNG 文件字节数, 图片块用的 base64 文本)；
     // include_image 为 false 时不做 base64 编码（第 2 项为空串）。
     func saveReadbackPng(width: int, height: int, pixels: buffer, out_path: path_t, include_image: bool)=> result<(int, string), string>
@@ -728,7 +760,7 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         include_image: bool?: "是否在 MCP 响应中附带 PNG 图片内容块（默认 true）；false 时仅保存文件并返回路径与元数据",
     }
 
-    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）并等待最近的编辑/相机设置生效。")]
+    decorator![Tool::register("editor_viewport_screenshot", "捕获指定世界视口当前画面的 PNG 截图：通过视口调试相机的帧缓冲异步回读（包含场景、世界网格与视口 gizmo，不包含 ImGui 工具栏/面板），将 RGBA8 像素编码为 sRGB PNG 并保存到项目 .temp/screenshots/viewport.png（可用 output 指定项目内其他路径）；默认同时返回标准 MCP image 内容块（base64 PNG）与 width/height/path/bytes 等结构化元数据，便于视觉核对场景/材质/光照/布局。include_image=false 时不返回图片块，仅保存文件并返回元数据。返回截图前会自动激活目标世界的视口标签页（停靠在后台的非聚焦世界没有帧缓冲）并等待最近的编辑/相机设置生效。")]
     async! func editor_viewport_screenshot(
         req: ViewportScreenshotRequest)=> result<Tool::Response, string>
     {
@@ -774,7 +806,8 @@ namespace JEEditor::Editor::MCPTools::ViewportEdit
         let shot_res = await! awaitReadback(rb, "帧缓冲");
         if (shot_res->is_err)
             throw! shot_res->unwrap_err;
-        let (width, height, pixels) = shot_res->unwrap;
+        let (width, height, linear_pixels) = shot_res->unwrap;
+        let pixels = linearPixelsToSrgb(linear_pixels);
         let saved_res = saveReadbackPng(width, height, pixels, out_path, include_image);
         if (saved_res->is_err)
             throw! saved_res->unwrap_err;

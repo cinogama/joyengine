@@ -774,6 +774,7 @@ je_gl_readback_t [类型]
 异步像素回读的回执句柄；由 je_graphic_framebuf_readback_request（帧缓冲区附件）或
 je_graphic_screen_readback_request（屏幕后备缓冲区）创建，由 je_graphic_readback_close 释放。
 具体定义由引擎内部持有。
+回读像素的颜色空间随来源不同：帧缓冲区回读是线性值，屏幕回读是 sRGB 编码值。
 */
 typedef struct je_gl_readback_t je_gl_readback_t;
 
@@ -1270,6 +1271,8 @@ struct je_gl_graphic_api_t
         按尺寸分配 m_pixels，再发起回读；不支持屏幕回读的图形实现返回 FAILED。
     * 两种来源的像素行序一致：第 0 行为画面底部（见 je_graphic_readback_try_fetch），
         自顶向下存储的后备缓冲区需要在写入 m_pixels 时翻转行序。
+    * 像素颜色空间随来源不同：帧缓冲区附件是线性空间的原始存储值，屏幕后备缓冲区
+        是呈递使用的 sRGB 编码值；图形实现原样拷贝即可，不要在这里做颜色空间转换。
     */
     je_gl_graphic_api_framebuffer_readback_begin_func_t framebuffer_readback_begin;
 
@@ -2030,8 +2033,13 @@ je_graphic_framebuf_readback_request [基本接口]
 为帧缓冲区的一个颜色附件发起异步像素回读，立即返回回执对象
     * framebuffer 必须已在图形线程初始化（至少被渲染或提交过一次），否则返回 nullptr
     * attachment_index 是帧缓冲区附件列表下标（颜色附件在前，深度附件在后），指向的
-        附件必须是 8 位 RGBA 格式（可带 SRGB）；传入深度附件、FLOAT16/MONO 附件或
-        越界下标时返回 nullptr
+        附件必须是 8 位 RGBA 颜色附件；传入深度附件、FLOAT16/MONO 附件或越界下标
+        时返回 nullptr
+    * 回读像素是颜色附件存储的原始像素：引擎约定帧缓冲区的渲染结果始终是线性颜色
+        空间（帧缓冲区只用于引擎内部渲染，不做呈递时的线性→sRGB 编码），因此 RGB
+        是线性值，alpha 始终线性；需要按 sRGB 显示或保存为图片时，由调用方自行将
+        线性值转换为 sRGB（屏幕后备缓冲区回读见 je_graphic_screen_readback_request，
+        其像素是 sRGB 编码值）
     * 回读在发起后的图形线程帧中完成；发起后不要依赖具体完成时刻，应轮询回执状态
     * 回读期间会额外持有 framebuffer 的引用，提前关闭 framebuffer 不影响已发起的回读
     * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
@@ -2056,6 +2064,9 @@ je_graphic_screen_readback_request [基本接口]
     * 截取尺寸在截取时才确定（窗口尺寸可能在请求与截取之间变化）：回执就绪前
         je_graphic_readback_try_fetch 返回 PENDING，取不到宽高
     * 像素为 RGBA8，行序与帧缓冲区回读一致（第 0 行为画面底部）
+    * 像素为屏幕后备缓冲区呈递给窗口的内容，已按呈现约定完成线性→sRGB 编码：
+        RGB 是 sRGB 编码值（alpha 始终线性），可直接按 sRGB 解释或保存为 PNG；与
+        帧缓冲区回读的线性像素（je_graphic_framebuf_readback_request）颜色空间不同
     * 请求成功后返回的回执归调用方所有，必须调用 je_graphic_readback_close 释放；
         未完成时关闭也是安全的
     * none 图形实现不支持屏幕回读，回执最终会进入 FAILED 状态
@@ -2075,6 +2086,9 @@ je_graphic_readback_try_fetch [基本接口]
     * 返回 FAILED：回读失败（例如图形上下文关闭或后端不支持），没有写入任何输出参数
     * 像素为 RGBA8，按行紧密排列，共 width * height * 4 字节；第 0 行为引擎纹理约定
         的 V=0 侧（自底向上行序），不包含对齐填充
+    * 像素颜色空间取决于回读来源：帧缓冲区回读是线性值（RGB 线性、alpha 线性），
+        屏幕回读是 sRGB 编码值（RGB sRGB、alpha 线性）；回读本身不做任何颜色空间
+        转换，需要 sRGB 输出的调用方自行做线性→sRGB 转换
     * out_pixels 指向回执内部持有的像素，不做拷贝：它只在 je_graphic_readback_close
         之前有效，close 之后不得再访问；需要留过 close 使用时由调用方自行拷贝
     * 结果可以重复取出：回执关闭前，每次返回 READY 时写入的内容相同

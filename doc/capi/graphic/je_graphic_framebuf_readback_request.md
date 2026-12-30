@@ -12,6 +12,8 @@ JE_API je_gl_readback_t* je_graphic_framebuf_readback_request(
 
 为帧缓冲区的一个颜色附件发起异步像素回读，立即返回回执对象。回读在发起后的图形线程帧中完成，调用方通过 `je_graphic_readback_try_fetch` 获取结果。
 
+回读像素是颜色附件的原始存储值：引擎约定帧缓冲区的渲染结果始终是线性颜色空间（帧缓冲区只用于引擎内部渲染，不做呈递时的线性→sRGB 编码），因此回读到的 RGB 为线性值，alpha 始终线性。需要按 sRGB 显示或保存为图片时，由调用方自行将线性值转换为 sRGB；屏幕后备缓冲区回读（`je_graphic_screen_readback_request`）得到的则是 sRGB 编码值。
+
 ## 参数
 
 | 参数名 | 类型 | 描述 |
@@ -58,7 +60,8 @@ je_graphic_readback_close(readback);
 
 ## 注意事项
 
-- 当前只支持 8 位 RGBA 颜色附件（可带 `JE_GL_TEXTURE_FORMAT_SRGB`）；深度、`FLOAT16`、`MONO` 附件返回 `nullptr`
+- 当前只支持 8 位 RGBA 颜色附件；深度、`FLOAT16`、`MONO` 附件返回 `nullptr`
+- 回读到的 RGB 像素为线性值（引擎约定帧缓冲区渲染结果为线性颜色空间，回读本身不做线性→sRGB 转换），alpha 始终线性；需要 sRGB 时由调用方自行转换
 - 输出像素固定为 RGBA8 紧密排列，`width * height * 4` 字节，行序与引擎纹理像素约定一致（第 0 行为 V=0 侧）
 - `je_graphic_readback_try_fetch` 给出的是指向回执内部像素的指针，只在 `je_graphic_readback_close` 之前有效；需要留过 close 使用时由调用方拷贝
 - 回读期间会额外持有 `framebuffer` 的引用，提前关闭 `framebuffer` 不影响已发起的回读
