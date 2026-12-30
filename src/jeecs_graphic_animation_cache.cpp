@@ -763,11 +763,6 @@ namespace jeecs::animation
 {
     assert(path != nullptr);
 
-    // 空路径返回空动画：加载失败的组件用它占位，保证组件状态可用。
-    if (path[0] == '\0')
-        return jeecs::animation::_build_animation(
-            vector<jeecs::animation::ActionData>{});
-
     vector<jeecs::animation::ActionData> actions;
     if (!jeecs::animation::_load_animation_actions(path, &actions))
         return nullptr;

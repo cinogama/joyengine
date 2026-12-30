@@ -99,7 +99,7 @@ using namespace jeecs;
 // 缓存的生成、校验与重建全部在加载函数内部完成（context 为图形上下文）
 auto texture = graphic::texture2d::load(context, "@/resource/hero.png");   // std::optional
 auto shader = graphic::shader::load(context, "@/resource/sprite.shader");
-auto anim = graphic::animation::load("@/resource/hero.je4animation");      // 失败时得到空动画
+auto anim = graphic::animation::load("@/resource/hero.je4animation");      // std::optional
 ```
 
 ### 相关术语

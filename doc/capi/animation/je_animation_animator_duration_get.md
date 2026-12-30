@@ -24,4 +24,4 @@ JE_API float je_animation_animator_duration_get(const je_animation_animator_t* a
 
 ## 注意事项
 
-- 动画集由 Animation::AnimatorSystem 惰性加载，首次更新前查询返回 0
+- 动画集由 Animation::AnimatorSystem 惰性加载，未加载时查询返回 0

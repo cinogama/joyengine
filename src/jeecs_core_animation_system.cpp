@@ -339,14 +339,14 @@ struct je_animation_animator_t
         }
     };
 
-    basic::resource<graphic::animation> m_animation_resource; // 始终有效：初始为空动画占位
+    std::optional<basic::resource<graphic::animation>> m_animation_resource; // 未加载/加载失败时为 nullopt
     basic::string m_loaded_path;                       // 已加载资源对应的路径
     basic::optional<basic::string> m_autoplay_played;  // 已触发过的 autoplay 动作
     playback_state m_playing;
     basic::vector<basic::string> m_frame_events;       // 本帧触发的事件
 
     je_animation_animator_t()
-        : m_animation_resource(graphic::animation::load(""))
+        : m_animation_resource()
         , m_loaded_path()
         , m_autoplay_played()
         , m_playing()
@@ -727,7 +727,16 @@ namespace jeecs::animation
             if (!state.has_action())
                 return;
 
-            auto* animation_set = runtime.m_animation_resource.get();
+            if (!runtime.m_animation_resource.has_value())
+            {
+                debug::logwarn(
+                    "Animation '%s' is not loaded, stop playing action '%s'.",
+                    animator.m_animation.m_path.c_str(),
+                    state.m_action.c_str());
+                state.stop();
+                return;
+            }
+            auto* animation_set = runtime.m_animation_resource.value().get();
 
             const je_animation_action_data_t* current_action =
                 animation_set->find_action(state.m_action.c_str());
@@ -815,14 +824,17 @@ namespace jeecs::animation
             auto& runtime = *animator.m_state;
             runtime.m_frame_events.clear();
 
-            // 资源加载/换源：路径变化时重新加载并复位播放状态。
-            // runtime.m_animation_resource 由状态构造保证始终有效（初始为空动画）
+            // 资源加载/换源：路径变化时重新加载并复位播放状态；
+            // 空路径表示未绑定动画，清除已加载资源
             if (0 != strcmp(
                 runtime.m_loaded_path.c_str(),
                 animator.m_animation.m_path.c_str()))
             {
-                runtime.m_animation_resource =
-                    graphic::animation::load(animator.m_animation.m_path.cpp_str());
+                if (animator.m_animation.m_path.size() == 0)
+                    runtime.m_animation_resource.reset();
+                else
+                    runtime.m_animation_resource =
+                        graphic::animation::load(animator.m_animation.m_path.cpp_str());
                 runtime.m_loaded_path = animator.m_animation.m_path;
                 runtime.m_playing.stop();
                 runtime.m_autoplay_played.reset();
@@ -972,11 +984,11 @@ float je_animation_animator_duration_get(const je_animation_animator_t* animator
 {
     assert(animator != nullptr);
     const auto& state = animator->m_playing;
-    if (!state.has_action())
+    if (!state.has_action() || !animator->m_animation_resource.has_value())
         return 0.f;
 
     const je_animation_action_data_t* action =
-        animator->m_animation_resource->find_action(state.m_action.c_str());
+        animator->m_animation_resource.value()->find_action(state.m_action.c_str());
     return action != nullptr ? action->m_duration : 0.f;
 }
 
@@ -984,11 +996,11 @@ float je_animation_animator_progress_get(const je_animation_animator_t* animator
 {
     assert(animator != nullptr);
     const auto& state = animator->m_playing;
-    if (!state.has_action())
+    if (!state.has_action() || !animator->m_animation_resource.has_value())
         return 0.f;
 
     const je_animation_action_data_t* action =
-        animator->m_animation_resource->find_action(state.m_action.c_str());
+        animator->m_animation_resource.value()->find_action(state.m_action.c_str());
     if (action == nullptr || action->m_duration <= 0.f)
         return 0.f;
 

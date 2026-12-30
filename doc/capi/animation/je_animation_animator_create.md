@@ -8,7 +8,7 @@ JE_API je_animation_animator_t* je_animation_animator_create(void);
 
 ## 描述
 
-创建一个动画播放器的运行时状态（空动画、未播放）。
+创建一个动画播放器的运行时状态（未加载动画集、未播放）。
 
 ## 参数
 

@@ -184,8 +184,7 @@ je_animation_open [基本接口]
 加载 path 指向的动画集：
     * 读取 <path>.je4cache；缓存缺失/失效时先调用
       builtin/script/internal/cache/animation.wo 生成
-    * 空路径返回一个不含任何动作的空动画
-    * 其他失败情况返回 nullptr 并记录日志
+    * 加载失败时返回 nullptr 并记录日志
     * 返回的数据使用 je_animation_close 释放
 */
 JE_API /* OPTIONAL */ je_animation_t* je_animation_open(const char* path);
@@ -222,7 +221,7 @@ typedef struct je_animation_animator_t je_animation_animator_t;
 
 /*
 je_animation_animator_create [基本接口]
-创建动画播放器的运行时状态（空动画、未播放）
+创建动画播放器的运行时状态（未加载动画集、未播放）
     * 使用完毕后需要调用 je_animation_animator_close 释放
     * Animation::Animator 组件在其构造时创建并持有
 请参见：
@@ -240,7 +239,7 @@ JE_API void je_animation_animator_close(je_animation_animator_t* animator);
 je_animation_animator_play [基本接口]
 立即播放指定动作，重置进度并清除淡入淡出
     * 由 Animation::AnimatorSystem 在下一帧开始推进
-    * 未找到动作时系统记录警告并停止播放
+    * 动画集未加载或未找到动作时系统记录警告并停止播放
 */
 JE_API void je_animation_animator_play(
     je_animation_animator_t* animator,
@@ -282,7 +281,7 @@ JE_API /* OPTIONAL */ const char* je_animation_animator_action_get(
 je_animation_animator_duration_get / progress_get [基本接口]
 当前动作的总时长与播放进度 (0..1)，未播放时为 0
     * 动画集由 Animation::AnimatorSystem 根据组件绑定惰性加载，
-      首次更新前查询返回 0
+      未加载时查询返回 0
 */
 JE_API float je_animation_animator_duration_get(
     const je_animation_animator_t* animator);

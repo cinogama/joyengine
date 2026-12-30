@@ -3546,15 +3546,13 @@ namespace jeecs
             }
 
         public:
-            // 加载 .je4animation 对应的缓存；失败时记录日志并返回空动画，
-            // 保证持有该资源的组件始终能得到有效实例。
-            static basic::resource<animation> load(const std::string& path)
+            // 加载 .je4animation 对应的缓存；失败时记录日志并返回 nullopt
+            static std::optional<basic::resource<animation>> load(const std::string& path)
             {
                 je_animation_t* res = je_animation_open(path.c_str());
                 if (res == nullptr)
-                    res = je_animation_open("");
+                    return std::nullopt;
 
-                assert(res != nullptr);
                 return basic::resource<animation>(new animation(res));
             }
             const je_animation_action_data_t* find_action(const char* name) const

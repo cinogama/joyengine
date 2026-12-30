@@ -51,7 +51,7 @@
 
 其余运行时状态（当前动作与播放进度、循环方向、暂停/结束、crossfade 过渡、已加载的动画集、本帧事件）封装在不透明句柄（`je_animation_animator_t`，组件成员 `m_state`）中，不参与序列化；由 `AnimatorSystem` 每帧推进，经组件自身的方法控制与查询。行为约定：
 
-* 绑定路径变化后，系统重新加载动画集、**停止**当前播放并重置 autoplay 记录；加载失败时以空动画占位，组件始终可用；
+* 绑定路径变化后，系统重新加载动画集、**停止**当前播放并重置 autoplay 记录；路径为空表示未绑定动画；加载失败时动画集保持未加载（不回退为空动画占位），尝试播放动作会因未加载而告警并停止；
 * autoplay 动作在每个取值上只触发一次（换源后可再次触发）；清空 autoplay 只重置记录，不打断当前播放；
 * 世界中必须注册 `Animation::AnimatorSystem`。编辑器新建世界时把它登记为启动系统（`play`，仅点击开始调试运行/导出游戏启动时装载），编辑状态下动画不会播放。
 
@@ -208,9 +208,9 @@ v2 不兼容也不迁移旧版本：缓存生成器与动画编辑器都只接�
 
 ### 加载与缓存
 
-`graphic::animation::load(path)` → `je_animation_open`：空路径返回不含动作的空动画；否则经 `jeecs::animation::open_or_create_cache` 取得缓存文件。缓存以格式版本（`ANIMATION_CACHE_VERSION`）与源文件内容的 CRC64 校验，未通过时在新建的 VM 中调用生成器脚本的 `generate(cache, source)` 重写；生成成功、`je_cache_file_close(..., true)` 回写主版本号后缓存才生效。
+`graphic::animation::load(path)` → `je_animation_open`：经 `jeecs::animation::open_or_create_cache` 取得缓存文件。缓存以格式版本（`ANIMATION_CACHE_VERSION`）与源文件内容的 CRC64 校验，未通过时在新建的 VM 中调用生成器脚本的 `generate(cache, source)` 重写；生成成功、`je_cache_file_close(..., true)` 回写主版本号后缓存才生效。
 
-加载器解析 `je_cache_binary_*` 文档：按名字查找组件类型与成员、校验值类型与成员类型，无效条目逐条记录日志并跳过；关键帧按时间稳定排序；结果是不含 C++ 容器、只读的 `je_animation_t` 连续数组，由 `je_animation_close` 释放。加载失败时 `graphic::animation::load` 回退为空动画，因此状态句柄中的动画集资源始终有效。
+加载器解析 `je_cache_binary_*` 文档：按名字查找组件类型与成员、校验值类型与成员类型，无效条目逐条记录日志并跳过；关键帧按时间稳定排序；结果是不含 C++ 容器、只读的 `je_animation_t` 连续数组，由 `je_animation_close` 释放。加载失败时 `je_animation_open` 返回 nullptr、`graphic::animation::load` 返回 `std::nullopt`；状态句柄中的动画集资源保持未加载（路径为空时由系统视为未绑定并清除资源）。
 
 ### 关键源码位置
 

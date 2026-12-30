@@ -26,5 +26,5 @@ JE_API void je_animation_animator_play(je_animation_animator_t* animator, const 
 ## 注意事项
 
 - 由 Animation::AnimatorSystem 在下一帧开始推进
-- 未找到动作时系统记录警告并停止播放
+- 动画集未加载或未找到动作时系统记录警告并停止播放
 - 不通过实体访问组件；持有 `Animation::Animator` 的组件可直接调用其 `play` 成员方法
