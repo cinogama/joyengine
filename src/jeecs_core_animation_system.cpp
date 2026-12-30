@@ -228,6 +228,133 @@ namespace jeecs::animation
 
 using namespace jeecs;
 
+/*
+ * 动画播放器的运行时状态，对应 C ABI 的不透明句柄 je_animation_animator_t。
+ * 由 je_animation_animator_create/close 管理生命周期；Animation::Animator
+ * 组件持有它并通过 je_animation_animator_* C API 读写播放状态，
+ * AnimatorSystem 在 StateUpdate 阶段直接访问它推进播放与加载动画集。
+ */
+struct je_animation_animator_t
+{
+    // 播放状态，由 AnimatorSystem 每帧推进，不参与序列化。
+    struct playback_state
+    {
+        basic::string m_action;      // 当前动作名；空串表示未播放
+        double m_time;               // 当前动作内时间（秒）
+        int m_direction;             // PINGPONG 播放方向
+        bool m_paused;
+        bool m_finished;             // 非循环动作播放到结尾
+
+        // crossfade 过渡目标；m_fade_duration 为 0 表示无过渡
+        basic::string m_fading_action;
+        double m_fading_time;
+        int m_fading_direction;
+        float m_fade_duration;
+        float m_fade_elapsed;
+
+        playback_state()
+            : m_action()
+            , m_time(0.0)
+            , m_direction(1)
+            , m_paused(false)
+            , m_finished(false)
+            , m_fading_action()
+            , m_fading_time(0.0)
+            , m_fading_direction(1)
+            , m_fade_duration(0.0f)
+            , m_fade_elapsed(0.0f)
+        {
+        }
+
+        bool has_action() const
+        {
+            return m_action.size() != 0;
+        }
+        bool is_playing() const
+        {
+            return has_action() && !m_paused && !m_finished;
+        }
+
+        void play(const char* action_name)
+        {
+            m_action = action_name;
+            m_time = 0.0;
+            m_direction = 1;
+            m_paused = false;
+            m_finished = false;
+            clear_fade();
+        }
+        void crossfade(const char* action_name, float fade_duration)
+        {
+            if (!has_action() || m_finished || fade_duration <= 0.0f
+                || m_action == action_name)
+            {
+                // 没有可淡出的动作时等价于直接切换
+                play(action_name);
+                return;
+            }
+            if (m_fading_action == action_name)
+                return;
+
+            m_fading_action = action_name;
+            m_fading_time = 0.0;
+            m_fading_direction = 1;
+            m_fade_duration = fade_duration;
+            m_fade_elapsed = 0.0f;
+        }
+        void stop()
+        {
+            m_action = "";
+            m_time = 0.0;
+            m_direction = 1;
+            m_paused = false;
+            m_finished = false;
+            clear_fade();
+        }
+        void pause()
+        {
+            m_paused = true;
+        }
+        void resume()
+        {
+            m_paused = false;
+        }
+        // 过渡完成：目标动作接替为当前动作。结束标志不继承旧动作，
+        // 若新动作（非循环）已到终点，下一次推进时会重新置位
+        void finish_fade()
+        {
+            m_action = m_fading_action;
+            m_time = m_fading_time;
+            m_direction = m_fading_direction;
+            m_finished = false;
+            clear_fade();
+        }
+        void clear_fade()
+        {
+            m_fading_action = "";
+            m_fading_time = 0.0;
+            m_fading_direction = 1;
+            m_fade_duration = 0.0f;
+            m_fade_elapsed = 0.0f;
+        }
+    };
+
+    basic::resource<graphic::animation> m_animation_resource; // 始终有效：初始为空动画占位
+    basic::string m_loaded_path;                       // 已加载资源对应的路径
+    basic::optional<basic::string> m_autoplay_played;  // 已触发过的 autoplay 动作
+    playback_state m_playing;
+    basic::vector<basic::string> m_frame_events;       // 本帧触发的事件
+
+    je_animation_animator_t()
+        : m_animation_resource(graphic::animation::load(""))
+        , m_loaded_path()
+        , m_autoplay_played()
+        , m_playing()
+        , m_frame_events()
+    {
+    }
+};
+
 namespace jeecs::animation
 {
     using namespace slice_requirement;
@@ -240,16 +367,16 @@ namespace jeecs::animation
     namespace
     {
         void _push_frame_event(
-            Animation::Animator& animator, const char* event_name)
+            je_animation_animator_t& state, const char* event_name)
         {
-            if (animator.m_frame_events.size() >= kMaxFrameEvents)
+            if (state.m_frame_events.size() >= kMaxFrameEvents)
             {
                 debug::logwarn(
                     "Animation events overflow (max %zu), '%s' dropped.",
                     kMaxFrameEvents, event_name);
                 return;
             }
-            animator.m_frame_events.push_back(event_name);
+            state.m_frame_events.push_back(event_name);
         }
 
         // 触发 low/high 之间被越过的事件：
@@ -261,7 +388,7 @@ namespace jeecs::animation
         // 闭区间，否则恰好放在 0 处的事件在正向播放中永不触发；反向
         // 区间的低端本来就是闭的，回程到达 0 时事件照常触发。
         void _fire_events_crossed(
-            Animation::Animator& animator,
+            je_animation_animator_t& state,
             const je_animation_action_data_t& action,
             double a, double b, int direction)
         {
@@ -276,14 +403,14 @@ namespace jeecs::animation
                     ? ((e.m_time > low || (low_inclusive && e.m_time == low)) && e.m_time <= high)
                     : (e.m_time >= low && e.m_time < high);
                 if (crossed)
-                    _push_frame_event(animator, e.m_name);
+                    _push_frame_event(state, e.m_name);
             }
         }
 
         // 推进一个动作的播放时间并处理循环与事件；
         // 非循环动作到达任一端点时 out_finished 置位，时间钳制在端点。
         void _advance_time(
-            Animation::Animator& animator,
+            je_animation_animator_t& state,
             const je_animation_action_data_t& action,
             double scaled_dt,
             double& io_time,
@@ -306,19 +433,19 @@ namespace jeecs::animation
             case JE_ANIMATION_LOOP_NONE:
                 if (to >= duration && io_direction > 0)
                 {
-                    _fire_events_crossed(animator, action, from, duration, +1);
+                    _fire_events_crossed(state, action, from, duration, +1);
                     io_time = duration;
                     out_finished = true;
                 }
                 else if (to <= 0.0 && io_direction < 0)
                 {
-                    _fire_events_crossed(animator, action, 0.0, from, -1);
+                    _fire_events_crossed(state, action, 0.0, from, -1);
                     io_time = 0.0;
                     out_finished = true;
                 }
                 else
                 {
-                    _fire_events_crossed(animator, action, from, to, io_direction);
+                    _fire_events_crossed(state, action, from, to, io_direction);
                     io_time = to;
                 }
                 break;
@@ -326,17 +453,17 @@ namespace jeecs::animation
             case JE_ANIMATION_LOOP_REPEAT:
                 while (to >= duration)
                 {
-                    _fire_events_crossed(animator, action, from, duration, +1);
+                    _fire_events_crossed(state, action, from, duration, +1);
                     to -= duration;
                     from = 0.0;
                 }
                 while (to < 0.0)
                 {
-                    _fire_events_crossed(animator, action, 0.0, from, -1);
+                    _fire_events_crossed(state, action, 0.0, from, -1);
                     to += duration;
                     from = duration;
                 }
-                _fire_events_crossed(animator, action, from, to, io_direction);
+                _fire_events_crossed(state, action, from, to, io_direction);
                 io_time = to;
                 break;
 
@@ -345,20 +472,20 @@ namespace jeecs::animation
                 {
                     if (io_direction > 0)
                     {
-                        _fire_events_crossed(animator, action, from, duration, +1);
+                        _fire_events_crossed(state, action, from, duration, +1);
                         to = 2.0 * duration - to;
                         io_direction = -1;
                         from = duration;
                     }
                     else
                     {
-                        _fire_events_crossed(animator, action, 0.0, from, -1);
+                        _fire_events_crossed(state, action, 0.0, from, -1);
                         to = -to;
                         io_direction = 1;
                         from = 0.0;
                     }
                 }
-                _fire_events_crossed(animator, action, from, to, io_direction);
+                _fire_events_crossed(state, action, from, to, io_direction);
                 io_time = to;
                 break;
 
@@ -595,11 +722,12 @@ namespace jeecs::animation
             /* OPTIONAL */ Renderer::Shaders* shaders,
             float raw_deltatime)
         {
-            auto& state = animator.m_playing;
+            auto& runtime = *animator.m_state;
+            auto& state = runtime.m_playing;
             if (!state.has_action())
                 return;
 
-            auto* animation_set = animator.m_animation_resource.get();
+            auto* animation_set = runtime.m_animation_resource.get();
 
             const je_animation_action_data_t* current_action =
                 animation_set->find_action(state.m_action.c_str());
@@ -626,7 +754,7 @@ namespace jeecs::animation
             const float scaled_dt = raw_deltatime * animator.speed;
 
             _advance_time(
-                animator, *current_action, scaled_dt,
+                runtime, *current_action, scaled_dt,
                 state.m_time, state.m_direction, state.m_finished);
 
             const je_animation_action_data_t* fading_action = nullptr;
@@ -643,13 +771,13 @@ namespace jeecs::animation
                         "Animation action '%s' (crossfade target) not found in '%s'.",
                         state.m_fading_action.c_str(),
                         animator.m_animation.m_path.c_str());
-                    animator.m_playing.clear_fade();
+                    runtime.m_playing.clear_fade();
                 }
                 else
                 {
                     bool fading_finished = false;
                     _advance_time(
-                        animator, *fading_action, scaled_dt,
+                        runtime, *fading_action, scaled_dt,
                         state.m_fading_time, state.m_fading_direction,
                         fading_finished);
 
@@ -658,7 +786,7 @@ namespace jeecs::animation
                     if (fade_weight >= 1.f)
                     {
                         fade_weight = 1.f;
-                        animator.m_playing.finish_fade();
+                        runtime.m_playing.finish_fade();
                     }
                 }
             }
@@ -684,42 +812,43 @@ namespace jeecs::animation
             )
         >())
         {
-            animator.m_frame_events.clear();
+            auto& runtime = *animator.m_state;
+            runtime.m_frame_events.clear();
 
             // 资源加载/换源：路径变化时重新加载并复位播放状态。
-            // m_animation_resource 由组件构造保证始终有效（初始为空动画）
+            // runtime.m_animation_resource 由状态构造保证始终有效（初始为空动画）
             if (0 != strcmp(
-                animator.m_loaded_path.c_str(),
+                runtime.m_loaded_path.c_str(),
                 animator.m_animation.m_path.c_str()))
             {
-                animator.m_animation_resource =
+                runtime.m_animation_resource =
                     graphic::animation::load(animator.m_animation.m_path.cpp_str());
-                animator.m_loaded_path = animator.m_animation.m_path;
-                animator.m_playing.stop();
-                animator.m_autoplay_played.reset();
+                runtime.m_loaded_path = animator.m_animation.m_path;
+                runtime.m_playing.stop();
+                runtime.m_autoplay_played.reset();
             }
 
             // autoplay：每个动作值只触发一次（重新换源后可再次触发）；
             // 清空 autoplay 只重置记录，不打断当前播放
             const bool autoplay_changed =
                 animator.m_animation.m_autoplay_action.has_value()
-                != animator.m_autoplay_played.has_value()
+                != runtime.m_autoplay_played.has_value()
                 || (animator.m_animation.m_autoplay_action.has_value()
-                    && animator.m_autoplay_played.has_value()
+                    && runtime.m_autoplay_played.has_value()
                     && 0 != strcmp(
                         animator.m_animation.m_autoplay_action.value().c_str(),
-                        animator.m_autoplay_played.value().c_str()));
+                        runtime.m_autoplay_played.value().c_str()));
             if (autoplay_changed)
             {
                 if (animator.m_animation.m_autoplay_action.has_value())
                 {
-                    animator.m_autoplay_played.emplace() =
+                    runtime.m_autoplay_played.emplace() =
                         animator.m_animation.m_autoplay_action.value();
-                    animator.m_playing.play(
+                    runtime.m_playing.play(
                         animator.m_animation.m_autoplay_action.value().c_str());
                 }
                 else
-                    animator.m_autoplay_played.reset();
+                    runtime.m_autoplay_played.reset();
             }
 
             _update_animator(e, animator, shaders, dt);
@@ -777,65 +906,72 @@ namespace jeecs::animation
     }
 }
 
-// ===== C API：播放控制 =====
+// ===== C API：动画播放器运行时状态 =====
 
-namespace
+je_animation_animator_t* je_animation_animator_create(void)
 {
-    Animation::Animator* _animator_of(const je_game_entity_t* entity)
-    {
-        assert(entity != nullptr);
-        auto* animator = (Animation::Animator*)je_ecs_world_entity_component_get(
-            entity, jeecs::typing::id<Animation::Animator>());
-        assert(animator != nullptr); // 实体必须持有 Animation::Animator 组件
-        return animator;
-    }
+    return new je_animation_animator_t();
 }
 
-void je_animation_entity_play(const je_game_entity_t* entity, const char* action_name)
+void je_animation_animator_close(je_animation_animator_t* animator)
 {
+    assert(animator != nullptr);
+    delete animator;
+}
+
+void je_animation_animator_play(je_animation_animator_t* animator, const char* action_name)
+{
+    assert(animator != nullptr);
     assert(action_name != nullptr);
-    _animator_of(entity)->m_playing.play(action_name);
+    animator->m_playing.play(action_name);
 }
 
-void je_animation_entity_crossfade(
-    const je_game_entity_t* entity,
+void je_animation_animator_crossfade(
+    je_animation_animator_t* animator,
     const char* action_name,
     float fade_duration)
 {
+    assert(animator != nullptr);
     assert(action_name != nullptr);
-    _animator_of(entity)->m_playing.crossfade(action_name, fade_duration);
+    animator->m_playing.crossfade(action_name, fade_duration);
 }
 
-void je_animation_entity_stop(const je_game_entity_t* entity)
+void je_animation_animator_stop(je_animation_animator_t* animator)
 {
-    _animator_of(entity)->m_playing.stop();
+    assert(animator != nullptr);
+    animator->m_playing.stop();
 }
 
-void je_animation_entity_pause(const je_game_entity_t* entity)
+void je_animation_animator_pause(je_animation_animator_t* animator)
 {
-    _animator_of(entity)->m_playing.pause();
+    assert(animator != nullptr);
+    animator->m_playing.pause();
 }
 
-void je_animation_entity_resume(const je_game_entity_t* entity)
+void je_animation_animator_resume(je_animation_animator_t* animator)
 {
-    _animator_of(entity)->m_playing.resume();
+    assert(animator != nullptr);
+    animator->m_playing.resume();
 }
 
-bool je_animation_entity_is_playing(const je_game_entity_t* entity)
+bool je_animation_animator_is_playing(const je_animation_animator_t* animator)
 {
-    return _animator_of(entity)->m_playing.is_playing();
+    assert(animator != nullptr);
+    return animator->m_playing.is_playing();
 }
 
-/* OPTIONAL */ const char* je_animation_entity_action_get(const je_game_entity_t* entity)
+/* OPTIONAL */ const char* je_animation_animator_action_get(
+    const je_animation_animator_t* animator)
 {
-    auto& state = _animator_of(entity)->m_playing;
+    assert(animator != nullptr);
+    const auto& state = animator->m_playing;
     return state.has_action() ? state.m_action.c_str() : nullptr;
 }
 
-float je_animation_entity_duration_get(const je_game_entity_t* entity)
+float je_animation_animator_duration_get(const je_animation_animator_t* animator)
 {
-    auto* animator = _animator_of(entity);
-    auto& state = animator->m_playing;
+    assert(animator != nullptr);
+    const auto& state = animator->m_playing;
     if (!state.has_action())
         return 0.f;
 
@@ -844,10 +980,10 @@ float je_animation_entity_duration_get(const je_game_entity_t* entity)
     return action != nullptr ? action->m_duration : 0.f;
 }
 
-float je_animation_entity_progress_get(const je_game_entity_t* entity)
+float je_animation_animator_progress_get(const je_animation_animator_t* animator)
 {
-    auto* animator = _animator_of(entity);
-    auto& state = animator->m_playing;
+    assert(animator != nullptr);
+    const auto& state = animator->m_playing;
     if (!state.has_action())
         return 0.f;
 
@@ -860,12 +996,13 @@ float je_animation_entity_progress_get(const je_game_entity_t* entity)
         state.m_time / action->m_duration, 0.0, 1.0);
 }
 
-size_t je_animation_entity_events_get(
-    const je_game_entity_t* entity,
+size_t je_animation_animator_events_get(
+    const je_animation_animator_t* animator,
     /* OPTIONAL */ const char** out_event_names,
     size_t out_event_names_capacity)
 {
-    auto& events = _animator_of(entity)->m_frame_events;
+    assert(animator != nullptr);
+    const auto& events = animator->m_frame_events;
     if (out_event_names != nullptr)
     {
         const size_t copy_count =

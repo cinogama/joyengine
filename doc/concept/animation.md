@@ -49,7 +49,7 @@
 | `animation` | 动画绑定：动画集路径 + 可选的 *autoplay* 动作（脚本中名为 `m_path` / `m_action`） |
 | `speed` | 播放速度倍率，默认 1 |
 
-其余成员（当前动作、播放时间、过渡状态、本帧事件等）是运行时状态，不参与序列化。行为约定：
+其余运行时状态（当前动作与播放进度、循环方向、暂停/结束、crossfade 过渡、已加载的动画集、本帧事件）封装在不透明句柄（`je_animation_animator_t`，组件成员 `m_state`）中，不参与序列化；由 `AnimatorSystem` 每帧推进，经组件自身的方法控制与查询。行为约定：
 
 * 绑定路径变化后，系统重新加载动画集、**停止**当前播放并重置 autoplay 记录；加载失败时以空动画占位，组件始终可用；
 * autoplay 动作在每个取值上只触发一次（换源后可再次触发）；清空 autoplay 只重置记录，不打断当前播放；
@@ -57,22 +57,22 @@
 
 ### 播放控制
 
-Woolang 的 `je::animation` 与 C++ 的 `jeecs::animation`（头文件 `jeecs/animation.hpp`）提供同一组函数，参数都以实体开头：
+播放控制是 `Animation::Animator` 组件自身的方法（C 侧对应 `je_animation_animator_*` 接口，操作组件的运行时状态句柄）。Woolang 中直接调用系统切片出的 `Animation::Animator` 组件方法（`animator->play(name)` 等，定义于 `je::towoo`）；C++ 中调用 `animator.play(name)` 等成员方法。两种情况都不通过实体查找组件。
 
-| 函数 | 说明 |
+| 方法 | 说明 |
 | --- | --- |
-| `play(e, name)` | 立即从头播放指定动作，清除过渡 |
-| `crossfade(e, name, seconds)` | 在给定时长内从当前动作平滑过渡到指定动作 |
-| `stop(e)` | 清除动作与进度；组件保持最后一次写入的值，不会复原 |
-| `pause(e)` / `resume(e)` | 暂停（每帧仍写回当前姿态）/ 恢复 |
-| `is_playing(e)` | 已指定动作、未暂停且未结束（非循环动作播到结尾即为结束） |
-| `current_action(e)` | 当前动作名，未播放时为空（Woolang 为 `option::none`，C++ 为空指针） |
-| `duration(e)` / `progress(e)` | 当前动作总时长（秒）与进度（0 ~ 1），未播放时为 0 |
-| `events(e)` | 本帧触发的事件名（仅 Woolang；C++ 可直接读 `Animator::m_frame_events`） |
+| `play(name)` | 立即从头播放指定动作，清除过渡 |
+| `crossfade(name, seconds)` | 在给定时长内从当前动作平滑过渡到指定动作 |
+| `stop()` | 清除动作与进度；组件保持最后一次写入的值，不会复原 |
+| `pause()` / `resume()` | 暂停（每帧仍写回当前姿态）/ 恢复 |
+| `is_playing()` | 已指定动作、未暂停且未结束（非循环动作播到结尾即为结束） |
+| `current_action()` | 当前动作名，未播放时为空（Woolang 为 `option::none`，C++ 为 `nullptr`） |
+| `duration()` / `progress()` | 当前动作总时长（秒）与进度（0 ~ 1），未播放时为 0 |
+| `events()` / `events_get(...)` | 本帧触发的事件名（Woolang 为 `events()` 返回 `array<string>`；C++ 为 `events_get(out, capacity)` 读取事件名缓冲；C API 为 `je_animation_animator_events_get`） |
 
-这些调用直接修改 Animator 的播放状态，效果在下一次动画系统更新时体现。
+这些调用直接修改 Animator 的运行时播放状态，效果在下一次动画系统更新时体现。
 
-⚠️ 注意 播放控制函数要求实体持有 `Animation::Animator`，否则触发断言。
+⚠️ 注意 `Animation::Animator` 组件的运行时状态由 `AnimatorSystem` 持有并推进；未调用 `AnimatorSystem` 更新时，`play` 等操作只修改状态而不会写回组件值。
 
 ### 动作过渡（crossfade）
 
@@ -80,7 +80,7 @@ Woolang 的 `je::animation` 与 C++ 的 `jeecs::animation`（头文件 `jeecs/an
 
 ### 动画事件
 
-播放越过事件点时触发事件，读取 `events(e)` 即可得到本帧触发的事件名：
+播放越过事件点时触发事件，读取当前 `Animation::Animator` 组件的 `events()` 即可得到本帧触发的事件名：
 
 * `loop` 回绕时越过的事件同样会触发；过渡期间两个动作的事件都会触发；
 * 事件在每帧的状态更新阶段清空并重新生成，因此 `UPDATE!` / `LATE_UPDATE!` 读到的是本帧事件，`PRE_UPDATE!` 读到的是上一帧的；
@@ -89,27 +89,24 @@ Woolang 的 `je::animation` 与 C++ 的 `jeecs::animation`（头文件 `jeecs/an
 
 ### 示例
 
-#### Woolang（`je::animation`）
+#### Woolang（`Animation::Animator` 组件方法）
 
 ```woolang
-import je::animation;   // 其余导入同 towoo 系统模板
-
 UPDATE!
 {
-    system! hero_anim()
-        contains Animation::Animator;
+    system! hero_anim(animator: Animation::Animator)
     {
-        if (!je::animation::is_playing(e))
-            je::animation::crossfade(e, "idle", 0.2);
+        if (!animator->is_playing())
+            animator->crossfade("idle", 0.2);
 
-        for (let ev : je::animation::events(e))
+        for (let ev : animator->events())
             if (ev == "footstep")
                 je::log("脚步声");
     }
 }
 ```
 
-#### C++（`jeecs::animation`）
+#### C++（`Animation::Animator` 成员方法）
 
 ```cpp
 void HeroSystem::Update()
@@ -117,12 +114,14 @@ void HeroSystem::Update()
     for (auto&& [e, animator] : query_entity<view typesof(
         Animation::Animator&)>())
     {
-        if (!animation::is_playing(e))
-            animation::crossfade(e, "idle", 0.2f);
+        if (!animator.is_playing())
+            animator.crossfade("idle", 0.2f);
 
-        for (auto& ev : animator.m_frame_events)
-            if (ev == "footstep")
-                animation::play(e, "jump");
+        const char* event_names[32];
+        const size_t event_count = animator.events_get(event_names, 32);
+        for (size_t i = 0; i < event_count && i < 32; ++i)
+            if (0 == std::strcmp(event_names[i], "footstep"))
+                animator.play("jump");
     }
 }
 ```
@@ -174,19 +173,19 @@ v2 不兼容也不迁移旧版本：缓存生成器与动画编辑器都只接�
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。播放与采样位于 `src/jeecs_core_animation_system.cpp/.hpp`，资源加载位于 `src/jeecs_graphic_animation_cache.cpp`，缓存生成器为 `builtin/script/internal/cache/animation.wo`，C ABI 类型与各接口注释见 `include/jeecs/animation.hpp`，组件定义见 `include/jeecs/components.hpp` 的 `Animation::Animator`。
+> 本部分面向引擎维护者。播放与采样位于 `src/jeecs_core_animation_system.cpp/.hpp`，资源加载位于 `src/jeecs_graphic_animation_cache.cpp`，缓存生成器为 `builtin/script/internal/cache/animation.wo`，C ABI 类型与各接口注释见 `include/jeecs/animation.hpp`，组件定义见 `include/jeecs/components.hpp` 的 `Animation::Animator`。`Animation::Animator` 的运行时状态封装为不透明句柄 `je_animation_animator_t`（PIMPL，定义在 `src/jeecs_core_animation_system.cpp`），组件的成员方法转发 `je_animation_animator_*` C API。
 
 ### 系统在帧中的位置
 
 `AnimatorSystem` 只实现 `StateUpdate()`，即世界内八个更新阶段中的第 2 个（`m_state_update`）：在脚本的 PRE_UPDATE 之后、UPDATE 之前。因此 UPDATE 中的逻辑看到的是本帧已动画化的组件值，也可以覆盖它们；变换阶段（第 4 个）在其后，被动画改动的局部变换当帧就会结算到 `Translation`。
 
-每个 `Animator&`（+ 可选 `Renderer::Shaders*`）实体依次执行：清空 `m_frame_events` → 路径变化则重新加载 → 处理 autoplay → `_update_animator`。
+每个 `Animator&`（+ 可选 `Renderer::Shaders*`）实体依次执行：清空状态句柄中的本帧事件 → 路径变化则重新加载 → 处理 autoplay → `_update_animator`。
 
 ### `_update_animator`
 
 1. 无动作则返回——这就是 `stop` 之后组件保持原值的原因；
 2. 按名查找当前动作，找不到则告警并停止；
-3. 暂停时以权重 1 采样 `m_time` 并写回，然后返回；
+3. 暂停时以权重 1 采样当前时间并写回，然后返回；
 4. `scaled_dt = 系统差异时间 × speed`，`_advance_time` 按循环方式推进时间、处理端点并触发越过的事件；
 5. 存在过渡目标时同样推进它，`m_fade_elapsed += |scaled_dt|`，`w = elapsed / duration`，w ≥ 1 时 `finish_fade` 让目标接替；目标动作丢失则放弃过渡；
 6. 当前动作以 1 − w、目标动作以 w 采样进栈上的采样缓冲，再一次性写回实体。
@@ -203,7 +202,7 @@ v2 不兼容也不迁移旧版本：缓存生成器与动画编辑器都只接�
 
 `jeecs::animation::sample_buffer` 按（轨道种类, 是否叠加, 组件类型 + 成员 / uniform 名）合并条目：赋值条目做加权平均——新值以 w / (W + w) 混入已累计的值（QUAT4 为 slerp），W 随之累加；叠加条目累加 value × weight。权重只在同一目标的多个条目之间起作用：只出现在其中一个动作里的轨道没有混合对象，会按其采样值原样写入。
 
-写回时成员轨道按“组件地址 + 成员偏移”直接写内存（实体缺该组件则跳过，`math::color` 成员单独处理），uniform 轨道对实体 `Renderer::Shaders` 的全部 pass 调用 `set_uniform`（不支持 QUAT4）。C API 把同一套缓冲暴露给需要自定义混合的调用方：`create` / `clear` / `action_sample`（权重 ≤ 0 忽略，时刻钳制、不回绕）/ `apply` / `destroy`。
+写回时成员轨道按“组件地址 + 成员偏移”直接写内存（实体缺该组件则跳过，`math::color` 成员单独处理），uniform 轨道对实体 `Renderer::Shaders` 的全部 pass 调用 `set_uniform`（不支持 QUAT4）。同一套缓冲原语（`create_sample_buffer` / `destroy_sample_buffer` / `clear_sample_buffer` / `sample_action` / `apply_sample_buffer`）内部化在 `src/jeecs_core_animation_system.hpp`，供动画系统内部使用。
 
 ⚠️ 注意 uniform 轨道修改的是**共享的着色器资源**，会影响所有使用该着色器实例的实体。
 
@@ -211,16 +210,17 @@ v2 不兼容也不迁移旧版本：缓存生成器与动画编辑器都只接�
 
 `graphic::animation::load(path)` → `je_animation_open`：空路径返回不含动作的空动画；否则经 `jeecs::animation::open_or_create_cache` 取得缓存文件。缓存以格式版本（`ANIMATION_CACHE_VERSION`）与源文件内容的 CRC64 校验，未通过时在新建的 VM 中调用生成器脚本的 `generate(cache, source)` 重写；生成成功、`je_cache_file_close(..., true)` 回写主版本号后缓存才生效。
 
-加载器解析 `je_cache_binary_*` 文档：按名字查找组件类型与成员、校验值类型与成员类型，无效条目逐条记录日志并跳过；关键帧按时间稳定排序；结果是不含 C++ 容器、只读的 `je_animation_t` 连续数组，由 `je_animation_close` 释放。加载失败时 `graphic::animation::load` 回退为空动画，因此 `Animator::m_animation_resource` 永远有效。
+加载器解析 `je_cache_binary_*` 文档：按名字查找组件类型与成员、校验值类型与成员类型，无效条目逐条记录日志并跳过；关键帧按时间稳定排序；结果是不含 C++ 容器、只读的 `je_animation_t` 连续数组，由 `je_animation_close` 释放。加载失败时 `graphic::animation::load` 回退为空动画，因此状态句柄中的动画集资源始终有效。
 
 ### 关键源码位置
 
 | 内容 | 位置 |
 | --- | --- |
-| C ABI 类型、接口注释、C++ 播放封装 | `include/jeecs/animation.hpp`（逐项说明见 `doc/capi/animation/`） |
-| Animator 组件与 playback_state | `include/jeecs/components.hpp`（`Animation::Animator`） |
-| 动画系统、采样缓冲、播放控制实现 | `src/jeecs_core_animation_system.cpp/.hpp` |
+| C ABI 类型、接口注释 | `include/jeecs/animation.hpp`（逐项说明见 `doc/capi/animation/`） |
+| Animator 组件与转发方法 | `include/jeecs/components.hpp`（`Animation::Animator`） |
+| 动画系统、不透明运行时状态、采样缓冲、C API 实现 | `src/jeecs_core_animation_system.cpp/.hpp` |
+| Woolang 组件方法与 C++ 绑定 | `je/towoo/towoo.wo`；`src/jeecs_woolang_towoo_script_basic.cpp` |
 | 缓存读取；缓存打开/生成入口 | `src/jeecs_graphic_animation_cache.cpp`；`src/jeecs_basic_internal_scripts.cpp` |
 | 缓存生成器（TOML → 二进制） | `builtin/script/internal/cache/animation.wo` |
-| Woolang 封装与曲线数学 | `je/animation.wo`（`je::animation`、`je::animation::curve`） |
+| 曲线数学 | `je/animation.wo`（`je::animation::curve`） |
 | 动画编辑器 | `builtin/editor/Editor/Animation/` |

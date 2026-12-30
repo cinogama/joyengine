@@ -381,9 +381,9 @@ let score = s_score->apply(func(v){ return v->get; }); // 读取
 - uniform：`shader::set_uniform(shad, name, val)`、`set_uniform_color(shad, name, rgba)`、`get_uniforms(shad)`。
 - 自定义绘制：`graphic_uhost` / `render_branch` / `command_buffer`（编辑器 gizmo 用的底层接口）。
 
-### 动画、音频、瓦片（`import je::animation; import je::audio; import je::tilemap;`）
+### 动画、音频、瓦片（动画用组件方法，`je::towoo` 已由系统模板导入；`import je::audio; import je::tilemap;`）
 
-- 动画：`play(e, name)`、`crossfade(e, name, seconds)`、`stop(e)`、`pause(e)`、`resume(e)`、`is_playing(e)`、`current_action(e)`、`duration(e)`、`progress(e)`、`events(e)`（本帧事件名数组）。实体须有 `Animation::Animator`。
+- 动画：在系统中声明参数取得组件（`system! hero_anim(animator: Animation::Animator)`），调用方法：`animator->play(name)`、`animator->crossfade(name, seconds)`、`animator->stop()`、`animator->pause()`、`animator->resume()`、`animator->is_playing()`、`animator->current_action()`、`animator->duration()`、`animator->progress()`、`animator->events()`（本帧事件名数组）。
 - 音频：`audio::buffer::load("@/sounds/a.wav")`（`option`）、`audio::play_once_at(buf, x, y)` / `play_once_at_3d(buf, x, y, z)`、`audio::bus::SE->set_gain(0.8)` / `->gain()`。实体音源用组件 `Audio::Source`（`buffer`/`volume`/`pitch`/`play`/`loop`/`bus`）+ 可选 `Audio::Spatial` + `Transform::Translation`；`src->play_oneshot(spatial_option, buf)` 复用实体音源参数播放一次性声音。
 - 瓦片：`je::tilemap::Tilemap::open("@/maps/level1.je4tilemap")` → `map->tile_at_world(lx, ly)`、`map->walkable(cx, cy)`、`map->collect_cells(layer_or_-1, "spawn", true)`、`map->property_int/float/string(...)`；文档编辑接口也在 `je::tilemap`。
 

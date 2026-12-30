@@ -2120,77 +2120,71 @@ WOORT_API woort_api wojeapi_towoo_transform_translation_set_global_rot(void)
     return woort_ret_void();
 }
 
-// ===== 动画播放控制：je_animation_entity_* C API 的 Woolang 转发 =====
-// 参数槽位：0 = je::entity（gchandle 持有 game_entity*），其后为各调用参数。
-namespace
+// ===== 动画播放控制：Animation::Animator 组件方法 =====
+// 参数槽位：0 = Animation::Animator 组件包装（含组件地址），其后为各调用参数。
+WOORT_API woort_api wojeapi_towoo_animation_animator_play(void)
 {
-    const je_game_entity_t* _wo_animation_entity()
-    {
-        return &static_cast<game_entity*>(woort_gcpointer(0))->_m_raw;
-    }
-}
-
-WOORT_API woort_api wojeapi_animation_play(void)
-{
-    je_animation_entity_play(
-        _wo_animation_entity(), woort_string(1));
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    animator.play(woort_string(1));
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_animation_crossfade(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_crossfade(void)
 {
-    je_animation_entity_crossfade(
-        _wo_animation_entity(), woort_string(1),
-        woort_float(2));
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    animator.crossfade(woort_string(1), woort_float(2));
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_animation_stop(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_stop(void)
 {
-    je_animation_entity_stop(_wo_animation_entity());
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    animator.stop();
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_animation_pause(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_pause(void)
 {
-    je_animation_entity_pause(_wo_animation_entity());
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    animator.pause();
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_animation_resume(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_resume(void)
 {
-    je_animation_entity_resume(_wo_animation_entity());
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    animator.resume();
     return woort_ret_void();
 }
 
-WOORT_API woort_api wojeapi_animation_is_playing(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_is_playing(void)
 {
-    return woort_ret_bool(je_animation_entity_is_playing(
-        _wo_animation_entity()));
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    return woort_ret_bool(animator.is_playing());
 }
 
-WOORT_API woort_api wojeapi_animation_current_action(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_current_action(void)
 {
-    const char* action = je_animation_entity_action_get(
-        _wo_animation_entity());
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    const char* action = animator.current_action();
     if (action == nullptr)
         return woort_ret_option_none();
     return woort_ret_option_string(action);
 }
 
-WOORT_API woort_api wojeapi_animation_duration(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_duration(void)
 {
-    return woort_ret_float(je_animation_entity_duration_get(
-        _wo_animation_entity()));
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    return woort_ret_float(animator.duration());
 }
 
-WOORT_API woort_api wojeapi_animation_progress(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_progress(void)
 {
-    return woort_ret_float(je_animation_entity_progress_get(
-        _wo_animation_entity()));
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    return woort_ret_float(animator.progress());
 }
 
-WOORT_API woort_api wojeapi_animation_events(void)
+WOORT_API woort_api wojeapi_towoo_animation_animator_events(void)
 {
     // 返回本帧事件名数组；同一帧内可重复读取
     woort_value s;
@@ -2202,13 +2196,12 @@ WOORT_API woort_api wojeapi_animation_events(void)
 
     woort_set_vec(out_array);
 
-    const je_game_entity_t* entity =
-        _wo_animation_entity();
-    const size_t event_count = je_animation_entity_events_get(entity, nullptr, 0);
+    auto& animator = wo_component<Animation::Animator>(0, WOORT_RETURN_SLOT);
+    const size_t event_count = animator.events_get(nullptr, 0);
     if (event_count > 0)
     {
         std::vector<const char*> names(event_count);
-        je_animation_entity_events_get(entity, names.data(), event_count);
+        animator.events_get(names.data(), event_count);
         for (const char* name : names)
         {
             woort_set_string(elem, name);

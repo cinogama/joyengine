@@ -1883,20 +1883,17 @@ namespace jeecs
     }
     namespace Animation
     {
+        /*
+        Animation::Animator [组件]
+        动画播放器：绑定一个 .je4animation 动画集并播放其中的动作。
+        持久成员只有 animation（绑定路径 + 可选 autoplay 动作）与 speed（播放
+        速度倍率）。运行时播放状态（当前动作与进度、循环与过渡、已加载的动画集、
+        本帧事件）封装在不透明句柄 m_state 中，不反射、不序列化；由
+        AnimatorSystem 在 StateUpdate 阶段推进，经本组件的成员方法控制与查询。
+        */
         struct Animator
         {
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(Animator);
-
-            // basic::resource 删除了默认构造，Animator 的默认构造以
-            // 空动画占位（加载失败时 graphic::animation::load 的同款回退），
-            // 保证组件默认可用、资源始终有效；拷贝/移动构造同
-            // JECS_DEFAULT_CONSTRUCTOR 显式默认（已声明的删除赋值会抑制隐式生成）。
-            Animator()
-                : m_animation_resource(graphic::animation::load(""))
-            {
-            }
-            Animator(const Animator&) = default;
-            Animator(Animator&&) = default;
 
             // 动画集绑定：指向一个 .je4animation 文件（内含多个动作），
             // 可选指定资源加载完成后自动播放的动作。
@@ -1968,107 +1965,86 @@ namespace jeecs
                 }
             };
 
-            // 运行时播放状态，由 AnimatorSystem 每帧推进，不参与序列化。
-            // 状态切换逻辑（play/crossfade/stop）同时被 je_animation_entity_* C API 使用。
-            struct playback_state
-            {
-                basic::string m_action;      // 当前动作名；空串表示未播放
-                double m_time = 0.0;         // 当前动作内时间（秒）
-                int m_direction = 1;         // PINGPONG 播放方向
-                bool m_paused = false;
-                bool m_finished = false;     // 非循环动作播放到结尾
-
-                // crossfade 过渡目标；m_fade_duration 为 0 表示无过渡
-                basic::string m_fading_action;
-                double m_fading_time = 0.0;
-                int m_fading_direction = 1;
-                float m_fade_duration = 0.0f;
-                float m_fade_elapsed = 0.0f;
-
-                bool has_action() const
-                {
-                    return m_action.size() != 0;
-                }
-                bool is_playing() const
-                {
-                    return has_action() && !m_paused && !m_finished;
-                }
-
-                void play(const char* action_name)
-                {
-                    m_action = action_name;
-                    m_time = 0.0;
-                    m_direction = 1;
-                    m_paused = false;
-                    m_finished = false;
-                    clear_fade();
-                }
-                void crossfade(const char* action_name, float fade_duration)
-                {
-                    if (!has_action() || m_finished || fade_duration <= 0.0f
-                        || m_action == action_name)
-                    {
-                        // 没有可淡出的动作时等价于直接切换
-                        play(action_name);
-                        return;
-                    }
-                    if (m_fading_action == action_name)
-                        return;
-
-                    m_fading_action = action_name;
-                    m_fading_time = 0.0;
-                    m_fading_direction = 1;
-                    m_fade_duration = fade_duration;
-                    m_fade_elapsed = 0.0f;
-                }
-                void stop()
-                {
-                    m_action = "";
-                    m_time = 0.0;
-                    m_direction = 1;
-                    m_paused = false;
-                    m_finished = false;
-                    clear_fade();
-                }
-                void pause()
-                {
-                    m_paused = true;
-                }
-                void resume()
-                {
-                    m_paused = false;
-                }
-                // 过渡完成：目标动作接替为当前动作。结束标志不继承旧动作，
-                // 若新动作（非循环）已到终点，下一次推进时会重新置位
-                void finish_fade()
-                {
-                    m_action = m_fading_action;
-                    m_time = m_fading_time;
-                    m_direction = m_fading_direction;
-                    m_finished = false;
-                    clear_fade();
-                }
-                void clear_fade()
-                {
-                    m_fading_action = "";
-                    m_fading_time = 0.0;
-                    m_fading_direction = 1;
-                    m_fade_duration = 0.0f;
-                    m_fade_elapsed = 0.0f;
-                }
-            };
-
             animation_binding m_animation;
-            float speed = 1.0f;
+            float speed;
 
-            // 以下均为运行时状态，由 AnimatorSystem 维护，不参与序列化。
-            // m_animation_resource 始终有效：初始为空动画占位，与空的
-            // m_loaded_path 对应；绑定路径变化后由系统重新加载。
-            basic::resource<graphic::animation> m_animation_resource;
-            basic::string m_loaded_path;                       // 已加载资源对应的路径
-            basic::optional<basic::string> m_autoplay_played;  // 已触发过的 autoplay 动作
-            playback_state m_playing;
-            basic::vector<basic::string> m_frame_events;       // 本帧触发的事件
+            // 运行时播放状态（不透明句柄，不反射、不序列化）：当前动作与进度、
+            // 循环与过渡、已加载的动画集以及本帧事件。构造后始终有效（默认构造
+            // 为空动画、未播放状态），移动时转移句柄；由 AnimatorSystem 按绑定
+            // 路径加载资源并推进。
+            je_animation_animator_t* m_state;
+
+            Animator()
+                : m_animation()
+                , speed(1.0f)
+                , m_state(je_animation_animator_create())
+            {
+            }
+            // 拷贝只复制持久配置（动画绑定与速度），运行时播放状态重新开始；
+            // 移动转移句柄。已声明的删除赋值会抑制隐式生成。
+            Animator(const Animator& another)
+                : m_animation(another.m_animation)
+                , speed(another.speed)
+                , m_state(je_animation_animator_create())
+            {
+            }
+            Animator(Animator&& another) noexcept
+                : m_animation(std::move(another.m_animation))
+                , speed(another.speed)
+                , m_state(another.m_state)
+            {
+                another.m_state = nullptr;
+            }
+            ~Animator()
+            {
+                if (m_state != nullptr)
+                    je_animation_animator_close(m_state);
+            }
+
+            // 播放控制：转发 je_animation_animator_* C API。
+            void play(const char* action_name)
+            {
+                je_animation_animator_play(m_state, action_name);
+            }
+            void crossfade(const char* action_name, float fade_duration)
+            {
+                je_animation_animator_crossfade(m_state, action_name, fade_duration);
+            }
+            void stop()
+            {
+                je_animation_animator_stop(m_state);
+            }
+            void pause()
+            {
+                je_animation_animator_pause(m_state);
+            }
+            void resume()
+            {
+                je_animation_animator_resume(m_state);
+            }
+            bool is_playing() const
+            {
+                return je_animation_animator_is_playing(m_state);
+            }
+            /* OPTIONAL */ const char* current_action() const
+            {
+                return je_animation_animator_action_get(m_state);
+            }
+            float duration() const
+            {
+                return je_animation_animator_duration_get(m_state);
+            }
+            float progress() const
+            {
+                return je_animation_animator_progress_get(m_state);
+            }
+            size_t events_get(
+                /* OPTIONAL */ const char** out_event_names,
+                size_t out_event_names_capacity) const
+            {
+                return je_animation_animator_events_get(
+                    m_state, out_event_names, out_event_names_capacity);
+            }
 
             static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
             {

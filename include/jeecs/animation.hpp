@@ -1,14 +1,13 @@
 #pragma once
 
 // ============================================================================
-// jeecs/animation.hpp —— 动画资源：je_animation_* C API 与 jeecs::animation 播放控制 C++ 封装
+// jeecs/animation.hpp —— 动画：动画集资源与播放器运行时状态（je_animation_* C API）
 // =============================================================================
 
 #include "jeecs/prefix.hpp"
 #include "jeecs/typing.hpp"
 #include "jeecs/file.hpp"
 #include "jeecs/cache.hpp"
-#include "jeecs/game.hpp"
 
 JE_FORCE_CAPI
 
@@ -144,7 +143,7 @@ typedef struct je_animation_track_t
 /*
 je_animation_event_t [类型]
 动作时间轴上的一个命名事件点，播放越过该时刻时触发，
-经 je_animation_entity_events_get 获取
+经 je_animation_animator_events_get 获取
 */
 typedef struct je_animation_event_t
 {
@@ -205,61 +204,104 @@ JE_API /* OPTIONAL */ const je_animation_action_data_t* je_animation_action_find
     const je_animation_t* animation,
     const char* name);
 
-/*
-je_animation_entity_play [基本接口]
-立即播放实体 Animation::Animator 组件上的指定动作，重置进度并清除淡入淡出
-*/
-JE_API void je_animation_entity_play(const je_game_entity_t* entity, const char* action_name);
+/////////////////////////// ANIMATOR STATE /////////////////////////////////////
 
 /*
-je_animation_entity_crossfade [基本接口]
-在 fade_duration 秒内从当前动作平滑过渡到指定动作；
-当前无动作或时长为 0 时等价于 je_animation_entity_play
+je_animation_animator_t [类型]
+动画播放器的运行时状态（不透明句柄），由 Animation::Animator 组件持有：
+    * 记录当前动作与播放进度、循环方向、暂停/结束状态、crossfade 过渡、
+      已加载的动画集以及本帧触发的事件
+    * 由 je_animation_animator_create 创建、je_animation_animator_close 释放
+    * 播放控制与状态查询接口（je_animation_animator_*）只操作该句柄，
+      不通过实体访问组件；Animation::Animator 的成员方法转发调用这些接口
+请参见：
+    je_animation_animator_create
+    je_animation_animator_close
 */
-JE_API void je_animation_entity_crossfade(
-    const je_game_entity_t* entity,
+typedef struct je_animation_animator_t je_animation_animator_t;
+
+/*
+je_animation_animator_create [基本接口]
+创建动画播放器的运行时状态（空动画、未播放）
+    * 使用完毕后需要调用 je_animation_animator_close 释放
+    * Animation::Animator 组件在其构造时创建并持有
+请参见：
+    je_animation_animator_close
+*/
+JE_API je_animation_animator_t* je_animation_animator_create(void);
+
+/*
+je_animation_animator_close [基本接口]
+释放 je_animation_animator_create 创建的动画播放器运行时状态
+*/
+JE_API void je_animation_animator_close(je_animation_animator_t* animator);
+
+/*
+je_animation_animator_play [基本接口]
+立即播放指定动作，重置进度并清除淡入淡出
+    * 由 Animation::AnimatorSystem 在下一帧开始推进
+    * 未找到动作时系统记录警告并停止播放
+*/
+JE_API void je_animation_animator_play(
+    je_animation_animator_t* animator,
+    const char* action_name);
+
+/*
+je_animation_animator_crossfade [基本接口]
+在 fade_duration 秒内从当前动作平滑过渡到指定动作；
+当前无动作、已结束或时长为 0 时等价于 je_animation_animator_play
+*/
+JE_API void je_animation_animator_crossfade(
+    je_animation_animator_t* animator,
     const char* action_name,
     float fade_duration);
 
 /*
-je_animation_entity_stop / pause / resume [基本接口]
-停止（清除动作与进度）/ 暂停 / 恢复实体当前的动画播放
+je_animation_animator_stop / pause / resume [基本接口]
+停止（清除动作与进度）/ 暂停 / 恢复当前的动画播放
 */
-JE_API void je_animation_entity_stop(const je_game_entity_t* entity);
-JE_API void je_animation_entity_pause(const je_game_entity_t* entity);
-JE_API void je_animation_entity_resume(const je_game_entity_t* entity);
+JE_API void je_animation_animator_stop(je_animation_animator_t* animator);
+JE_API void je_animation_animator_pause(je_animation_animator_t* animator);
+JE_API void je_animation_animator_resume(je_animation_animator_t* animator);
 
 /*
-je_animation_entity_is_playing [基本接口]
-实体是否正在播放（已指定动作、未暂停且未结束）
+je_animation_animator_is_playing [基本接口]
+动画是否正在播放（已指定动作、未暂停且未结束）
 */
-JE_API bool je_animation_entity_is_playing(const je_game_entity_t* entity);
+JE_API bool je_animation_animator_is_playing(
+    const je_animation_animator_t* animator);
 
 /*
-je_animation_entity_action_get [基本接口]
+je_animation_animator_action_get [基本接口]
 获取当前动作名，未播放时返回 nullptr
 */
-JE_API /* OPTIONAL */ const char* je_animation_entity_action_get(const je_game_entity_t* entity);
+JE_API /* OPTIONAL */ const char* je_animation_animator_action_get(
+    const je_animation_animator_t* animator);
 
 /*
-je_animation_entity_duration_get / progress_get [基本接口]
+je_animation_animator_duration_get / progress_get [基本接口]
 当前动作的总时长与播放进度 (0..1)，未播放时为 0
+    * 动画集由 Animation::AnimatorSystem 根据组件绑定惰性加载，
+      首次更新前查询返回 0
 */
-JE_API float je_animation_entity_duration_get(const je_game_entity_t* entity);
-JE_API float je_animation_entity_progress_get(const je_game_entity_t* entity);
+JE_API float je_animation_animator_duration_get(
+    const je_animation_animator_t* animator);
+JE_API float je_animation_animator_progress_get(
+    const je_animation_animator_t* animator);
 
 /*
-je_animation_entity_events_get [基本接口]
+je_animation_animator_events_get [基本接口]
 获取本帧内动画播放越过事件点而触发的事件名：
     * 复制至多 out_event_names_capacity 个事件名到 out_event_names，
       返回本帧事件总数；返回值大于容量时说明缓冲不足
     * 读取不会消费事件，同一帧内任意多个系统读取都得到相同结果
-    * 事件名在该实体所在世界的下一次 AnimatorSystem 更新前有效
+    * 事件名在该 AnimatorSystem 的下一次更新前有效
 */
-JE_API size_t je_animation_entity_events_get(
-    const je_game_entity_t* entity,
+JE_API size_t je_animation_animator_events_get(
+    const je_animation_animator_t* animator,
     /* OPTIONAL */ const char** out_event_names, // 仅当容量为 0（只查询数量）时可为空
     size_t out_event_names_capacity);
+
 typedef je_animation_value_type_t je_AnimationValueType;
 typedef je_animation_interp_mode_t je_AnimationInterpMode;
 typedef je_animation_tangent_mode_t je_AnimationTangentMode;
@@ -271,54 +313,6 @@ typedef je_animation_track_t je_AnimationTrack;
 typedef je_animation_event_t je_AnimationEvent;
 typedef je_animation_action_data_t je_AnimationActionData;
 typedef je_animation_t je_Animation;
+typedef je_animation_animator_t je_AnimationAnimator;
 
 JE_FORCE_CAPI_END
-#ifdef __cplusplus
-namespace jeecs
-{
-    /*
-    jeecs::animation [命名空间]
-    动画播放控制与采样的 C++ 封装，全部转发到 je_animation_* C API。
-    play/crossfade 等播放控制函数要求实体已持有 Animation::Animator 组件。
-    */
-    namespace animation
-    {
-        inline void play(const game_entity& e, const char* action_name)
-        {
-            je_animation_entity_play(&e._m_raw, action_name);
-        }
-        inline void crossfade(const game_entity& e, const char* action_name, float fade_duration)
-        {
-            je_animation_entity_crossfade(&e._m_raw, action_name, fade_duration);
-        }
-        inline void stop(const game_entity& e)
-        {
-            je_animation_entity_stop(&e._m_raw);
-        }
-        inline void pause(const game_entity& e)
-        {
-            je_animation_entity_pause(&e._m_raw);
-        }
-        inline void resume(const game_entity& e)
-        {
-            je_animation_entity_resume(&e._m_raw);
-        }
-        inline bool is_playing(const game_entity& e)
-        {
-            return je_animation_entity_is_playing(&e._m_raw);
-        }
-        inline /* OPTIONAL */ const char* current_action(const game_entity& e)
-        {
-            return je_animation_entity_action_get(&e._m_raw);
-        }
-        inline float duration(const game_entity& e)
-        {
-            return je_animation_entity_duration_get(&e._m_raw);
-        }
-        inline float progress(const game_entity& e)
-        {
-            return je_animation_entity_progress_get(&e._m_raw);
-        }
-    }
-}
-#endif // __cplusplus

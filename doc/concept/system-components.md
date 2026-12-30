@@ -88,13 +88,13 @@
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
-| `Animation::Animator` | 必须 | 动画集绑定（`m_animation` 路径与 autoplay 动作）、播放速度 `speed`、运行时播放状态 `m_playing`、本帧事件 `m_frame_events`。系统负责绑定路径变化时重载动画资源、触发 autoplay、推进时间与循环/反向、处理 crossfade 与帧事件，并把采样结果写回实体 |
+| `Animation::Animator` | 必须 | 动画集绑定（`m_animation` 路径与 autoplay 动作）、播放速度 `speed`、运行时播放状态句柄 `m_state`（不透明，含当前动作/进度、过渡、已加载动画集与本帧事件）。系统负责绑定路径变化时重载动画资源、触发 autoplay、推进时间与循环/反向、处理 crossfade 与帧事件，并把采样结果写回实体 |
 | `Renderer::Shaders` | 可选 | 动画的 **uniform 轨道**写入实体的着色器列表（`set_uniform`）；实体没有 `Shaders` 时 uniform 轨道被跳过，成员轨道不受影响 |
 
 说明：
 
 * 动画的**成员轨道**通过“组件类型 + 成员”定位实体上的组件并写值；实体上没有该组件时，该轨道在本实体上无效果。这类被写组件不在切片条件中（例如动画可以驱动 `Transform::LocalPosition`、`Light2D::Gain` 或任意带反射成员的组件），系统只要求实体有 `Animator`。
-* `Animator` 的运行时字段（`m_animation_resource`、`m_playing`、`m_frame_events` 等）由本系统维护，不参与序列化。
+* `Animator` 的运行时状态（`m_state` 不透明句柄：已加载动画集、播放状态、本帧事件等）由本系统维护，不参与序列化。
 * 详细行为见[动画](animation.md)。
 
 ### 2.2 `Input::VirtualGamepadInputSystem`

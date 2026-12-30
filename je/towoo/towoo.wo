@@ -632,3 +632,47 @@ namespace Audio
             pub func play_oneshot(self: Source, spatial: option<Spatial>, buf: je::audio::buffer)=> bool;
     }
 }
+namespace Animation
+{
+    namespace Animator
+    {
+        // 播放控制：作用于系统切片出的 Animation::Animator 组件，由
+        // Animation::AnimatorSystem 在 StateUpdate 阶段推进；效果在下一次
+        // 系统更新时体现，未找到动作时系统记录警告并停止播放。
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_play")
+            pub func play(self: Animator, action_name: string)=> void;
+
+        // 在 fade_duration 秒内从当前动作平滑过渡到指定动作；
+        // 当前无动作、已结束或时长 ≤ 0 时等价于 play
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_crossfade")
+            pub func crossfade(self: Animator, action_name: string, fade_duration: real)=> void;
+
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_stop")
+            pub func stop(self: Animator)=> void;
+
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_pause")
+            pub func pause(self: Animator)=> void;
+
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_resume")
+            pub func resume(self: Animator)=> void;
+
+        // 已指定动作、未暂停且未结束（非循环动作播放到结尾即为结束）
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_is_playing")
+            pub func is_playing(self: Animator)=> bool;
+
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_current_action")
+            pub func current_action(self: Animator)=> option<string>;
+
+        // 当前动作总时长（秒），未播放时为 0
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_duration")
+            pub func duration(self: Animator)=> real;
+
+        // 当前动作播放进度 (0..1)，未播放时为 0
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_progress")
+            pub func progress(self: Animator)=> real;
+
+        // 本帧播放越过的事件点名称；同一帧内可重复读取，不会消费事件
+        extern("libjoyecs", "wojeapi_towoo_animation_animator_events")
+            pub func events(self: Animator)=> array<string>;
+    }
+}

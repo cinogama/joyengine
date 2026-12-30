@@ -49,13 +49,14 @@ C-API 是 JoyEngine 的外部实现与引擎核心的交互接口。出于规避
 - `je_cache_file_*` / `je_cache_binary_*` - 缓存文件与二进制缓存文档
 
 ### [animation/](animation/) - 动画（轨道/关键帧）
-动画集资源（v2 轨道/关键帧模型）与实体播放控制。
+动画集资源（v2 轨道/关键帧模型）与播放器运行时状态控制。
 
 - `je_animation_open` / `je_animation_close` - 打开与关闭动画集
 - `je_animation_action_find` - 按名称查找动作
-- `je_animation_entity_play` / `_crossfade` / `_stop` / `_pause` / `_resume` - 实体播放控制（crossfade 淡入淡出）
-- `je_animation_entity_is_playing` / `_action_get` / `_duration_get` / `_progress_get` - 播放状态查询
-- `je_animation_entity_events_get` - 获取本帧触发的动画事件
+- `je_animation_animator_create` / `je_animation_animator_close` - 创建与释放播放器运行时状态（不透明句柄）
+- `je_animation_animator_play` / `_crossfade` / `_stop` / `_pause` / `_resume` - 播放控制（crossfade 淡入淡出）
+- `je_animation_animator_is_playing` / `_action_get` / `_duration_get` / `_progress_get` - 播放状态查询
+- `je_animation_animator_events_get` - 获取本帧触发的动画事件
 
 ### [graphic/](graphic/) - 图形接口
 图形渲染相关的底层接口。

@@ -1,58 +1,21 @@
 // Joyengine 4.x
-// 动画播放控制：je_animation_entity_* C API 的 Woolang 封装。
+// 动画曲线的数学规则（je::animation::curve）。
 //
-// 实体须持有 Animation::Animator 组件（绑定一个 .je4animation 动画集），
-// 由 Animation::AnimatorSystem 在 StateUpdate 阶段推进播放、按关键帧插值
-// 并写入目标组件成员/着色器 uniform。
+// 播放控制不在这里：Animation::Animator 组件自身提供方法（定义于 je::towoo，
+// 转发 je_animation_animator_* C API），在 ToWoo 系统中对切片出的 animator
+// 组件直接调用即可：
 //
-//     import je::animation;
-//
-//     je::animation::play(e, "idle");
-//     je::animation::crossfade(e, "run", 0.2);   // 0.2 秒内平滑过渡
-//     for (let ev : je::animation::events(e))     // 本帧越过的事件点
-//         ...
+//     system! hero_anim(animator: Animation::Animator)
+//     {
+//         if (!animator->is_playing())
+//             animator->crossfade("idle", 0.2);   // 0.2 秒内平滑过渡
+//         for (let ev : animator->events())       // 本帧越过的事件点
+//             ...
+//     }
 import pkg::std;
-import je::ecs;
 
 namespace je::animation
 {
-    // 立即播放指定动作，重置进度并清除淡入淡出
-    extern("libjoyecs", "wojeapi_animation_play")
-        pub func play(e: je::entity, action_name: string)=> void;
-
-    // 在 fade_duration 秒内从当前动作平滑过渡到指定动作；
-    // 当前无动作或时长为 0 时等价于 play
-    extern("libjoyecs", "wojeapi_animation_crossfade")
-        pub func crossfade(e: je::entity, action_name: string, fade_duration: real)=> void;
-
-    extern("libjoyecs", "wojeapi_animation_stop")
-        pub func stop(e: je::entity)=> void;
-
-    extern("libjoyecs", "wojeapi_animation_pause")
-        pub func pause(e: je::entity)=> void;
-
-    extern("libjoyecs", "wojeapi_animation_resume")
-        pub func resume(e: je::entity)=> void;
-
-    // 已指定动作、未暂停且未结束（非循环动作播放到结尾即为结束）
-    extern("libjoyecs", "wojeapi_animation_is_playing")
-        pub func is_playing(e: je::entity)=> bool;
-
-    extern("libjoyecs", "wojeapi_animation_current_action")
-        pub func current_action(e: je::entity)=> option<string>;
-
-    // 当前动作总时长（秒），未播放时为 0
-    extern("libjoyecs", "wojeapi_animation_duration")
-        pub func duration(e: je::entity)=> real;
-
-    // 当前动作播放进度 (0..1)，未播放时为 0
-    extern("libjoyecs", "wojeapi_animation_progress")
-        pub func progress(e: je::entity)=> real;
-
-    // 本帧播放越过的事件点名称；同一帧内可重复读取，不会消费事件
-    extern("libjoyecs", "wojeapi_animation_events")
-        pub func events(e: je::entity)=> array<string>;
-
     // 关键帧曲线的数学规则。缓存生成器（builtin/script/internal/cache/animation.wo）
     // 与动画编辑器的预览共用这里的实现，保证编辑器所见即运行时所得。
     // 切线均为导数（值/秒），按通道独立计算：

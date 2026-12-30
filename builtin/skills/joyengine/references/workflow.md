@@ -256,7 +256,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 4. `editor_animation_key_add(path=..., action="walk", track_index=0, time=0.2, value=[1.0,0.0])`；`editor_animation_key_set(...)` 改 `time`/`value`/`interp`（`constant`/`linear`/`hermite`）/`tangent`；`editor_animation_event_add(path=..., action="walk", time=0.2, name="footstep")` 加事件；`editor_animation_spritesheet_generate(path=..., action=..., cols=..., rows=..., frame_time=...)` 生成精灵表 offset/tiling 轨道。
 5. `editor_animation_get(path=...)` 读回检查；`editor_animation_save(path=...)` 写回源文件（不生成缓存；下次加载自动生成 `.je4cache`）。
 6. 挂到实体：给实体加 `Animation::Animator`（`editor_component_add(handle, euid, "Animation::Animator")`），通过 `editor_entity_get` 查看 `animation` 成员的 `value` 形态（序列化为 `[path, action]`）后用 `editor_component_set_member` 设置动画集路径与 autoplay 动作；`speed` 成员控制播放速度。确保世界系统有 `Animation::AnimatorSystem`（新建世界默认在启动系统 `play` 组，仅调试运行/导出时装载）。
-7. 调试运行播放动画；脚本中用 `je::animation::play/crossfade/stop/pause/resume/is_playing/current_action/duration/progress/events` 控制。动作级操作不在撤销栈，关键帧/轨道/事件等快照操作可 `editor_animation_undo`/`editor_animation_redo`（仅当前窗口文档）。
+7. 调试运行播放动画；脚本中用 `Animation::Animator` 组件方法 `animator->play/crossfade/stop/pause/resume/is_playing/current_action/duration/progress/events` 控制。动作级操作不在撤销栈，关键帧/轨道/事件等快照操作可 `editor_animation_undo`/`editor_animation_redo`（仅当前窗口文档）。
 
 ### F. 瓦片图集与瓦片地图
 
