@@ -67,7 +67,7 @@ pub func frag(vf: v2f)
 | --- | --- | --- |
 | `JE_M` / `JE_MV` / `JE_MVP` | float4x4 | 模型、模型-视图、模型-视图-投影矩阵 |
 | `JE_LOCAL_SCALE` | float3 | 实体的局部缩放 |
-| `JE_UV_TILING` / `JE_UV_OFFSET` | float2 | `Renderer::Textures2D` 的 tiling / offset |
+| `JE_UV_TILING` / `JE_UV_OFFSET` | float2 | `Renderer::UVTransform` 的 tiling / offset |
 | `JE_COLOR` | float4 | `Renderer::Color` 的颜色（线性；没有该组件时为白色） |
 | `JE_V` / `JE_P` / `JE_VP` | float4x4 | 摄像机的视图、投影、视图-投影矩阵 |
 | `JE_TIME` | float4 | x 为当前时间，y / z / w 为周期 0.5 / 1 / 2 秒的三角波 |

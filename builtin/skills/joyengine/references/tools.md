@@ -202,7 +202,7 @@
 | `editor_animation_key_delete(path?, action?, track_index?, key_index?, time?, targets: array<{track_index, key_index?|time?}>?)` | 删除一个或多个关键帧：`targets` 或单条 `track_index`+`key_index`/`time`（`time` 匹配 `|Δt|<=0.0001` 的首个关键帧） |
 | `editor_animation_keys_copy(path?, action?, keys?)` | 复制关键帧到编辑器剪贴板（省略 `keys` 复制当前选区；条目含 `track_index` 与 `key_index`/`time`） |
 | `editor_animation_keys_paste(path?, action?, time)` | 按轨道标签匹配粘贴（找不到匹配轨道跳过）；时间 `= max(0, time + 相对偏移)` 并重排 |
-| `editor_animation_spritesheet_generate(path?, action?, cols, rows, frame_time?)` | 清空当前动作轨道，生成 `Renderer::Textures2D.offset` 与 `tiling` 两条 constant 轨道（从上到下、左到右，每帧递增）；重置播放头 |
+| `editor_animation_spritesheet_generate(path?, action?, cols, rows, frame_time?)` | 清空当前动作轨道，生成 `Renderer::UVTransform.offset` 与 `tiling` 两条 constant 轨道（从上到下、左到右，每帧递增）；重置播放头 |
 | `editor_animation_event_add(path?, action?, time, name)` | 添加事件（`time>=0`，`name` 非空） |
 | `editor_animation_event_set(path?, action?, event_index, time?, name?)` | 修改事件时间/名称（至少一项） |
 | `editor_animation_event_delete(path?, action?, event_index)` | 删除事件 |

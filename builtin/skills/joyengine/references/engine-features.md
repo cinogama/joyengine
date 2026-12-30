@@ -153,19 +153,19 @@ for (let (x, y) : map->collect_cells(-1, "spawn", true))   // 全部图层(-1)�
 | `Physics::Physics2DUpdatingSystem` | 5 PhysicsUpdate | 输入：`Translation`+`Rigidbody`+任一 `Collider::*`；回写：`Translation`+`LocalPosition`+`LocalRotation`+`Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult` / `TriggerResult` / `RayResult` | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等 |
 | `Particle::ParticleSystem` | 7 CommitUpdate | `Particle::Emitter`+`Renderer::Shape` | `Transform::Translation` |
 | `Audio::AudioUpdatingSystem` | 7 CommitUpdate | 各音频组件+`Transform::Translation`；`Audio::Source` 单独查询 | `Audio::Spatial`、`Translation`（对 Source 可选） |
-| `Graphic::UserInterfaceGraphicPipelineSystem` | 8 GraphicUpdate | UI 实体：`Element`+`WorldLayout`+`Shaders`+（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`Rendqueue`、`Color`、`MouseOn` |
-| `Graphic::UnlitGraphicPipelineSystem` | 8 GraphicUpdate | 渲染体：`Translation`+`Shaders`+`Shape`；相机：`Projection`（还需投影方式与 `Translation` 更新矩阵） | `Textures2D`、`Textures2DArray`、`Rendqueue`、`Color`、`Viewport`、`RendToFramebuffer`、`FrustumCulling`、`Clear` |
-| `Graphic::DeferLight2DGraphicPipelineSystem` | 8 GraphicUpdate | 相机：`Translation`+`Projection`；渲染体同 Unlit；光源：`Translation`+`Shape`+`Shaders`+任一 `Point`/`Parallel`/`Range`；遮挡物：`Translation`+`Shape`+任一阴影组件 | `CameraPostPass`、`TopDown`、`ShadowBuffer`、`ShadowOffset`、`Gain`、`Textures2DArray`、`PerBlockSelfShadow` 等 |
+| `Graphic::UserInterfaceGraphicPipelineSystem` | 8 GraphicUpdate | UI 实体：`Element`+`WorldLayout`+`Shaders`+（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`UVTransform`、`Rendqueue`、`Color`、`MouseOn` |
+| `Graphic::UnlitGraphicPipelineSystem` | 8 GraphicUpdate | 渲染体：`Translation`+`Shaders`+`Shape`；相机：`Projection`（还需投影方式与 `Translation` 更新矩阵） | `Textures2D`、`Textures2DArray`、`UVTransform`、`Rendqueue`、`Color`、`Viewport`、`RendToFramebuffer`、`FrustumCulling`、`Clear` |
+| `Graphic::DeferLight2DGraphicPipelineSystem` | 8 GraphicUpdate | 相机：`Translation`+`Projection`；渲染体同 Unlit；光源：`Translation`+`Shape`+`Shaders`+任一 `Point`/`Parallel`/`Range`；遮挡物：`Translation`+`Shape`+任一阴影组件 | `CameraPostPass`、`TopDown`、`ShadowBuffer`、`ShadowOffset`、`Gain`、`Textures2DArray`、`UVTransform`、`PerBlockSelfShadow` 等 |
 
 常见组件搭配：
 
-- 普通渲染实体（编辑器预设“基本渲染实体”）：`Transform::LocalPosition/LocalRotation/LocalScale/LocalToWorld/Translation` + `Renderer::Shape/Shaders/Textures2D`（可加 `Color`/`Rendqueue`）。
+- 普通渲染实体（编辑器预设“基本渲染实体”）：`Transform::LocalPosition/LocalRotation/LocalScale/LocalToWorld/Translation` + `Renderer::Shape/Shaders/Textures2D/UVTransform`（可加 `Color`/`Rendqueue`）。
 - 2D 阴影物体预设：基础渲染 + `Light2D::ShapeShadow/BlockShadow/SelfShadow/WallShadow`。
 - 摄像机（透视）：基础变换 + `Camera::Projection/PerspectiveProjection/Viewport/FrustumCulling`；摄像机（平行）：正交版；仅 UI 投影：只 `Camera::Projection`；光照后处理：`Light2D::CameraPostPass` + `Renderer::Shaders`。
 - 2D 光源：基础变换 + 渲染组件 + `Renderer::Color` + `Light2D::Point/Gain/ShadowBuffer`（范围/平行对应 `Range`/`Parallel`），默认着色器 `Light2DPoint.shader`（范围/平行对应文件）。
 - 2D 物理：静态刚体 = `Physics2D::Rigidbody + Collider::Box`；动力学刚体 = 再加 `DynamicBody` + `Density` + `Friction`；高速动力学加 `Bullet`；运动学 = `KinematicBody`；触发器 = `IsTrigger`（结果组件 `TriggerResult`）；射线 = `Collider::Ray`（结果组件 `RayResult`）；静态网格刚体 = `Rigidbody + Collider::Mesh`；物理场景 = `Physics2D::Scene`。
-- UI：“基本UI”= `Transform::LocalToWorld` + `Renderer::Shape/Shaders/Textures2D` + `UserInterface::Element/WorldLayout/Rotation?` + `Transform::Translation`；“基本UI文本”= `Transform::LocalToWorld` + `UserInterface::Element/WorldLayout/Rotation?/Text` + `Renderer::Shaders`（默认 `@/resource/shader/UIText.shader`）+ `Transform::Translation`。
-- 粒子发射器 = 基础变换 + `Renderer::Shape/Shaders/Textures2D/Rendqueue` + `Particle::Emitter`（默认 `ParticleBlend.shader`）。
+- UI：“基本UI”= `Transform::LocalToWorld` + `Renderer::Shape/Shaders/Textures2D/UVTransform` + `UserInterface::Element/WorldLayout/Rotation?` + `Transform::Translation`；“基本UI文本”= `Transform::LocalToWorld` + `UserInterface::Element/WorldLayout/Rotation?/Text` + `Renderer::Shaders`（默认 `@/resource/shader/UIText.shader`）+ `Transform::Translation`。
+- 粒子发射器 = 基础变换 + `Renderer::Shape/Shaders/Textures2D/UVTransform/Rendqueue` + `Particle::Emitter`（默认 `ParticleBlend.shader`）。
 - 动画播放器 = 组件组合“动画播放器”（`Animation::Animator`）。
 
 > 所有预设/组合的实时清单以 `editor_entity_presets_list` 为准；是否存在、失效与默认值都以编辑器返回为准。

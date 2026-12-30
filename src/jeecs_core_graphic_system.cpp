@@ -335,30 +335,23 @@ namespace jeecs::graphic
         return pipeline;
     }
 
-    GraphicPipelineBase::bound_textures_t GraphicPipelineBase::bind_entity_textures(je_gl_command_buffer_t* cmd, const Textures2D* textures,
-        const Textures2DArray* textures_array)
+    void GraphicPipelineBase::bind_entity_textures(je_gl_command_buffer_t* cmd,
+        /* OPTIONAL */ const Textures2D* textures,
+        /* OPTIONAL */ const Textures2DArray* textures_array)
     {
-        bound_textures_t result{
-            math::vec2(1.f, 1.f), math::vec2(0.f, 0.f) };
-
         je_graphic_cmd_bind_texture_2d(
             cmd, 0, m_defaults.default_texture->resource());
 
         if (textures != nullptr)
-        {
-            result.tiling = textures->tiling;
-            result.offset = textures->offset;
             for (auto& texture : textures->textures)
                 je_graphic_cmd_bind_texture_2d(
                     cmd, texture.m_pass_id, texture.m_texture->resource());
-        }
 
         // 数组纹理在 2D 绑定之后写入同通道（后写覆盖，各后端语义一致）
         if (textures_array != nullptr)
             for (auto& texture : textures_array->textures)
                 je_graphic_cmd_bind_texture_array(
                     cmd, texture.m_pass_id, texture.m_texture->resource());
-        return result;
     }
 
     void GraphicPipelineBase::draw_shader_passes(
@@ -432,15 +425,18 @@ namespace jeecs::graphic
             math::mat4xmat4(MAT4_MV, view, MAT4_MODEL);
             math::mat4xmat4(MAT4_MVP, vp, MAT4_MODEL);
 
-            auto bound = bind_entity_textures(cmd, rendentity.textures, rendentity.textures_array);
+            bind_entity_textures(cmd, rendentity.textures, rendentity.textures_array);
 
             pass_uniforms_t u;
             u.m = MAT4_MODEL;
             u.mv = MAT4_MV;
             u.mvp = MAT4_MVP;
             u.local_scale = rendentity.translation->local_scale;
-            u.tiling = bound.tiling;
-            u.offset = bound.offset;
+            if (rendentity.uv_transform != nullptr)
+            {
+                u.tiling = rendentity.uv_transform->tiling;
+                u.offset = rendentity.uv_transform->offset;
+            }
             if (rendentity.color != nullptr)
                 u.color = rendentity.color->color.to_linear();
 

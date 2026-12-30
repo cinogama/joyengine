@@ -47,6 +47,7 @@ namespace jeecs
             jeecs::typing::register_type<Renderer::Shaders>(guard, "Renderer::Shaders");
             jeecs::typing::register_type<Renderer::Textures2D>(guard, "Renderer::Textures2D");
             jeecs::typing::register_type<Renderer::Textures2DArray>(guard, "Renderer::Textures2DArray");
+            jeecs::typing::register_type<Renderer::UVTransform>(guard, "Renderer::UVTransform");
             jeecs::typing::register_type<Renderer::Color>(guard, "Renderer::Color");
 
             jeecs::typing::register_type<Animation::Animator>(guard, "Animation::Animator");

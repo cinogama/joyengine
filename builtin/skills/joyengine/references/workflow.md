@@ -213,7 +213,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 1. `editor_world_list()` 找现有世界句柄；没有就 `editor_world_create()`（默认已带 Unlit 渲染、变换、粒子系统与调试摄像机）。
 2. `editor_world_get(handle)` 确认 `always_systems` 含 `Graphic::UnlitGraphicPipelineSystem`、`Translation::TranslationUpdatingSystem`；缺少用 `editor_world_system_add(handle, system, group="always")`。
 3. 创建摄像机实体：`editor_entity_create_preset(handle, "摄像机（透视）", position=[0,1,-5])` → 得到摄像机 EUID。用 `editor_entity_set_transform(handle, cam_euid, position=..., rotation=[yaw,pitch,roll])` 调整朝向（rotation 的 3 元素形式是欧拉角度数）。若需要自定义，可查 `Camera::PerspectiveProjection` 的 `angle` 等成员再用 `editor_component_set_member` 设置。
-4. 创建渲染实体：`editor_entity_create_preset(handle, "基本渲染实体", position=[0,0,0])` → EUID（该预设含变换、`Renderer::Shape/Shaders/Textures2D`，不带着色器）。用 `editor_material_add_shader(handle, euid, "@/resource/shader/Unlit.shader")` 挂着色器；用 `editor_material_set_texture(handle, euid, pass=0, path="@/...")` 绑定纹理；用 `editor_material_set_uniform(handle, euid, shader_index=0, name=..., value=...)` 设置用户 uniform；用 `editor_component_add` + `editor_component_set_member` 加 `Renderer::Color` 等组件并设值。
+4. 创建渲染实体：`editor_entity_create_preset(handle, "基本渲染实体", position=[0,0,0])` → EUID（该预设含变换、`Renderer::Shape/Shaders/Textures2D/UVTransform`，不带着色器）。用 `editor_material_add_shader(handle, euid, "@/resource/shader/Unlit.shader")` 挂着色器；用 `editor_material_set_texture(handle, euid, pass=0, path="@/...")` 绑定纹理；用 `editor_material_set_uniform(handle, euid, shader_index=0, name=..., value=...)` 设置用户 uniform；用 `editor_component_add` + `editor_component_set_member` 加 `Renderer::Color` 等组件并设值。
    - **批量搭场景优先用声明式创建**：`editor_entity_create` / `editor_entities_create_batch` 可直接带 `component_values`（`{组件全名: {成员名: JSON 值}}`，列出的组件自动添加）、`shaders`、`textures`、`shape` 与 `position`，一次调用建好实体再读 `structuredContent.euids`；例如 `editor_entities_create_batch(handle, entities=[{name="HUD文本", components=["Transform::LocalToWorld","UserInterface::Element","UserInterface::WorldLayout","UserInterface::Text","Renderer::Shaders","Renderer::Color"], component_values={"UserInterface::Text": {...}, "Renderer::Color": {"color": [1,1,1,1]}}, shaders=["@/resource/shader/UIText.shader"], position=[0,0,0]}])`，无需逐个 `editor_material_add_shader` / `editor_component_set_member`。批量工具是单个可撤销动作（整批撤销/重做）；重建场景前可用 `editor_entity_clear(handle)` 一次清空非内部实体（保留系统配置与调试摄像机），不必逐个 `editor_entity_destroy`。
 5. 给小物体集加层级：`editor_entity_attach(handle, child_euid, parent_euid)`。
 6. 视觉验证：`editor_viewport_camera_set(handle, position=[...], rotation=[...])`，`editor_viewport_screenshot(handle)`；截图不包含 ImGui，调相机后应看到场景。
@@ -252,7 +252,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 1. `editor_resource_create(kind="animation", path="@/anim/hero.je4animation")` 创建空文档（运行时只读缓存，源是 v2 TOML；编辑器工具负责写）。
 2. `editor_animation_action_create(path="@/anim/hero.je4animation", name="walk", loop="loop", duration=0)` → 新动作会被选中。
-3. `editor_animation_track_add_component(path=..., action="walk", component="Renderer::Textures2D", member="offset", value=[0.0,0.0])`；或 `editor_animation_track_add_uniform(path=..., action="walk", uniform="...", type_name="float", value=0.0)`。
+3. `editor_animation_track_add_component(path=..., action="walk", component="Renderer::UVTransform", member="offset", value=[0.0,0.0])`；或 `editor_animation_track_add_uniform(path=..., action="walk", uniform="...", type_name="float", value=0.0)`。成员轨道只在目标实体挂有对应组件时生效。
 4. `editor_animation_key_add(path=..., action="walk", track_index=0, time=0.2, value=[1.0,0.0])`；`editor_animation_key_set(...)` 改 `time`/`value`/`interp`（`constant`/`linear`/`hermite`）/`tangent`；`editor_animation_event_add(path=..., action="walk", time=0.2, name="footstep")` 加事件；`editor_animation_spritesheet_generate(path=..., action=..., cols=..., rows=..., frame_time=...)` 生成精灵表 offset/tiling 轨道。
 5. `editor_animation_get(path=...)` 读回检查；`editor_animation_save(path=...)` 写回源文件（不生成缓存；下次加载自动生成 `.je4cache`）。
 6. 挂到实体：给实体加 `Animation::Animator`（`editor_component_add(handle, euid, "Animation::Animator")`），通过 `editor_entity_get` 查看 `animation` 成员的 `value` 形态（序列化为 `[path, action]`）后用 `editor_component_set_member` 设置动画集路径与 autoplay 动作；`speed` 成员控制播放速度。确保世界系统有 `Animation::AnimatorSystem`（新建世界默认在启动系统 `play` 组，仅调试运行/导出时装载）。
@@ -272,7 +272,7 @@ curl -i -X DELETE http://127.0.0.1:23365/repl/sessions/$S
 
 ### G. 材质、着色器与模型
 
-- 引擎**没有独立材质资源**：实体的材质就是 `Renderer::Shape`（模型）、`Renderer::Shaders`（按列表顺序多 pass 绘制）、`Renderer::Textures2D`（纹理通道 + tiling/offset）、`Renderer::Color`、`Renderer::Rendqueue` 的组合。
+- 引擎**没有独立材质资源**：实体的材质就是 `Renderer::Shape`（模型）、`Renderer::Shaders`（按列表顺序多 pass 绘制）、`Renderer::Textures2D`（纹理通道）、`Renderer::UVTransform`（UV tiling/offset）、`Renderer::Color`、`Renderer::Rendqueue` 的组合。
 - 操作：
   - 模型：`editor_material_set_shape(handle, euid, path="@/model/hero.fbx")`；省略/空串清除并回到默认四边形。实体缺少 `Renderer::Shape` 时会先自动添加（额外一条撤销记录）。
   - 着色器：`editor_material_add_shader(handle, euid, "@/resource/shader/Unlit.shader", index?)`（要求实体已有 `Renderer::Shaders`，否则先 `editor_component_add`）、`editor_material_remove_shader(handle, euid, index? / clear=true)`、`editor_material_move_shader(handle, euid, from, to)`。

@@ -191,6 +191,17 @@ namespace JEEditor::Editor::WorldEditorViewport
                     
                 let trans = selected_entity->towoo::get_component:<Transform::Translation>->unwrap;
                 let texture = selected_entity->towoo::get_component:<Renderer::Textures2D>;
+                let mut uv_tiling = (1., 1.) as vec2;
+                let mut uv_offset = (0., 0.) as vec2;
+                match (selected_entity->towoo::get_component:<Renderer::UVTransform>)
+                {
+                    value(uv_transform)?
+                    {
+                        uv_tiling = uv_transform.tiling->get;
+                        uv_offset = uv_transform.offset->get;
+                    }
+                    none?;
+                }
                 let pos = trans->get_global_pos;
                 let rot = trans->get_global_rot;
                 let scale = trans->get_local_scale;
@@ -222,8 +233,8 @@ namespace JEEditor::Editor::WorldEditorViewport
                             =>> \textures = textures->get_texture(0)
                                 ->> \texture_instance = (
                                         texture_instance,
-                                        textures.tiling->get,
-                                        textures.offset->get,)
+                                        uv_tiling,
+                                        uv_offset,)
                                     ;
                                 ;
                             -> or((WHITE, (1., 1.) as vec2, (0.,0.) as vec2)),

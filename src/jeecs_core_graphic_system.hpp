@@ -79,6 +79,8 @@ namespace jeecs::graphic
             const Textures2D* textures;
             // 纹理数组通道绑定（瓦片地图分片等使用）；可空
             const Textures2DArray* textures_array;
+            // UV 变换（tiling/offset）；可空（缺省 tiling=(1,1) offset=(0,0)）
+            const UVTransform* uv_transform;
         };
 
         // 相机的渲染目标：RendToFramebuffer 指定的帧缓冲，或屏幕。
@@ -96,14 +98,6 @@ namespace jeecs::graphic
             size_t display_height;
             float pixel_scale_x;
             float pixel_scale_y;
-        };
-
-        // Bind default texture at slot 0, then any user-supplied textures.
-        // Returns the resolved tiling/offset.
-        struct bound_textures_t
-        {
-            math::vec2 tiling;
-            math::vec2 offset;
         };
 
         // Optional uniforms grouped together; nullptr / unset fields are skipped.
@@ -218,8 +212,9 @@ namespace jeecs::graphic
         je_gl_pipeline_t* pipeline_for(
             graphic::shader* shader, je_gl_vertex_t* vertex);
 
-        bound_textures_t bind_entity_textures(je_gl_command_buffer_t* cmd, const Textures2D* textures,
-            const Textures2DArray* textures_array);
+        void bind_entity_textures(je_gl_command_buffer_t* cmd,
+            /* OPTIONAL */ const Textures2D* textures,
+            /* OPTIONAL */ const Textures2DArray* textures_array);
 
         // Iterate shader passes of `shaders`, falling back to default shader if a pass is not builtin,
         // and upload the standard set of builtin uniforms.
@@ -258,6 +253,8 @@ namespace jeecs::graphic
             const Shape* shape;     // 可空：为空时只走文本路径
             const Shaders* shaders;
             const Textures2D* textures;
+            // UV 变换（tiling/offset）；可空
+            const UVTransform* uv_transform;
 
             // UI 布局量：父子层级（含祖先旋转链）已由布局阶段复合进
             // WorldLayout 的仿射系数通道，绘制端只按相机目标尺寸像素化。
@@ -445,6 +442,8 @@ namespace jeecs::graphic
             const Light2D::CameraPostPass* light2DPostPass;
             const Shaders* shaders;
             const Textures2D* textures;
+            // UV 变换（tiling/offset）；可空
+            const UVTransform* uv_transform;
             const Renderer::Color* color;
         };
 
@@ -465,6 +464,8 @@ namespace jeecs::graphic
             const Shape* shape;
             const Shaders* shaders;
             const Textures2D* textures;
+            // UV 变换（tiling/offset）；可空
+            const UVTransform* uv_transform;
         };
 
         struct block2d_arch
@@ -488,6 +489,8 @@ namespace jeecs::graphic
             const Light2D::PerBlockSelfShadow* perblock;
 
             const Textures2D* textures;
+            // UV 变换（tiling/offset）；可空
+            const UVTransform* uv_transform;
             // 数组图集（瓦片地图分片）：槽 0 为图集，sub pass 用它按层采样
             const Textures2DArray* textures_array;
             const Shape* shape;
@@ -561,7 +564,7 @@ namespace jeecs::graphic
             math::vec3 local_scale,
             float color_w,
             const math::vec3& parallel_dir_ref,
-            const Textures2D* textures,
+            /* OPTIONAL */ const UVTransform* uv_transform,
             const math::vec4& shadow_key,
             /* OPTIONAL */ const math::vec4* color_override = nullptr,
             /* OPTIONAL */ const math::vec4* ellipse_params = nullptr);

@@ -34,6 +34,7 @@ namespace JEEditor::Editor::ComponentPresets
 
     pub let BASE_RENDERER_COMPONENTS = [
         "Renderer::Shape", "Renderer::Shaders", "Renderer::Textures2D",
+        "Renderer::UVTransform",
     ];
 
     pub let LIGHT2D_POINT_COMPONENTS = [
@@ -80,7 +81,7 @@ namespace JEEditor::Editor::ComponentPresets
     // Shaders / Textures2D（粒子纹理绑在 Textures2D 的 pass 0）
     pub let PARTICLE_EMITTER_COMPONENTS = [
         "Particle::Emitter", "Renderer::Shape", "Renderer::Shaders",
-        "Renderer::Textures2D",
+        "Renderer::Textures2D", "Renderer::UVTransform",
     ];
 
     // 音频/声学场景：音源（Source + Spatial = 空间化）、听者与房间图

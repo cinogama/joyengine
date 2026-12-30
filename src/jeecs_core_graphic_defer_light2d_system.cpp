@@ -193,6 +193,7 @@ namespace jeecs::graphic
             light2dpostpass,
             shaders,
             textures,
+            uvtrans,
             frustumCulling,
             clear,
             color] :
@@ -206,6 +207,7 @@ namespace jeecs::graphic
                 CameraPostPass*,
                 Shaders*,
                 Textures2D*,
+                UVTransform*,
                 FrustumCulling*,
                 Clear*,
                 Color*
@@ -228,6 +230,7 @@ namespace jeecs::graphic
                     light2dpostpass,
                     shaders,
                     textures,
+                    uvtrans,
                     color
                 });
 
@@ -298,12 +301,13 @@ namespace jeecs::graphic
 
         sort_by_rend_queue(m_cameras);
 
-        for (auto&& [trans, shads, texs, texarr, shape, rendqueue, color] : query<
+        for (auto&& [trans, shads, texs, texarr, uvtrans, shape, rendqueue, color] : query<
             view typesof(
                 Translation&,
                 Shaders&,
                 Textures2D*,
                 Textures2DArray*,
+                UVTransform*,
                 Shape&,
                 Rendqueue*,
                 Color*
@@ -318,7 +322,7 @@ namespace jeecs::graphic
         {
             m_renderers.push_back(
                 world_renderer_arch{
-                    color, rendqueue, &trans, &shape, &shads, texs, texarr
+                    color, rendqueue, &trans, &shape, &shads, texs, texarr, uvtrans
                 });
         }
         sort_by_rend_queue(m_renderers);
@@ -335,7 +339,8 @@ namespace jeecs::graphic
             color,
             shape,
             shads,
-            texs
+            texs,
+            uvtrans
         ] :
         query<
             view typesof(
@@ -350,7 +355,8 @@ namespace jeecs::graphic
                 Color*,
                 Shape&,
                 Shaders&,
-                Textures2D*
+                Textures2D*,
+                UVTransform*
             ),
             anyof typesof(
                 Point,
@@ -362,7 +368,7 @@ namespace jeecs::graphic
             m_lights.emplace_back(
                 light2d_arch{
                     &trans, topdown, point, parallel, range, shadowoffset, gain, shadowbuffer,
-                    color, &shape, &shads, texs,
+                    color, &shape, &shads, texs, uvtrans,
                 });
             if (shadowbuffer != nullptr)
             {
@@ -487,7 +493,7 @@ namespace jeecs::graphic
         }
 
         for (auto&& [trans, blockshadow, shapeshadow, spriteshadow, wallshadow, selfshadow,
-            perblock, texture, texture_array, shape] : query<
+            perblock, texture, uvtrans, texture_array, shape] : query<
             view typesof(
                 Translation&,
                 BlockShadow*,
@@ -497,6 +503,7 @@ namespace jeecs::graphic
                 SelfShadow*,
                 PerBlockSelfShadow*,
                 Textures2D*,
+                UVTransform*,
                 Textures2DArray*,
                 Shape&
             ),
@@ -567,6 +574,7 @@ namespace jeecs::graphic
                     selfshadow,
                     perblock,
                     texture,
+                    uvtrans,
                     texture_array,
                     &shape
                 }
@@ -688,7 +696,7 @@ namespace jeecs::graphic
         math::vec3 local_scale,
         float color_w,
         const math::vec3& parallel_dir_ref,
-        const Textures2D* textures,
+        /* OPTIONAL */ const UVTransform* uv_transform,
         const math::vec4& shadow_key,
         /* OPTIONAL */ const math::vec4* color_override,
         /* OPTIONAL */ const math::vec4* ellipse_params)
@@ -714,13 +722,14 @@ namespace jeecs::graphic
         JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_shadow_key, float4,
             shadow_key.x, shadow_key.y, shadow_key.z, shadow_key.w);
 
-        if (textures != nullptr)
-        {
-            JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_tiling, float2,
-                textures->tiling.x, textures->tiling.y);
-            JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_offset, float2,
-                textures->offset.x, textures->offset.y);
-        }
+        const math::vec2 uv_tiling =
+            uv_transform != nullptr ? uv_transform->tiling : math::vec2(1.f, 1.f);
+        const math::vec2 uv_offset =
+            uv_transform != nullptr ? uv_transform->offset : math::vec2(0.f, 0.f);
+        JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_tiling, float2,
+            uv_tiling.x, uv_tiling.y);
+        JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_offset, float2,
+            uv_offset.x, uv_offset.y);
 
         // 通过 je_color 变量传递阴影计算点（点光，含 ShadowOffset 偏移）
         // 或方向（平行光）；SpriteShadow 用 color_override 改为传脚底
@@ -860,13 +869,14 @@ namespace jeecs::graphic
                 block.selfshadow->factor,
                 block.selfshadow->factor);
 
-        if (block.textures != nullptr)
-        {
-            JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_tiling, float2,
-                block.textures->tiling.x, block.textures->tiling.y);
-            JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_offset, float2,
-                block.textures->offset.x, block.textures->offset.y);
-        }
+        const math::vec2 uv_tiling =
+            block.uv_transform != nullptr ? block.uv_transform->tiling : math::vec2(1.f, 1.f);
+        const math::vec2 uv_offset =
+            block.uv_transform != nullptr ? block.uv_transform->offset : math::vec2(0.f, 0.f);
+        JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_tiling, float2,
+            uv_tiling.x, uv_tiling.y);
+        JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_uv_offset, float2,
+            uv_offset.x, uv_offset.y);
 
         je_graphic_cmd_draw_indexed(
             shadow_chain, (uint32_t)vertex_resource->m_index_count, 0, 1);
@@ -1127,7 +1137,7 @@ namespace jeecs::graphic
                                             0.f),
                                         /*color_w=*/1.f,
                                         math::vec3(0.f, -1.f, 0.f),
-                                        blockarch.textures,
+                                        blockarch.uv_transform,
                                         block_shadow_key);
                                 }
                                 if (blockarch.shapeshadow != nullptr
@@ -1154,7 +1164,7 @@ namespace jeecs::graphic
                                             blockarch.shapeshadow->tiling_scale.y),
                                         blockarch.shapeshadow->distance,
                                         math::vec3(0.f, -1.f, 0.f),
-                                        blockarch.textures,
+                                        blockarch.uv_transform,
                                         shadow_key);
                                 }
                                 if (blockarch.wallshadow != nullptr && blockarch.wallshadow->factor > 0.f)
@@ -1175,7 +1185,7 @@ namespace jeecs::graphic
                                         math::vec3(blockarch.wallshadow->factor, 0.f, 0.f),
                                         blockarch.wallshadow->distance,
                                         math::vec3(0.f, -1.f, 0.f),
-                                        blockarch.textures,
+                                        blockarch.uv_transform,
                                         shadow_key);
                                 }
                                 if (blockarch.spriteshadow != nullptr && blockarch.spriteshadow->factor > 0.f)
@@ -1290,7 +1300,7 @@ namespace jeecs::graphic
 
                     // bind_entity_textures allocates the group, binds default at slot 0,
                     // and binds user textures (which may override slot 0 or other slots).
-                    auto bound = bind_entity_textures(
+                    bind_entity_textures(
                         light2d_light_effect_rend_chain, light2d.textures, nullptr);
 
                     // 绑定 G-buffer 通道（漫反射 / 自发光 / 视空间坐标 / 视空间法线 / 阴影）到 4..8 槽
@@ -1353,8 +1363,11 @@ namespace jeecs::graphic
                     u.mv = MAT4_MV;
                     u.mvp = MAT4_MVP;
                     u.local_scale = light2d.translation->local_scale;
-                    u.tiling = bound.tiling;
-                    u.offset = bound.offset;
+                    if (light2d.uv_transform != nullptr)
+                    {
+                        u.tiling = light2d.uv_transform->tiling;
+                        u.offset = light2d.uv_transform->offset;
+                    }
                     u.color = light_color;
                     u.light2d_resolution = &light2d_resolution;
                     u.light2d_decay = light2d_decay_ptr;
@@ -1386,11 +1399,12 @@ namespace jeecs::graphic
                 // 相机自带纹理（覆盖槽位由 m_pass_id 决定）
                 math::vec2 final_tiling(1.f, 1.f), final_offset(0.f, 0.f);
                 if (current_camera.textures != nullptr)
-                {
-                    final_tiling = current_camera.textures->tiling;
-                    final_offset = current_camera.textures->offset;
                     for (auto& texture : current_camera.textures->textures)
                         je_graphic_cmd_bind_texture_2d(final_target_rend_chain, texture.m_pass_id, texture.m_texture->resource());
+                if (current_camera.uv_transform != nullptr)
+                {
+                    final_tiling = current_camera.uv_transform->tiling;
+                    final_offset = current_camera.uv_transform->offset;
                 }
 
                 math::vec2 post_light_resolution(

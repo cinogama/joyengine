@@ -143,7 +143,7 @@ time = 0.2
 name = "footstep"
 
 [[actions.tracks]]
-component = "Renderer::Textures2D"
+component = "Renderer::UVTransform"
 member = "offset"
 type = "vec2"
 [[actions.tracks.keys]]

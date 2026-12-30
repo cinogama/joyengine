@@ -2053,13 +2053,13 @@ namespace JEEditor::Editor::Animation
 
                 let offset_track = Track{
                     m_target = TrackTarget::Member((
-                        "Renderer::Textures2D", "offset")),
+                        "Renderer::UVTransform", "offset")),
                     m_additive = mut false,
                     m_keys = []mut,
                 };
                 let tiling_track = Track{
                     m_target = TrackTarget::Member((
-                        "Renderer::Textures2D", "tiling")),
+                        "Renderer::UVTransform", "tiling")),
                     m_additive = mut false,
                     m_keys = []mut,
                 };

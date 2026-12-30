@@ -85,7 +85,7 @@
 | 命名空间 | 内容 | 参考 |
 | --- | --- | --- |
 | `Transform` | 位置/旋转/缩放、父子层级（`LocalPosition/LocalRotation/LocalScale/LocalToWorld/LocalToParent/Anchor/Translation`） | 下文变换 |
-| `Renderer` | `Shape`（网格）、`Shaders`（着色器列表）、`Textures2D`/`Textures2DArray`（纹理通道）、`Color`、`Rendqueue` | [engine-render.md](engine-render.md) |
+| `Renderer` | `Shape`（网格）、`Shaders`（着色器列表）、`Textures2D`/`Textures2DArray`（纹理通道）、`UVTransform`（UV 平铺/偏移）、`Color`、`Rendqueue` | [engine-render.md](engine-render.md) |
 | `Camera` | `Projection`、`OrthoProjection`、`PerspectiveProjection`、`Viewport`、`Clear`、`FrustumCulling`、`RendToFramebuffer` | [engine-render.md](engine-render.md) |
 | `Light2D` | `Point`/`Parallel`/`Range`、`Gain`、`TopDown`、`ShadowOffset`、`ShadowBuffer`、`CameraPostPass`、阴影组件族 | [engine-render.md](engine-render.md) |
 | `UserInterface` | `Element`、`WorldLayout`、`Rotation`、`Text`、`MouseOn` | [engine-render.md](engine-render.md) |

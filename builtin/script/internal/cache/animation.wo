@@ -14,7 +14,7 @@
 //   [[actions.events]]              事件点
 //   time = 0.5 ; name = "footstep"
 //   [[actions.tracks]]              轨道：组件成员或着色器 uniform 二选一
-//   component = "Renderer::Textures2D" ; member = "offset"
+//   component = "Renderer::UVTransform" ; member = "offset"
 //   uniform = "u_param"
 //   type = "vec2"                   int | float | vec2 | vec3 | vec4 | quat4
 //   mode = "absolute"               absolute | additive

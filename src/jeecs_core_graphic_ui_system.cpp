@@ -66,7 +66,7 @@ namespace jeecs::graphic
         // 2D 光源由专用查询收集，此处不再单独排除。
         m_renderers.clear();
         for (auto&& [
-            elem, layout, rotation, text, texs,
+            elem, layout, rotation, text, texs, uvtrans,
             shads, shape, rendqueue, color] : query<
             view typesof(
                 Element&,
@@ -74,6 +74,7 @@ namespace jeecs::graphic
                 Rotation*,
                 Text*,
                 Textures2D*,
+                UVTransform*,
                 Shaders&,
                 Shape*,
                 Rendqueue*,
@@ -83,7 +84,7 @@ namespace jeecs::graphic
         {
             m_renderers.push_back(
                 ui_renderer_arch{
-                    color, rendqueue, shape, &shads, texs,
+                    color, rendqueue, shape, &shads, texs, uvtrans,
                     &elem, &layout, rotation, text });
         }
         sort_by_rend_queue(m_renderers);
@@ -304,15 +305,18 @@ namespace jeecs::graphic
                 // 同时挂有两者则先画背景板，文字叠于其上）。
                 if (rendentity.shape != nullptr)
                 {
-                    auto bound = bind_entity_textures(rend_chain, rendentity.textures, nullptr);
+                    bind_entity_textures(rend_chain, rendentity.textures, nullptr);
 
                     pass_uniforms_t u;
                     u.m = MAT4_UI_MODEL;
                     // UI uses MV for both mvp and mv slots.
                     u.mv = MAT4_UI_MV;
                     u.mvp = MAT4_UI_MV;
-                    u.tiling = bound.tiling;
-                    u.offset = bound.offset;
+                    if (rendentity.uv_transform != nullptr)
+                    {
+                        u.tiling = rendentity.uv_transform->tiling;
+                        u.offset = rendentity.uv_transform->offset;
+                    }
                     if (rendentity.color != nullptr)
                         u.color = rendentity.color->color.to_linear();
 

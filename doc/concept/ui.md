@@ -31,7 +31,7 @@ UI（UserInterface）是挂在实体上、用于在屏幕上绘制界面元素�
 | `UserInterface::Text` | 用户 | 文本内容、字体、对齐与换行策略 |
 | `UserInterface::MouseOn` | 系统写入，用户只读 | 本帧鼠标是否位于该元素上 |
 
-需要画底板或图标的元素还要带渲染组件 `Renderer::Shape` / `Renderer::Shaders` / `Renderer::Textures2D`，可选 `Renderer::Color`（色调）与 `Renderer::Rendqueue`（同一摄像机内按升序依次绘制）。
+需要画底板或图标的元素还要带渲染组件 `Renderer::Shape` / `Renderer::Shaders` / `Renderer::Textures2D`，可选 `Renderer::UVTransform`（UV 平铺/偏移）、`Renderer::Color`（色调）与 `Renderer::Rendqueue`（同一摄像机内按升序依次绘制）。
 
 ### 定位方式：锚点、枢轴与两个通道
 

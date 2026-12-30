@@ -714,6 +714,8 @@ namespace jeecs
                     shad->set_uniform(name, val);
             }
         };
+        // 2D 纹理通道绑定：按通道号把 2D 纹理绑到着色器声明的采样器。
+        // UV 平铺/偏移见 UVTransform。
         struct Textures2D
         {
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(Textures2D);
@@ -730,8 +732,6 @@ namespace jeecs
                 {
                 }
             };
-            math::vec2 tiling = math::vec2(1.f, 1.f);
-            math::vec2 offset = math::vec2(0.f, 0.f);
             basic::vector<texture_with_passid> textures;
 
             void bind_texture(size_t passid, const basic::resource<graphic::texture2d>& texture)
@@ -765,15 +765,11 @@ namespace jeecs
 
                 return std::nullopt;
             }
-            static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
-            {
-                typing::register_member(guard, &Textures2D::tiling, "tiling");
-                typing::register_member(guard, &Textures2D::offset, "offset");
-            }
         };
         // 纹理数组通道绑定（与 Textures2D 平行的强类型组件，只持有
         // texture_array）：瓦片地图分片用它把"每层一个瓦片"的数组纹理
-        // 绑到 pass 0，采样侧用 tex2darray（shader DSL）
+        // 绑到 pass 0，采样侧用 tex2darray（shader DSL）；UV 平铺/偏移见
+        // UVTransform
         struct Textures2DArray
         {
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(Textures2DArray);
@@ -826,6 +822,22 @@ namespace jeecs
             static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
             {
                 (void)guard;
+            }
+        };
+        // UV 变换：tiling/offset 作为内置 uniform JE_UV_TILING / JE_UV_OFFSET
+        // 传给着色器，独立于纹理通道组件（2D 纹理与纹理数组通道共用）。
+        struct UVTransform
+        {
+            JECS_DISABLE_MOVE_AND_COPY_OPERATOR(UVTransform);
+            JECS_DEFAULT_CONSTRUCTOR(UVTransform);
+
+            math::vec2 tiling = math::vec2(1.f, 1.f);
+            math::vec2 offset = math::vec2(0.f, 0.f);
+
+            static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
+            {
+                typing::register_member(guard, &UVTransform::tiling, "tiling");
+                typing::register_member(guard, &UVTransform::offset, "offset");
             }
         };
         struct Color

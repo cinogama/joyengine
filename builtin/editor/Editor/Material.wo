@@ -50,13 +50,14 @@ using JEEditor::Editor::Action;
 namespace JEEditor::Editor
 {
     // 材质面板：编辑选中实体的 Renderer::Shape（模型顶点资源）、
-    // Renderer::Shaders（着色器列表与 uniform 变量）和
-    // Renderer::Textures2D（tiling/offset 与纹理通道）和
-    // Renderer::Textures2DArray（数组纹理通道）。
+    // Renderer::Shaders（着色器列表与 uniform 变量）、
+    // Renderer::UVTransform（UV tiling/offset）、Renderer::Textures2D
+    //（纹理通道）和 Renderer::Textures2DArray（数组纹理通道）。
     // 模型、着色器列表与纹理通道不是反射成员（Renderer::Shape 与
-    // Renderer::Shaders 未注册任何成员，Renderer::Textures2D 也只反射了
-    // tiling/offset），无法走检视面板的通用成员编辑与撤销管线，
-    // 这里通过 entity 的模型/着色器/纹理 API 就地修改。
+    // Renderer::Shaders 未注册任何成员，Renderer::Textures2D 无可反射
+    // 成员），无法走检视面板的通用成员编辑与撤销管线，
+    // 这里通过 entity 的模型/着色器/纹理 API 就地修改；
+    // UVTransform 的 tiling/offset 是反射成员，沿用通用值编辑器。
     pub type Material: struct{
         m_close: mut bool,
     }
@@ -1216,72 +1217,75 @@ namespace JEEditor::Editor
             popSectionHeaderStyle();
             if (opened)
             {
-                if (!ensureComponentEditor(wctx, e, Renderer::Textures2D::meta::typeinfo))
-                    return;
-
-                // tiling/offset 是反射成员，沿用与检视面板一致的通用值编辑器
-                let eid = e->unsafe::get_entity_uid;
-
-                let textures_component =
-                    e->get_component(Renderer::Textures2D::meta::typeinfo)->unwrap;
-
                 Indent(8.);
                 defer Unindent(8.);
 
-                let members = textures_component->get_members;
-                for (let mut mi = 0; mi < members->len; mi += 1)
+                // UV 变换：tiling/offset 是独立的反射组件，沿用与检视面板
+                // 一致的通用值编辑器；未挂组件时提供添加按钮。
+                Theme::sectionLabel("UV 变换");
+                if (ensureComponentEditor(
+                        wctx, e, Renderer::UVTransform::meta::typeinfo))
                 {
-                    let (mname, mtype, mhandle) = members[mi];
-                    do beginMemberRow(mname,
-                        option::none: option<Color32RGBA>,
-                        isScalarIntType(mtype) ? 56. | 0.);
-
-                    let member_tag = F"##material_textures_{mname}_{mhandle}";
-
-                    // edit 一旦返回 true，成员值已被就地修改，先留档修改前的序列化值
-                    let old_value = eid=>> \_ = unsafe::dynamic_parser::save(mtype, mhandle);;
-
-                    match (unsafe::dynamic_parser::edit(mtype, mhandle, member_tag))
+                    let eid = e->unsafe::get_entity_uid;
+                    let uv_component =
+                        e->get_component(Renderer::UVTransform::meta::typeinfo)->unwrap;
+                    let members = uv_component->get_members;
+                    for (let mut mi = 0; mi < members->len; mi += 1)
                     {
-                        none?
+                        let (mname, mtype, mhandle) = members[mi];
+                        do beginMemberRow(mname,
+                            option::none: option<Color32RGBA>,
+                            isScalarIntType(mtype) ? 56. | 0.);
+
+                        let member_tag = F"##material_uv_{mname}_{mhandle}";
+
+                        // edit 一旦返回 true，成员值已被就地修改，先留档修改前的序列化值
+                        let old_value = eid=>> \_ = unsafe::dynamic_parser::save(mtype, mhandle);;
+
+                        match (unsafe::dynamic_parser::edit(mtype, mhandle, member_tag))
                         {
-                            // 无编辑器时在控件列内说明原因（折行到面板右缘）
-                            PushTextWrapPos(0.);
-                            TextDisabled(
-                                F"编辑器没有为 `{mtype->script_name->or(mtype->name)}` 类型提供编辑组件");
-                            PopTextWrapPos();
-                        }
-                        value(edited)?
-                        {
-                            if (edited)
+                            none?
                             {
-                                match (eid)
+                                // 无编辑器时在控件列内说明原因（折行到面板右缘）
+                                PushTextWrapPos(0.);
+                                TextDisabled(
+                                    F"编辑器没有为 `{mtype->script_name->or(mtype->name)}` 类型提供编辑组件");
+                                PopTextWrapPos();
+                            }
+                            value(edited)?
+                            {
+                                if (edited)
                                 {
-                                    none?;
-                                    value(eidv)?
-                                        match (old_value)
-                                        {
-                                            none?;
-                                            value(before)?
-                                                EditSession::trackMember(
-                                                    member_tag, PANEL_OWNER, wctx, eidv,
-                                                    Renderer::Textures2D::meta::typeinfo->name, mname,
-                                                    before,
-                                                    unsafe::dynamic_parser::save(mtype, mhandle)
-                                                        ->or(before));
-                                        }
+                                    match (eid)
+                                    {
+                                        none?;
+                                        value(eidv)?
+                                            match (old_value)
+                                            {
+                                                none?;
+                                                value(before)?
+                                                    EditSession::trackMember(
+                                                        member_tag, PANEL_OWNER, wctx, eidv,
+                                                        Renderer::UVTransform::meta::typeinfo->name, mname,
+                                                        before,
+                                                        unsafe::dynamic_parser::save(mtype, mhandle)
+                                                            ->or(before));
+                                            }
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    // 成员之间以淡色横线分界
-                    if (mi + 1 < members->len)
-                        memberSeparator();
+                        // 成员之间以淡色横线分界
+                        if (mi + 1 < members->len)
+                            memberSeparator();
+                    }
                 }
 
                 Spacing();
-                showTextureChannelsEdit(wctx, e);
+                if (ensureComponentEditor(
+                        wctx, e, Renderer::Textures2D::meta::typeinfo))
+                    showTextureChannelsEdit(wctx, e);
             }
             Spacing();
         }

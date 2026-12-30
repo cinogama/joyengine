@@ -22,8 +22,9 @@
 | `Transform::Translation` | 必须 | 世界变换提供模型矩阵 `object2world` |
 | `Renderer::Shape` | 必须 | 网格（`vertex`）；未指定网格时用内置单位四边形（XY 平面、中心原点、边长 1、`TRIANGLESTRIP`，带 UV/法线/切线） |
 | `Renderer::Shaders` | 必须 | 着色器列表；列表为空用默认着色器（黑/品红闪烁，提示未设置着色器） |
-| `Renderer::Textures2D` | 可选 | 纹理通道绑定与 UV `tiling`/`offset` |
+| `Renderer::Textures2D` | 可选 | 2D 纹理通道绑定 |
 | `Renderer::Textures2DArray` | 可选 | 纹理数组通道（瓦片地图分片绑定图集） |
+| `Renderer::UVTransform` | 可选 | UV 平铺 `tiling` / 偏移 `offset`（`JE_UV_TILING`/`JE_UV_OFFSET`；缺省不平铺不偏移，同时作用于 2D 纹理与纹理数组） |
 | `Renderer::Rendqueue` | 可选 | 渲染队列 `rend_queue`（缺省 0，升序绘制） |
 | `Renderer::Color` | 可选 | 颜色 `color`，线性空间，作为 `JE_COLOR`（缺省不透明白色） |
 
@@ -125,7 +126,7 @@ pub func frag(vf: v2f)
 - 种类（Woolang / C++）：`texture2d`（从图片原样加载）、`texture_array`（纹理数组；可从配置了 `[texture_array]` 切片参数的图片加载，也可程序化创建；瓦片图集用）、`texture3d`、`texture_cube`、`texture_msaa`（仅 GPU 侧；后三者程序化创建）；Woolang 创建的各类纹理一律 RGBA 格式（除 `texture_create` 可指定格式的 C++ API）。纹理是引用计数共享资源。
 - 从图片加载：`texture2d::load(universe_opt, path)`，失败返回 `none`；首次加载解码像素写入 `<图片>.je4cache`（颜色空间 + RGBA8），之后读缓存。支持 `.png`/`.jpg`/`.jpeg`/`.bmp`/`.tga`。默认按 sRGB 颜色贴图处理（普通 PNG 精灵保持默认即可）；非颜色数据（法线/遮罩等）在 `<图片>.je4texture` 写 `color_space = "linear"`（用 `editor_texture_properties_set`）。`texture2d::load` 忽略 `[texture_array]` 配置。传入宇宙时同一宇宙同路径共享一份（改像素影响所有使用者）；传 `none` 每次新实例。
 - 程序化创建：`texture2d::create(w,h)`（RGBA，内容未初始化）、`texture2d::create_with_pixels(w,h,pixels)`（RGBA 像素，**自底向上行序**）；C++ 可指定格式（`JE_GL_TEXTURE_FORMAT_MONO` 等；带 FLOAT16/DEPTH/FRAMEBUF 标志的不保留 CPU 像素）。程序化纹理无路径（`path()` 返回 none），创建期内容只读；运行时修改只能经命令缓冲持久区段上传（`command_buffer::upload_texture_2d`，稀有路径）。
-- 绑定：实体通过 `Renderer::Textures2D` 的**纹理通道**（通道号 → 2D 纹理）绑定，通道号与着色器 `texture2d::uniform(通道号, 采样器)` 对应；`tiling`/`offset` 作为 `JE_UV_TILING`/`JE_UV_OFFSET`。Woolang 实体接口 `e->bind_texture(pass, option::value(tex))`（`none` 解绑）、`e->get_textures()`——只在实体已挂 `Renderer::Textures2D` 时生效（否则静默无效）；当帧刚添加时用 `add_component` 返回实例上的 `bind_texture`。通道 0 绘制前先绑兜底棋盘格，再被实体纹理覆盖。
+- 绑定：实体通过 `Renderer::Textures2D` 的**纹理通道**（通道号 → 2D 纹理）绑定，通道号与着色器 `texture2d::uniform(通道号, 采样器)` 对应。UV `tiling`/`offset` 是独立的 `Renderer::UVTransform` 组件（反射成员，缺省 `(1,1)`/`(0,0)`），作为 `JE_UV_TILING`/`JE_UV_OFFSET` 传给着色器，同时作用于 `Textures2D` 与 `Textures2DArray`；编辑器材质面板「纹理 → UV 变换」可编辑，未挂组件会提供添加按钮。Woolang 实体接口 `e->bind_texture(pass, option::value(tex))`（`none` 解绑）、`e->get_textures()`——只在实体已挂 `Renderer::Textures2D` 时生效（否则静默无效）；当帧刚添加时用 `add_component` 返回实例上的 `bind_texture`。通道 0 绘制前先绑兜底棋盘格，再被实体纹理覆盖。
 - 场景保存按**路径**记录纹理，没有路径的纹理不保存；恢复按路径重新加载（失败保持原状）。`texture2d::bind_path(tex, path)` 只改写记录的路径，不读写文件；程序化纹理绑定路径后要被场景保存引用，该路径必须指向真实图片否则重载取不回。
 - 纹理数组：`texture_array::load(universe_opt, path)` 要求 `<图片>.je4texture` 配置 `[texture_array]` 的 `columns`/`rows`（正整数且分别整除图片宽高，否则加载失败返回 `none`；`texture2d::load` 不受影响）。每格一层，层号从左上角起按行优先（`layer = row * columns + column`），层尺寸 = 图片尺寸 / 列行数；`layers()` / `size()` / `path()` 可查询。传入宇宙时按路径共享（2D 与数组分别缓存）。场景/预设体以 `texture_arrays = { 通道 = 路径 }` 保存。
 - 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（实体接口 `e->bind_texture_array(pass, option::value(tex))` / `e->get_texture_arrays()`，towoo `Textures2DArray::bind_texture` / `get_texture`；瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。着色器用 `texture2darray::uniform(通道, 采样器)` 声明采样器、`tex2darray(tex, vec3!(u, v, layer))` 采样；层号可由顶点属性或用户 uniform（如预制 `*Array` 着色器的 `Layer`，可经动画 uniform 轨道驱动）提供。编辑器材质面板有「纹理数组」分区按 `texture2darray` 通道绑定。
@@ -177,7 +178,7 @@ pub func frag(vf: v2f)
   1. 世界注册 `Translation::TranslationUpdatingSystem` 与 `Graphic::DeferLight2DGraphicPipelineSystem`（替代 Unlit）；
   2. 摄像机挂 `Light2D::CameraPostPass` 与 `Renderer::Shaders`（合成着色器 `CameraDefer2DPass.shader`，另有 Bloom/Fog 变体）；**只挂 CameraPostPass 没有 Shaders 时场景会写进 G-buffer 但屏幕上看不到内容**；
   3. 场景物体使用 `Forward2D*.shader` 系列（写出 G-buffer 四通道）；
-  4. 光源：变换 + Shape/Shaders/Textures2D + `Renderer::Color` + `Point`/`Parallel`/`Range` + `Gain` + `ShadowBuffer`，着色器 `Light2DPoint.shader`/`Light2DRange`/`Light2DParallel`（编辑器“2D光源”预设即此组合）；
+  4. 光源：变换 + Shape/Shaders/Textures2D/UVTransform + `Renderer::Color` + `Point`/`Parallel`/`Range` + `Gain` + `ShadowBuffer`，着色器 `Light2DPoint.shader`/`Light2DRange`/`Light2DParallel`（编辑器“2D光源”预设即此组合）；
   5. 遮挡物挂所需阴影组件（编辑器“带2D阴影的基本渲染实体”预设带 ShapeShadow/BlockShadow/SelfShadow/WallShadow）。
 - 摄像机没有 `CameraPostPass` 时直接绘制场景、不做光照。渲染到帧缓冲的摄像机合成后附件 0 为最终画面。
 - 脚本用法：`system! fade_out(gain: Light2D::Gain) contains Light2D::Point; { ... }`；C++ 读取 `Light2D::Gain&`/`Point&` 等。
@@ -197,7 +198,7 @@ UI 元素用**屏幕空间**定位（相对于摄像机渲染目标：窗口或�
 | `UserInterface::Text` | 用户 | `content`（UTF-8，含内联标记 `{scale:f}`/`{color:RRGGBBAA}`/`{offset:(x,y)}`，`\` 转义）、`font`、`alignment`、`wrap`（`WORD` 默认/CJK 可断行，`NONE` 不折行） |
 | `UserInterface::MouseOn` | 系统写入（只读） | 本帧鼠标是否位于元素上（`is_mouse_on`）；每帧先清零再逐摄像机累计 |
 
-- 需要底板/图标再带 `Renderer::Shape` / `Renderer::Shaders` / `Renderer::Textures2D`（可选 `Renderer::Color` 与 `Renderer::Rendqueue`）。**`Renderer::Shaders` 是必需的**——缺少 Shaders 的元素（包括文本实体）不会被绘制。文本用 `UIText.shader` 作为第一个着色器；**文本字号 = 元素解析后的高度**（`WIDTH_UNIT` 时取解析后的宽度，取整为像素字号），不是“多行文本框高度”：把 `size.y` 设大只是为多行预留高度，但同时会把整段文字字号放大；需要小字多行时保持 `size.y` 为单行字号高度（如 36~64），文本按 `wrap = WORD` 在 `size.x` 内折行。
+- 需要底板/图标再带 `Renderer::Shape` / `Renderer::Shaders` / `Renderer::Textures2D`（可选 `Renderer::UVTransform`、`Renderer::Color` 与 `Renderer::Rendqueue`）。**`Renderer::Shaders` 是必需的**——缺少 Shaders 的元素（包括文本实体）不会被绘制。文本用 `UIText.shader` 作为第一个着色器；**文本字号 = 元素解析后的高度**（`WIDTH_UNIT` 时取解析后的宽度，取整为像素字号），不是“多行文本框高度”：把 `size.y` 设大只是为多行预留高度，但同时会把整段文字字号放大；需要小字多行时保持 `size.y` 为单行字号高度（如 36~64），文本按 `wrap = WORD` 在 `size.x` 内折行。
 - 布局：最终偏移/尺寸 = 绝对通道 + 相对通道；相对通道的单位一由 `unit_kind` 决定，且**同时作用于 `offset_ratio` 与 `size_ratio`**：`HEIGHT_UNIT`（默认）两轴按参考矩形高、`WIDTH_UNIT` 两轴按参考矩形宽、`PER_AXIS` x 按参考宽 / y 按参考高（参考矩形：根元素为整个显示区，子元素为父 UI 元素矩形）。`anchor`/`pivot` 是 `UserInterface::Element::alignment` 位掩码：`CENTER=0`、`LEFT=1`、`RIGHT=2`、`TOP=4`、`BOTTOM=8`（可组合，如 `LEFT|TOP`）；MCP 工具输入/输出支持可读名 `CENTER`、`LEFT_TOP`、`RIGHT_BOTTOM` 等（也接受整数位掩码）。
   - **偏移方向**：显示空间原点在左下角、x 向右为正、y 向上为正。`anchor` 是偏移起点（参照矩形对应边/角），`pivot` 是元素盒上对齐到该起点的点（决定盒子占位）。因此 `anchor` 为 `TOP` 时，向屏幕下方移动要用**负** `offset.y`（如 `[0,-24]`）；`anchor` 为 `BOTTOM` 时，向上进入画面要用**正** `offset.y`（如 `[0,36]`）；`LEFT` 锚点向右为正 x，`RIGHT` 锚点向左为负 x。
   - 子元素复用 `Transform::Anchor` + `Transform::LocalToParent` 表达父子（父偏移按像素量继承），`Rotation` 角度沿祖先累加。
@@ -245,7 +246,7 @@ C++ 模块侧可直接用 `jeecs::input::first_down` / `is_up` / `double_click` 
 
 发射器实体挂 `Particle::Emitter` 描述如何发射/运动/变化；系统 `Particle::ParticleSystem` 在 CPU 上逐帧模拟，把存活粒子构建成始终面向摄像机的公告板网格写进发射器自己的 `Renderer::Shape`，再由常规渲染管线绘制。**没有单独的粒子渲染管线**。
 
-- 发射器需要：变换组件（含 `Translation`）、`Particle::Emitter`、`Renderer::Shape`（**缺少它不会被模拟**；系统也不自动补）、`Renderer::Shaders`（`ParticleBlend.shader` alpha 混合 / `ParticleAdd.shader` 加色 / `Forward2DParticle.shader` / `Forward2DParticleSelfGlowing.shader`）、`Renderer::Textures2D`（粒子纹理绑 pass 0）、`Renderer::Rendqueue`（**必须显式设置**，见下）。
+- 发射器需要：变换组件（含 `Translation`）、`Particle::Emitter`、`Renderer::Shape`（**缺少它不会被模拟**；系统也不自动补）、`Renderer::Shaders`（`ParticleBlend.shader` alpha 混合 / `ParticleAdd.shader` 加色 / `Forward2DParticle.shader` / `Forward2DParticleSelfGlowing.shader`）、`Renderer::Textures2D`（粒子纹理绑 pass 0；预设另带 `Renderer::UVTransform`）、`Renderer::Rendqueue`（**必须显式设置**，见下）。
 - **渲染队列与深度**：粒子是半透明混合体，必须排在本场景所有不透明物体之后——`Renderer::Rendqueue.rend_queue` 要大于不透明物体的值。瓦片地图图层默认 `rend_queue = 10000 + 层下标`，所以带瓦片地图的世界里粒子用 10100 之类的值；写成 1000 会让粒子先于瓦片写入 G-buffer，被后画的瓦片/墙体覆盖（只在角色等低队列物体上看到粒子）。粒子的世界 z 与不透明物体一起参与深度测试（`ZTEST LESS`、`ZWRITE DISABLE`）：放在地板前、角色/道具后即可正确被角色遮挡（例如地板 z=0.5、角色 z=0 时粒子 z=0.3；不要放在比角色更小的 z，否则会盖在角色身上）。
 - 参数（区间在 [min,max] 均匀随机，角度单位度）：发射形状 `shape`（`POINT`/`SPHERE`/`CIRCLE`/`BOX`）与 `shape_radius`/`shape_size`；`spawn_rate`、`burst_count`/`burst_interval`；`lifetime_min/max`、`speed_min/max`、`direction`、`spread_angle`、`gravity`、`drag`；初始 `size_min/max`、`color_min/max`、`rotation_min/max`、`angular_min/max`；生命周期调制 `color_over_lifetime`（关键帧时间/颜色）、`size_over_lifetime`（时间/标量）；`max_particles`（默认 512，最多 65536）、`simulation_space`（`WORLD`/`LOCAL`）、`playing`、`clear_particles`。
 - 生命周期调制以归一化年龄 t=存活/寿命（0~1）采样并**乘**到初始值；关键帧线性插值，超出取首末。`WORLD` 粒子留在世界坐标（拖尾/烟迹），`LOCAL` 随发射器移动/旋转/缩放（光环）；`playing=false` 冻结整个模拟；`clear_particles=true` 下次模拟清空并复位；改 `max_particles` 重建粒子池清空已有粒子。编辑器新建世界默认注册粒子系统，可在编辑态实时预览。

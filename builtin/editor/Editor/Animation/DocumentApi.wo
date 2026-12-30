@@ -895,12 +895,12 @@ namespace JEEditor::Editor::Animation
         let ty = 1. / rows as real;
 
         let offset_track = Track{
-            m_target = TrackTarget::Member(("Renderer::Textures2D", "offset")),
+            m_target = TrackTarget::Member(("Renderer::UVTransform", "offset")),
             m_additive = mut false,
             m_keys = []mut,
         };
         let tiling_track = Track{
-            m_target = TrackTarget::Member(("Renderer::Textures2D", "tiling")),
+            m_target = TrackTarget::Member(("Renderer::UVTransform", "tiling")),
             m_additive = mut false,
             m_keys = []mut,
         };

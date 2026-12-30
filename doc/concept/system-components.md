@@ -70,9 +70,9 @@
 | `Physics::Physics2DUpdatingSystem` | 5 `PhysicsUpdate` | 输入：`Translation` + `Rigidbody` + 任一 `Collider::*`；回写：`Translation` + `LocalPosition` + `LocalRotation` + `Rigidbody`；另有 `Physics2D::Scene`、`CollisionResult` / `TriggerResult` / `RayResult` | 刚体类型/速度/阻尼/材质/偏移/锁轴、射线投射等（见详表） |
 | `Particle::ParticleSystem` | 7 `CommitUpdate` | `Particle::Emitter` + `Renderer::Shape` | `Transform::Translation` |
 | `Audio::AudioUpdatingSystem` | 7 `CommitUpdate` | 各音频组件 + `Transform::Translation`；`Audio::Source` 单独查询 | `Audio::Spatial`、`Translation`（对 `Source` 可选） |
-| `Graphic::UserInterfaceGraphicPipelineSystem` | 8 `GraphicUpdate` | UI 实体：`Element` + `WorldLayout` + `Shaders` +（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`Rendqueue`、`Color`、`MouseOn` 等 |
-| `Graphic::UnlitGraphicPipelineSystem` | 8 `GraphicUpdate` | 渲染体：`Translation` + `Shaders` + `Shape`；相机：`Projection`（实际还需投影方式与 `Translation` 才更新矩阵） | `Textures2D`、`Textures2DArray`、`Rendqueue`、`Color`、`Viewport`、`RendToFramebuffer`、`FrustumCulling`、`Clear` |
-| `Graphic::DeferLight2DGraphicPipelineSystem` | 8 `GraphicUpdate` | 相机：`Translation` + `Projection`；渲染体同 Unlit；光源：`Translation` + `Shape` + `Shaders` + 任一 `Point`/`Parallel`/`Range`；遮挡物：`Translation` + `Shape` + 任一阴影组件 | `CameraPostPass`、`TopDown`、`ShadowBuffer`、`ShadowOffset`、`Gain`、`Textures2DArray`、`PerBlockSelfShadow` 等 |
+| `Graphic::UserInterfaceGraphicPipelineSystem` | 8 `GraphicUpdate` | UI 实体：`Element` + `WorldLayout` + `Shaders` +（`Shape` 或 `Text`）；相机：`Projection` | `Rotation`、`Textures2D`、`UVTransform`、`Rendqueue`、`Color`、`MouseOn` 等 |
+| `Graphic::UnlitGraphicPipelineSystem` | 8 `GraphicUpdate` | 渲染体：`Translation` + `Shaders` + `Shape`；相机：`Projection`（实际还需投影方式与 `Translation` 才更新矩阵） | `Textures2D`、`Textures2DArray`、`UVTransform`、`Rendqueue`、`Color`、`Viewport`、`RendToFramebuffer`、`FrustumCulling`、`Clear` |
+| `Graphic::DeferLight2DGraphicPipelineSystem` | 8 `GraphicUpdate` | 相机：`Translation` + `Projection`；渲染体同 Unlit；光源：`Translation` + `Shape` + `Shaders` + 任一 `Point`/`Parallel`/`Range`；遮挡物：`Translation` + `Shape` + 任一阴影组件 | `CameraPostPass`、`TopDown`、`ShadowBuffer`、`ShadowOffset`、`Gain`、`Textures2DArray`、`UVTransform`、`PerBlockSelfShadow` 等 |
 
 ---
 
@@ -438,7 +438,7 @@
 
 #### UI 渲染体
 
-切片：`query<view typesof(Element&, WorldLayout&, Rotation*, Text*, Textures2D*, Shaders&, Shape*, Rendqueue*, Color*), anyof typesof(Shape, Text)>`
+切片：`query<view typesof(Element&, WorldLayout&, Rotation*, Text*, Textures2D*, UVTransform*, Shaders&, Shape*, Rendqueue*, Color*), anyof typesof(Shape, Text)>`
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
@@ -448,7 +448,8 @@
 | `Renderer::Shape` | 多选一（Shape 或 Text 至少一个） | 常规四边形背景板：`Shape::vertex` 提供网格（为空时用默认单位四边形）；有 `Text` 时先画板再画字 |
 | `UserInterface::Text` | 多选一（Shape 或 Text 至少一个） | 逐字文本路径：使用 `Text::font`、`alignment` 与 `runtime_layout` 生成字形四边形（整段色调乘 `Color`），叠加在背景板之上；不需要 `Shape` / `Textures2D` |
 | `UserInterface::Rotation` | 可选 | 元素自身旋转角；与 `WorldLayout::rotation`（祖先累计 + 自身）配合建立绕枢轴的旋转矩阵；缺省按 0 计 |
-| `Renderer::Textures2D` | 可选 | 四边形路径的 2D 纹理绑定与 `tiling` / `offset`；不影响文本路径 |
+| `Renderer::Textures2D` | 可选 | 四边形路径的 2D 纹理绑定；不影响文本路径 |
+| `Renderer::UVTransform` | 可选 | 四边形路径的 UV 平铺 `tiling` / 偏移 `offset`（`JE_UV_TILING` / `JE_UV_OFFSET`）；不影响文本路径 |
 | `Renderer::Rendqueue` | 可选 | 同一摄像机内 UI 渲染体的绘制顺序（升序稳定排序，缺省 0） |
 | `Renderer::Color` | 可选 | 四边形路径作为 `JE_COLOR` 传入；文本路径作为整段文本的色调乘入顶点色；缺省白色 |
 
@@ -489,15 +490,16 @@
 
 #### 渲染体
 
-切片：`query<view typesof(Translation&, Shaders&, Textures2D*, Textures2DArray*, Shape&, Rendqueue*, Color*), except typesof(Light2D::Point, Light2D::Parallel, Light2D::Range, UserInterface::Element)>`
+切片：`query<view typesof(Translation&, Shaders&, Textures2D*, Textures2DArray*, UVTransform*, Shape&, Rendqueue*, Color*), except typesof(Light2D::Point, Light2D::Parallel, Light2D::Range, UserInterface::Element)>`
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
 | `Transform::Translation` | 必须 | 提供模型矩阵 `object2world`（第 7 阶段已更新）、`local_scale`（作为 `JE_LOCAL_SCALE` uniform 传入）与 `world_position`（视锥剔除中心） |
 | `Renderer::Shape` | 必须 | 网格顶点资源；为空时回退引擎内置单位四边形；其包围盒与 `local_scale` 用于计算视锥剔除半径 |
 | `Renderer::Shaders` | 必须 | 着色器列表：每个 pass 各绘制一次该实体的网格；列表为空时回退默认着色器，非内置/未就绪的 pass 回退默认着色器 |
-| `Renderer::Textures2D` | 可选 | 按通道号（`m_pass_id`）绑定 2D 纹理，并作为 `JE_UV_TILING` / `JE_UV_OFFSET` 传入；通道 0 先绑定默认纹理，再被实体纹理覆盖 |
+| `Renderer::Textures2D` | 可选 | 按通道号（`m_pass_id`）绑定 2D 纹理；通道 0 先绑定默认纹理，再被实体纹理覆盖 |
 | `Renderer::Textures2DArray` | 可选 | 按通道号绑定纹理数组；在 `Textures2D` 之后绑定，同通道后者覆盖前者（瓦片地图分片用它绑定图集） |
+| `Renderer::UVTransform` | 可选 | 提供 `JE_UV_TILING` / `JE_UV_OFFSET`；缺省不平铺不偏移 |
 | `Renderer::Rendqueue` | 可选 | 同一摄像机内渲染体的绘制顺序（升序稳定排序，缺省 0） |
 | `Renderer::Color` | 可选 | 转为线性空间后作为 `JE_COLOR` 传入；缺省白色 |
 | （排除）`Light2D::Point` / `Parallel` / `Range` | 排除 | 光源实体由 DeferLight2D 的光照 pass 处理，不进入普通渲染体列表 |
@@ -513,7 +515,7 @@
 
 #### 2.10.1 相机（`l2dcamera_arch`）
 
-切片：`query<view typesof(Translation&, Projection&, Rendqueue*, Viewport*, RendToFramebuffer*, Light2D::CameraPostPass*, Shaders*, Textures2D*, FrustumCulling*, Clear*, Color*)>`
+切片：`query<view typesof(Translation&, Projection&, Rendqueue*, Viewport*, RendToFramebuffer*, Light2D::CameraPostPass*, Shaders*, Textures2D*, UVTransform*, FrustumCulling*, Clear*, Color*)>`
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
@@ -521,7 +523,8 @@
 | `Camera::Projection` | 必须 | 相机投影/视图/VP 矩阵、`znear` / `zfar` 与默认 uniform 缓冲（光照 pass、阴影 pass、合成 pass 共用） |
 | `Light2D::CameraPostPass` | 可选 | 延迟光照开关与运行时缓冲：持有 `post_rend_target`（G-buffer，4 个颜色附件：漫反射/自发光/视空间位置/视空间法线）与 `post_light_target`（光照结果）以及 `light_rend_ratio`。系统按相机目标尺寸与比例创建/重建这些帧缓冲；挂上它才走 G-buffer 与光照合成流程，否则该相机只做普通前向绘制 |
 | `Renderer::Shaders` | 可选（`CameraPostPass` 的合成必需） | 当挂有 `CameraPostPass` 时作为最终合成着色器（将光照结果与 G-buffer 合成到相机目标）；同时存在 `CameraPostPass` 与 `Shaders` 才执行光照/合成；只有 `CameraPostPass` 没有 `Shaders` 时系统告警并跳过合成 |
-| `Renderer::Textures2D` | 可选 | 合成 pass 中额外绑定的 2D 纹理与 `tiling` / `offset` |
+| `Renderer::Textures2D` | 可选 | 合成 pass 中额外绑定的 2D 纹理 |
+| `Renderer::UVTransform` | 可选 | 合成 pass 的 `JE_UV_TILING` / `JE_UV_OFFSET`；缺省不平铺不偏移 |
 | `Renderer::Color` | 可选 | 合成 pass 的 `JE_COLOR` 色调；缺省白色 |
 | `Renderer::Rendqueue` | 可选 | 多个相机画面的绘制先后（升序） |
 | `Camera::Viewport` | 可选 | 子视口/目标像素尺寸来源 |
@@ -531,13 +534,13 @@
 
 #### 2.10.2 渲染体（`world_renderer_arch`）
 
-切片：与 Unlit 完全相同——`query<view typesof(Translation&, Shaders&, Textures2D*, Textures2DArray*, Shape&, Rendqueue*, Color*), except typesof(Light2D::Point, Light2D::Parallel, Light2D::Range, UserInterface::Element)>`
+切片：与 Unlit 完全相同——`query<view typesof(Translation&, Shaders&, Textures2D*, Textures2DArray*, UVTransform*, Shape&, Rendqueue*, Color*), except typesof(Light2D::Point, Light2D::Parallel, Light2D::Range, UserInterface::Element)>`
 
-各组件用途同 2.9：`Translation` 提供模型矩阵/缩放/位置，`Shape` 提供网格与剔除包围盒，`Shaders` 提供绘制 pass（G-buffer 模式下通常使用写出 G-buffer 的着色器），`Textures2D` / `Textures2DArray` 绑定纹理与平铺，`Rendqueue` 排序，`Color` 传色调。相机挂 `CameraPostPass` 时这些实体被绘制到 G-buffer；否则绘制到相机渲染目标（与 Unlit 行为一致）。
+各组件用途同 2.9：`Translation` 提供模型矩阵/缩放/位置，`Shape` 提供网格与剔除包围盒，`Shaders` 提供绘制 pass（G-buffer 模式下通常使用写出 G-buffer 的着色器），`Textures2D` / `Textures2DArray` 绑定纹理，`UVTransform` 提供平铺/偏移，`Rendqueue` 排序，`Color` 传色调。相机挂 `CameraPostPass` 时这些实体被绘制到 G-buffer；否则绘制到相机渲染目标（与 Unlit 行为一致）。
 
 #### 2.10.3 光源（`light2d_arch`）
 
-切片：`query<view typesof(Translation&, TopDown*, Point*, Parallel*, Range*, ShadowOffset*, Gain*, ShadowBuffer*, Color*, Shape&, Shaders&, Textures2D*), anyof typesof(Point, Parallel, Range)>`
+切片：`query<view typesof(Translation&, TopDown*, Point*, Parallel*, Range*, ShadowOffset*, Gain*, ShadowBuffer*, Color*, Shape&, Shaders&, Textures2D*, UVTransform*), anyof typesof(Point, Parallel, Range)>`
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
@@ -552,11 +555,12 @@
 | `Light2D::Gain` | 可选 | 光源强度增益：乘入光照颜色的 alpha 分量（`light_color.w *= gain`） |
 | `Light2D::ShadowBuffer` | 可选 | 挂上才为该光源投射阴影：`resolution_ratio` 决定阴影缓冲分辨率，`block_shadow_length` 为 BlockShadow 挤出长度，`buffer` 是系统创建/复用的阴影帧缓冲（颜色 R 存强度、深度存 painter key） |
 | `Renderer::Color` | 可选 | 光照颜色（线性化后作为 `JE_COLOR` RGB，缺省白色） |
-| `Renderer::Textures2D` | 可选 | 光照 pass 绑定的纹理与平铺/偏移；也用于阴影遮挡物的 `tiling` / `offset` |
+| `Renderer::Textures2D` | 可选 | 光照 pass 绑定的纹理 |
+| `Renderer::UVTransform` | 可选 | 光照 pass 的平铺/偏移（`JE_UV_TILING` / `JE_UV_OFFSET`）；也用于阴影遮挡物的 `tiling` / `offset` |
 
 #### 2.10.4 遮挡物 / 阴影（`block2d_arch`）
 
-切片：`query<view typesof(Translation&, BlockShadow*, ShapeShadow*, SpriteShadow*, WallShadow*, SelfShadow*, PerBlockSelfShadow*, Textures2D*, Textures2DArray*, Shape&), anyof typesof(BlockShadow, ShapeShadow, SpriteShadow, WallShadow, SelfShadow)>`
+切片：`query<view typesof(Translation&, BlockShadow*, ShapeShadow*, SpriteShadow*, WallShadow*, SelfShadow*, PerBlockSelfShadow*, Textures2D*, UVTransform*, Textures2DArray*, Shape&), anyof typesof(BlockShadow, ShapeShadow, SpriteShadow, WallShadow, SelfShadow)>`
 
 | 组件 | 要求 | 在本系统中的用途 |
 | --- | --- | --- |
@@ -568,7 +572,8 @@
 | `Light2D::WallShadow` | 多选一 | 墙状遮挡阴影：把精灵背光锚边挤出成条带；`factor` / `distance` |
 | `Light2D::SelfShadow` | 多选一 | 自阴影接收面：把实体自身覆盖为阴影色（受光时写 0 以清除其后方阴影）；`factor` / `auto_disable`；作为接收面总会参与绘制 |
 | `Light2D::PerBlockSelfShadow` | 可选（修饰） | 与 `SelfShadow` 同挂时生效：标记分块大网格（如瓦片地图分片），TopDown 光源下改为按网格顶点携带的块底边逐块判定高度与排序 |
-| `Textures2D` | 可选 | 遮挡阴影/自阴影采样纹理与 `tiling` / `offset` |
+| `Textures2D` | 可选 | 遮挡阴影/自阴影采样纹理 |
+| `UVTransform` | 可选 | 遮挡阴影/自阴影的 `tiling` / `offset`（`JE_UV_TILING` / `JE_UV_OFFSET`）；缺省不平铺不偏移 |
 | `Textures2DArray` | 可选 | 瓦片地图分片的图集数组纹理（槽 0），自阴影接收面 pass 用数组采样版着色器 |
 
 说明：
@@ -595,6 +600,7 @@
 | `Renderer::Shape` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物）、`UserInterfaceGraphicPipelineSystem`（UI 四边形）、`ParticleSystem`（写粒子网格）、`TilemapSystem`（写分片网格） |
 | `Renderer::Shaders` | `UnlitGraphicPipelineSystem`、`UserInterfaceGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/相机合成）、`Animation::AnimatorSystem`（uniform 轨道）、`TilemapSystem`（写分片着色器） |
 | `Renderer::Textures2D` / `Textures2DArray` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物/相机合成）、`UserInterfaceGraphicPipelineSystem`（Textures2D）、`TilemapSystem`（写分片与附加纹理） |
+| `Renderer::UVTransform` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物/相机合成）、`UserInterfaceGraphicPipelineSystem`、`Animation::AnimatorSystem`（成员轨道） |
 | `Renderer::Rendqueue` / `Color` | 三条渲染管线（排序/色调）、`TilemapSystem`（写分片 Rendqueue） |
 | `Camera::Projection` / `Camera::OrthoProjection` / `Camera::PerspectiveProjection` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`、`UserInterfaceGraphicPipelineSystem`（仅 Projection）、公共矩阵更新（需要 Translation + 任一投影方式） |
 | `Camera::Viewport` / `Camera::RendToFramebuffer` / `Camera::Clear` / `Camera::FrustumCulling` / `Renderer::Rendqueue` | 三条渲染管线（各自用途见 2.8–2.10） |

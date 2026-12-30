@@ -25,12 +25,13 @@ namespace jeecs::graphic
         collect_cameras(m_cameras);
 
         m_renderers.clear();
-        for (auto&& [trans, shads, texs, texarr, shape, rendqueue, color] : query<
+        for (auto&& [trans, shads, texs, texarr, uvtrans, shape, rendqueue, color] : query<
             view typesof(
                 Translation&,
                 Shaders&,
                 Textures2D*,
                 Textures2DArray*,
+                UVTransform*,
                 Shape&,
                 Rendqueue*,
                 Color*
@@ -45,7 +46,7 @@ namespace jeecs::graphic
         {
             m_renderers.push_back(
                 world_renderer_arch{
-                    color, rendqueue, &trans, &shape, &shads, texs, texarr
+                    color, rendqueue, &trans, &shape, &shads, texs, texarr, uvtrans
                 });
         }
         sort_by_rend_queue(m_renderers);

@@ -1403,7 +1403,7 @@ namespace JEEditor::Editor::MCPTools::AnimationTools
         frame_time: real?: "每帧时间（秒，>= 0；缺省 0.1）",
     }
 
-    decorator![Tool::register("editor_animation_spritesheet_generate", "按 cols × rows 网格生成精灵表动画：清空当前动作的全部轨道，创建 Renderer::Textures2D.offset 与 tiling 两条 constant 插值轨道（从上到下、左到右，每帧时间递增）。记录快照撤销并重置播放头。返回生成的帧数。")]
+    decorator![Tool::register("editor_animation_spritesheet_generate", "按 cols × rows 网格生成精灵表动画：清空当前动作的全部轨道，创建 Renderer::UVTransform.offset 与 tiling 两条 constant 插值轨道（从上到下、左到右，每帧时间递增）。记录快照撤销并重置播放头。返回生成的帧数。")]
     async! func editor_animation_spritesheet_generate(
         req: AnimationSpriteSheetRequest)=> result<Tool::Response, string>
     {

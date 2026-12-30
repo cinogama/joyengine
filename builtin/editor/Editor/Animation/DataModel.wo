@@ -1104,7 +1104,7 @@ namespace JEEditor::Editor::Animation
     // ======================================================================
     // 精灵图：UV 解析
     // ======================================================================
-    // 解析时刻 t 的 Renderer::Textures2D::offset/tiling 轨道采样，
+    // 解析时刻 t 的 Renderer::UVTransform::offset/tiling 轨道采样，
     // 得到引擎 UV 空间的 uv0/uv1；找不到轨道时返回 none。
     pub func frame_uv_at(action: ActionData, t: real)=> option<((real, real), (real, real))>
     {
@@ -1117,7 +1117,7 @@ namespace JEEditor::Editor::Animation
             {
                 Member((cname, mname))?
                 {
-                    if (cname != "Renderer::Textures2D")
+                    if (cname != "Renderer::UVTransform")
                         continue;
                     if (mname != "offset" && mname != "tiling")
                         continue;

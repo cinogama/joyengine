@@ -22,15 +22,12 @@ using je::graphic;
 namespace JEEditor::Editor::Action
 {
     // 移除 Renderer::Textures2D 组件的专用 Action。
-    // 纹理通道、tiling/offset 不走反射成员，而是存放在组件实例里，移除即
-    // 销毁、重加得到空实例；因此移除前做快照（纹理句柄由引擎资源系统持有，
-    // Action 引用期间不失效），undo 时用 towoo::add_component 重加——它返回
-    // 当帧即可写入的暂存实例——再经强类型方法整体恢复，无需等待命令缓冲
-    // 刷新。
+    // 纹理通道不走反射成员，而是存放在组件实例里，移除即销毁、重加得到
+    // 空实例；因此移除前做快照（纹理句柄由引擎资源系统持有，Action 引用
+    // 期间不失效），undo 时用 towoo::add_component 重加——它返回当帧即可
+    // 写入的暂存实例——再经强类型方法整体恢复，无需等待命令缓冲刷新。
     pub type RemoveRendererTextures: internal struct{
         m_eid: entity::unsafe::euid_t,
-        m_saved_tiling: vec2,
-        m_saved_offset: vec2,
         m_saved_textures: array<(int, texture2d)>,
     }
     {
@@ -39,7 +36,7 @@ namespace JEEditor::Editor::Action
         {
             return try!{
                 try! eid = e->unsafe::get_entity_uid;
-                try! cinst = e->towoo::get_component:<Renderer::Textures2D>;
+                try! _ = e->towoo::get_component:<Renderer::Textures2D>;
 
                 // 纹理通道没有强类型枚举接口，经实体级字典枚举快照
                 let mut saved_textures = []: array<(int, texture2d)>;
@@ -48,8 +45,6 @@ namespace JEEditor::Editor::Action
 
                 return_value! RemoveRendererTextures{
                     m_eid = eid,
-                    m_saved_tiling = cinst.tiling->get(),
-                    m_saved_offset = cinst.offset->get(),
                     m_saved_textures = saved_textures,
                 };
             } catch! {
@@ -89,7 +84,7 @@ namespace JEEditor::Editor::Action
             return fail("找不到目标实体");
         }
 
-        // 重加组件并恢复纹理通道与 tiling/offset；已存在时仅恢复数据（幂等）
+        // 重加组件并恢复纹理通道；已存在时仅恢复数据（幂等）
         pub func undo(self: RemoveRendererTextures, w: WorldEditorViewport)=> ActionResult
         {
             for (let e : w->getEntitySelector())
@@ -123,8 +118,6 @@ namespace JEEditor::Editor::Action
         func restoreToInstance(
             self: RemoveRendererTextures, cinst: Renderer::Textures2D)=> void
         {
-            do cinst.tiling->set(self.m_saved_tiling);
-            do cinst.offset->set(self.m_saved_offset);
             for (let (tpass, tinst) : self.m_saved_textures)
                 cinst->bind_texture(tpass, tinst);
         }

@@ -1744,7 +1744,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     {
         world: string: "世界句柄",
         euid: int: "实体调试 EUID",
-        component: string: "组件类型全名，例如 Transform::LocalPosition、Renderer::Textures2D",
+        component: string: "组件类型全名，例如 Transform::LocalPosition、Renderer::UVTransform",
         member: string: "成员名，例如 pos、tiling、offset",
         value: dynamic: "新值（JSON 值）：bool 用布尔；整数/浮点用数字；string/uuid/file_resource 用字符串；vec2/vec3/vec4/quat 与扁平数组类型用数值数组；普通枚举用整数；UI 枚举可直接传可读名（UserInterface::Element 的 anchor/pivot：CENTER 或 LEFT/RIGHT/TOP/BOTTOM 以 _ 组合，如 LEFT_TOP、RIGHT_BOTTOM；unit_kind：HEIGHT_UNIT/WIDTH_UNIT/PER_AXIS；UserInterface::Text 的 alignment 同上、wrap：NONE/WORD），也可传整数位掩码；color 可用 3/4 个线性数值数组，或 sRGB 标记 {\"srgb\": [3,5,14]}（RGB 任一 >1 按 0..255，否则 0..1；alpha 省略为 1）或十六进制 \"#03050E\"/\"#03050E80\"（自动转换到线性）",
     }
