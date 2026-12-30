@@ -56,7 +56,7 @@ Unlit 与 DeferLight2D 用完全相同的切片收集世界空间实体，**一�
 | `Renderer::Shape` | 必须 | 网格（见[网格](mesh.md)）；未指定网格时使用引擎内置的单位四边形 |
 | `Renderer::Shaders` | 必须 | 着色器列表（见[着色器](shader.md)）；列表为空时使用引擎默认着色器 |
 | `Renderer::Textures2D` | 可选 | 按纹理通道绑定的 2D 纹理（见[纹理](texture.md)） |
-| `Renderer::Textures2DArray` | 可选 | 按纹理通道绑定的纹理数组；精灵/行走图可用配置了 `[texture_array]` 切片参数的图片，[瓦片地图](tilemap.md)分片用它绑定图集 |
+| `Renderer::Textures2DArray` | 可选 | 按纹理通道绑定的纹理数组；`layer` 成员作为 `JE_ARRAY_LAYER` 传给着色器（缺省 0），精灵/行走图可用配置了 `[texture_array]` 切片参数的图片，[瓦片地图](tilemap.md)分片用它绑定图集 |
 | `Renderer::UVTransform` | 可选 | UV 平铺 `tiling` / 偏移 `offset`（作为 `JE_UV_TILING` / `JE_UV_OFFSET` 传给着色器；缺省不平铺不偏移，见[纹理](texture.md)） |
 | `Renderer::Rendqueue` | 可选 | 渲染队列 `rend_queue`，决定绘制顺序；缺省视为 0 |
 | `Renderer::Color` | 可选 | 颜色 `color`，作为着色器中的 `JE_COLOR`；缺省为不透明白色 |
@@ -72,7 +72,7 @@ Unlit 与 DeferLight2D 用完全相同的切片收集世界空间实体，**一�
 
 * `Shaders` 是一个列表：实体的网格会按列表顺序，用每个着色器**各绘制一次**（多遍绘制）。
 * 纹理按*纹理通道*（pass id）绑定，通道号对应着色器中声明的纹理槽位——例如内置 `Unlit.shader` 把主纹理 `Main` 声明在通道 0。绘制前引擎先在通道 0 绑定兜底纹理，再绑定实体自己的纹理，实体绑在通道 0 的纹理会覆盖兜底纹理；`Textures2DArray` 在 `Textures2D` 之后绑定，同一通道上后者覆盖前者。
-* `UVTransform` 的 `tiling` / `offset` 作为 `JE_UV_TILING` / `JE_UV_OFFSET` 传给着色器（独立于纹理通道组件，同时作用于 2D 纹理与纹理数组）；`Color` 转换到线性空间后作为 `JE_COLOR` 传入。内置 `Unlit.shader` 输出 `JE_COLOR × 纹理颜色`，因此 `Color` 可以直接给实体染色。
+* `UVTransform` 的 `tiling` / `offset` 作为 `JE_UV_TILING` / `JE_UV_OFFSET` 传给着色器（独立于纹理通道组件，同时作用于 2D 纹理与纹理数组）；`Textures2DArray` 的 `layer` 作为 `JE_ARRAY_LAYER` 传入（缺省 0）；`Color` 转换到线性空间后作为 `JE_COLOR` 传入。内置 `Unlit.shader` 输出 `JE_COLOR × 纹理颜色`，因此 `Color` 可以直接给实体染色。
 * 引擎**没有独立的材质概念**：深度测试、深度写入、混合方式、面剔除等状态都由着色器声明。例如内置 `UnlitBlend.shader` 声明 `BLEND (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA)` 并关闭深度写入，用于半透明物体。
 
 ⚠️ 注意 `Shaders::set_uniform` 修改的是**着色器资源本身**的 uniform 值，不是实体私有的副本。多个实体引用同一个着色器实例时——把同一个已加载的着色器放进多个实体的列表，或声明了 `SHARED (true)` 的着色器在加载时带上宇宙（Woolang）/ 图形上下文（C++）而按路径复用同一实例——修改对它们全部生效。
@@ -250,7 +250,7 @@ game_system
 4. `end_frame()`：`branch_allocate_end()` 回收本帧未用到的分支；
 5. `DrawFrame()`：逐摄像机先 `resolve_camera_target`（`RendToFramebuffer` 存在但未设置帧缓冲时**本帧跳过该摄像机**；屏幕目标携带目标像素尺寸、画面逻辑尺寸与像素比）、再 `update_default_uniform_buffer` 把 V / P / VP 与着色器时间作为本帧完整 UBO 内容录制进更新命令缓冲，然后 `begin_camera_pass`——申请命令缓冲（视口 = `Viewport` 归一化矩形 × 目标像素尺寸）、有 `Clear` 时清颜色附件 0、**总是**把深度清为 1.0、绑定摄像机的 uniform 缓冲——最后 `draw_world_renderers`。
 
-`draw_world_renderers` 对每个实体：摄像机带 `FrustumCulling` 时先做包围球剔除；计算 `MV = V × M`、`MVP = VP × M`（M 取 `Translation::object2world`）；`bind_entity_textures` 按“通道 0 兜底纹理 → `Textures2D` → `Textures2DArray`”的顺序绑定，`pass_uniforms_t` 的 `tiling` / `offset` 取自实体的 `UVTransform` 组件（缺省 `(1,1)` / `(0,0)`）；`draw_shader_passes` 遍历着色器列表（空列表换成默认着色器列表），为每个着色器绑定 pipeline 与顶点，只为着色器**实际声明**的内置 uniform 赋值（`JE_CHECK_NEED_AND_SET_UNIFORM`），然后 `draw_indexed`。
+`draw_world_renderers` 对每个实体：摄像机带 `FrustumCulling` 时先做包围球剔除；计算 `MV = V × M`、`MVP = VP × M`（M 取 `Translation::object2world`）；`bind_entity_textures` 按“通道 0 兜底纹理 → `Textures2D` → `Textures2DArray`”的顺序绑定，`pass_uniforms_t` 的 `tiling` / `offset` 取自实体的 `UVTransform` 组件（缺省 `(1,1)` / `(0,0)`），`array_layer` 取自实体的 `Textures2DArray` 组件（缺省 0）；`draw_shader_passes` 遍历着色器列表（空列表换成默认着色器列表），为每个着色器绑定 pipeline 与顶点，只为着色器**实际声明**的内置 uniform 赋值（`JE_CHECK_NEED_AND_SET_UNIFORM`），然后 `draw_indexed`。
 
 pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_cache`：固定功能状态取自着色器（`je_graphic_pipeline_state_from_shader`），拓扑取自网格类型（线带 / 三角形 / 三角形带）；系统析构时统一关闭。
 

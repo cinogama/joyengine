@@ -23,7 +23,7 @@
 | `Renderer::Shape` | 必须 | 网格（`vertex`）；未指定网格时用内置单位四边形（XY 平面、中心原点、边长 1、`TRIANGLESTRIP`，带 UV/法线/切线） |
 | `Renderer::Shaders` | 必须 | 着色器列表；列表为空用默认着色器（黑/品红闪烁，提示未设置着色器） |
 | `Renderer::Textures2D` | 可选 | 2D 纹理通道绑定 |
-| `Renderer::Textures2DArray` | 可选 | 纹理数组通道（瓦片地图分片绑定图集） |
+| `Renderer::Textures2DArray` | 可选 | 纹理数组通道（瓦片地图分片绑定图集）；`layer` 成员作为 `JE_ARRAY_LAYER`（缺省 0） |
 | `Renderer::UVTransform` | 可选 | UV 平铺 `tiling` / 偏移 `offset`（`JE_UV_TILING`/`JE_UV_OFFSET`；缺省不平铺不偏移，同时作用于 2D 纹理与纹理数组） |
 | `Renderer::Rendqueue` | 可选 | 渲染队列 `rend_queue`（缺省 0，升序绘制） |
 | `Renderer::Color` | 可选 | 颜色 `color`，线性空间，作为 `JE_COLOR`（缺省不透明白色） |
@@ -105,7 +105,7 @@ pub func frag(vf: v2f)
 - uniform 构造：`vec1!(1.)`、`color::uniform(r,g,b,a)`（按 sRGB 填写、声明时转线性）、`texture2d::uniform(通道号, 采样器)`（另有 `texture2darray`/`texture3d`/`texturecube`/`texture2dms`）；`vec2!/vec3!/vec4!`。
 - 颜色字面量：引擎内部统一线性空间，`vec3!/vec4!` 的分量是线性值；按 sRGB 分量（0~1）书写颜色用 `color(r, g, b)`（生成时转线性 `float3`，与 `color::uniform` 同一转换），带 alpha 写 `vec4!(color(r, g, b), a)`。
 - 采样器：`Sampler2D::create(缩小, 放大, mip, U寻址, V寻址)`，过滤 `NEAREST`/`LINEAR`，寻址 `CLAMP`/`REPEAT`。
-- 内置 uniform：`JE_M`/`JE_MV`/`JE_MVP`（模型、模型-视图、模型-视图-投影矩阵）、`JE_LOCAL_SCALE`、`JE_UV_TILING`、`JE_UV_OFFSET`、`JE_COLOR`（线性；无 `Renderer::Color` 为白）、`JE_V`/`JE_P`/`JE_VP`、`JE_TIME`（x 为时间，y/z/w 为 0.5/1/2 秒周期三角波）、`JE_LIGHT2D_*`/`JE_SHADOW_*`（2D 光照专用）。渲染系统每次绘制前写入；只有着色器实际用到的 uniform 会保留在生成代码中。**`JE_` 前缀保留给引擎**：编辑器材质面板不展示、场景保存不记录、材质 uniform 工具禁止写入。
+- 内置 uniform：`JE_M`/`JE_MV`/`JE_MVP`（模型、模型-视图、模型-视图-投影矩阵）、`JE_LOCAL_SCALE`、`JE_UV_TILING`、`JE_UV_OFFSET`、`JE_COLOR`（线性；无 `Renderer::Color` 为白）、`JE_ARRAY_LAYER`（`Renderer::Textures2DArray.layer`，纹理数组层号；无该组件为 0）、`JE_V`/`JE_P`/`JE_VP`、`JE_TIME`（x 为时间，y/z/w 为 0.5/1/2 秒周期三角波）、`JE_LIGHT2D_*`/`JE_SHADOW_*`（2D 光照专用）。渲染系统每次绘制前写入；只有着色器实际用到的 uniform 会保留在生成代码中。**`JE_` 前缀保留给引擎**：编辑器材质面板不展示、场景保存不记录、材质 uniform 工具禁止写入。
 - 加载与共享：`shader::load(universe_opt, path)` 失败（文件不存在/编译或生成失败）返回 `none`；`shader::create(universe_opt, vpath, src)` 从源码字符串创建（`vpath` 为共享与缓存键）。**`SHARED(true)` 在传入宇宙加载时按路径共享**（同一路径同一实例，改 uniform 影响所有使用者）；`SHARED(false)` 每次加载独立实例。`SHARED` 缺省 false。
 - uniform 读写：`shader::set_uniform(shad, name, val)`（int/real 及 2~4 元组）、`shader::set_uniform_color(shad, name, rgba)`（线性）、`shader::get_uniforms(shad)`（`map<string, uniform_variable>`：integer/float 系列/color/texture(通道号)/others）。名字不存在静默无效；类型不符记错误不写。写入的是着色器资源上的值（之后每次使用该资源绘制的初始值）；逐次绘制变化的值（含矩阵）只能在自定义绘制中用 `bound_shader` 设置。实体的 `Renderer::Shaders::set_uniform(name, val)` 写入该实体列表中的每个着色器（注意共享实例）。
 - 内置着色器位于 `!/builtin/shader/`（项目新建时拷贝公开的到 `@/resource/shader/`），按用途分组：
@@ -115,9 +115,9 @@ pub func frag(vf: v2f)
   - `Particle*`：粒子发射器（`ParticleAdd`、`ParticleBlend`）；
   - `Tilemap*`：瓦片地图（`TilemapForward2D`、`TilemapForward2DNormal`、`TilemapUnlitBlend`，含不同管线版本）；
   - `UIText`：UI 管线文本；`Unlit*`：无光管线与 UI 管线（`Unlit`、`UnlitBlend`、`Mono`）；
-  - `*Array`：Texture2DArray 精灵预制（`UnlitArray`、`UnlitBlendArray`、`Forward2DArray`、`Forward2DNormalArray`），通道 0/1 绑定 `Renderer::Textures2DArray`，uniform `Layer`（float）选数组层（整数值）；`SHARED(false)`，每个实体独立 `Layer`；
+  - `*Array`：Texture2DArray 精灵预制（`UnlitArray`、`UnlitBlendArray`、`Forward2DArray`、`Forward2DNormalArray`），通道 0/1 绑定 `Renderer::Textures2DArray`，用内置 uniform `JE_ARRAY_LAYER`（来自 `Renderer::Textures2DArray.layer`，int，缺省 0）选数组层；`SHARED(true)`，层号逐实体独立；
   - `internal/`：引擎内部着色器（默认着色器、2D 阴影、ImGui、sRGB 编码等）。
-- **PNG 精灵用哪个着色器**：只有全透明/不透明像素（二值 alpha，像素画常见）：用非 Blend 的 `Unlit.shader`（`alphatest(...)` 丢弃透明像素、写深度）；含半透明像素：用 `UnlitBlend.shader`（alpha 混合、不写深度），并给实体设置 `Renderer::Rendqueue.rend_queue`（半透明物体推荐 3000 以上，排在不透明物体之后）。用配置了 `[texture_array]` 的行走图/精灵表时对应换用 `UnlitArray.shader` / `UnlitBlendArray.shader`（2D 光照管线用 `Forward2DArray.shader` / `Forward2DNormalArray.shader`），绑定 `Renderer::Textures2DArray`，用 `Layer` uniform 切帧。
+- **PNG 精灵用哪个着色器**：只有全透明/不透明像素（二值 alpha，像素画常见）：用非 Blend 的 `Unlit.shader`（`alphatest(...)` 丢弃透明像素、写深度）；含半透明像素：用 `UnlitBlend.shader`（alpha 混合、不写深度），并给实体设置 `Renderer::Rendqueue.rend_queue`（半透明物体推荐 3000 以上，排在不透明物体之后）。用配置了 `[texture_array]` 的行走图/精灵表时对应换用 `UnlitArray.shader` / `UnlitBlendArray.shader`（2D 光照管线用 `Forward2DArray.shader` / `Forward2DNormalArray.shader`），绑定 `Renderer::Textures2DArray`，设置组件成员 `layer` 切帧（见 `Renderer::Textures2DArray` 的 `layer` 字段，可由动画成员轨道驱动）。
 - **遮挡与排序**：非 UI 物体的前后遮挡用 **z 深度**（世界 z 参与深度测试，2D 光照管线同理）；UI 用 `Renderer::Rendqueue`（UI 相机也设 `Rendqueue`，「基本UI摄像机」默认 100）。
 - 修改/新增 `.shader` 后：`editor_shader_update(path?)` 失效共享缓存并重新加载，刷新世界实体与瓦片地图图层的同路径实例（保留用户 uniform）。源码不变时后续直接读 `.je4cache`。
 
@@ -129,7 +129,7 @@ pub func frag(vf: v2f)
 - 绑定：实体通过 `Renderer::Textures2D` 的**纹理通道**（通道号 → 2D 纹理）绑定，通道号与着色器 `texture2d::uniform(通道号, 采样器)` 对应。UV `tiling`/`offset` 是独立的 `Renderer::UVTransform` 组件（反射成员，缺省 `(1,1)`/`(0,0)`），作为 `JE_UV_TILING`/`JE_UV_OFFSET` 传给着色器，同时作用于 `Textures2D` 与 `Textures2DArray`；编辑器材质面板「纹理 → UV 变换」可编辑，未挂组件会提供添加按钮。Woolang 实体接口 `e->bind_texture(pass, option::value(tex))`（`none` 解绑）、`e->get_textures()`——只在实体已挂 `Renderer::Textures2D` 时生效（否则静默无效）；当帧刚添加时用 `add_component` 返回实例上的 `bind_texture`。通道 0 绘制前先绑兜底棋盘格，再被实体纹理覆盖。
 - 场景保存按**路径**记录纹理，没有路径的纹理不保存；恢复按路径重新加载（失败保持原状）。`texture2d::bind_path(tex, path)` 只改写记录的路径，不读写文件；程序化纹理绑定路径后要被场景保存引用，该路径必须指向真实图片否则重载取不回。
 - 纹理数组：`texture_array::load(universe_opt, path)` 要求 `<图片>.je4texture` 配置 `[texture_array]` 的 `columns`/`rows`（正整数且分别整除图片宽高，否则加载失败返回 `none`；`texture2d::load` 不受影响）。每格一层，层号从左上角起按行优先（`layer = row * columns + column`），层尺寸 = 图片尺寸 / 列行数；`layers()` / `size()` / `path()` 可查询。传入宇宙时按路径共享（2D 与数组分别缓存）。场景/预设体以 `texture_arrays = { 通道 = 路径 }` 保存。
-- 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（实体接口 `e->bind_texture_array(pass, option::value(tex))` / `e->get_texture_arrays()`，towoo `Textures2DArray::bind_texture` / `get_texture`；瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。着色器用 `texture2darray::uniform(通道, 采样器)` 声明采样器、`tex2darray(tex, vec3!(u, v, layer))` 采样；层号可由顶点属性或用户 uniform（如预制 `*Array` 着色器的 `Layer`，可经动画 uniform 轨道驱动）提供。编辑器材质面板有「纹理数组」分区按 `texture2darray` 通道绑定。
+- 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（实体接口 `e->bind_texture_array(pass, option::value(tex))` / `e->get_texture_arrays()`，towoo `Textures2DArray::bind_texture` / `get_texture`；瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。组件有反射成员 `layer`（int，缺省 0，所有数组通道共用），渲染时作为内置 uniform `JE_ARRAY_LAYER` 传给着色器；可用脚本/towoo `layer->set(...)`、检视面板组件成员或动画的组件成员轨道修改。着色器用 `texture2darray::uniform(通道, 采样器)` 声明采样器、`tex2darray(tex, vec3!(u, v, JE_ARRAY_LAYER))` 采样；也可以自定义 `texture2darray` 着色器把层号编码为顶点属性（瓦片地图分片用 `uv.z`，不读 `layer`）。编辑器材质面板有「纹理数组」分区按 `texture2darray` 通道绑定，组件 `layer` 在检视面板的 `Renderer::Textures2DArray` 组件里编辑。
 
 ## 5. 网格（Mesh）
 

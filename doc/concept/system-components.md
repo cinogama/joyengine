@@ -140,7 +140,7 @@
 | `Transform::Translation` | 分片的世界变换结果，由变换系统每帧结算，供渲染管线使用 |
 | `Renderer::Shape` | 分块顶点缓冲（每格最多 4 个子四边形的动态顶点数据：位置、uv（含数组层号）、法线、块底边 `bottom`）；文档版本变化时重建并收缩激活索引数量 |
 | `Renderer::Shaders` | 图层样式（`LayerStyle::shader`）指定的着色器；未配置样式则为空列表，渲染端回退默认着色器 |
-| `Renderer::Textures2DArray` | 图集纹理数组：pass 0 为主图集数组，pass ≥ 1 为图集的附加层级（如法线图集）；每帧与文档/图集对齐 |
+| `Renderer::Textures2DArray` | 图集纹理数组：pass 0 为主图集数组，pass ≥ 1 为图集的附加层级（如法线图集）；每帧与文档/图集对齐；层号编码在顶点 `uv.z`，不使用组件的 `layer` 成员 |
 | `Renderer::Textures2D` | 图层样式的附加 2D 纹理（槽位 ≥ 1）；每帧与样式对齐 |
 | `Renderer::Rendqueue` | 取自图层 `rend_queue`，决定同一摄像机内的绘制顺序 |
 | `Tilemap::RenderPart` | 系统簿记标记 |
@@ -498,7 +498,7 @@
 | `Renderer::Shape` | 必须 | 网格顶点资源；为空时回退引擎内置单位四边形；其包围盒与 `local_scale` 用于计算视锥剔除半径 |
 | `Renderer::Shaders` | 必须 | 着色器列表：每个 pass 各绘制一次该实体的网格；列表为空时回退默认着色器，非内置/未就绪的 pass 回退默认着色器 |
 | `Renderer::Textures2D` | 可选 | 按通道号（`m_pass_id`）绑定 2D 纹理；通道 0 先绑定默认纹理，再被实体纹理覆盖 |
-| `Renderer::Textures2DArray` | 可选 | 按通道号绑定纹理数组；在 `Textures2D` 之后绑定，同通道后者覆盖前者（瓦片地图分片用它绑定图集） |
+| `Renderer::Textures2DArray` | 可选 | 按通道号绑定纹理数组，`layer` 成员作为 `JE_ARRAY_LAYER` 传入（缺省 0）；在 `Textures2D` 之后绑定，同通道后者覆盖前者（瓦片地图分片用它绑定图集） |
 | `Renderer::UVTransform` | 可选 | 提供 `JE_UV_TILING` / `JE_UV_OFFSET`；缺省不平铺不偏移 |
 | `Renderer::Rendqueue` | 可选 | 同一摄像机内渲染体的绘制顺序（升序稳定排序，缺省 0） |
 | `Renderer::Color` | 可选 | 转为线性空间后作为 `JE_COLOR` 传入；缺省白色 |
@@ -536,7 +536,7 @@
 
 切片：与 Unlit 完全相同——`query<view typesof(Translation&, Shaders&, Textures2D*, Textures2DArray*, UVTransform*, Shape&, Rendqueue*, Color*), except typesof(Light2D::Point, Light2D::Parallel, Light2D::Range, UserInterface::Element)>`
 
-各组件用途同 2.9：`Translation` 提供模型矩阵/缩放/位置，`Shape` 提供网格与剔除包围盒，`Shaders` 提供绘制 pass（G-buffer 模式下通常使用写出 G-buffer 的着色器），`Textures2D` / `Textures2DArray` 绑定纹理，`UVTransform` 提供平铺/偏移，`Rendqueue` 排序，`Color` 传色调。相机挂 `CameraPostPass` 时这些实体被绘制到 G-buffer；否则绘制到相机渲染目标（与 Unlit 行为一致）。
+各组件用途同 2.9：`Translation` 提供模型矩阵/缩放/位置，`Shape` 提供网格与剔除包围盒，`Shaders` 提供绘制 pass（G-buffer 模式下通常使用写出 G-buffer 的着色器），`Textures2D` / `Textures2DArray` 绑定纹理（`Textures2DArray.layer` 作为 `JE_ARRAY_LAYER`），`UVTransform` 提供平铺/偏移，`Rendqueue` 排序，`Color` 传色调。相机挂 `CameraPostPass` 时这些实体被绘制到 G-buffer；否则绘制到相机渲染目标（与 Unlit 行为一致）。
 
 #### 2.10.3 光源（`light2d_arch`）
 
@@ -599,7 +599,7 @@
 | `UserInterface::Rotation` / `Text` / `MouseOn` | `TranslationUpdatingSystem`（Rotation 参与布局）、`UserInterfaceGraphicPipelineSystem`（Rotation 矩阵、Text 布局与绘制、MouseOn 清零与命中写入） |
 | `Renderer::Shape` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物）、`UserInterfaceGraphicPipelineSystem`（UI 四边形）、`ParticleSystem`（写粒子网格）、`TilemapSystem`（写分片网格） |
 | `Renderer::Shaders` | `UnlitGraphicPipelineSystem`、`UserInterfaceGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/相机合成）、`Animation::AnimatorSystem`（uniform 轨道）、`TilemapSystem`（写分片着色器） |
-| `Renderer::Textures2D` / `Textures2DArray` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物/相机合成）、`UserInterfaceGraphicPipelineSystem`（Textures2D）、`TilemapSystem`（写分片与附加纹理） |
+| `Renderer::Textures2D` / `Textures2DArray` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物/相机合成）、`UserInterfaceGraphicPipelineSystem`（Textures2D）、`TilemapSystem`（写分片与附加纹理）、`Animation::AnimatorSystem`（`Textures2DArray.layer` 成员轨道） |
 | `Renderer::UVTransform` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`（渲染体/光源/遮挡物/相机合成）、`UserInterfaceGraphicPipelineSystem`、`Animation::AnimatorSystem`（成员轨道） |
 | `Renderer::Rendqueue` / `Color` | 三条渲染管线（排序/色调）、`TilemapSystem`（写分片 Rendqueue） |
 | `Camera::Projection` / `Camera::OrthoProjection` / `Camera::PerspectiveProjection` | `UnlitGraphicPipelineSystem`、`DeferLight2DGraphicPipelineSystem`、`UserInterfaceGraphicPipelineSystem`（仅 Projection）、公共矩阵更新（需要 Translation + 任一投影方式） |

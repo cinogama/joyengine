@@ -7,7 +7,7 @@ import pkg::woshader;
 using woshader;
 using je::shader;
 
-SHARED  (false);
+SHARED  (true);
 ZTEST   (LESS);
 ZWRITE  (ENABLE);
 CULL    (NONE);
@@ -74,13 +74,11 @@ WOSHADER_UNIFORM!
     let Albedo      = texture2darray::uniform(0, NearestSampler);
 WOSHADER_UNIFORM!
     let Normalize   = texture2darray::uniform(1, NearestSampler);
-WOSHADER_UNIFORM!
-    let Layer       = vec1!(0.);
 
 func transed_normal_tangent_map(vertex_info : v2f)
 {
     let normal_from_map = 2. * tex2darray(
-        Normalize, vec3!(vertex_info.uv, Layer))->xyz - vec3!(1., 1., 1.);
+        Normalize, vec3!(vertex_info.uv, JE_ARRAY_LAYER))->xyz - vec3!(1., 1., 1.);
     return normalize(
         vertex_info.vtangent_x * normal_from_map->x +
             vertex_info.vtangent_y * normal_from_map->y +
@@ -91,7 +89,7 @@ pub func frag(vf: v2f)
 {
     return fout{
         albedo = JE_COLOR * alphatest(
-            tex2darray(Albedo, vec3!(vf.uv, Layer))),
+            tex2darray(Albedo, vec3!(vf.uv, JE_ARRAY_LAYER))),
         self_luminescence = vec4!(0., 0., 0., 0.),
         vspace_position = vec4!(vf.vpos, 1.),
         vspace_normalize = vec4!(transed_normal_tangent_map(vf), 1.),

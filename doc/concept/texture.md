@@ -83,8 +83,8 @@ rows = 4
 纹理数组通过平行的 `Renderer::Textures2DArray` 组件绑定：组件内同样是若干「纹理通道 → `texture_array`」的列表。着色器侧用 `texture2darray::uniform(通道号, 采样器)` 声明采样器，再用 `tex2darray(tex, vec3(u, v, layer))` 采样指定层；同一通道上数组纹理在 `Textures2D` 之后绑定，会覆盖 2D 纹理。
 
 * Woolang：`entity::bind_texture_array(e, 通道, option::value(tex))` / `entity::get_texture_arrays(e)`，以及 towoo 组件方法 `Textures2DArray::bind_texture` / `get_texture`；只在实体已挂 `Renderer::Textures2DArray` 时生效。
-* 编辑器：材质面板的「纹理数组」分区按着色器声明的 `texture2darray` 通道列出可绑定项，拖入配置了 `[texture_array]` 的图片即可绑定；场景/预设体保存时记录在 `texture_arrays` 表（通道 → 路径）。
-* 层号由着色器决定：内置的数组精灵预制着色器 `UnlitArray`、`UnlitBlendArray`、`Forward2DArray`、`Forward2DNormalArray` 通过 `Layer` 浮点 uniform 选层（取整数值 0、1、2...），并可配合脚本或 `Renderer::Shaders` 的 uniform 动画轨道逐实体切换帧；`*Array` 系列声明为 `SHARED(false)`，每个实体的 `Layer` 互相独立。也可以自定义 `texture2darray` 着色器，把层号编码为顶点属性（如瓦片地图分片使用 `uv.z`）。
+* 编辑器：材质面板的「纹理数组」分区按着色器声明的 `texture2darray` 通道列出可绑定项，拖入配置了 `[texture_array]` 的图片即可绑定；场景/预设体保存时记录在 `texture_arrays` 表（通道 → 路径）。组件成员 `layer` 可在检视面板的 `Renderer::Textures2DArray` 组件中编辑，随组件成员数据保存。
+* 层号由 `Renderer::Textures2DArray` 的反射成员 `layer`（int，缺省 0）提供，渲染时作为内置 uniform `JE_ARRAY_LAYER` 传给着色器；同一组件上的所有数组通道共用这个层号（`Forward2DArray` / `Forward2DNormalArray` 的反照率与法线数组按同一层采样）。内置的数组精灵预制着色器 `UnlitArray`、`UnlitBlendArray`、`Forward2DArray`、`Forward2DNormalArray` 都用 `tex2darray(..., vec3!(uv, JE_ARRAY_LAYER))` 采样，切换帧只需设置 `layer`（可由脚本或动画的组件成员轨道驱动）。自定义 `texture2darray` 着色器同样可以引用 `JE_ARRAY_LAYER`，也可以把层号编码为顶点属性（如瓦片地图分片使用 `uv.z`，不读 `layer`）。
 
 ### UV 变换：`Renderer::UVTransform`
 
@@ -116,6 +116,7 @@ rows = 4
 | `texture_array::create(w, h, layers)` | 创建 RGBA 纹理数组（未初始化）；另有 `layers` / `size` / `path` |
 | `entity::bind_texture(e, 通道, tex)` / `entity::get_textures(e)` | 实体 2D 纹理通道的绑定与查询 |
 | `entity::bind_texture_array(e, 通道, tex)` / `entity::get_texture_arrays(e)` | 实体纹理数组通道的绑定与查询 |
+| `Renderer::Textures2DArray` 的 `layer` | 纹理数组层号的反射成员（int，缺省 0），作为 `JE_ARRAY_LAYER` 传给着色器，经 `->get` / `->set` 读写 |
 | `Renderer::UVTransform` 的 `tiling` / `offset` | UV 平铺与偏移的反射成员，经 `->get` / `->set` 读写 |
 
 ```woolang
@@ -211,7 +212,7 @@ if (auto* textures = entity.get_component<Renderer::Textures2D>())
 
 Woolang 的 `texture2d` 是包装 `basic::resource<graphic::texture2d>` 的 gchandle，后者是指向 RAII 包装 `resource_basic` 的共享指针，析构时调用 `je_graphic_texture_2d_close` 减少引用计数。所有 `resource<textureN>` 的布局一致，`woje_texture_kind_of` 借此按 2D 视图读出 `m_kind`：实体绑定（`woje_bind_texture_to_component`）据此拒绝非 2D 纹理，命令缓冲的 `bind_texture` 据此分派到 2D / 3D / 数组 / 立方体的绑定接口（MSAA 不受支持，会报错）。
 
-`Renderer::Textures2D::textures` 是 `texture_with_passid` 的列表，每项持有一份纹理引用；`bind_texture` 替换同通道的项或追加新项。`Textures2D` 没有反射成员，纹理列表不走通用的成员编辑，编辑器材质面板因此经实体接口就地修改。UV 平铺/偏移位于独立的 `Renderer::UVTransform` 组件（反射成员 `tiling` / `offset`）。渲染时 `GraphicPipelineBase::bind_entity_textures` 依次绑定默认纹理（通道 0）、`Textures2D` 各项、`Textures2DArray` 各项；`tiling` / `offset` 由 `UVTransform` 组件读出（缺省 `(1,1)` / `(0,0)`），供 `JE_UV_TILING` / `JE_UV_OFFSET` 使用。默认纹理由 `DefaultResources` 用初始像素创建：(0,0)、(1,1) 为 (1, 0.25, 1)，(0,1)、(1,0) 为 (0.25, 0.25, 0.25)。
+`Renderer::Textures2D::textures` 是 `texture_with_passid` 的列表，每项持有一份纹理引用；`bind_texture` 替换同通道的项或追加新项。`Textures2D` 没有反射成员，纹理列表不走通用的成员编辑，编辑器材质面板因此经实体接口就地修改。UV 平铺/偏移位于独立的 `Renderer::UVTransform` 组件（反射成员 `tiling` / `offset`）。渲染时 `GraphicPipelineBase::bind_entity_textures` 依次绑定默认纹理（通道 0）、`Textures2D` 各项、`Textures2DArray` 各项；`tiling` / `offset` 由 `UVTransform` 组件读出（缺省 `(1,1)` / `(0,0)`），供 `JE_UV_TILING` / `JE_UV_OFFSET` 使用。`Renderer::Textures2DArray` 同理持有通道列表与反射成员 `layer`（缺省 0）：`draw_world_renderers` 把 `layer` 写入 `pass_uniforms_t::array_layer`，经 `JE_CHECK_NEED_AND_SET_UNIFORM` 作为 `JE_ARRAY_LAYER` 传给着色器。默认纹理由 `DefaultResources` 用初始像素创建：(0,0)、(1,1) 为 (1, 0.25, 1)，(0,1)、(1,0) 为 (0.25, 0.25, 0.25)。
 
 ### 关键源码位置
 

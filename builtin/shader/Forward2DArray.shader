@@ -7,7 +7,7 @@ import pkg::woshader;
 using woshader;
 using je::shader;
 
-SHARED  (false);
+SHARED  (true);
 ZTEST   (LESS);
 ZWRITE  (ENABLE);
 CULL    (NONE);
@@ -57,14 +57,12 @@ pub func vert(v: vin)
 let NearestSampler  = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP);
 WOSHADER_UNIFORM!
     let Albedo      = texture2darray::uniform(0, NearestSampler);
-WOSHADER_UNIFORM!
-    let Layer       = vec1!(0.);
 
 pub func frag(vf: v2f)
 {
     return fout{
         albedo = alphatest(
-            JE_COLOR * tex2darray(Albedo, vec3!(vf.uv, Layer))),
+            JE_COLOR * tex2darray(Albedo, vec3!(vf.uv, JE_ARRAY_LAYER))),
         self_luminescence = vec4!(0., 0., 0., 0.),
         vspace_position = vec4!(vf.vpos, 1.),
         vspace_normalize = vec4!(vf.vnorm, 1.),

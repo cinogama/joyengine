@@ -69,6 +69,7 @@ pub func frag(vf: v2f)
 | `JE_LOCAL_SCALE` | float3 | 实体的局部缩放 |
 | `JE_UV_TILING` / `JE_UV_OFFSET` | float2 | `Renderer::UVTransform` 的 tiling / offset |
 | `JE_COLOR` | float4 | `Renderer::Color` 的颜色（线性；没有该组件时为白色） |
+| `JE_ARRAY_LAYER` | float | `Renderer::Textures2DArray` 的 `layer`（纹理数组层号；没有该组件时为 0） |
 | `JE_V` / `JE_P` / `JE_VP` | float4x4 | 摄像机的视图、投影、视图-投影矩阵 |
 | `JE_TIME` | float4 | x 为当前时间，y / z / w 为周期 0.5 / 1 / 2 秒的三角波 |
 | `JE_LIGHT2D_*`、`JE_SHADOW_*` | — | 2D 光照管线专用（见[光照](light.md)） |
@@ -80,7 +81,7 @@ pub func frag(vf: v2f)
 
 `shader::load(universe, path)` 从 `.shader` 文件加载，失败（文件不存在、编译或生成失败）时返回 `none`。首次加载会编译并生成各后端代码，写入 `<路径>.je4cache`，源码不变时之后直接读取缓存（见[缓存](cache.md)）。`shader::create(universe, vpath, src)` 则从内存中的源码字符串创建，`vpath` 是这份着色器的虚拟路径，作为共享与缓存的键，缓存按源码内容校验。
 
-**共享规则**：声明 `SHARED(true)` 的着色器在传入宇宙加载时按路径共享——同一路径得到**同一个实例**，修改它的 uniform 会影响所有使用者；`SHARED(false)` 的着色器每次加载都得到独立实例，可以为不同实体设置不同的参数。`builtin/shader/` 下带可调参数的着色器（如 `Forward2DSelfGlowing`、`CameraDefer2DFogPass`、`*Array` 系列）都声明为 `SHARED(false)`。
+**共享规则**：声明 `SHARED(true)` 的着色器在传入宇宙加载时按路径共享——同一路径得到**同一个实例**，修改它的 uniform 会影响所有使用者；`SHARED(false)` 的着色器每次加载都得到独立实例，可以为不同实体设置不同的参数。`builtin/shader/` 下带可调参数的着色器（如 `Forward2DSelfGlowing`、`CameraDefer2DFogPass`）都声明为 `SHARED(false)`。
 
 ### Uniform 的读写
 
@@ -99,8 +100,8 @@ pub func frag(vf: v2f)
 
 内置着色器位于 `!/builtin/shader/`：
 
-* 无光照：`Unlit`、`UnlitBlend`（混合）、`Mono`（纯色，输出 `JE_COLOR`）；纹理数组版本 `UnlitArray`、`UnlitBlendArray`（通道 0 绑定 `Renderer::Textures2DArray`，以 `Layer` 浮点 uniform 选层）；
-* 2D 光照前向：`Forward2D`、`Forward2DNormal`、`Forward2DMono`、`Forward2DAura`、`Forward2DParticle` 及各 `*SelfGlowing` 变体；纹理数组版本 `Forward2DArray`、`Forward2DNormalArray`（同样以 `Layer` uniform 选层，`Forward2DNormalArray` 的通道 1 为法线数组）；
+* 无光照：`Unlit`、`UnlitBlend`（混合）、`Mono`（纯色，输出 `JE_COLOR`）；纹理数组版本 `UnlitArray`、`UnlitBlendArray`（通道 0 绑定 `Renderer::Textures2DArray`，以 `JE_ARRAY_LAYER` 内置 uniform 选层）；
+* 2D 光照前向：`Forward2D`、`Forward2DNormal`、`Forward2DMono`、`Forward2DAura`、`Forward2DParticle` 及各 `*SelfGlowing` 变体；纹理数组版本 `Forward2DArray`、`Forward2DNormalArray`（同样以 `JE_ARRAY_LAYER` 选层，`Forward2DNormalArray` 的通道 1 为法线数组）；
 * 2D 光源与后处理：`Light2DPoint`、`Light2DParallel`、`Light2DRange`、`CameraDefer2DPass`、`CameraDefer2DBloomPass`、`CameraDefer2DFogPass`；
 * 粒子 / 瓦片地图 / UI：`ParticleAdd`、`ParticleBlend`；`TilemapForward2D`、`TilemapForward2DNormal`、`TilemapUnlitBlend`；`UIText`；
 * 引擎内部（`internal/`）：默认着色器、2D 光照阴影 pass、ImGui 图像显示、sRGB 编码。
@@ -205,7 +206,7 @@ if (auto* shaders = entity.get_component<Renderer::Shaders>(); shaders && shad.h
 
 ### 内置 uniform 与 set_uniform 的写入
 
-`je_graphic_pipeline_create` 为 pipeline 缓存 `je_gl_builtin_uniform_slots_t`：`m_model`（`JE_M`）、`m_model_view`（`JE_MV`）、`m_model_view_projection`（`JE_MVP`）、`m_local_scale`、`m_uv_tiling`、`m_uv_offset`、`m_color`、`m_light2d_resolution`、`m_light2d_decay`、`m_shadow_key`；着色器未声明的项 `m_offset == JE_GL_UNIFORM_SLOT_NONE`。渲染系统的 `draw_shader_passes` 对每个 pass 绑定 pipeline 与顶点，经 `JE_CHECK_NEED_AND_SET_UNIFORM` 只写入已声明的项，再发出索引绘制；pipeline 按（着色器, 图元拓扑）缓存在 `GraphicPipelineBase::m_pipeline_cache` 中。
+`je_graphic_pipeline_create` 为 pipeline 缓存 `je_gl_builtin_uniform_slots_t`：`m_model`（`JE_M`）、`m_model_view`（`JE_MV`）、`m_model_view_projection`（`JE_MVP`）、`m_local_scale`、`m_uv_tiling`、`m_uv_offset`、`m_color`、`m_array_layer`、`m_light2d_resolution`、`m_light2d_decay`、`m_shadow_key`；着色器未声明的项 `m_offset == JE_GL_UNIFORM_SLOT_NONE`。渲染系统的 `draw_shader_passes` 对每个 pass 绑定 pipeline 与顶点，经 `JE_CHECK_NEED_AND_SET_UNIFORM` 只写入已声明的项，再发出索引绘制；pipeline 按（着色器, 图元拓扑）缓存在 `GraphicPipelineBase::m_pipeline_cache` 中。
 
 `graphic::shader::set_uniform` 沿 `m_custom_uniforms` 链表按名字查找，类型匹配时写入 `m_value` 并置 `m_updated` 与 `m_handle.m_modified`。绘制时 `je_graphic_cmd_bind_pipeline` 调用 `reset_uniform_staging`，把着色器全部自定义 uniform 的当前值拷入本次绘制的暂存块（float3x3 每行按 16 字节填充），随后写入内建 uniform——这就是“资源上的值是每次绘制的初始值”的实现，也是共享实例上的修改全局可见的原因。`bound_shader` 的各 setter 则只改写本次绘制的暂存块。
 

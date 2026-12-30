@@ -775,6 +775,11 @@ namespace jeecs
             JECS_DISABLE_MOVE_AND_COPY_OPERATOR(Textures2DArray);
             JECS_DEFAULT_CONSTRUCTOR(Textures2DArray);
 
+            // 数组层号（0 起，按 [texture_array] 切片行优先），渲染时作为
+            // 内置 uniform JE_ARRAY_LAYER 传给着色器；瓦片地图分片的层号
+            // 编码在顶点 uv.z，不读该字段。
+            int layer = 0;
+
             // NOTE: textures should not be nullptr!
             struct texture_with_passid
             {
@@ -821,7 +826,7 @@ namespace jeecs
             }
             static void JERefRegsiter(jeecs::typing::type_unregister_guard* guard)
             {
-                (void)guard;
+                typing::register_member(guard, &Textures2DArray::layer, "layer");
             }
         };
         // UV 变换：tiling/offset 作为内置 uniform JE_UV_TILING / JE_UV_OFFSET

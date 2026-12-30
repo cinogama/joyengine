@@ -2608,6 +2608,8 @@ je_gl_pipeline_t* je_graphic_pipeline_create(
         _jegl_find_shader_uniform_slot(desc->m_shader, "JE_UV_OFFSET");
     pipeline->m_builtin_slots.m_color =
         _jegl_find_shader_uniform_slot(desc->m_shader, "JE_COLOR");
+    pipeline->m_builtin_slots.m_array_layer =
+        _jegl_find_shader_uniform_slot(desc->m_shader, "JE_ARRAY_LAYER");
     pipeline->m_builtin_slots.m_light2d_resolution =
         _jegl_find_shader_uniform_slot(desc->m_shader, "JE_LIGHT2D_RESOLUTION");
     pipeline->m_builtin_slots.m_light2d_decay =

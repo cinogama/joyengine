@@ -1198,6 +1198,9 @@ namespace je::shader
         pub let JE_UV_OFFSET = woshader::vec2!(0., 0.);
     WOSHADER_UNIFORM!
         pub let JE_COLOR = woshader::vec4!(1., 1., 1., 1.);
+    // 纹理数组层号：Renderer::Textures2DArray 的 layer，tex2darray 采样时用作第三分量
+    WOSHADER_UNIFORM!
+        pub let JE_ARRAY_LAYER = woshader::vec1!(0.);
     // 阴影逐像素排序键：x=实体/图层 painter key（世界单位），
     // y=key→NDC 深度的缩放，z=偏移，w=模式位
     //   0/1 = 统一 key（普通/TopDown），2/3 = 逐顶点 key（普通/TopDown）

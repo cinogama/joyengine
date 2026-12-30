@@ -386,6 +386,8 @@ namespace jeecs::graphic
             JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_color, float4,
                 u.color.x, u.color.y, u.color.z, u.color.w);
 
+            JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_array_layer, float, u.array_layer);
+
             if (u.light2d_resolution != nullptr)
                 JE_CHECK_NEED_AND_SET_UNIFORM(uniforms, m_light2d_resolution, float2,
                     u.light2d_resolution->x, u.light2d_resolution->y);
@@ -439,6 +441,8 @@ namespace jeecs::graphic
             }
             if (rendentity.color != nullptr)
                 u.color = rendentity.color->color.to_linear();
+            if (rendentity.textures_array != nullptr)
+                u.array_layer = (float)rendentity.textures_array->layer;
 
             draw_shader_passes(cmd,
                 m_defaults.shape_of(rendentity.shape->vertex),

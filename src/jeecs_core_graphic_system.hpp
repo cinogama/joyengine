@@ -111,6 +111,8 @@ namespace jeecs::graphic
             math::vec2 tiling;
             math::vec2 offset;
             math::vec4 color;
+            // Texture2DArray 层号（Renderer::Textures2DArray.layer），缺省 0
+            float array_layer;
             // Light2D-only extras; set when non-null.
             const math::vec2* light2d_resolution;
             const float* light2d_decay;
@@ -123,6 +125,7 @@ namespace jeecs::graphic
                 , tiling(1.f, 1.f)
                 , offset(0.f, 0.f)
                 , color(1.f, 1.f, 1.f, 1.f)
+                , array_layer(0.f)
                 , light2d_resolution(nullptr)
                 , light2d_decay(nullptr)
             {

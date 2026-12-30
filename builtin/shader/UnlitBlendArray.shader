@@ -7,7 +7,7 @@ import pkg::woshader;
 using woshader;
 using je::shader;
 
-SHARED  (false);
+SHARED  (true);
 ZTEST   (LESS);
 ZWRITE  (DISABLE);
 BLEND   (ADD, SRC_ALPHA, ONE_MINUS_SRC_ALPHA);
@@ -41,13 +41,11 @@ pub func vert(v: vin)
 let NearestSampler  = Sampler2D::create(NEAREST, NEAREST, NEAREST, CLAMP, CLAMP);
 WOSHADER_UNIFORM!
     let Main        = texture2darray::uniform(0, NearestSampler);
-WOSHADER_UNIFORM!
-    let Layer       = vec1!(0.);
 
 pub func frag(vf: v2f)
 {
     return fout{
         color = alphatest(
-            JE_COLOR * tex2darray(Main, vec3!(vf.uv, Layer))),
+            JE_COLOR * tex2darray(Main, vec3!(vf.uv, JE_ARRAY_LAYER))),
     };
 }

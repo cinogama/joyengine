@@ -2405,6 +2405,8 @@ typedef struct je_gl_builtin_uniform_slots_t
     je_gl_uniform_slot_t m_uv_tiling;
     je_gl_uniform_slot_t m_uv_offset;
     je_gl_uniform_slot_t m_color;
+    // Texture2DArray 层号（Renderer::Textures2DArray.layer）
+    je_gl_uniform_slot_t m_array_layer;
 
     je_gl_uniform_slot_t m_light2d_resolution;
     je_gl_uniform_slot_t m_light2d_decay;

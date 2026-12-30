@@ -24,10 +24,12 @@ namespace JEEditor::Editor::Action
     // 移除 Renderer::Textures2DArray 组件的专用 Action。
     // 纹理数组通道不走反射成员，而是存放在组件实例里，移除即销毁、重加
     // 得到空实例；因此移除前做快照（纹理句柄由引擎资源系统持有，Action
-    // 引用期间不失效），undo 时用 towoo::add_component 重加——它返回当帧
-    // 即可写入的暂存实例——再经强类型方法整体恢复。
+    // 引用期间不失效；layer 虽是反射成员，重加组件后同样会丢失，一并
+    // 快照），undo 时用 towoo::add_component 重加——它返回当帧即可写入的
+    // 暂存实例——再经强类型方法整体恢复。
     pub type RemoveRendererTextures2DArray: internal struct{
         m_eid: entity::unsafe::euid_t,
+        m_saved_layer: int,
         m_saved_textures: array<(int, texture_array)>,
     }
     {
@@ -45,6 +47,7 @@ namespace JEEditor::Editor::Action
 
                 return_value! RemoveRendererTextures2DArray{
                     m_eid = eid,
+                    m_saved_layer = cinst.layer->get,
                     m_saved_textures = saved_textures,
                 };
             } catch! {
@@ -122,6 +125,7 @@ namespace JEEditor::Editor::Action
             self: RemoveRendererTextures2DArray,
             cinst: Renderer::Textures2DArray)=> void
         {
+            cinst.layer->set(self.m_saved_layer);
             for (let (tpass, tinst) : self.m_saved_textures)
                 cinst->bind_texture(tpass, tinst);
         }
