@@ -75,7 +75,7 @@ MCP **不提供**新建/切换项目的工具；项目目录与打开操作由�
 
 - **MCP 没有素材上传/导入工具**：`editor_resource_create` 只生成着色器/动画/瓦片地图/图集/物理配置/ToWoo 脚本/Workflow 等文本资产，不能创建图片、模型、音频或字体。只拿到 MCP 工具时，应让用户自行把素材文件放进项目目录（按上文摆放约定选路径）；REPL 配合 `pkg::fsys` + `pkg::filestream` 虽能写任意文件，但只用于脚本/文本，**不要用它导入二进制素材**。
 - 支持的素材文件类型：
-  - **图片**：`.png` / `.jpg` / `.jpeg` / `.bmp` / `.tga`（`editor_resource_open` 可打开图片属性窗口；`texture2d::load` 首次解码写入 `<图片>.je4cache`）。默认按 sRGB 颜色贴图；法线/遮罩等非颜色数据用 `editor_texture_properties_set(path, color_space="linear")` 写 `<图片>.je4texture`。
+  - **图片**：`.png` / `.jpg` / `.jpeg` / `.bmp` / `.tga`（`editor_resource_open` 可打开图片属性窗口；`texture2d::load` 首次解码写入 `<图片>.je4cache`）。默认按 sRGB 颜色贴图；法线/遮罩等非颜色数据用 `editor_texture_properties_set(path, color_space="linear")` 写 `<图片>.je4texture`。行走图/精灵表可在属性窗口勾选「按纹理数组切片配置」并填 `columns`/`rows`（或 `editor_texture_properties_set(path, array_columns=..., array_rows=...)`）写入 `[texture_array]`；图片即可用 `texture_array::load(univ, path)` 加载为每格一层的 `texture_array`（缺配置或不能整除时加载失败）。
   - **模型**：通过 Assimp 导入常见模型格式（如 `.fbx`、`.obj`，以及其支持的 `.gltf`/`.glb` 等；`vertex::load`），合并全部子网格为一个 `TRIANGLES` 网格（位置/UV/法线/切线/骨骼索引与权重，76 字节顶点）；**不支持模型材质文件**，材质由实体的 `Renderer::Shaders` / `Renderer::Textures2D` / `Renderer::Color` 配置。骨骼/蒙皮数据会被读取保留，但目前没有骨骼蒙皮/骨骼动画的端到端支持（见 [engine-render.md](engine-render.md)）。
   - **音频**：仅支持 `.wav`（8/16 位整数 PCM 或 32 位浮点，单/双声道；`.je4audio` 配置 `streaming`/`format`/`quality`，见上文）。
   - **字体**：`.ttf`，UI 文本用 `UserInterface::Text.font` 指向（项目默认字体在 `@/resource/font/`）。

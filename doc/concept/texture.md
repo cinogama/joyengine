@@ -21,13 +21,13 @@
 
 | 种类 | Woolang 类型 | C++ 类型 | 说明 |
 | --- | --- | --- | --- |
-| 2D 纹理 | `texture2d` | `graphic::texture2d` | 最常用的贴图；唯一能从图片文件加载的种类 |
-| 纹理数组 | `texture_array` | `graphic::texture_array` | 多张同尺寸 2D 图层打包为一个资源，按层号采样；瓦片地图用它存放图集 |
+| 2D 纹理 | `texture2d` | `graphic::texture2d` | 最常用的贴图；从图片文件按原样加载 |
+| 纹理数组 | `texture_array` | `graphic::texture_array` | 多张同尺寸 2D 图层打包为一个资源，按层号采样；可把配置了切片参数的图片加载为数组，也用于瓦片地图图集 |
 | 3D 纹理 | `texture3d` | `graphic::texture3d` | 宽 × 高 × 深的体积纹素数据 |
 | 立方体贴图 | `texture_cube` | `graphic::texture_cube` | 固定 6 个同尺寸的正方形面 |
 | MSAA 纹理 | `texture_msaa` | `graphic::texture_msaa` | 多重采样纹理，只存在于 GPU 侧，不持有 CPU 像素 |
 
-除 2D 纹理外，其余种类只能程序化创建；Woolang 创建的各类纹理一律为 RGBA 格式。
+2D 纹理与纹理数组都可以从图片文件加载；3D、立方体与 MSAA 纹理只能程序化创建。Woolang 创建的各类纹理一律为 RGBA 格式。
 
 ### 加载与创建
 
@@ -38,6 +38,26 @@
 * **图片会被预处理**：首次加载时图片被解码并写入*缓存* `<图片路径>.je4cache`，之后直接读取缓存；图片或其属性文件变化后缓存自动重建（见[缓存](cache.md)）。解码后的像素一律是 8 位 RGBA。
 * **颜色空间**：图片默认按 sRGB 颜色贴图处理，采样时由硬件转换为线性值；法线图、遮罩等非颜色数据应在属性文件 `<图片路径>.je4texture`（TOML）中写 `color_space = "linear"`。
 * **按路径共享**：传入宇宙（`option::value(universe)`）时，同一宇宙中**同一路径只会得到同一份纹理**——修改它的像素会影响所有使用者；传入 `option::none` 则每次得到独立的新实例。
+
+#### 从图片文件加载纹理数组
+
+图片的属性文件 `<图片路径>.je4texture` 除颜色空间外，还可以提供 **2D 数组切片配置**：
+
+```toml
+color_space = "srgb"
+
+[texture_array]
+columns = 3
+rows = 4
+```
+
+`texture_array::load(universe, path)` 按这份配置把图片切片成纹理数组：
+
+* **切片规则**：`columns` 与 `rows` 是正整数，分别表示列数与行数；图片宽度必须能被 `columns` 整除、高度必须能被 `rows` 整除，每格成为一层，层尺寸为 `宽度 / columns × 高度 / rows`。层号从**左上角**起按行优先（`layer = row * columns + column`）。不支持边距或非均匀网格。
+* **失败条件**：属性文件无法解析、没有 `[texture_array]` 表、`columns`/`rows` 缺失或不是整数、非正数、不能整除图片尺寸时，`texture_array::load` 返回 `none`（并记录错误日志）。普通 `texture2d::load` 不受数组配置影响。
+* **缓存与运行时**：切片配置随颜色空间与像素一起写入 `<图片路径>.je4cache`；导出的运行时只依赖缓存，不需要 `.je4texture`。修改属性文件后缓存与共享资源缓存都会失效，下次加载重新切片。
+* **共享**：与 `texture2d::load` 一样，传入宇宙时同一路径按路径共享同一实例（同一路径的 2D 纹理与纹理数组分别缓存，互不影响）；传 `none` 每次得到新实例。
+* **颜色与像素**：图层像素保持图片的 sRGB/线性颜色空间；数组纹理的 `m_width` / `m_height` 是**单格**尺寸，`m_layers` 是层数。
 
 #### 程序化创建
 
@@ -60,11 +80,15 @@
 
 **名称提示**：组件与接口中的 “pass”（如 `m_pass_id`）指的是**纹理通道**，与着色器列表中的“绘制 pass”不是一回事；编辑器的材质面板统一称之为“纹理通道”。
 
-纹理数组通过平行的 `Renderer::Textures2DArray` 组件绑定，目前由 C++ 系统填写（瓦片地图分片把图集绑在通道 0），着色器侧用 `texture2darray` 采样；同一通道上数组纹理后绑定、覆盖 2D 纹理。
+纹理数组通过平行的 `Renderer::Textures2DArray` 组件绑定：组件内同样是若干「纹理通道 → `texture_array`」的列表，但没有 tiling/offset。着色器侧用 `texture2darray::uniform(通道号, 采样器)` 声明采样器，再用 `tex2darray(tex, vec3(u, v, layer))` 采样指定层；同一通道上数组纹理在 `Textures2D` 之后绑定，会覆盖 2D 纹理。
+
+* Woolang：`entity::bind_texture_array(e, 通道, option::value(tex))` / `entity::get_texture_arrays(e)`，以及 towoo 组件方法 `Textures2DArray::bind_texture` / `get_texture`；只在实体已挂 `Renderer::Textures2DArray` 时生效。
+* 编辑器：材质面板的「纹理数组」分区按着色器声明的 `texture2darray` 通道列出可绑定项，拖入配置了 `[texture_array]` 的图片即可绑定；场景/预设体保存时记录在 `texture_arrays` 表（通道 → 路径）。
+* 层号由着色器决定：可以把层号作为顶点属性（如瓦片地图分片使用 `uv.z`），也可以声明用户 uniform（例如 `Frame`）并由脚本/`Renderer::Shaders` 的 uniform 动画轨道驱动。当前自带的 `Unlit`/`UnlitBlend` 是 2D 纹理着色器，使用纹理数组时需要自定义 `texture2darray` 着色器。
 
 ### 路径与场景保存
 
-场景保存时，实体的纹理按路径记录，**没有路径的纹理不会被保存**；恢复时按路径重新加载（加载失败的通道保持原状）。
+场景保存时，实体的纹理与纹理数组按路径分别记录在 `textures` / `texture_arrays` 表中，**没有路径的纹理不会被保存**；恢复时按路径重新加载（加载失败的通道保持原状，纹理数组需要图片仍有有效的 `[texture_array]` 切片配置）。
 
 `texture2d::bind_path(tex, path)` 只改写纹理记录的路径：它不读写文件、不改动像素、也不登记进按路径共享的缓存。程序化生成的纹理绑定路径后即可被场景保存引用，但该路径必须指向真实存在的图片，否则重新加载场景时取不回这张纹理。
 
@@ -81,8 +105,10 @@
 | `texture2d::bind_path(tex, path)` | 改写纹理记录的路径 |
 | `command_buffer::upload_texture_2d(cmd, tex, x, y, w, h, pixels)` | 持久区段上传 |
 | `texture3d::create` / `texture_cube::create` / `texture_msaa::create` | 创建其它种类纹理 |
-| `texture_array::create(w, h, layers)` | 创建纹理数组；另有 `layers` |
-| `entity::bind_texture(e, 通道, tex)` / `entity::get_textures(e)` | 实体纹理通道的绑定与查询 |
+| `texture_array::load(universe, path)` | 按 `<path>.je4texture` 的 `[texture_array]` 切片配置从图片加载纹理数组，失败返回 `none`；传入宇宙时按路径共享 |
+| `texture_array::create(w, h, layers)` | 创建 RGBA 纹理数组（未初始化）；另有 `layers` / `size` / `path` |
+| `entity::bind_texture(e, 通道, tex)` / `entity::get_textures(e)` | 实体 2D 纹理通道的绑定与查询 |
+| `entity::bind_texture_array(e, 通道, tex)` / `entity::get_texture_arrays(e)` | 实体纹理数组通道的绑定与查询 |
 
 ```woolang
 import pkg::std;
@@ -113,8 +139,10 @@ func setup_texture(e: entity, univ: universe)
 | `texture2d::create(w, h, format)` | 指定像素格式创建 |
 | `texture2d::create(w, h, format, pixels)` | 创建并给定初始像素（可传 `nullptr` 表示不创建快照） |
 | `tex->upload(cmd, x, y, w, h, pixels)` | 持久区段上传 |
+| `texture_array::load(context, path)` | 按属性文件切片配置从图片加载纹理数组，返回 `std::optional` |
 | `texture3d` / `texture_array` / `texture_cube` / `texture_msaa` 的 `create(...)` | 其它种类，需显式给出格式 |
-| `Renderer::Textures2D::bind_texture` / `remove_texture` / `get_texture` | 实体纹理通道（头文件 `jeecs/components.hpp`） |
+| `Renderer::Textures2D::bind_texture` / `remove_texture` / `get_texture` | 实体 2D 纹理通道（头文件 `jeecs/components.hpp`） |
+| `Renderer::Textures2DArray::bind_texture` / `remove_texture` / `get_texture` | 实体纹理数组通道（头文件 `jeecs/components.hpp`） |
 
 ```cpp
 using namespace jeecs;
@@ -160,7 +188,9 @@ if (auto* textures = entity.get_component<Renderer::Textures2D>())
 3. 解析缓存文档的 `width` / `height` / `color_space` / `pixels`（RGBA8，自底向上，宽 × 高 × 4 字节）；缓存存在却无法解析视为损坏并记录错误，单纯缺失只记录 info；
 4. 以 `RGBA` 格式建立纹理，颜色空间为 sRGB 时追加 `SRGB` 标志，最后经 `_jegl_try_update_shared_resource` 登记进共享缓存（若同一瞬间已有同路径资源登记，丢弃新建的实例，返回已缓存的那份）。
 
-生成器 `texture.wo` 用 `pkg::image` 解码图片、用 `pkg::toml` 读取颜色空间，按 `je_cache_binary_*` 文档格式写出。编辑器的热重载走 `graphic::mark_shared_resources_outdated`：把路径移出共享缓存并标记其 GPU blob 过时，之后的加载会重新读取，已加载的实例不受影响。
+生成器 `texture.wo` 用 `pkg::image` 解码图片、用 `pkg::toml` 读取颜色空间与 `[texture_array]` 切片配置（存在 `array_columns` / `array_rows` 两个可选 INT32 字段），按 `je_cache_binary_*` 文档格式写出。编辑器的热重载走 `graphic::mark_shared_resources_outdated`：把该路径的各类资源（2D 与数组分别缓存）移出共享缓存并标记其 GPU blob 过时，之后的加载会重新读取，已加载的实例不受影响。
+
+`je_graphic_texture_array_load(context, path)` 复用同一份图片缓存与共享资源缓存（缓存键按「路径 + 资源类别」区分，同一图片可同时作为 2D 纹理与纹理数组加载）：读取 `array_columns` / `array_rows`，校验两者为正整数且能整除图片宽高后，按左上角起的行优先格序在 CPU 侧把像素重排成 `层数 × 格宽 × 格高`（层内仍自底向上），再以 RGBA（按颜色空间追加 `SRGB`）格式建立 `TEXTURE_ARRAY` 纹理。缺少切片配置或配置非法时返回空并记录原因。
 
 ### 上传：创建期快照与持久区段上传
 

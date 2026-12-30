@@ -50,4 +50,5 @@ JE_API je_gl_texture_array_t* je_graphic_texture_array_create(
 ## 相关接口
 
 - [je_graphic_texture_2d_create](je_graphic_texture_2d_create.md) - 创建二维纹理
+- [je_graphic_texture_array_load](je_graphic_texture_array_load.md) - 从图片按属性切片配置加载纹理数组
 - [je_graphic_texture_array_close](je_graphic_texture_2d_close.md) - 关闭纹理

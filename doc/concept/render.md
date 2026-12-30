@@ -56,7 +56,7 @@ Unlit 与 DeferLight2D 用完全相同的切片收集世界空间实体，**一�
 | `Renderer::Shape` | 必须 | 网格（见[网格](mesh.md)）；未指定网格时使用引擎内置的单位四边形 |
 | `Renderer::Shaders` | 必须 | 着色器列表（见[着色器](shader.md)）；列表为空时使用引擎默认着色器 |
 | `Renderer::Textures2D` | 可选 | 按纹理通道绑定的 2D 纹理，以及 UV 平铺 `tiling` / 偏移 `offset`（见[纹理](texture.md)） |
-| `Renderer::Textures2DArray` | 可选 | 按纹理通道绑定的纹理数组，[瓦片地图](tilemap.md)分片用它绑定图集 |
+| `Renderer::Textures2DArray` | 可选 | 按纹理通道绑定的纹理数组；精灵/行走图可用配置了 `[texture_array]` 切片参数的图片，[瓦片地图](tilemap.md)分片用它绑定图集 |
 | `Renderer::Rendqueue` | 可选 | 渲染队列 `rend_queue`，决定绘制顺序；缺省视为 0 |
 | `Renderer::Color` | 可选 | 颜色 `color`，作为着色器中的 `JE_COLOR`；缺省为不透明白色 |
 

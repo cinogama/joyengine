@@ -193,6 +193,43 @@ WOORT_API woort_api wojeapi_texture3d_create(void)
         nullptr);
 }
 
+WOORT_API woort_api wojeapi_texturearray_open(void)
+{
+    const woort_value universe_ptr = WOORT_RETURN_SLOT;
+
+    je_game_universe_t* universe_addr = nullptr;
+    if (woort_option_get(universe_ptr, 0))
+        universe_addr = static_cast<je_game_universe_t*>(woort_pointer(universe_ptr));
+
+    optional<basic::resource<graphic::texture_array>> loaded_texture;
+
+    const woort_U8CString path = woort_string(1);
+
+    woort_vm* const last = woort_vm_swap(nullptr);
+    {
+        je_gl_context_t* gcontext = nullptr;
+        if (universe_addr != nullptr)
+        {
+            gcontext = je_graphic_uhost_get_context(
+                je_graphic_uhost_get_or_create_for_universe(universe_addr, nullptr));
+        }
+        loaded_texture = graphic::texture_array::load(gcontext, path);
+    }
+    (void)woort_vm_swap(last);
+
+    if (loaded_texture.has_value())
+        return woort_ret_option_gchandle(
+            new basic::resource<graphic::texture_array>(loaded_texture.value()),
+            WOORT_IGNORE,
+            [](void* ptr)
+            {
+                delete (basic::resource<graphic::texture_array> *)ptr;
+            },
+            nullptr);
+
+    return woort_ret_option_none();
+}
+
 WOORT_API woort_api wojeapi_texturearray_create(void)
 {
     const size_t w = (size_t)woort_int(0);
@@ -217,6 +254,28 @@ WOORT_API woort_api wojeapi_texturearray_layers(void)
     auto* texture =
         (basic::resource<graphic::texture_array> *)woort_gcpointer(0);
     return woort_ret_int((woort_Int)(*texture)->layers());
+}
+
+WOORT_API woort_api wojeapi_texturearray_size(void)
+{
+    auto* texture =
+        (basic::resource<graphic::texture_array> *)woort_gcpointer(0);
+    auto* res = (*texture)->resource();
+
+    woort_set_struct(WOORT_RETURN_SLOT, 2);
+    woort_struct_set_int(WOORT_RETURN_SLOT, 0, (woort_Int)res->m_width);
+    woort_struct_set_int(WOORT_RETURN_SLOT, 1, (woort_Int)res->m_height);
+    return woort_ret();
+}
+
+WOORT_API woort_api wojeapi_texturearray_path(void)
+{
+    auto* texture =
+        (basic::resource<graphic::texture_array> *)woort_gcpointer(0);
+
+    if (auto str = (*texture)->resource()->m_handle.m_path_may_null_if_builtin)
+        return woort_ret_option_string(str);
+    return woort_ret_option_none();
 }
 
 WOORT_API woort_api wojeapi_texturecube_create(void)
@@ -483,6 +542,68 @@ WOORT_API woort_api wojeapi_bind_texture_for_entity(void)
     }
 
     // TODO: 如果当前实体不包含Renderer::Textures2D组件，在此panic?
+
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_texture_arrays_of_entity(void)
+{
+    je_game_entity_t* entity = (je_game_entity_t*)woort_gcpointer(0);
+
+    woort_value s;
+    if (!woort_push_reserve(3, &s))
+        return woort_ret_panic("Stack overflow.");
+
+    const woort_value out_map = s + 0;
+    const woort_value val = s + 2;
+
+    woort_set_map(out_map);
+
+    if (Renderer::Textures2DArray* textures = (Renderer::Textures2DArray*)je_ecs_world_entity_component_get(entity, typing::id<Renderer::Textures2DArray>()))
+    {
+        for (auto& texture : textures->textures)
+        {
+            woort_set_gchandle(
+                val,
+                new basic::resource<graphic::texture_array>(texture.m_texture),
+                WOORT_IGNORE,
+                [](void* ptr)
+                {
+                    delete (basic::resource<graphic::texture_array> *)ptr;
+                },
+                nullptr);
+            (void)woort_map_set_by_int(out_map, (woort_Int)texture.m_pass_id, val);
+        }
+    }
+
+    return woort_ret_value(out_map);
+}
+
+WOORT_API woort_api wojeapi_bind_texture_array_for_entity(void)
+{
+    je_game_entity_t* entity = (je_game_entity_t*)woort_gcpointer(0);
+
+    if (Renderer::Textures2DArray* textures = (Renderer::Textures2DArray*)je_ecs_world_entity_component_get(entity, typing::id<Renderer::Textures2DArray>()))
+    {
+        if (woort_option_get(WOORT_RETURN_SLOT, 2))
+        {
+            auto* tex =
+                (basic::resource<graphic::texture_array> *)woort_gcpointer(WOORT_RETURN_SLOT);
+            if (woje_texture_kind_of(tex) != je_gl_texture_kind_t::TEXTURE_ARRAY)
+            {
+                debug::logerr(
+                    "Renderer::Textures2DArray component only accepts texture arrays.");
+            }
+            else
+            {
+                textures->bind_texture((size_t)woort_int(1), *tex);
+            }
+        }
+        else
+        {
+            textures->remove_texture((size_t)woort_int(1));
+        }
+    }
 
     return woort_ret_void();
 }
@@ -837,6 +958,20 @@ WOORT_API woort_api wojeapi_get_uniforms_from_shader(void)
     }
 
     return woort_ret_value(out_map);
+}
+
+WOORT_API woort_api wojeapi_shader_texture_pass_kind(void)
+{
+    auto* shader = (basic::resource<graphic::shader> *)woort_gcpointer(0);
+    const uint32_t pass = (uint32_t)woort_int(1);
+
+    auto* res = (*shader)->resource();
+    for (size_t i = 0; i < res->m_texture_count; ++i)
+    {
+        if (res->m_textures[i].m_pass == pass)
+            return woort_ret_int((woort_Int)(int)res->m_textures[i].m_kind);
+    }
+    return woort_ret_int(-1);
 }
 
 WOORT_API woort_api wojeapi_set_uniforms_int(void)

@@ -121,12 +121,13 @@ pub func frag(vf: v2f)
 
 ## 4. 纹理（Texture）
 
-- 种类（Woolang / C++）：`texture2d`（唯一从图片文件加载）、`texture_array`（纹理数组，瓦片图集用）、`texture3d`、`texture_cube`、`texture_msaa`（仅 GPU 侧）；Woolang 创建的各类纹理一律 RGBA 格式（除 `texture_create` 可指定格式的 C++ API）。纹理是引用计数共享资源。
-- 从图片加载：`texture2d::load(universe_opt, path)`，失败返回 `none`；首次加载解码像素写入 `<图片>.je4cache`（颜色空间 + RGBA8），之后读缓存。支持 `.png`/`.jpg`/`.jpeg`/`.bmp`/`.tga`。默认按 sRGB 颜色贴图处理（普通 PNG 精灵保持默认即可）；非颜色数据（法线/遮罩等）在 `<图片>.je4texture` 写 `color_space = "linear"`（用 `editor_texture_properties_set`）。传入宇宙时同一宇宙同路径共享一份（改像素影响所有使用者）；传 `none` 每次新实例。
+- 种类（Woolang / C++）：`texture2d`（从图片原样加载）、`texture_array`（纹理数组；可从配置了 `[texture_array]` 切片参数的图片加载，也可程序化创建；瓦片图集用）、`texture3d`、`texture_cube`、`texture_msaa`（仅 GPU 侧；后三者程序化创建）；Woolang 创建的各类纹理一律 RGBA 格式（除 `texture_create` 可指定格式的 C++ API）。纹理是引用计数共享资源。
+- 从图片加载：`texture2d::load(universe_opt, path)`，失败返回 `none`；首次加载解码像素写入 `<图片>.je4cache`（颜色空间 + RGBA8），之后读缓存。支持 `.png`/`.jpg`/`.jpeg`/`.bmp`/`.tga`。默认按 sRGB 颜色贴图处理（普通 PNG 精灵保持默认即可）；非颜色数据（法线/遮罩等）在 `<图片>.je4texture` 写 `color_space = "linear"`（用 `editor_texture_properties_set`）。`texture2d::load` 忽略 `[texture_array]` 配置。传入宇宙时同一宇宙同路径共享一份（改像素影响所有使用者）；传 `none` 每次新实例。
 - 程序化创建：`texture2d::create(w,h)`（RGBA，内容未初始化）、`texture2d::create_with_pixels(w,h,pixels)`（RGBA 像素，**自底向上行序**）；C++ 可指定格式（`JE_GL_TEXTURE_FORMAT_MONO` 等；带 FLOAT16/DEPTH/FRAMEBUF 标志的不保留 CPU 像素）。程序化纹理无路径（`path()` 返回 none），创建期内容只读；运行时修改只能经命令缓冲持久区段上传（`command_buffer::upload_texture_2d`，稀有路径）。
 - 绑定：实体通过 `Renderer::Textures2D` 的**纹理通道**（通道号 → 2D 纹理）绑定，通道号与着色器 `texture2d::uniform(通道号, 采样器)` 对应；`tiling`/`offset` 作为 `JE_UV_TILING`/`JE_UV_OFFSET`。Woolang 实体接口 `e->bind_texture(pass, option::value(tex))`（`none` 解绑）、`e->get_textures()`——只在实体已挂 `Renderer::Textures2D` 时生效（否则静默无效）；当帧刚添加时用 `add_component` 返回实例上的 `bind_texture`。通道 0 绘制前先绑兜底棋盘格，再被实体纹理覆盖。
 - 场景保存按**路径**记录纹理，没有路径的纹理不保存；恢复按路径重新加载（失败保持原状）。`texture2d::bind_path(tex, path)` 只改写记录的路径，不读写文件；程序化纹理绑定路径后要被场景保存引用，该路径必须指向真实图片否则重载取不回。
-- 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。
+- 纹理数组：`texture_array::load(universe_opt, path)` 要求 `<图片>.je4texture` 配置 `[texture_array]` 的 `columns`/`rows`（正整数且分别整除图片宽高，否则加载失败返回 `none`；`texture2d::load` 不受影响）。每格一层，层号从左上角起按行优先（`layer = row * columns + column`），层尺寸 = 图片尺寸 / 列行数；`layers()` / `size()` / `path()` 可查询。传入宇宙时按路径共享（2D 与数组分别缓存）。场景/预设体以 `texture_arrays = { 通道 = 路径 }` 保存。
+- 纹理数组通过平行的 `Renderer::Textures2DArray` 绑定（实体接口 `e->bind_texture_array(pass, option::value(tex))` / `e->get_texture_arrays()`，towoo `Textures2DArray::bind_texture` / `get_texture`；瓦片地图分片把图集绑在通道 0）；同一通道上数组纹理后绑定、覆盖 2D 纹理。着色器用 `texture2darray::uniform(通道, 采样器)` 声明采样器、`tex2darray(tex, vec3!(u, v, layer))` 采样；层号可由顶点属性或用户 uniform（如 `Frame`，可经动画 uniform 轨道驱动）提供。编辑器材质面板有「纹理数组」分区按 `texture2darray` 通道绑定。
 
 ## 5. 网格（Mesh）
 

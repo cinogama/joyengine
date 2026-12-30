@@ -54,4 +54,5 @@ if (texture != nullptr) {
 
 - [je_graphic_texture_2d_create](je_graphic_texture_2d_create.md) - 创建纹理
 - [je_graphic_texture_2d_close](je_graphic_texture_2d_close.md) - 关闭纹理
+- [je_graphic_texture_array_load](je_graphic_texture_array_load.md) - 按属性切片配置加载纹理数组
 - [je_file_open](../file/je_file_open.md) - 打开文件

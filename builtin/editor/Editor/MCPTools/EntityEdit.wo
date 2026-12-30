@@ -37,6 +37,7 @@ import builtin::editor::Editor::Action::AddComponentBatch;
 import builtin::editor::Editor::Action::RemoveComponent;
 import builtin::editor::Editor::Action::RemoveRendererShaders;
 import builtin::editor::Editor::Action::RemoveRendererTextures;
+import builtin::editor::Editor::Action::RemoveRendererTextures2DArray;
 import builtin::editor::Editor::Action::RemoveRendererShape;
 import builtin::editor::Editor::Action::ModifyComponentMember;
 import builtin::editor::Editor::Action::CreateEntitiesBatch;
@@ -327,6 +328,25 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         return result::ok(runtime_path);
     }
 
+    func loadTextureArrayForCreate(w: world, path_input: string)=> result<string, string>
+    {
+        let trimmed = path_input->trim;
+        if (trimmed->len == 0)
+            return result::err("图片路径不能为空");
+        let local_path = Shared::resolveResourcePath(trimmed);
+        let ext = string::lower(extension(local_path));
+        if (!Shared::isImageFileExt(ext))
+            return result::err(F"不是图片文件扩展名（{ext}）：{trimmed}");
+        if (!isfile(local_path))
+            return result::err(F"图片文件不存在：{trimmed}");
+        let runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+        if (texture_array::load(
+                option::value(w->get_universe), runtime_path)->is_none)
+            return result::err(
+                F"无法加载纹理数组：{runtime_path}（请确认图片的 .je4texture 已配置有效的 [texture_array] columns/rows 且能整除图片尺寸）");
+        return result::ok(runtime_path);
+    }
+
     func loadShapeForCreate(w: world, path_input: string)=> result<string, string>
     {
         let trimmed = path_input->trim;
@@ -354,8 +374,9 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
     }
 
     // 把声明式字段（components / component_values / shaders / textures /
-    // shape / name）转换为 Saving::Entity::restore 可消费的实体内容表，
-    // 并完成类型、成员、路径与资源可加载性的整体校验。what 用于错误前缀。
+    // texture_arrays / shape / name）转换为 Saving::Entity::restore 可消费的
+    // 实体内容表，并完成类型、成员、路径与资源可加载性的整体校验。what 用于
+    // 错误前缀。
     func buildDeclarativeEntityContent(
         w: world,
         name_opt: option<string>,
@@ -363,6 +384,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         component_values_opt: option<dynamic>,
         shaders_opt: option<array<string>>,
         textures_opt: option<dynamic>,
+        texture_arrays_opt: option<dynamic>,
         shape_opt: option<string>,
         what: string)=> result<Toml, string>
     {
@@ -531,6 +553,67 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
                 return result::err(what + ": " + ensured->unwrap_err);
         }
 
+        let texture_arrays_dat = new_table();
+        let mut texture_array_count = 0;
+        match (texture_arrays_opt)
+        {
+            value(tex_val)?
+            {
+                match (tex_val->trycast:<dict<dynamic, dynamic>>())
+                {
+                    value(tex_map)?
+                    {
+                        for (let (pass_key, path_val) : tex_map)
+                        {
+                            let pass_res = parseTexturePass(pass_key);
+                            if (pass_res->is_err)
+                                return result::err(what + ": " + pass_res->unwrap_err);
+                            let pass = pass_res->unwrap;
+                            if (!(path_val is string))
+                                return result::err(F"{what}: 纹理数组通道 {pass} 的路径必须是字符串");
+                            let loaded = loadTextureArrayForCreate(w, path_val as string);
+                            if (loaded->is_err)
+                                return result::err(F"{what}: 纹理数组通道 {pass}: {loaded->unwrap_err}");
+                            texture_arrays_dat->set(F"{pass}", loaded->unwrap);
+                            texture_array_count += 1;
+                        }
+                    }
+                    none?
+                    {
+                        match (tex_val->trycast:<array<dynamic>>())
+                        {
+                            value(tex_arr)?
+                            {
+                                for (let mut i = 0; i < tex_arr->len; i += 1)
+                                {
+                                    let item = tex_arr[i];
+                                    if (!(item is string))
+                                        return result::err(
+                                            F"{what}: texture_arrays 数组第 {i} 项必须是图片路径字符串");
+                                    let loaded = loadTextureArrayForCreate(w, item as string);
+                                    if (loaded->is_err)
+                                        return result::err(F"{what}: 纹理数组通道 {i}: {loaded->unwrap_err}");
+                                    texture_arrays_dat->set(F"{i}", loaded->unwrap);
+                                    texture_array_count += 1;
+                                }
+                            }
+                            none?
+                                return result::err(
+                                    what + ": texture_arrays 必须是对象 {通道号: 图片路径} 或图片路径字符串数组");
+                        }
+                    }
+                }
+            }
+            none?;
+        }
+        if (texture_array_count > 0)
+        {
+            let ensured = ensureEntityComponent(
+                components_dat, "Renderer::Textures2DArray");
+            if (ensured->is_err)
+                return result::err(what + ": " + ensured->unwrap_err);
+        }
+
         let mut shape_path = option::none: option<string>;
         match (shape_opt)
         {
@@ -553,7 +636,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         if (components_dat->len == 0)
             return result::err(
-                what + ": 至少需要一个组件（在 components、component_values、shaders、textures 或 shape 中给出）");
+                what + ": 至少需要一个组件（在 components、component_values、shaders、textures、texture_arrays 或 shape 中给出）");
 
         let entity_dat = new_table();
         match (name_opt)
@@ -566,6 +649,8 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             entity_dat->set("shaders", shaders_dat);
         if (texture_count > 0)
             entity_dat->set("textures", textures_dat);
+        if (texture_array_count > 0)
+            entity_dat->set("texture_arrays", texture_arrays_dat);
         match (shape_path)
         {
             value(p)? entity_dat->set("shape", p);
@@ -587,11 +672,12 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加（无需在 components 重复列出），值转换规则同 editor_component_set_member（普通枚举用整数；UI 枚举支持可读名，如 UserInterface::Element 的 anchor/pivot=\"LEFT_TOP\"/\"CENTER\"、unit_kind=\"HEIGHT_UNIT\"/\"WIDTH_UNIT\"/\"PER_AXIS\"、UserInterface::Text 的 alignment=\"LEFT_CENTER\"、wrap=\"WORD\"/\"NONE\"；向量用数值数组；color 成员可用线性数组、sRGB 标记 {\"srgb\": [3,5,14]} 或十六进制 \"#03050E\"）",
         shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
         textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定，@/ 开头或绝对路径）；自动补 Renderer::Textures2D 组件",
+        texture_arrays: dynamic?: "纹理数组绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定）；路径须为配置了有效 [texture_array] 切片参数的图片；自动补 Renderer::Textures2DArray 组件",
         shape: string?: "模型文件路径（.obj/.fbx 等，@/ 开头或绝对路径）；设置时自动补 Renderer::Shape 组件",
         position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方（覆盖 LocalPosition.pos 初值）",
     }
 
-    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。可声明式给出组件类型列表 components 与组件成员初值 component_values（列出的组件自动添加；color 成员支持 sRGB 标记/十六进制）、着色器列表 shaders、纹理通道 textures（对象或路径数组）与模型 shape，相关组件会自动补齐；至少需要一个组件。可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
+    decorator![Tool::register("editor_entity_create", "在指定世界创建新实体（CreateEntity 可撤销动作，自动补 Editor::EntityId 分配 EUID，并选中新实体）。可声明式给出组件类型列表 components 与组件成员初值 component_values（列出的组件自动添加；color 成员支持 sRGB 标记/十六进制）、着色器列表 shaders、纹理通道 textures（对象或路径数组）、纹理数组通道 texture_arrays（对象或路径数组）与模型 shape，相关组件会自动补齐；至少需要一个组件。可选名称 name 与世界坐标 position（缺省生成在该世界调试摄像机前方）。返回新实体的调试 EUID。")]
     async! func editor_entity_create(req: EntityCreateRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -606,7 +692,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
 
         let built = buildDeclarativeEntityContent(
             vp->getWorld, req.name, req.components, req.component_values,
-            req.shaders, req.textures, req.shape, "实体");
+            req.shaders, req.textures, req.texture_arrays, req.shape, "实体");
         if (built->is_err)
             throw! built->unwrap_err;
 
@@ -655,6 +741,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         component_values: dynamic?: "组件成员初值对象 {组件全名: {成员名: JSON 值}}；列出的组件会自动添加，值转换规则同 editor_component_set_member（UI 枚举支持 LEFT_TOP/HEIGHT_UNIT/WORD 等可读名；color 支持 sRGB 标记或十六进制）",
         shaders: array<string>?: "着色器文件路径列表（.shader，@/ 开头或绝对路径）；按顺序添加并自动补 Renderer::Shaders 组件",
         textures: dynamic?: "纹理绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定）；自动补 Renderer::Textures2D 组件",
+        texture_arrays: dynamic?: "纹理数组绑定：对象 {通道号(0 起): 图片路径} 或字符串数组（从通道 0 起顺序绑定）；路径须为配置了有效 [texture_array] 切片参数的图片；自动补 Renderer::Textures2DArray 组件",
         shape: string?: "模型文件路径（.obj/.fbx 等）；设置时自动补 Renderer::Shape 组件",
         position: array<real>?: "生成位置（世界坐标 [x, y, z]）；缺省则生成在该世界调试摄像机前方",
     }
@@ -703,7 +790,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         }
     }
 
-    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加；color 支持 sRGB 标记/十六进制）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities；文本同样按输入顺序逐个列出“序号. #EUID 名称”（超过 100 个时只列前 100 个并注明总数）。")]
+    decorator![Tool::register("editor_entities_create_batch", "批量声明式创建多个实体（单个可撤销 CreateEntitiesBatch 动作，一次撤销/重做整批；自动补 Editor::EntityId 分配 EUID）。entities 为实体规格数组，每项字段与规则同 editor_entity_create：name、components、component_values（组件成员初值，列出的组件自动添加；color 支持 sRGB 标记/十六进制）、shaders（.shader 路径列表）、textures（{通道号: 图片路径} 或路径数组）、texture_arrays（{通道号: 图片路径} 或路径数组）、shape（模型路径）、position（世界坐标，缺省在调试摄像机前方）。先整体校验全部规格（任一失败则不创建任何实体），成功返回按输入顺序排列的新 EUID 列表 euids 与逐项实体信息 entities；文本同样按输入顺序逐个列出“序号. #EUID 名称”（超过 100 个时只列前 100 个并注明总数）。")]
     async! func editor_entities_create_batch(
         req: EntitiesCreateBatchRequest)=> result<Tool::Response, string>
     {
@@ -728,7 +815,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             let what = F"entities[{index}]";
             let built = buildDeclarativeEntityContent(
                 w, spec.name, spec.components, spec.component_values,
-                spec.shaders, spec.textures, spec.shape, what);
+                spec.shaders, spec.textures, spec.texture_arrays, spec.shape, what);
             if (built->is_err)
                 throw! built->unwrap_err;
             let spawn = resolveDeclarativeSpawnPos(
@@ -1564,7 +1651,7 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
         component: string: "组件类型全名",
     }
 
-    decorator![Tool::register("editor_component_remove", "从实体移除一个组件（RemoveComponent 或 Renderer::Shape/Shaders/Textures2D 专用移除动作，可撤销）。不允许移除 Editor::* 内部组件；若该组件是实体最后一个可见组件返回错误（请改用 editor_entity_destroy 销毁实体）。等待组件移除生效。")]
+    decorator![Tool::register("editor_component_remove", "从实体移除一个组件（RemoveComponent 或 Renderer::Shape/Shaders/Textures2D/Textures2DArray 专用移除动作，可撤销）。不允许移除 Editor::* 内部组件；若该组件是实体最后一个可见组件返回错误（请改用 editor_entity_destroy 销毁实体）。等待组件移除生效。")]
     async! func editor_component_remove(req: ComponentRemoveRequest)=> result<Tool::Response, string>
     {
         match (Shared::busyReason())
@@ -1612,6 +1699,13 @@ namespace JEEditor::Editor::MCPTools::EntityEdit
             let action_may = RemoveRendererTextures::try_create(e);
             if (action_may->is_none)
                 throw! "无法创建移除 Renderer::Textures2D 的动作";
+            ticket = vp->doActionTracked(action_may->unwrap);
+        }
+        else if (ctype->name == "Renderer::Textures2DArray")
+        {
+            let action_may = RemoveRendererTextures2DArray::try_create(e);
+            if (action_may->is_none)
+                throw! "无法创建移除 Renderer::Textures2DArray 的动作";
             ticket = vp->doActionTracked(action_may->unwrap);
         }
         else if (ctype->name == "Renderer::Shape")

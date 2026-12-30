@@ -1831,6 +1831,32 @@ JE_API /* OPTIONAL */ je_gl_texture_2d_t* je_graphic_texture_2d_load(
     const char* path);
 
 /*
+je_graphic_texture_array_load [基本接口]
+从指定路径加载一个纹理数组资源，按 <path>.je4texture 的 [texture_array]
+切片配置把图片切成若干同尺寸图层
+    * 从图片纹理缓存 <path>.je4cache 读取颜色空间、像素数据与切片配置
+        （array_columns / array_rows）；缓存缺失或失效时先按图片与属性源
+        文件 <path>.je4texture 重建缓存（导出的运行时只携带缓存、没有
+        生成器）
+    * [texture_array] 必须给出正整数 columns 与 rows，且图片宽度能被
+        columns 整除、图片高度能被 rows 整除，否则视为配置无效并返回 nullptr
+    * 每格切成一层，层内像素保留颜色空间（sRGB 解码），层号从左上角起按
+        行优先排列（layer = row * columns + column）
+    * 若无法取得可用的缓存、缺少切片配置或配置非法，则返回 nullptr
+    * 图形资源被创建时，其自动获取一个引用计数；使用 jegl_share_resource可增加引
+        用计数，使用 je_graphic_texture_array_close 可减少引用计数；当资源的引用计数变为 0 时，
+        资源将被释放
+请参见：
+    je_file_open
+    jegl_share_resource
+    je_graphic_texture_array_close
+    je_graphic_texture_array_create
+*/
+JE_API /* OPTIONAL */ je_gl_texture_array_t* je_graphic_texture_array_load(
+    /* OPTIONAL */ je_gl_context_t* context,
+    const char* path);
+
+/*
 je_graphic_texture_2d_create [基本接口]
 创建一个指定大小和格式的二维纹理资源
     * initial_pixels 是一份完整像素快照（行序与 je_gl_texture_common_t 的
@@ -3141,6 +3167,15 @@ namespace jeecs
             }
 
         public:
+            static std::optional<basic::resource<texture_array>> load(
+                je_gl_context_t* context, const std::string& str)
+            {
+                je_gl_texture_array_t* res =
+                    je_graphic_texture_array_load(context, str.c_str());
+                if (res != nullptr)
+                    return basic::resource<texture_array>(new texture_array(res));
+                return std::nullopt;
+            }
             static basic::resource<texture_array> create(
                 size_t width, size_t height, size_t layers, je_gl_texture_format_t format)
             {

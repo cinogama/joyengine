@@ -1,0 +1,134 @@
+import pkg::std;
+
+import je;
+import je::ecs;
+import je::graphic;
+import je::unsafe;
+
+import je::towoo;
+import je::towoo::types;
+import je::towoo::components;
+
+import pkg::interface;
+import pkg::try;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import IAction;
+
+using je;
+using je::graphic;
+
+namespace JEEditor::Editor::Action
+{
+    // 移除 Renderer::Textures2DArray 组件的专用 Action。
+    // 纹理数组通道不走反射成员，而是存放在组件实例里，移除即销毁、重加
+    // 得到空实例；因此移除前做快照（纹理句柄由引擎资源系统持有，Action
+    // 引用期间不失效），undo 时用 towoo::add_component 重加——它返回当帧
+    // 即可写入的暂存实例——再经强类型方法整体恢复。
+    pub type RemoveRendererTextures2DArray: internal struct{
+        m_eid: entity::unsafe::euid_t,
+        m_saved_textures: array<(int, texture_array)>,
+    }
+    {
+        pub func try_create(e: entity)=> option<RemoveRendererTextures2DArray>
+            where require!(RemoveRendererTextures2DArray: IAction);
+        {
+            return try!{
+                try! eid = e->unsafe::get_entity_uid;
+                try! cinst = e->towoo::get_component:<Renderer::Textures2DArray>;
+                do cinst;
+
+                let mut saved_textures = []: array<(int, texture_array)>;
+                for (let (tpass, tinst) : e->get_texture_arrays)
+                    saved_textures = saved_textures->append((tpass, tinst));
+
+                return_value! RemoveRendererTextures2DArray{
+                    m_eid = eid,
+                    m_saved_textures = saved_textures,
+                };
+            } catch! {
+                logerr("传入的实体应当有对应的 EUID 与 Renderer::Textures2DArray 组件");
+            };
+        }
+
+        // 创建并提交移除操作；无法创建（如实体缺少 EUID）时返回 false，
+        // 由调用方退回通用移除流程
+        pub func remove(wctx: WorldEditorViewport, e: entity)=> bool
+        {
+            match (RemoveRendererTextures2DArray::try_create(e))
+            {
+                none? return false;
+                value(action)? wctx->doAction(action);
+            }
+            return true;
+        }
+
+        // 组件已不存在时视为成功（幂等）
+        pub func redo(self: RemoveRendererTextures2DArray,
+            w: WorldEditorViewport)=> ActionResult
+        {
+            for (let e : w->getEntitySelector())
+            {
+                match (e->unsafe::get_entity_uid)
+                {
+                    none?;
+                    value(ueid)?
+                        if (ueid == self.m_eid)
+                        {
+                            if (e->towoo::get_component:<Renderer::Textures2DArray>->is_value)
+                                do e->towoo::remove_component:<Renderer::Textures2DArray>();
+                            return succeed();
+                        }
+                }
+            }
+            return fail("找不到目标实体");
+        }
+
+        // 重加组件并恢复纹理数组通道；已存在时仅恢复数据（幂等）
+        pub func undo(self: RemoveRendererTextures2DArray,
+            w: WorldEditorViewport)=> ActionResult
+        {
+            for (let e : w->getEntitySelector())
+            {
+                match (e->unsafe::get_entity_uid)
+                {
+                    none?;
+                    value(ueid)?
+                        if (ueid == self.m_eid)
+                            return self->restoreTo(e);
+                }
+            }
+            return fail("找不到目标实体");
+        }
+
+        func restoreTo(self: RemoveRendererTextures2DArray, e: entity)=> ActionResult
+        {
+            match (e->towoo::get_component:<Renderer::Textures2DArray>)
+            {
+                value(cinst)?
+                    self->restoreToInstance(cinst);
+                none?
+                {
+                    let textures =
+                        e->towoo::add_component:<Renderer::Textures2DArray>();
+                    self->restoreToInstance(textures);
+                }
+            }
+            return succeed();
+        }
+
+        func restoreToInstance(
+            self: RemoveRendererTextures2DArray,
+            cinst: Renderer::Textures2DArray)=> void
+        {
+            for (let (tpass, tinst) : self.m_saved_textures)
+                cinst->bind_texture(tpass, tinst);
+        }
+
+        pub func describe(_: RemoveRendererTextures2DArray)=> string
+        {
+            return "移除组件 Renderer::Textures2DArray";
+        }
+    }
+}

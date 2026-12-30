@@ -65,7 +65,7 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         path: string: "图片文件路径（项目内 @/ 路径或绝对路径）",
     }
 
-    decorator![Tool::register("editor_texture_properties_get", "读取图片的纹理属性：color_space（读取 <path>.je4texture 的 color_space，缺省 \"srgb\"，可选 \"linear\"）、settings_path 与 settings_exists，以及可选的图片尺寸 width/height（读取失败为 null）。不修改文件。")]
+    decorator![Tool::register("editor_texture_properties_get", "读取图片的纹理属性：color_space（读取 <path>.je4texture 的 color_space，缺省 \"srgb\"，可选 \"linear\"）、settings_path 与 settings_exists、可选的图片尺寸 width/height（读取失败为 null），以及 texture_array（[texture_array] 的 columns/rows 切片配置；未配置时为 null，否则含 columns/rows/valid/tile_width/tile_height/layers/error）。不修改文件。")]
     async! func editor_texture_properties_get(
         req: TexturePropertiesGetRequest)=> result<Tool::Response, string>
     {
@@ -78,6 +78,11 @@ namespace JEEditor::Editor::MCPTools::AssetProps
 
         let settings_path = textureSettingsPath(local_path);
         let mut color_space = "srgb";
+        let mut array_configured = false;
+        let mut array_columns = 0;
+        let mut array_rows = 0;
+        let mut array_columns_present = false;
+        let mut array_rows_present = false;
         let settings_exists = isfile(settings_path);
         if (settings_exists)
         {
@@ -88,9 +93,34 @@ namespace JEEditor::Editor::MCPTools::AssetProps
                     match (root["color_space"]->as_string)
                     {
                         value(name)?
+                        {
                             if (name->lower == "linear")
                                 color_space = "linear";
+                        }
                         none?;
+                    }
+                    let table = root["texture_array"];
+                    if (table->is_table)
+                    {
+                        array_configured = true;
+                        match (table["columns"]->as_int)
+                        {
+                            value(v)?
+                            {
+                                array_columns = v;
+                                array_columns_present = true;
+                            }
+                            none?;
+                        }
+                        match (table["rows"]->as_int)
+                        {
+                            value(v)?
+                            {
+                                array_rows = v;
+                                array_rows_present = true;
+                            }
+                            none?;
+                        }
                     }
                 }
                 err(_)?;
@@ -99,15 +129,74 @@ namespace JEEditor::Editor::MCPTools::AssetProps
 
         let mut width_dyn = nil as dynamic;
         let mut height_dyn = nil as dynamic;
+        let mut img_w = -1;
+        let mut img_h = -1;
         match (image::open(local_path))
         {
             value(img)?
             {
                 let (w, h) = img->size;
+                img_w = w;
+                img_h = h;
                 width_dyn = w as dynamic;
                 height_dyn = h as dynamic;
             }
             none?;
+        }
+
+        let mut texture_array_json = nil as dynamic;
+        let mut array_summary = "";
+        if (array_configured)
+        {
+            let ta = Shared::object();
+            if (array_columns_present)
+                Shared::put(ta, "columns", array_columns as dynamic);
+            else
+                Shared::put_null(ta, "columns");
+            if (array_rows_present)
+                Shared::put(ta, "rows", array_rows as dynamic);
+            else
+                Shared::put_null(ta, "rows");
+
+            let mut valid = false;
+            let mut error = "";
+            if (!array_columns_present || !array_rows_present)
+                error = "缺少 columns 或 rows 整数";
+            else if (array_columns <= 0 || array_rows <= 0)
+                error = "columns 和 rows 必须为正整数";
+            else if (img_w > 0 && img_h > 0)
+            {
+                if (img_w % array_columns != 0)
+                    error = F"图片宽度 {img_w} 不能被列数 {array_columns} 整除";
+                else if (img_h % array_rows != 0)
+                    error = F"图片高度 {img_h} 不能被行数 {array_rows} 整除";
+                else
+                {
+                    valid = true;
+                    Shared::put(ta, "tile_width",
+                        (img_w / array_columns) as dynamic);
+                    Shared::put(ta, "tile_height",
+                        (img_h / array_rows) as dynamic);
+                    Shared::put(ta, "layers",
+                        (array_columns * array_rows) as dynamic);
+                    array_summary = F"，texture_array={array_columns}x{array_rows}（{array_columns * array_rows} 层）";
+                }
+            }
+            else
+                error = "无法读取图片尺寸以校验切片配置";
+
+            Shared::put(ta, "valid", valid as dynamic);
+            if (!valid)
+            {
+                Shared::put_null(ta, "tile_width");
+                Shared::put_null(ta, "tile_height");
+                Shared::put_null(ta, "layers");
+            }
+            if (error->len > 0)
+                Shared::put(ta, "error", error as dynamic);
+            else
+                Shared::put_null(ta, "error");
+            texture_array_json = ta as dynamic;
         }
 
         let runtime_path = Shared::runtimeResourcePath(local_path);
@@ -119,18 +208,22 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         Shared::put(r, "color_space", color_space as dynamic);
         Shared::put(r, "width", width_dyn);
         Shared::put(r, "height", height_dyn);
+        Shared::put(r, "texture_array", texture_array_json);
         return_ok! Tool::Response::success(
-            F"图片 {runtime_path}：color_space={color_space}，属性文件{settings_exists ? "存在" | "不存在"}。",
+            F"图片 {runtime_path}：color_space={color_space}，属性文件{settings_exists ? "存在" | "不存在"}{array_summary}。",
             option::value(r as dynamic));
     }
 
     mcp_object! TexturePropertiesSetRequest
     {
         path: string: "图片文件路径（@/ 路径或绝对路径）",
-        color_space: string: "颜色空间：srgb（颜色贴图，缺省）或 linear（法线/遮罩等非颜色数据）",
+        color_space: string?: "颜色空间：srgb（颜色贴图，缺省）或 linear（法线/遮罩等非颜色数据）；省略则保留现有值",
+        array_columns: int?: "2D 数组切片列数；与 array_rows 同时提供时写入 [texture_array] 并校验整除图片尺寸",
+        array_rows: int?: "2D 数组切片行数；与 array_columns 同时提供时写入 [texture_array]",
+        remove_texture_array: bool?: "是否移除 [texture_array] 切片配置；与 array_columns/array_rows 互斥",
     }
 
-    decorator![Tool::register("editor_texture_properties_set", "设置图片纹理属性并写入 <path>.je4texture（保留文件中其它键；不可撤销）：color_space 取 srgb 或 linear；写入后失效共享纹理资源缓存，下次加载该图片时按校验码重建 .je4cache。失败原因直接返回（不弹窗）。")]
+    decorator![Tool::register("editor_texture_properties_set", "设置图片纹理属性并写入 <path>.je4texture（保留文件中其它键；不可撤销）：color_space（省略保留原值）取 srgb 或 linear；array_columns 与 array_rows 同时提供时写入 [texture_array] 切片配置并校验 columns/rows 为正整数且能整除图片尺寸；remove_texture_array=true 移除该配置。写入后失效共享纹理资源缓存，下次加载该图片时按校验码重建 .je4cache。失败原因直接返回（不弹窗）。")]
     async! func editor_texture_properties_set(
         req: TexturePropertiesSetRequest)=> result<Tool::Response, string>
     {
@@ -146,10 +239,6 @@ namespace JEEditor::Editor::MCPTools::AssetProps
         if (!isfile(local_path))
             throw! F"图片文件不存在：{req.path}";
 
-        let cs = req.color_space->trim->lower;
-        if (cs != "srgb" && cs != "linear")
-            throw! F"color_space 只能是 srgb 或 linear，收到 {req.color_space}";
-
         let settings_path = textureSettingsPath(local_path);
         let mut root = new_table();
         if (exist(settings_path))
@@ -161,7 +250,78 @@ namespace JEEditor::Editor::MCPTools::AssetProps
                     throw! F"无法读取现有纹理属性文件：{msg}";
             }
         }
-        root->set("color_space", cs);
+
+        let mut color_space = "srgb";
+        match (root["color_space"]->as_string)
+        {
+            value(name)?
+            {
+                if (name->lower == "linear")
+                    color_space = "linear";
+            }
+            none?;
+        }
+        match (req.color_space)
+        {
+            value(raw_cs)?
+            {
+                let cs = raw_cs->trim->lower;
+                if (cs != "srgb" && cs != "linear")
+                    throw! F"color_space 只能是 srgb 或 linear，收到 {raw_cs}";
+                root->set("color_space", cs);
+                color_space = cs;
+            }
+            none?;
+        }
+
+        let mut remove_array = false;
+        match (req.remove_texture_array)
+        {
+            value(v)? remove_array = v;
+            none?;
+        }
+        let mut columns_opt = option::none: option<int>;
+        match (req.array_columns)
+        {
+            value(v)? columns_opt = option::value(v);
+            none?;
+        }
+        let mut rows_opt = option::none: option<int>;
+        match (req.array_rows)
+        {
+            value(v)? rows_opt = option::value(v);
+            none?;
+        }
+        if (remove_array && (columns_opt->is_value || rows_opt->is_value))
+            throw! "remove_texture_array 不能与 array_columns/array_rows 同时提供";
+        if (remove_array)
+            root->erase_key("texture_array");
+        else if (columns_opt->is_value || rows_opt->is_value)
+        {
+            if (!(columns_opt->is_value && rows_opt->is_value))
+                throw! "array_columns 与 array_rows 必须同时提供";
+            let columns = columns_opt->unwrap;
+            let rows = rows_opt->unwrap;
+            if (columns <= 0 || rows <= 0)
+                throw! F"array_columns 和 array_rows 必须为正整数，收到 {columns} x {rows}";
+            match (image::open(local_path))
+            {
+                value(img)?
+                {
+                    let (iw, ih) = img->size;
+                    if (iw % columns != 0)
+                        throw! F"图片宽度 {iw} 不能被 array_columns={columns} 整除";
+                    if (ih % rows != 0)
+                        throw! F"图片高度 {ih} 不能被 array_rows={rows} 整除";
+                }
+                none? throw! "无法读取图片尺寸以校验切片配置";
+            }
+            let table = new_table();
+            table->set("columns", columns);
+            table->set("rows", rows);
+            root->set("texture_array", table);
+        }
+
         match (toml::save(root, settings_path))
         {
             err(msg)?
@@ -175,10 +335,36 @@ namespace JEEditor::Editor::MCPTools::AssetProps
 
         let r = Shared::object();
         Shared::put(r, "path", runtime_path as dynamic);
-        Shared::put(r, "color_space", cs as dynamic);
+        Shared::put(r, "color_space", color_space as dynamic);
+        let mut array_summary = "";
+        let table = root["texture_array"];
+        if (table->is_table)
+        {
+            let mut cols = 0;
+            let mut rows = 0;
+            match (table["columns"]->as_int)
+            {
+                value(v)? cols = v;
+                none?;
+            }
+            match (table["rows"]->as_int)
+            {
+                value(v)? rows = v;
+                none?;
+            }
+            let ta = Shared::object();
+            Shared::put(ta, "columns", cols as dynamic);
+            Shared::put(ta, "rows", rows as dynamic);
+            Shared::put(r, "texture_array", ta as dynamic);
+            array_summary = F"，texture_array={cols}x{rows}";
+        }
+        else
+            Shared::put_null(r, "texture_array");
+        if (remove_array)
+            array_summary = "，已移除 texture_array 配置";
         Shared::putEffect(r, Shared::EFFECT_APPLIED, "属性文件已写入；已加载纹理需重新加载后生效");
         return_ok! Tool::Response::success(
-            F"已保存图片属性 {runtime_path}：color_space={cs}（已加载的纹理需重新加载后生效）。",
+            F"已保存图片属性 {runtime_path}：color_space={color_space}{array_summary}（已加载的纹理需重新加载后生效）。",
             option::value(r as dynamic));
     }
 

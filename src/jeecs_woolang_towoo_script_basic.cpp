@@ -1918,6 +1918,48 @@ WOORT_API woort_api wojeapi_towoo_renderer_textures_get_texture(void)
     return woort_ret_option_none();
 }
 
+WOORT_API woort_api wojeapi_towoo_renderer_textures_array_bind_texture(void)
+{
+    auto& textures =
+        wo_component<Renderer::Textures2DArray>(0, WOORT_RETURN_SLOT);
+
+    const size_t pass = static_cast<size_t>(woort_int(1));
+    auto* tex =
+        static_cast<basic::resource<graphic::texture_array>*>(woort_gcpointer(2));
+
+    if ((*tex)->resource()->m_kind != je_gl_texture_kind_t::TEXTURE_ARRAY)
+    {
+        debug::logerr(
+            "Renderer::Textures2DArray component only accepts texture arrays.");
+        return woort_ret_void();
+    }
+
+    textures.bind_texture(pass, *tex);
+    return woort_ret_void();
+}
+
+WOORT_API woort_api wojeapi_towoo_renderer_textures_array_get_texture(void)
+{
+    auto& textures =
+        wo_component<Renderer::Textures2DArray>(0, WOORT_RETURN_SLOT);
+    const size_t pass = static_cast<size_t>(woort_int(1));
+
+    auto tex = textures.get_texture(pass);
+
+    if (tex.has_value())
+    {
+        return woort_ret_option_gchandle(
+            new basic::resource<graphic::texture_array>(tex.value()),
+            WOORT_IGNORE,
+            [](void* p)
+            {
+                delete static_cast<basic::resource<graphic::texture_array>*>(p);
+            },
+            nullptr);
+    }
+    return woort_ret_option_none();
+}
+
 WOORT_API woort_api wojeapi_towoo_renderer_shape_get_vertex(void)
 {
     auto& shape =

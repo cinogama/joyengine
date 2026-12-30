@@ -1,0 +1,80 @@
+import pkg::std;
+
+import je;
+import je::ecs;
+import je::graphic;
+import je::unsafe;
+
+import pkg::interface;
+
+import builtin::editor::Editor::WorldEditorViewport;
+
+import IAction;
+
+using je;
+using je::graphic;
+
+namespace JEEditor::Editor::Action
+{
+    // 修改实体某个纹理数组通道绑定的 texture_array（绑定/替换/解绑）。
+    // 以旧/新纹理快照保存；纹理句柄由引擎资源系统持有，
+    // 被 Action 引用期间不会失效，撤销时可直接恢复绑定。
+    pub type ModifyEntityTextureArray: internal struct{
+        m_eid: entity::unsafe::euid_t,
+        m_pass: int,
+        m_old_texture: option<texture_array>,
+        m_new_texture: option<texture_array>,
+    }
+    {
+        pub func create(
+            eid: entity::unsafe::euid_t,
+            pass: int,
+            old_texture: option<texture_array>,
+            new_texture: option<texture_array>)=> ModifyEntityTextureArray
+            where require!(ModifyEntityTextureArray: IAction);
+        {
+            return ModifyEntityTextureArray{
+                m_eid = eid,
+                m_pass = pass,
+                m_old_texture = old_texture,
+                m_new_texture = new_texture,
+            };
+        }
+
+        func applyTextureArray(
+            w: WorldEditorViewport,
+            eid: entity::unsafe::euid_t,
+            pass: int,
+            tex: option<texture_array>)=> ActionResult
+        {
+            for (let e : w->getEntitySelector())
+            {
+                match (e->unsafe::get_entity_uid)
+                {
+                    none?;
+                    value(ueid)?
+                        if (ueid == eid)
+                        {
+                            do e->bind_texture_array(pass, tex);
+                            return succeed();
+                        }
+                }
+            }
+            return fail("找不到目标实体");
+        }
+        pub func redo(self: ModifyEntityTextureArray, w: WorldEditorViewport)=> ActionResult
+        {
+            return applyTextureArray(
+                w, self.m_eid, self.m_pass, self.m_new_texture);
+        }
+        pub func undo(self: ModifyEntityTextureArray, w: WorldEditorViewport)=> ActionResult
+        {
+            return applyTextureArray(
+                w, self.m_eid, self.m_pass, self.m_old_texture);
+        }
+        pub func describe(self: ModifyEntityTextureArray)=> string
+        {
+            return F"修改实体纹理数组（通道 {self.m_pass}）";
+        }
+    }
+}

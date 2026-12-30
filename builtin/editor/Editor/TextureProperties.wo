@@ -34,15 +34,21 @@ using JEEditor::Editor::ResourcePath;
 
 namespace JEEditor::Editor
 {
-    // 图片纹理属性窗口：编辑图片的颜色空间，写入 <图片路径>.je4texture（TOML）。
+    // 图片纹理属性窗口：编辑图片的颜色空间与可选的 2D 数组切片配置，写入
+    // <图片路径>.je4texture（TOML）。
     // 引擎加载图片时按图片与该源文件生成/复用纹理缓存 <图片路径>.je4cache
-    //（颜色空间 + 解码后的像素），颜色空间决定 GPU 纹理格式：
+    //（颜色空间 + 解码后的像素 + 切片配置），颜色空间决定 GPU 纹理格式：
     //   SRGB   —— 颜色贴图（默认），采样时硬件把 sRGB 转为线性；
     //   LINEAR —— 法线/遮罩等非颜色数据，按线性数值直接采样。
+    // 2D 数组切片配置（[texture_array] 表的 columns/rows）使图片可按
+    // texture_array 加载：每格一层，层号从左上角起按行优先。
     pub type TextureProperties: struct{
         m_path: path_t,
         m_runtime_path: string,
         m_color_space: mut texture_color_space,
+        m_array_enabled: mut bool,
+        m_array_columns: mut int,
+        m_array_rows: mut int,
         m_preview: mut option<texture2d>,
         m_status: mut string,
         // 有尚未保存的改动：页脚在“已保存”提示的位置显示未保存提醒
@@ -53,15 +59,54 @@ namespace JEEditor::Editor
             where require!(TextureProperties: Windows::IWindows);
         {
             let runtime_path = ResourcePath::toRuntimeResourcePath(path);
+            let (array_enabled, array_columns, array_rows) = loadArraySettings(path);
             return TextureProperties{
                 m_path = path,
                 m_runtime_path = runtime_path,
                 m_color_space = mut loadColorSpace(path),
+                m_array_enabled = mut array_enabled,
+                m_array_columns = mut array_columns,
+                m_array_rows = mut array_rows,
                 m_preview = mut texture2d::load(
                     option::value(Singleton::Universe::getUniverse()), runtime_path),
                 m_status = mut "",
                 m_dirty = mut false,
             };
+        }
+        // 读取 <图片路径>.je4texture 的 [texture_array] 切片配置：
+        // (是否配置, columns, rows)。表缺失或无法解析时返回 (false, 1, 1)；
+        // 表存在但字段缺失/非整数时保留 0，由窗口内校验提示修正。
+        func loadArraySettings(path: path_t)=> (bool, int, int)
+        {
+            let settings_path = normalize(path->to_string + ".je4texture");
+            if (exist(settings_path))
+            {
+                match (toml::load(settings_path))
+                {
+                    ok(root)?
+                    {
+                        let table = root["texture_array"];
+                        if (table->is_table)
+                        {
+                            let mut columns = 0;
+                            let mut rows = 0;
+                            match (table["columns"]->as_int)
+                            {
+                                value(v)? columns = v;
+                                none?;
+                            }
+                            match (table["rows"]->as_int)
+                            {
+                                value(v)? rows = v;
+                                none?;
+                            }
+                            return (true, columns, rows);
+                        }
+                    }
+                    err(_)?;
+                }
+            }
+            return (false, 1, 1);
         }
         // 读取 <图片路径>.je4texture 中保存的颜色空间：属性源文件不存在、
         // 无法解析、键缺失或取值未知时按默认的 sRGB 处理（与引擎一致）。
@@ -107,7 +152,7 @@ namespace JEEditor::Editor
         }
         pub func getSizeConstraints(_: TextureProperties)=> SizeConstraints
         {
-            return SizeConstraints::Limited(((460., 520.), (1000., 1000.)));
+            return SizeConstraints::Limited(((460., 680.), (1000., 1000.)));
         }
         // 属性改变后失效共享纹理缓存并重新加载预览。已经绑定到场景实体的
         // 旧纹理句柄不会自动替换，重新打开世界/视口后生效。
@@ -118,10 +163,48 @@ namespace JEEditor::Editor
             self.m_preview = texture2d::load(
                 option::value(univ), self.m_runtime_path);
         }
-        // 把当前颜色空间写入 <图片路径>.je4texture；属性源文件是唯一真相，
-        // 校验码随之改变，引擎会在下次加载时重建纹理缓存。失败时弹窗并返回 false。
+        // 校验 2D 数组切片配置；返回 none 表示有效，否则返回错误说明。
+        // 图片尺寸可用时同时校验能否整除（否则仅校验正整数）。
+        func arrayConfigError(self: TextureProperties)=> option<string>
+        {
+            if (!self.m_array_enabled)
+                return option::none;
+            if (self.m_array_columns <= 0 || self.m_array_rows <= 0)
+                return option::value("列数和行数必须是正整数");
+            match (self.m_preview)
+            {
+                none?;
+                value(tex)?
+                {
+                    let (tw, th) = tex->size;
+                    if (tw > 0 && th > 0)
+                    {
+                        if (tw % self.m_array_columns != 0)
+                            return option::value(
+                                F"图片宽度 {tw} 不能被列数 {self.m_array_columns} 整除");
+                        if (th % self.m_array_rows != 0)
+                            return option::value(
+                                F"图片高度 {th} 不能被行数 {self.m_array_rows} 整除");
+                    }
+                }
+            }
+            return option::none;
+        }
+        // 把当前颜色空间与 2D 数组切片配置写入 <图片路径>.je4texture；属性
+        // 源文件是唯一真相，校验码随之改变，引擎会在下次加载时重建纹理缓存。
+        // 数组配置启用但无效时拒绝保存并弹窗；失败时返回 false。
         func saveSettings(self: TextureProperties)=> bool
         {
+            match (self->arrayConfigError())
+            {
+                value(msg)?
+                {
+                    do MsgBox::err("保存失败", F"2D 数组切片配置无效：{msg}");
+                    return false;
+                }
+                none?;
+            }
+
             let settings_path = normalize(self.m_path->to_string + ".je4texture");
             let mut root = toml::new_table();
             if (exist(settings_path))
@@ -140,6 +223,16 @@ namespace JEEditor::Editor
             root->set("color_space",
                 (self.m_color_space == texture_color_space::LINEAR)
                     ? "linear" | "srgb");
+
+            if (self.m_array_enabled)
+            {
+                let array_table = toml::new_table();
+                array_table->set("columns", self.m_array_columns);
+                array_table->set("rows", self.m_array_rows);
+                root->set("texture_array", array_table);
+            }
+            else
+                root->erase_key("texture_array");
 
             match (toml::save(root, settings_path))
             {
@@ -226,6 +319,30 @@ namespace JEEditor::Editor
                         let dy = sy + (preview_h - dh) * 0.5;
                         draw->AddImageUV((dx, dy), (dx + dw, dy + dh),
                             (0., 0.), (1., 1.), tex, (255, 255, 255, 255));
+
+                        // 2D 数组配置有效时在预览上叠加切片网格（与加载时的
+                        // 切分一致：自左上角起按行优先）。
+                        if (self.m_array_enabled
+                            && self.m_array_columns > 0 && self.m_array_rows > 0
+                            && tw % self.m_array_columns == 0
+                            && th % self.m_array_rows == 0)
+                        {
+                            let grid_color = (255, 170, 60, 190);
+                            for (let mut c = 1; c < self.m_array_columns; c += 1)
+                            {
+                                let x = dx + dw * (c as real)
+                                    / (self.m_array_columns as real);
+                                do draw->AddLine(
+                                    (x, dy), (x, dy + dh), grid_color, 1.);
+                            }
+                            for (let mut r = 1; r < self.m_array_rows; r += 1)
+                            {
+                                let y = dy + dh * (r as real)
+                                    / (self.m_array_rows as real);
+                                do draw->AddLine(
+                                    (dx, y), (dx + dw, y), grid_color, 1.);
+                            }
+                        }
                         result = option::value((tw, th, scale));
                     }
                 }
@@ -318,6 +435,85 @@ namespace JEEditor::Editor
                 do SetTooltip(
                     "sRGB：硬件在采样时把 8 位 sRGB 数据转换为线性；Linear：按线性数值直接采样，适用于法线图、遮罩等非颜色数据。");
             self->drawColorSpaceHint();
+            Spacing();
+
+            Theme::sectionLabel("2D 数组（Texture2DArray）");
+            match (CheckBox("按纹理数组切片配置（[texture_array]）",
+                    self.m_array_enabled))
+            {
+                none?;
+                value(checked)?
+                {
+                    if (checked != self.m_array_enabled)
+                    {
+                        self.m_array_enabled = checked;
+                        self->markDirty();
+                    }
+                }
+            }
+            if (IsItemHovered())
+                do SetTooltip(
+                    "开启并保存 [texture_array] 的 columns/rows 后，该图片可用 texture_array::load 加载；未配置或配置无效时加载失败。");
+            if (self.m_array_enabled)
+            {
+                Indent(8.);
+                defer Unindent(8.);
+
+                let avail_w = GetContentRegionAvail().0;
+                let half_w = (avail_w - 8.) * 0.5;
+
+                SetNextItemWidth(half_w);
+                match (InputInt("列数##texture_array_columns",
+                        self.m_array_columns))
+                {
+                    none?;
+                    value(v)?
+                    {
+                        if (v != self.m_array_columns)
+                        {
+                            self.m_array_columns = v;
+                            self->markDirty();
+                        }
+                    }
+                }
+                SameLine();
+                SetNextItemWidth(half_w);
+                match (InputInt("行数##texture_array_rows",
+                        self.m_array_rows))
+                {
+                    none?;
+                    value(v)?
+                    {
+                        if (v != self.m_array_rows)
+                        {
+                            self.m_array_rows = v;
+                            self->markDirty();
+                        }
+                    }
+                }
+
+                match (self->arrayConfigError())
+                {
+                    value(err)?
+                        TextColored(Theme::WARNING, "配置无效：" + err);
+                    none?
+                    {
+                        let mut summary = F"共 {self.m_array_columns * self.m_array_rows} 层，层号从左上角起按行优先";
+                        match (self.m_preview)
+                        {
+                            value(tex)?
+                            {
+                                let (tw, th) = tex->size;
+                                if (tw > 0 && th > 0)
+                                    summary = F"每格 {tw / self.m_array_columns} × {th / self.m_array_rows} 像素，"
+                                        + summary;
+                            }
+                            none?;
+                        }
+                        Widgets::hintText(summary);
+                    }
+                }
+            }
             Spacing();
 
             Separator();

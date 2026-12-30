@@ -128,6 +128,21 @@ namespace JEGaming::Saving::Entity
         }
         return textures_dat;
     }
+
+    func _save_texture_arrays(e: entity)=> Toml
+    {
+        let textures_dat = new_table();
+        for (let (tpass, tinst) : e->get_texture_arrays)
+        {
+            match (tinst->path)
+            {
+                none? /* Skip builtin texture array */;
+                value(texture_path)?
+                    textures_dat->set(tpass as string, texture_path);
+            }
+        }
+        return textures_dat;
+    }
     
     func _save_shape(e: entity)=> option<string>
     {
@@ -419,7 +434,20 @@ namespace JEGaming::Saving::Entity
         do _diff_removed_textures(entity_textures_dat, prefab_textures_dat)
             ->> \tdiff = diff_dat->set("removed_textures", tdiff);
             ;
-            
+
+        // -- texture arrays --
+        let entity_texture_arrays_dat =
+            entity_dat->get("texture_arrays")=>> \v = v->as_table;->or({});
+        let prefab_texture_arrays_dat =
+            prefab_entity_dat->get("texture_arrays")=>> \v = v->as_table;->or({});
+
+        do _diff_textures(entity_texture_arrays_dat, prefab_texture_arrays_dat)
+            ->> \tadiff = diff_dat->set("texture_arrays", tadiff);
+            ;
+        do _diff_removed_textures(entity_texture_arrays_dat, prefab_texture_arrays_dat)
+            ->> \tadiff = diff_dat->set("removed_texture_arrays", tadiff);
+            ;
+
         // -- shaders --
         let entity_shaders_dat =
             entity_dat->get("shaders")=>> \v = v->as_array;->or([]);
@@ -508,7 +536,45 @@ namespace JEGaming::Saving::Entity
                 for (let (tpass, tpath) : tdiffs)
                     modifing_exist_dat["textures"]->set(tpass, tpath);
         }
-        
+
+        // 3c. Remove removed texture arrays (by matching path values).
+        match (patching_dat->get("removed_texture_arrays")=>> \v = v->as_array;)
+        {
+            none?;
+            value(removed)?
+            {
+                if (!modifing_exist_dat->contains("texture_arrays"))
+                    modifing_exist_dat->set("texture_arrays", new_table());
+                let exist_textures =
+                    modifing_exist_dat["texture_arrays"]->as_table->or({});
+                for (let rpath : removed)
+                {
+                    let path = rpath->as_string->or("");
+                    let to_remove = []mut: vec<string>;
+                    for (let (tpass, tpath) : exist_textures)
+                    {
+                        if (tpath->as_string->or("") == path)
+                            to_remove->add(tpass);
+                    }
+                    for (let tpass : to_remove)
+                        modifing_exist_dat["texture_arrays"]->erase_key(tpass);
+                }
+            }
+        }
+
+        // 3d. Apply texture array diffs.
+        match (patching_dat->get("texture_arrays")=>> \v = v->as_table;)
+        {
+            none?;
+            value(tdiffs)?
+            {
+                if (!modifing_exist_dat->contains("texture_arrays"))
+                    modifing_exist_dat->set("texture_arrays", new_table());
+                for (let (tpass, tpath) : tdiffs)
+                    modifing_exist_dat["texture_arrays"]->set(tpass, tpath);
+            }
+        }
+
         // 4. Shaders.
         match (patching_dat->get("shaders")=>> \v = v->as_array;)
         {
@@ -609,7 +675,8 @@ namespace JEGaming::Saving::Entity
         
         // 3. Save textures.
         toml->set("textures", _save_textures(e));
-        
+        toml->set("texture_arrays", _save_texture_arrays(e));
+
         // 4. Save shape.
         do _save_shape(e)->> \shape_path = toml->set("shape", shape_path);
             ;
@@ -839,7 +906,41 @@ namespace JEGaming::Saving::Entity
                 return_value!;
             };
         }
-        
+
+        // 3b. Texture arrays.
+        let new_texture_arrays =
+            new_dat->get("texture_arrays")=>> \v = v->as_table;->or({});
+        let old_texture_arrays =
+            old_dat->get("texture_arrays")=>> \v = v->as_table;->or({});
+        for (let (tpass, tinst) : e->get_texture_arrays)
+        {
+            match (tinst->path)
+            {
+                none?;
+                value(path)?
+                    if (_texture_paths_contains(old_texture_arrays, path)
+                        && !_texture_paths_contains(new_texture_arrays, path))
+                        e->bind_texture_array(
+                            tpass, option::none: option<texture_array>);
+            }
+        }
+        for (let (tpass, tpath) : new_texture_arrays)
+        {
+            do try!{
+                try! texture_path = tpath->as_string;
+
+                match (texture_array::load(universe, texture_path))
+                {
+                    // 加载失败保持旧绑定
+                    none?;
+                    value(tex)?
+                        e->bind_texture_array(
+                            tpass as int, option::value(tex));
+                }
+                return_value!;
+            };
+        }
+
         // 4. Shaders.
         _apply_shaders_dat(
             e, universe,
@@ -909,6 +1010,22 @@ namespace JEGaming::Saving::Entity
                     tpass as int,
                     texture2d::load(universe, texture_path));
                     
+                return_value!;
+            };
+        }
+
+        // Apply texture arrays.
+        let texture_arrays_dat = edat->get("texture_arrays")
+            =>> \v = v->as_table;->or({});
+        for (let (tpass, tpath) : texture_arrays_dat)
+        {
+            do try!{
+                try! texture_path = tpath->as_string;
+
+                e->bind_texture_array(
+                    tpass as int,
+                    texture_array::load(universe, texture_path));
+
                 return_value!;
             };
         }

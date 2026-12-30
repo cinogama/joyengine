@@ -24,6 +24,7 @@ import builtin::editor::Editor::Action::AddComponent;
 import builtin::editor::Editor::Action::ModifyEntityShape;
 import builtin::editor::Editor::Action::ModifyEntityShaders;
 import builtin::editor::Editor::Action::ModifyEntityTexture;
+import builtin::editor::Editor::Action::ModifyEntityTextureArray;
 import builtin::editor::Editor::Action::ModifyShaderUniform;
 
 import Shared;
@@ -687,6 +688,105 @@ namespace JEEditor::Editor::MCPTools::MaterialEdit
         return_ok! Tool::Response::success(
             unbind ? F"已解绑实体 #{req.euid} 的纹理通道 {req.pass}"
             | F"已绑定实体 #{req.euid} 的纹理通道 {req.pass} → {runtime_path}",
+            option::value(r as dynamic));
+    }
+
+    mcp_object! MaterialSetTextureArrayRequest
+    {
+        world: string: "世界句柄",
+        euid: int: "实体调试 EUID",
+        pass: int: "纹理数组通道（pass，0 开始）",
+        path: string?: "图片文件路径（@/ 开头或绝对路径）；省略或空字符串表示解绑该通道",
+    }
+
+    decorator![Tool::register("editor_material_set_texture_array", "绑定或解绑实体 Renderer::Textures2DArray 的一个纹理数组通道（ModifyEntityTextureArray 可撤销动作）：path 提供图片文件时按 <图片>.je4texture 的 [texture_array] 切片配置调用 texture_array::load 加载后绑定（配置缺失或无效时返回错误），path 省略/空则解绑。实体缺少 Renderer::Textures2DArray 组件时返回错误。返回通道、路径与图层信息。")]
+    async! func editor_material_set_texture_array(
+        req: MaterialSetTextureArrayRequest)=> result<Tool::Response, string>
+    {
+        match (Shared::busyReason())
+        {
+            value(reason)? throw! reason;
+            none?;
+        }
+        let resolved = Shared::resolveWorld(req.world);
+        if (resolved->is_err)
+            throw! resolved->unwrap_err;
+        let vp = resolved->unwrap;
+        let w = vp->getWorld;
+        if (req.pass < 0)
+            throw! F"pass 不能为负数，收到 {req.pass}";
+
+        let mut unbind = true;
+        let mut runtime_path = "";
+        let mut new_tex = option::none: option<texture_array>;
+        match (req.path)
+        {
+            value(p)?
+            {
+                if (p->trim->len > 0)
+                {
+                    unbind = false;
+                    let trimmed = p->trim;
+                    let local_path = Shared::resolveResourcePath(trimmed);
+                    let ext = string::lower(extension(local_path));
+                    if (!Shared::isImageFileExt(ext))
+                        throw! F"不是图片文件扩展名（{ext}）：{trimmed}";
+                    if (!isfile(local_path))
+                        throw! F"图片文件不存在：{trimmed}";
+                    runtime_path = ResourcePath::toRuntimeResourcePath(local_path);
+                    let loaded = texture_array::load(
+                        option::value(w->get_universe), runtime_path);
+                    if (loaded->is_none)
+                        throw! F"无法加载纹理数组：{runtime_path}（请确认图片的 .je4texture 已配置有效的 [texture_array] columns/rows 且能整除图片尺寸）";
+                    new_tex = loaded;
+                }
+            }
+            none?;
+        }
+
+        let maybe_e = findEuidEntity(w, req.euid);
+        if (maybe_e->is_err)
+            throw! maybe_e->unwrap_err;
+        let e = maybe_e->unwrap;
+        if (e->get_component(Renderer::Textures2DArray::meta::typeinfo)->is_none)
+            throw! F"实体 #{req.euid} 缺少 Renderer::Textures2DArray 组件（请先用 editor_component_add 添加）";
+        let eid_res = entityEuid(e);
+        if (eid_res->is_err)
+            throw! eid_res->unwrap_err;
+        let eid = eid_res->unwrap;
+
+        let old_tex = e->get_texture_arrays()->get(req.pass);
+        let ticket = vp->doActionTracked(ModifyEntityTextureArray::create(
+            eid, req.pass, old_tex, new_tex));
+        let outcome = await! Shared::waitActionOnViewport(vp, ticket);
+        if (outcome->is_err)
+            throw! outcome->unwrap_err;
+
+        let r = Shared::object();
+        Shared::put(r, "euid", req.euid as dynamic);
+        Shared::put(r, "world", Shared::worldHandle(vp) as dynamic);
+        Shared::put(r, "pass", req.pass as dynamic);
+        if (unbind)
+            Shared::put_null(r, "path");
+        else
+        {
+            Shared::put(r, "path", runtime_path as dynamic);
+            match (new_tex)
+            {
+                value(tex)?
+                {
+                    Shared::put(r, "layers", tex->layers as dynamic);
+                    let (tw, th) = tex->size;
+                    Shared::put(r, "tile_width", tw as dynamic);
+                    Shared::put(r, "tile_height", th as dynamic);
+                }
+                none?;
+            }
+        }
+        Shared::putEffect(r, Shared::EFFECT_APPLIED, "材质组件已更新（画面下一帧呈现）");
+        return_ok! Tool::Response::success(
+            unbind ? F"已解绑实体 #{req.euid} 的纹理数组通道 {req.pass}"
+            | F"已绑定实体 #{req.euid} 的纹理数组通道 {req.pass} → {runtime_path}",
             option::value(r as dynamic));
     }
 }

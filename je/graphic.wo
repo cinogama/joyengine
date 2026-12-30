@@ -18,6 +18,17 @@ namespace je
             LINEAR = 1,
         }
 
+        // 纹理类别，取值与引擎 je_gl_texture_kind_t 一致；shader::texture_pass_kind
+        // 用它指出某个纹理通道由着色器声明为哪种采样器。
+        pub enum texture_kind
+        {
+            TEXTURE_2D = 0,
+            TEXTURE_3D,
+            TEXTURE_ARRAY,
+            TEXTURE_CUBE,
+            TEXTURE_MSAA,
+        }
+
         pub type command_buffer: pub handle;
 
         pub type vertex: pub gchandle
@@ -85,11 +96,24 @@ namespace je
 
         pub type texture_array: pub gchandle
         {
+            // 按 <图片路径>.je4texture 的 [texture_array] columns/rows 切片配置
+            // 从图片加载纹理数组（每格一层，层号从左上角起按行优先）；配置
+            // 缺失或无法整除图片尺寸时加载失败，返回 none。传入宇宙时按路径
+            // 共享同一实例。
+            extern("libjoyecs", "wojeapi_texturearray_open")
+                pub func load(univ: option<universe>, path: string)=> option<texture_array>;
+
             extern("libjoyecs", "wojeapi_texturearray_create")
                 pub func create(width: int, height: int, layers: int)=> texture_array;
 
             extern("libjoyecs", "wojeapi_texturearray_layers")
                 pub func layers(self: texture_array)=> int;
+
+            extern("libjoyecs", "wojeapi_texturearray_size")
+                pub func size(self: texture_array)=> (int, int);
+
+            extern("libjoyecs", "wojeapi_texturearray_path")
+                pub func path(self: texture_array)=> option<string>;
         }
 
         pub type texture_cube: pub gchandle
@@ -161,6 +185,12 @@ namespace je
             
             extern("libjoyecs", "wojeapi_get_uniforms_from_shader")
                 pub func get_uniforms(self: shader)=> map<string, uniform_variable>;
+
+            // 着色器声明在通道 pass 上的采样器纹理类别（texture_kind 枚举值）；
+            // 没有声明该通道时返回 -1。用于区分同一通道应绑定 Textures2D
+            // 还是 Textures2DArray。
+            extern("libjoyecs", "wojeapi_shader_texture_pass_kind")
+                pub func texture_pass_kind(self: shader, pass: int)=> int;
                 
             extern("libjoyecs", "wojeapi_set_uniforms_int")
                 func _set_uniform_int(shad: shader, name: string, val: int)=> void;

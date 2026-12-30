@@ -29,6 +29,7 @@ import Action::AddComponent;
 import Action::ModifyEntityShaders;
 import Action::ModifyEntityShape;
 import Action::ModifyEntityTexture;
+import Action::ModifyEntityTextureArray;
 
 using std;
 using iterator;
@@ -50,7 +51,8 @@ namespace JEEditor::Editor
 {
     // 材质面板：编辑选中实体的 Renderer::Shape（模型顶点资源）、
     // Renderer::Shaders（着色器列表与 uniform 变量）和
-    // Renderer::Textures2D（tiling/offset 与纹理通道）。
+    // Renderer::Textures2D（tiling/offset 与纹理通道）和
+    // Renderer::Textures2DArray（数组纹理通道）。
     // 模型、着色器列表与纹理通道不是反射成员（Renderer::Shape 与
     // Renderer::Shaders 未注册任何成员，Renderer::Textures2D 也只反射了
     // tiling/offset），无法走检视面板的通用成员编辑与撤销管线，
@@ -197,6 +199,23 @@ namespace JEEditor::Editor
             }
         }
         
+        // 将纹理数组通道变更发布为可撤销操作；无 EUID 的实体退化为直接修改
+        func applyTextureArrayChange(
+            wctx: WorldEditorViewport, e: entity,
+            pass: int, new_texture: option<texture_array>)=> void
+        {
+            match (e->unsafe::get_entity_uid)
+            {
+                none?
+                    do e->bind_texture_array(pass, new_texture);
+                value(eid)?
+                    wctx->doAction(
+                        ModifyEntityTextureArray::create(
+                            eid, pass,
+                            e->get_texture_arrays()->get(pass), new_texture));
+            }
+        }
+
         // 将模型变更发布为可撤销操作；无 EUID 的实体退化为直接修改
         func applyShapeChange(
             wctx: WorldEditorViewport, e: entity,
@@ -855,6 +874,33 @@ namespace JEEditor::Editor
             }
         }
         
+        func tryBindTextureArray(
+            wctx: WorldEditorViewport,
+            e: entity, univ: option<universe>, pass: int, path: path_t)=> void
+        {
+            if (pass < 0)
+            {
+                MsgBox::err("绑定纹理数组失败", "纹理通道号不能是负数");
+                return;
+            }
+            if (!isTextureFile(path))
+            {
+                MsgBox::err("绑定纹理数组失败", F"`{path}` 不是纹理文件");
+                return;
+            }
+
+            match (texture_array::load(
+                    univ, ResourcePath::toRuntimeResourcePath(path)))
+            {
+                none?
+                    MsgBox::err("绑定纹理数组失败",
+                        F"无法加载纹理数组：`{path}`\n"
+                        + "请确认图片的 .je4texture 已配置有效的 [texture_array] columns/rows 切片参数");
+                value(tex)?
+                    applyTextureArrayChange(wctx, e, pass, option::value(tex));
+            }
+        }
+
         // 遍历着色器列表声明的采样通道：通道号 → 采样它的 uniform 引用列表
         //（引用形如 "0: Main"，表示着色器 0 的 Main uniform）。
         // JE_ 前缀的 uniform 由引擎管理，其通道不在此收集。
@@ -873,8 +919,13 @@ namespace JEEditor::Editor
                         {
                             texture(pass)?
                             {
-                                let refs = channels->get_or(pass, []: array<string>);
-                                channels->set(pass, refs->append(F"{idx}: {uname}"));
+                                // 数组采样通道在“纹理数组”分区单独展示
+                                if (sinst->texture_pass_kind(pass)
+                                    != texture_kind::TEXTURE_ARRAY as int)
+                                {
+                                    let refs = channels->get_or(pass, []: array<string>);
+                                    channels->set(pass, refs->append(F"{idx}: {uname}"));
+                                }
                             }
                             _?;
                         }
@@ -883,6 +934,36 @@ namespace JEEditor::Editor
                 return channels;
             }
             
+        // 遍历着色器列表中声明为 texture2darray（通道号 → 采样 uniform 引用）
+        func collectArraySamplerChannels(shaders: array<shader>)
+            => map<int, array<string>>
+            {
+                let channels = map::create:<int, array<string>>(0);
+                for (let (idx, sinst) : shaders->iter |> enumerate)
+                {
+                    for (let (uname, uvar) : sinst->get_uniforms)
+                    {
+                        if (isInternalUniformName(uname))
+                            continue;
+
+                        match (uvar)
+                        {
+                            texture(pass)?
+                            {
+                                if (sinst->texture_pass_kind(pass)
+                                    == texture_kind::TEXTURE_ARRAY as int)
+                                {
+                                    let refs = channels->get_or(pass, []: array<string>);
+                                    channels->set(pass, refs->append(F"{idx}: {uname}"));
+                                }
+                            }
+                            _?;
+                        }
+                    }
+                }
+                return channels;
+            }
+
         func showTextureChannelsEdit(
             wctx: WorldEditorViewport, e: entity)=> void
         {
@@ -998,6 +1079,134 @@ namespace JEEditor::Editor
             }
         }
         
+        func showTextureArraysEdit(
+            wctx: WorldEditorViewport, e: entity)=> void
+        {
+            pushSectionHeaderStyle();
+            let opened = CollapsingHeaderFlags(
+                "纹理数组", TreeNodeAttribute::DEFAULT_OPEN);
+            popSectionHeaderStyle();
+            if (opened)
+            {
+                if (!ensureComponentEditor(wctx, e,
+                        Renderer::Textures2DArray::meta::typeinfo))
+                    return;
+
+                Indent(8.);
+                defer Unindent(8.);
+
+                Theme::sectionLabel("数组纹理通道");
+                if (IsItemHovered())
+                    do SetTooltip(
+                        "数组纹理通道由着色器 uniform 声明（texture2darray::uniform(通道, 采样器)）");
+
+                let univ = option::value(wctx->getWorld->get_universe);
+                let textures = e->get_texture_arrays();
+                let channels = collectArraySamplerChannels(e->get_shaders());
+                let mut passes = channels->keys;
+                for (let pass : textures->keys)
+                {
+                    if (!channels->contains(pass))
+                        passes = passes->append(pass);
+                }
+                passes = passes |> sort(\l, r = l < r;);
+
+                if (passes->len == 0)
+                    Theme::emptyState("没有需要采样的纹理数组通道",
+                        "着色器使用 texture2darray::uniform(通道, 采样器) 声明数组采样后，通道会出现在这里。");
+
+                for (let pass : passes)
+                {
+                    let tex_opt = textures->get(pass);
+                    let mut tips = []: array<string>;
+                    match (tex_opt)
+                    {
+                        none?;
+                        value(tex)?
+                        {
+                            match (tex->path)
+                            {
+                                none?;
+                                value(p)?
+                                {
+                                    tips = tips->append(p);
+                                    let (tw, th) = tex->size;
+                                    tips = tips->append(
+                                        F"每层 {tw} × {th} 像素 · {tex->layers} 层");
+                                }
+                            }
+                        }
+                    }
+                    match (channels->get(pass))
+                    {
+                        none?
+                            tips = tips->append("（未被任何着色器采样）");
+                        value(refs)?
+                        {
+                            for (let ref_name : refs |> sort(\l, r = l < r;))
+                                tips = tips->append(F"采样于 {ref_name}");
+                        }
+                    }
+                    tips = tips->append(
+                        "拖动配置了 [texture_array] 的图片到此处绑定/替换纹理数组");
+
+                    let tips_text = tips->reduce(\l, r = l + "\n" + r;)->unwrap;
+                    let card_h = 36.;
+                    let (row_start, content_x) =
+                        beginCardRow(F"##material_texture_array_card_{pass}", card_h);
+                    if (IsItemHovered())
+                        do SetTooltip(tips_text);
+
+                    match (Drag::AcceptDrag:<FilePayload>())
+                    {
+                        none?;
+                        value(payload)?
+                            tryBindTextureArray(wctx, e, univ, pass, payload->path);
+                    }
+
+                    let (rcx, _) = GetCursorPos();
+                    let right_x = rcx + GetContentRegionAvail().0;
+
+                    match (tex_opt)
+                    {
+                        none?
+                        {
+                            setCursorX(content_x);
+                            setCursorY(row_start.1 + (card_h - GetTextLineHeight()) * 0.5);
+                            TextDisabled(F"通道 {pass}（未绑定纹理数组）");
+                        }
+                        value(tex)?
+                        {
+                            setCursorX(content_x);
+                            setCursorY(row_start.1 + (card_h - GetTextLineHeight()) * 0.5);
+                            Text(F"通道 {pass}");
+                            match (tex->path)
+                            {
+                                none?;
+                                value(p)?
+                                {
+                                    SameLine();
+                                    TextDisabled(filename(normalize(p)));
+                                    SameLine();
+                                    TextDisabled(F"{tex->layers} 层");
+                                }
+                            }
+                            setCursorX(right_x - 30.);
+                            setCursorY(row_start.1 + (card_h - GetFrameHeight()) * 0.5);
+                            if (ButtonSize(
+                                    F"×##material_texture_array_{pass}", (26., 0.)))
+                                applyTextureArrayChange(
+                                    wctx, e, pass, option::none);
+                            if (IsItemHovered())
+                                do SetTooltip("解绑该通道的纹理数组");
+                        }
+                    }
+                    endCardRow(row_start, card_h);
+                }
+            }
+            Spacing();
+        }
+
         func showTexturesEdit(wctx: WorldEditorViewport, e: entity)=> void
         {
             // 分区标题栏样式与检视面板的组件块一致
@@ -1110,6 +1319,7 @@ namespace JEEditor::Editor
                             showShapeEdit(wctx, e);
                             showShadersEdit(wctx, e);
                             showTexturesEdit(wctx, e);
+                            showTextureArraysEdit(wctx, e);
                         }
                     }
                 }

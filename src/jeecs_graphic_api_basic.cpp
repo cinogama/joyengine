@@ -28,6 +28,8 @@
 #include <forward_list>
 #include <algorithm>
 #include <cstring>
+#include <functional>
+#include <vector>
 #include <condition_variable>
 #include <list>
 #include <future>
@@ -327,6 +329,35 @@ namespace jeecs::graphic
             }
 
             template<requirements::basic_graphic_resource T>
+            static constexpr kind kind_of() noexcept
+            {
+                if constexpr (is_same_v<T, je_gl_shader_t>)
+                    return kind::SHADER;
+                else if constexpr (is_same_v<T, je_gl_texture_2d_t>)
+                    return kind::TEXTURE_2D;
+                else if constexpr (is_same_v<T, je_gl_texture_3d_t>)
+                    return kind::TEXTURE_3D;
+                else if constexpr (is_same_v<T, je_gl_texture_array_t>)
+                    return kind::TEXTURE_ARRAY;
+                else if constexpr (is_same_v<T, je_gl_texture_cube_t>)
+                    return kind::TEXTURE_CUBE;
+                else if constexpr (is_same_v<T, je_gl_texture_msaa_t>)
+                    return kind::TEXTURE_MSAA;
+                else if constexpr (is_same_v<T, je_gl_vertex_t>)
+                    return kind::VERTEX;
+                else if constexpr (is_same_v<T, je_gl_uniform_buffer_t>)
+                    return kind::UNIFORM_BUFFER;
+                else if constexpr (is_same_v<T, je_gl_frame_buffer_t>)
+                    return kind::FRAME_BUFFER;
+                else if constexpr (is_same_v<T, je_gl_pipeline_t>)
+                    return kind::PIPELINE;
+                else if constexpr (is_same_v<T, je_gl_sampler_t>)
+                    return kind::SAMPLER;
+                else
+                    static_assert(!sizeof(T*), "Unsupported resource type.");
+            }
+
+            template<requirements::basic_graphic_resource T>
             T* resource() const
             {
                 if constexpr (is_same_v<T, je_gl_shader_t>)
@@ -558,6 +589,34 @@ namespace jeecs::graphic
             {
             }
         };
+        // 共享资源缓存的键：同一路径可以同时以不同类型存在（例如图片既作为
+        // texture2d 预览又作为 texture_array 绑定），按路径 + 资源类别区分。
+        struct cached_resource_key
+        {
+            string m_path;
+            created_resource::kind m_kind;
+
+            cached_resource_key(const char* path, created_resource::kind kind)
+                : m_path(path)
+                , m_kind(kind)
+            {
+            }
+
+            bool operator == (const cached_resource_key& another) const noexcept
+            {
+                return m_kind == another.m_kind && m_path == another.m_path;
+            }
+        };
+        struct cached_resource_key_hash
+        {
+            size_t operator () (const cached_resource_key& key) const noexcept
+            {
+                const size_t path_hash = hash<string>()(key.m_path);
+                const size_t kind_hash = hash<int>()((int)key.m_kind);
+                return path_hash ^ (kind_hash + 0x9e3779b97f4a7c15ULL
+                    + (path_hash << 6) + (path_hash >> 2));
+            }
+        };
     }
 }
 
@@ -613,7 +672,8 @@ struct je_gl_context_notifier_t
     };
 
     using cached_resource_map_t =
-        unordered_map<string, cached_resource_statement>;
+        unordered_map<cached_resource_key, cached_resource_statement,
+            cached_resource_key_hash>;
     using cached_resource_blob_t =
         unordered_map<string, cached_resource_blob>;
     using outdated_resource_blob_t =
@@ -888,7 +948,8 @@ namespace jeecs::graphic
             {
                 shared_lock sg1(context->_m_thread_notifier->_m_cached_resources_mx);
 
-                auto fnd = context->_m_thread_notifier->_m_cached_resources.find(path);
+                auto fnd = context->_m_thread_notifier->_m_cached_resources.find(
+                    cached_resource_key(path, created_resource::kind_of<T>()));
                 if (fnd != context->_m_thread_notifier->_m_cached_resources.end())
                 {
                     auto* res = fnd->second.m_resource.try_resource<T>();
@@ -914,7 +975,9 @@ namespace jeecs::graphic
                 je_gl_context_notifier_t::cached_resource_statement caching_statement(resource);
                 auto&& [cached_resource_pair, insert_succ] =
                     context->_m_thread_notifier->_m_cached_resources.emplace(
-                        resource_path, caching_statement);
+                        cached_resource_key(
+                            resource_path, created_resource::kind_of<T>()),
+                        caching_statement);
 
                 je_gl_context_notifier_t::cached_resource_statement& cached_resource =
                     cached_resource_pair->second;
@@ -1912,15 +1975,15 @@ je_gl_sync_state_t je_graphic_sync_update(je_gl_context_t* thread)
             notifier->_m_increased_gpu_memory_size -= GPU_MEMORY_CLEANUP_THRESHOLD;
 
             lock_guard g1(notifier->_m_cached_resources_mx);
-            forward_list<const char*> resources_to_erase;
+            vector<je_gl_context_notifier_t::cached_resource_map_t::key_type> resources_to_erase;
 
             for (auto& [res_key, cached_res] : notifier->_m_cached_resources)
             {
                 if (cached_res.try_drop())
                     // 缓存的资源被释放，标记为待移除
-                    resources_to_erase.push_front(res_key.c_str());
+                    resources_to_erase.push_back(res_key);
             }
-            for (const char* res_key : resources_to_erase)
+            for (const auto& res_key : resources_to_erase)
             {
                 auto erase_result = notifier->_m_cached_resources.erase(res_key);
 
@@ -2263,21 +2326,28 @@ namespace jeecs::graphic
     bool mark_shared_resources_outdated(
         je_gl_context_t* context, const char* path)
     {
-        lock_guard g1(context->_m_thread_notifier->_m_outdated_resource_blobs_mx);
-        if (context->_m_thread_notifier->_m_outdated_resource_blobs.emplace(path).second)
+        bool newly_marked = false;
         {
-            lock_guard g2(context->_m_thread_notifier->_m_cached_resources_mx);
-
-            auto fnd = context->_m_thread_notifier->_m_cached_resources.find(path);
-            if (fnd != context->_m_thread_notifier->_m_cached_resources.end())
-            {
-                fnd->second.m_resource.drop_resource();
-                context->_m_thread_notifier->_m_cached_resources.erase(fnd);
-            }
-
-            return true;
+            lock_guard g1(context->_m_thread_notifier->_m_outdated_resource_blobs_mx);
+            newly_marked =
+                context->_m_thread_notifier->_m_outdated_resource_blobs.emplace(path).second;
         }
-        return false;
+
+        // 同一路径可能存在多个资源实例（例如 texture2d 与 texture_array），
+        // 全部失效并移除；已加载的句柄不受影响，下次按路径加载时重建。
+        lock_guard g2(context->_m_thread_notifier->_m_cached_resources_mx);
+        auto& cached_resources = context->_m_thread_notifier->_m_cached_resources;
+        for (auto it = cached_resources.begin(); it != cached_resources.end();)
+        {
+            if (it->first.m_path == path)
+            {
+                it->second.m_resource.drop_resource();
+                it = cached_resources.erase(it);
+            }
+            else
+                ++it;
+        }
+        return newly_marked;
     }
 }
 
@@ -2855,13 +2925,18 @@ static /* OPTIONAL */ je_file_t* _jegl_open_image_texture_cache(const char* path
 
 // Reads the document written by builtin/script/internal/cache/texture.wo.
 // Outputs are written only on success; *out_pixels is malloc'ed like every
-// texture pixel buffer.
+// texture pixel buffer. When out_array_columns/out_array_rows are non-null,
+// they receive the optional [texture_array] slice config written by the
+// generator (0 when absent); the array loader validates it against the image
+// dimensions.
 static bool _jegl_read_image_texture_cache(
     je_file_t* cache,
     size_t* out_width,
     size_t* out_height,
     je_image_texture_color_space_t* out_color_space,
-    je_gl_texture_pixel_data_t** out_pixels)
+    je_gl_texture_pixel_data_t** out_pixels,
+    /* OPTIONAL */ int32_t* out_array_columns,
+    /* OPTIONAL */ int32_t* out_array_rows)
 {
     je_cache_binary_document_t root;
     int32_t width, height, color_space;
@@ -2896,6 +2971,25 @@ static bool _jegl_read_image_texture_cache(
         return false;
     }
 
+    if (out_array_columns != nullptr && out_array_rows != nullptr)
+    {
+        int32_t array_columns = 0;
+        int32_t array_rows = 0;
+        if (je_cache_binary_document_index(
+                &root, "array_columns", JE_CACHE_BINARY_VALUE_INT32, &array_columns)
+            && je_cache_binary_document_index(
+                &root, "array_rows", JE_CACHE_BINARY_VALUE_INT32, &array_rows))
+        {
+            *out_array_columns = array_columns;
+            *out_array_rows = array_rows;
+        }
+        else
+        {
+            *out_array_columns = 0;
+            *out_array_rows = 0;
+        }
+    }
+
     *out_width = (size_t)width;
     *out_height = (size_t)height;
     *out_color_space = color_space == (int32_t)JE_IMAGE_TEXTURE_COLOR_SPACE_LINEAR
@@ -2903,6 +2997,53 @@ static bool _jegl_read_image_texture_cache(
         : JE_IMAGE_TEXTURE_COLOR_SPACE_SRGB;
     *out_pixels = pixel_data;
     return true;
+}
+
+// 把自底向上的 RGBA8 图片像素按 columns x rows 切成纹理数组图层：
+// 每格一层，层号从左上角起按行优先（layer = row * columns + column），
+// 层内像素行序仍为自底向上（层缓冲行 0 = 该格底行）。调用方保证
+// columns/rows 为正且能整除 width/height。
+static je_gl_texture_pixel_data_t* _jegl_slice_image_texture_array(
+    const je_gl_texture_pixel_data_t* source_pixels,
+    size_t width,
+    size_t height,
+    int32_t columns,
+    int32_t rows)
+{
+    assert(source_pixels != nullptr);
+    assert(columns > 0 && rows > 0);
+
+    const size_t cols = (size_t)columns;
+    const size_t rws = (size_t)rows;
+    const size_t cell_width = width / cols;
+    const size_t cell_height = height / rws;
+    assert(cell_width * cols == width);
+    assert(cell_height * rws == height);
+
+    const size_t pixel_count = width * height;
+    auto* const layer_pixels =
+        static_cast<je_gl_texture_pixel_data_t*>(malloc(pixel_count * 4));
+
+    for (size_t ty = 0; ty < rws; ++ty)
+    {
+        for (size_t tx = 0; tx < cols; ++tx)
+        {
+            // 源缓冲行 0 是图片底行；第 ty 行（自顶向下）格子在缓冲中的
+            // 底行位于 height - (ty + 1) * cell_height。
+            const size_t source_row0 = height - (ty + 1) * cell_height;
+            je_gl_texture_pixel_data_t* const dst_layer = layer_pixels
+                + ((ty * cols + tx) * cell_width * cell_height) * 4;
+            for (size_t row = 0; row < cell_height; ++row)
+            {
+                memcpy(
+                    dst_layer + row * cell_width * 4,
+                    source_pixels
+                        + ((source_row0 + row) * width + tx * cell_width) * 4,
+                    cell_width * 4);
+            }
+        }
+    }
+    return layer_pixels;
 }
 
 /* OPTIONAL */ je_gl_texture_2d_t* je_graphic_texture_2d_load(/* OPTIONAL */ je_gl_context_t* context, const char* path)
@@ -2922,7 +3063,7 @@ static bool _jegl_read_image_texture_cache(
     if (je_file_t* cache = _jegl_open_image_texture_cache(path))
     {
         if (!_jegl_read_image_texture_cache(
-            cache, &width, &height, &color_space, &pixels))
+            cache, &width, &height, &color_space, &pixels, nullptr, nullptr))
         {
             // A cache that exists but cannot be parsed is corruption, not a
             // miss; report it instead of silently treating it as loadable.
@@ -2953,6 +3094,87 @@ static bool _jegl_read_image_texture_cache(
     // Image textures default to sRGB; the <path>.je4texture property
     // source (edited from the texture properties window) can mark
     // non-color data (normal maps, masks, ...) linear.
+    if (color_space == JE_IMAGE_TEXTURE_COLOR_SPACE_SRGB)
+    {
+        texture_instance->m_format = (je_gl_texture_format_t)(
+            texture_instance->m_format | JE_GL_TEXTURE_FORMAT_SRGB);
+    }
+
+    init_resource_handle(&texture_instance->m_handle, path);
+
+    return _jegl_try_update_shared_resource(
+        context, texture_instance);
+}
+
+/* OPTIONAL */ je_gl_texture_array_t* je_graphic_texture_array_load(/* OPTIONAL */ je_gl_context_t* context, const char* path)
+{
+    auto* shared_texture =
+        _jegl_try_load_shared_resource<je_gl_texture_array_t>(
+            context, path);
+
+    if (shared_texture != nullptr)
+        return shared_texture;
+
+    size_t width = 0;
+    size_t height = 0;
+    je_image_texture_color_space_t color_space = JE_IMAGE_TEXTURE_COLOR_SPACE_SRGB;
+    je_gl_texture_pixel_data_t* pixels = nullptr;
+    int32_t array_columns = 0;
+    int32_t array_rows = 0;
+
+    if (je_file_t* cache = _jegl_open_image_texture_cache(path))
+    {
+        if (!_jegl_read_image_texture_cache(
+            cache, &width, &height, &color_space, &pixels,
+            &array_columns, &array_rows))
+        {
+            debug::logerr("Invalid image texture cache for '%s'.", path);
+        }
+        je_file_close(cache);
+    }
+
+    if (pixels == nullptr)
+    {
+        debug::loginfo(
+            "Cannot load texture array: no usable cache for '%s'.", path);
+        return nullptr;
+    }
+
+    if (array_columns <= 0 || array_rows <= 0)
+    {
+        debug::logerr(
+            "Cannot load '%s' as a texture array: missing or invalid "
+            "[texture_array] columns/rows slice config in '%s.je4texture'.",
+            path, path);
+        free(pixels);
+        return nullptr;
+    }
+
+    if (width % (size_t)array_columns != 0
+        || height % (size_t)array_rows != 0)
+    {
+        debug::logerr(
+            "Cannot load '%s' as a texture array: [texture_array] "
+            "columns=%d rows=%d does not tile image %zu x %zu.",
+            path, array_columns, array_rows, width, height);
+        free(pixels);
+        return nullptr;
+    }
+
+    auto* const layer_pixels = _jegl_slice_image_texture_array(
+        pixels, width, height, array_columns, array_rows);
+    free(pixels);
+
+    je_gl_texture_array_t* texture_instance =
+        static_cast<je_gl_texture_array_t*>(malloc(sizeof(je_gl_texture_array_t)));
+
+    texture_instance->m_initial_pixels = layer_pixels;
+    texture_instance->m_kind = je_gl_texture_kind_t::TEXTURE_ARRAY;
+    texture_instance->m_width = width / (size_t)array_columns;
+    texture_instance->m_height = height / (size_t)array_rows;
+    texture_instance->m_layers = (size_t)array_columns * (size_t)array_rows;
+    texture_instance->m_format = JE_GL_TEXTURE_FORMAT_RGBA;
+
     if (color_space == JE_IMAGE_TEXTURE_COLOR_SPACE_SRGB)
     {
         texture_instance->m_format = (je_gl_texture_format_t)(

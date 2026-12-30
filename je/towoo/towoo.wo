@@ -516,6 +516,14 @@ namespace Renderer
         extern("libjoyecs", "wojeapi_towoo_renderer_textures_get_texture")
             pub func get_texture(self: Textures2D, pass: int)=> option<je::graphic::texture2d>;
     }
+    namespace Textures2DArray
+    {
+        extern("libjoyecs", "wojeapi_towoo_renderer_textures_array_bind_texture")
+            pub func bind_texture(self: Textures2DArray, pass: int, text: je::graphic::texture_array)=> void;
+
+        extern("libjoyecs", "wojeapi_towoo_renderer_textures_array_get_texture")
+            pub func get_texture(self: Textures2DArray, pass: int)=> option<je::graphic::texture_array>;
+    }
     namespace Shaders
     {
         /* extern("libjoyecs", "wojeapi_towoo_renderer_shaders_set_uniform_i") */

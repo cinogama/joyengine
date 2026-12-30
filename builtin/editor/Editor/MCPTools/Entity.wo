@@ -258,6 +258,29 @@ namespace JEEditor::Editor::MCPTools::Entity
         }
         Shared::put(m, "textures", texture_items as dynamic);
 
+        Shared::put(m, "has_texture_arrays_component",
+            e->get_component(Renderer::Textures2DArray::meta::typeinfo)->is_value as dynamic);
+        let texture_array_items = []mut: vec<dynamic>;
+        let texture_arrays = e->get_texture_arrays();
+        let sorted_array_passes = std::sort(texture_arrays->keys, \a, b = a < b;);
+        for (let pass_id : sorted_array_passes)
+        {
+            let tex = texture_arrays->get(pass_id)->unwrap;
+            let tj = Shared::object();
+            Shared::put(tj, "pass", pass_id as dynamic);
+            match (tex->path)
+            {
+                value(p)? Shared::put(tj, "path", p as dynamic);
+                none? Shared::put_null(tj, "path");
+            }
+            Shared::put(tj, "layers", tex->layers as dynamic);
+            let (tw, th) = tex->size;
+            Shared::put(tj, "tile_width", tw as dynamic);
+            Shared::put(tj, "tile_height", th as dynamic);
+            texture_array_items->add(tj as dynamic);
+        }
+        Shared::put(m, "texture_arrays", texture_array_items as dynamic);
+
         return m as dynamic;
     }
 
@@ -776,7 +799,7 @@ namespace JEEditor::Editor::MCPTools::Entity
         display_size: array<real>?: "可选：解析 UI 布局用的显示区尺寸 [宽, 高]（像素）；缺省使用当前视口 framebuffer 尺寸。UI 元素额外返回 ui_layout（可读枚举名、解析后的像素矩形、单位一像素、文本字号基准与警告）",
     }
 
-    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；已知 UI 枚举额外附可读名 value_name（如 LEFT_TOP、HEIGHT_UNIT、WORD）；color 成员额外附 sRGB 预览 srgb_value（0..1 归一化 RGBA）与 srgb_hex（如 #03050E）；文本内容也会逐成员列出“成员名 (类型) = 序列化值”并附可读名/颜色 sRGB 预览，可用 include_members=false 只看组件类型清单）。带 UserInterface::Element 的实体额外返回 ui_layout：anchor/pivot/unit_kind 可读名与位掩码、offset/offset_ratio/size/size_ratio、offset_sign_hint 与 unit_kind_hint、resolved（显示像素空间解析矩形 center/size/pivot_offset/rotation_deg/anchor_display/unit_px/rect_unrotated，原点=显示区左下角、y 向上；需有 WorldLayout 与显示区尺寸，未挂 WorldLayout 时为 null）、offset_ratio_px/size_ratio_px、text（wrap/alignment 可读名与 font_px：文本字号=元素解析后的高度、WIDTH_UNIT 时取宽度，不是文本框高度）、warnings（缺少 UI 管线/摄像机/Rendqueue/Shaders/WorldLayout/字体等配置提示；同时写入结构化 warning）。局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；color 类型附 srgb_value/srgb_hex 预览；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
+    decorator![Tool::register("editor_entity_get", "获取指定实体的详细信息：调试 EUID、名称、是否隐藏、父实体 EUID/名称与子实体 EUID 列表、预设体路径 prefab、组件列表 components（每个组件包含类型名 type 与成员列表 members：成员名 name、成员类型 type、dynamic_parser 序列化原文 serialized、解码后的 JSON 值 value；已知 UI 枚举额外附可读名 value_name（如 LEFT_TOP、HEIGHT_UNIT、WORD）；color 成员额外附 sRGB 预览 srgb_value（0..1 归一化 RGBA）与 srgb_hex（如 #03050E）；文本内容也会逐成员列出“成员名 (类型) = 序列化值”并附可读名/颜色 sRGB 预览，可用 include_members=false 只看组件类型清单）。带 UserInterface::Element 的实体额外返回 ui_layout：anchor/pivot/unit_kind 可读名与位掩码、offset/offset_ratio/size/size_ratio、offset_sign_hint 与 unit_kind_hint、resolved（显示像素空间解析矩形 center/size/pivot_offset/rotation_deg/anchor_display/unit_px/rect_unrotated，原点=显示区左下角、y 向上；需有 WorldLayout 与显示区尺寸，未挂 WorldLayout 时为 null）、offset_ratio_px/size_ratio_px、text（wrap/alignment 可读名与 font_px：文本字号=元素解析后的高度、WIDTH_UNIT 时取宽度，不是文本框高度）、warnings（缺少 UI 管线/摄像机/Rendqueue/Shaders/WorldLayout/字体等配置提示；同时写入结构化 warning）。局部与世界变换 transform（position、rotation 四元数、rotation_euler_deg 欧拉角（度为单位 yaw/pitch/roll）、scale），以及材质摘要 material（模型 shape 路径/内置顶点、shader 列表与 uniform（名称 name、类型 type、值 value、是否 JE_ 内部 internal；color 类型附 srgb_value/srgb_hex 预览；texture 类型附带采样通道 sampler_pass）、纹理通道 textures（pass 与已绑定路径 path）与纹理数组通道 texture_arrays（pass、path、layers、tile_width、tile_height））。对缺失类型的组件/成员容错：无法序列化的成员 serialized 与 value 均为 null。")]
     async! func editor_entity_get(req: EntityGetRequest)=> result<Tool::Response, string>
     {
         let resolved = Shared::resolveWorld(req.world);

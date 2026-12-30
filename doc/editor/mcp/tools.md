@@ -31,7 +31,7 @@
 | `editor_world_undo` / `editor_world_redo` | `world` | 撤销/重做并等待落实 |
 | `editor_world_system_add` / `remove` / `move` | `world`、`system`、`group?`、`idempotent?` | 增删/移动世界系统；`group` 取 `always`（常驻系统：编辑器内即启用，调试/导出继续）或 `play`（启动系统：仅开始调试运行/导出游戏启动时装载）；两组互斥：`add` 对已在另一组的系统返回错误（改用 `move`），`remove` 省略 `group` 时按所属分组自动判断；返回 `changed` 与 `already_present`/`already_absent`/`already_in_group`，`idempotent=true` 时重复操作幂等成功 |
 | `editor_entity_presets_list` | — | 实体快速创建预设与常用组件组合清单 |
-| `editor_entity_create` | `world`、`name?`、`components?`、`component_values?`、`shaders?`、`textures?`、`shape?`、`position?` | 新建实体（CreateEntity 可撤销）：支持组件成员初值、着色器、纹理通道与模型，相关组件自动补齐 |
+| `editor_entity_create` | `world`、`name?`、`components?`、`component_values?`、`shaders?`、`textures?`、`texture_arrays?`、`shape?`、`position?` | 新建实体（CreateEntity 可撤销）：支持组件成员初值、着色器、纹理通道、纹理数组通道与模型，相关组件自动补齐 |
 | `editor_entities_create_batch` | `world`、`entities`（每项同 `editor_entity_create`） | 批量声明式创建实体（单个可撤销 CreateEntitiesBatch，整批撤销/重做；先整体校验）；返回 `euids` 列表与逐项信息，文本按输入顺序逐个列出 EUID（超过 100 个时截断并注明总数） |
 | `editor_entity_create_preset` | `world`、`preset`、`position?` | 按预设创建实体 |
 | `editor_entity_instantiate_prefab` | `world`、`path`、`position?` | 从 `.je4entity` 实例化预设体 |
@@ -45,7 +45,8 @@
 | `editor_material_set_shape` | `world`、`euid`、`path?` | 设置/清除模型（ModifyEntityShape） |
 | `editor_material_add_shader` / `remove_shader` / `move_shader` | `world`、`euid`、`path`/`index`/`from`/`to` | 编辑着色器列表 |
 | `editor_material_set_uniform` | `world`、`euid`、`shader_index`、`name`、`value: dynamic` | 设置可写 uniform |
-| `editor_material_set_texture` | `world`、`euid`、`pass`、`path?` | 绑定/解绑纹理通道 |
+| `editor_material_set_texture` | `world`、`euid`、`pass`、`path?` | 绑定/解绑 2D 纹理通道 |
+| `editor_material_set_texture_array` | `world`、`euid`、`pass`、`path?` | 绑定/解绑纹理数组通道（图片需配置有效 `[texture_array]` 切片） |
 | `editor_prefab_save` / `update` / `update_data` / `unlink` / `get` | `world`、`euid`、`path`、`overwrite?` | 预设体保存/更新/同步/解除/读取 |
 | `editor_resource_mkdir` / `rename` / `move` / `delete` / `create` | `path`、`name?`、`target_dir?`、`kind?`、`overwrite?`、`register_only?` 等 | 项目资源文件操作与按种类创建资产；`editor_resource_create` 对已有（未注册的）ToWoo 脚本传 `overwrite=true` 会用空白模板清空原内容，仅注册未注册的已有脚本用 `register_only=true`；目标已是已注册的 ToWoo 脚本时拒绝，改用 `editor_towoo_register` |
 | `editor_diagnostics_get` | — | 引擎/平台/项目/世界/模块诊断信息 |
@@ -56,7 +57,7 @@
 | `editor_towoo_rescan` | — | 扫描项目内未注册的 ToWoo 脚本并注册（先组件后系统；已注册跳过）；返回新注册清单与 `failed`（name/path/kind/error）及计数 |
 | `editor_towoo_recompile` | — | 强制重编译全部已注册 ToWoo 组件与系统（冻结世界；不扫描新文件）；重编译后可查 `editor_towoo_list` 状态 |
 | `editor_module_list` | — | 原生模块声明/装载/运行时动态库清单 |
-| `editor_texture_properties_get` / `set` | `path`、`color_space?` | 读取/写入 `.je4texture` |
+| `editor_texture_properties_get` / `set` | `path`、`color_space?`、`array_columns?`、`array_rows?`、`remove_texture_array?` | 读取/写入 `.je4texture`（颜色空间与 `[texture_array]` 切片配置） |
 | `editor_audio_properties_get` / `set` | `path`、`streaming?`、`format?`、`quality?` | 读取/写入 `.je4audio` |
 | `editor_audio_buses_get` / `set` / `reset` | `buses`（key + gain）、`save?` | 读取/设置/重置音频总线增益 |
 | `editor_world_history_get` | `world` | 世界编辑历史：dirty/undo/redo、history_length/index、pending_operations、entries（index/description/applied） |
