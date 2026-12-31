@@ -13,7 +13,7 @@ JE_API bool je_srp_camera_frame_register(
 
 ## 描述
 
-注册摄像机帧内任务。SRP 每帧遍历摄像机（按 `Renderer::Rendqueue` 升序）时执行：解析摄像机渲染目标，更新该摄像机的共用 UBO（`Camera::Projection::default_uniform_buffer`），开启摄像机 pass（视口、清屏、设置深度、绑定共用 UBO），然后把 `rend_chain` 传给按优先级升序执行的全部摄像机帧内任务回调。
+注册摄像机帧内任务。SRP 每帧遍历摄像机（按 `Renderer::Rendqueue` 升序）时执行：解析摄像机渲染目标，更新该摄像机的共用 UBO（`Camera::Projection::default_uniform_buffer`），开启摄像机 pass（视口、清屏、清除深度、绑定共用 UBO），然后把 `rend_chain` 传给按优先级升序执行的全部摄像机帧内任务回调。
 
 ## 参数
 
@@ -54,8 +54,8 @@ if (srp != nullptr)
 - 当前摄像机渲染目标无有效尺寸（如窗口最小化）或 `Camera::RendToFramebuffer` 未指定帧缓冲时，跳过该摄像机
 - `je_srp_frame_context_t*` 在回调期间包含当前摄像机信息，仅在回调执行期间有效
 - `free_func` 仅在注册成功后生效：解除注册时（或 SRP 系统销毁时任务仍注册）以 `userdata` 调用一次
-- 注册/解除由读写锁保护，可从任意线程调用；回调由 SRP 在其 `GraphicUpdate` 所在线程顺序执行
-- 每帧执行前对任务表取快照；回调执行期间注册/解除的变更从下一帧生效
+- 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，此时的注册/解除阻塞到绘制结束，变更从下一帧生效。回调由 SRP 在其 `GraphicUpdate` 所在线程按优先级升序执行
+- 绘制任务回调中不得调用任何 `je_srp_*` 注册/解除接口：读锁不可重入，否则会死锁
 
 ## 相关接口
 

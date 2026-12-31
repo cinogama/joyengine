@@ -102,9 +102,11 @@ je_srp_camera_pre_register [基本接口]
     * 同一任务表内优先级唯一：该优先级已被注册时注册失败，返回 false
     * free_func 在任务解除注册时（或 SRP 系统销毁时任务仍注册）以 userdata
       调用一次；可为 nullptr 表示不需要清理
-    * 注册/解除由读写锁保护，可从任意线程调用；回调由 SRP 在其 GraphicUpdate
-      所在线程按优先级升序执行
-    * 每帧执行前取任务快照，回调执行期间注册/解除的变更从下一帧生效
+    * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
+      此时的注册/解除阻塞到绘制结束。回调由 SRP 在其 GraphicUpdate 所在线程
+      按优先级升序执行
+    * 绘制任务回调中不得调用任何 je_srp_* 注册/解除接口：读锁不可重入，
+      否则会死锁
 请参见：
     je_srp_camera_pre_unregister
     je_srp_frame_func_t
@@ -136,9 +138,11 @@ je_srp_camera_frame_register [基本接口]
       将 rend_chain 传给按优先级升序执行的全部帧内任务回调
     * free_func 在任务解除注册时（或 SRP 系统销毁时任务仍注册）以 userdata
       调用一次；可为 nullptr 表示不需要清理
-    * 注册/解除由读写锁保护，可从任意线程调用；回调由 SRP 在其 GraphicUpdate
-      所在线程按优先级升序执行
-    * 每帧执行前取任务快照，回调执行期间注册/解除的变更从下一帧生效
+    * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
+      此时的注册/解除阻塞到绘制结束。回调由 SRP 在其 GraphicUpdate 所在线程
+      按优先级升序执行
+    * 绘制任务回调中不得调用任何 je_srp_* 注册/解除接口：读锁不可重入，
+      否则会死锁
 请参见：
     je_srp_camera_frame_unregister
     je_srp_camera_func_t
@@ -168,9 +172,11 @@ je_srp_camera_post_register [基本接口]
     * 同一任务表内优先级唯一：该优先级已被注册时注册失败，返回 false
     * free_func 在任务解除注册时（或 SRP 系统销毁时任务仍注册）以 userdata
       调用一次；可为 nullptr 表示不需要清理
-    * 注册/解除由读写锁保护，可从任意线程调用；回调由 SRP 在其 GraphicUpdate
-      所在线程按优先级升序执行
-    * 每帧执行前取任务快照，回调执行期间注册/解除的变更从下一帧生效
+    * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
+      此时的注册/解除阻塞到绘制结束。回调由 SRP 在其 GraphicUpdate 所在线程
+      按优先级升序执行
+    * 绘制任务回调中不得调用任何 je_srp_* 注册/解除接口：读锁不可重入，
+      否则会死锁
 请参见：
     je_srp_camera_post_unregister
     je_srp_frame_func_t

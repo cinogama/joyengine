@@ -65,83 +65,13 @@ namespace jeecs::graphic
         const SrpCameraTarget* target;
     };
 
+    // 渲染任务：回调、解除注册时的清理回调与用户数据。
     template <typename Callback>
-    class TaskSet
+    struct SrpTask
     {
-    public:
-        struct Task
-        {
-            Callback callback;
-            je_srp_free_func_t on_remove;
-            void* userdata;
-        };
-
-        TaskSet() = default;
-        TaskSet(const TaskSet&) = delete;
-        TaskSet& operator=(const TaskSet&) = delete;
-
-        ~TaskSet()
-        {
-            const auto remaining = take_all();
-            for (const auto& task : remaining)
-                if (task.on_remove != nullptr)
-                    task.on_remove(task.userdata);
-        }
-
-        bool add(
-            int32_t priority,
-            Callback callback,
-            je_srp_free_func_t on_remove,
-            void* userdata)
-        {
-            std::unique_lock<std::shared_mutex> lock(m_mutex);
-            return m_tasks.emplace(priority, Task{ callback, on_remove, userdata }).second;
-        }
-
-        bool remove(int32_t priority)
-        {
-            Task removed{};
-            {
-                std::unique_lock<std::shared_mutex> lock(m_mutex);
-                const auto it = m_tasks.find(priority);
-                if (it == m_tasks.end())
-                    return false;
-
-                removed = it->second;
-                m_tasks.erase(it);
-            }
-
-            if (removed.on_remove != nullptr)
-                removed.on_remove(removed.userdata);
-            return true;
-        }
-
-        std::vector<Task> snapshot() const
-        {
-            std::shared_lock<std::shared_mutex> lock(m_mutex);
-            return values();
-        }
-
-    private:
-        std::vector<Task> take_all()
-        {
-            std::unique_lock<std::shared_mutex> lock(m_mutex);
-            auto result = values();
-            m_tasks.clear();
-            return result;
-        }
-
-        std::vector<Task> values() const
-        {
-            std::vector<Task> result;
-            result.reserve(m_tasks.size());
-            for (const auto& entry : m_tasks)
-                result.push_back(entry.second);
-            return result;
-        }
-
-        mutable std::shared_mutex m_mutex;
-        std::map<int32_t, Task> m_tasks;
+        Callback callback;
+        je_srp_free_func_t on_remove;
+        void* userdata;
     };
 
     namespace
@@ -400,13 +330,67 @@ namespace jeecs::graphic
                 command, camera.projection->default_uniform_buffer->resource());
             return command;
         }
+
+        // 执行任务表中全部任务的清理回调（仅在析构中使用，不加锁）。
+        template <typename Callback>
+        void release_all(std::map<int32_t, SrpTask<Callback>>& tasks)
+        {
+            for (const auto& [priority, task] : tasks)
+                if (task.on_remove != nullptr)
+                    task.on_remove(task.userdata);
+        }
     }
 
     struct ScriptableRenderPipelineSystem::impl
     {
-        TaskSet<je_srp_frame_func_t> camera_pre_tasks;
-        TaskSet<je_srp_camera_func_t> camera_frame_tasks;
-        TaskSet<je_srp_frame_func_t> camera_post_tasks;
+        // 任务表读写锁：注册/解除持写锁；每帧绘制全程持读锁（任务表只读）。
+        // 解除只有拿到写锁才会执行清理回调，此时不可能有回调正在运行该任务。
+        std::shared_mutex task_mutex;
+        std::map<int32_t, SrpTask<je_srp_frame_func_t>> camera_pre_tasks;
+        std::map<int32_t, SrpTask<je_srp_camera_func_t>> camera_frame_tasks;
+        std::map<int32_t, SrpTask<je_srp_frame_func_t>> camera_post_tasks;
+
+        ~impl()
+        {
+            // 系统销毁：仍在任务表中的任务在此清理。
+            release_all(camera_pre_tasks);
+            release_all(camera_frame_tasks);
+            release_all(camera_post_tasks);
+        }
+
+        // 注册任务；该优先级已被注册时失败。
+        template <typename Callback>
+        bool add(
+            std::map<int32_t, SrpTask<Callback>>& tasks,
+            int32_t priority,
+            Callback callback,
+            /* OPTIONAL */ je_srp_free_func_t on_remove,
+            /* OPTIONAL */ void* userdata)
+        {
+            std::unique_lock<std::shared_mutex> lock(task_mutex);
+            return tasks.emplace(
+                priority, SrpTask<Callback>{ callback, on_remove, userdata }).second;
+        }
+
+        // 解除任务，并在锁外执行其清理回调（清理回调内可访问任务表）。
+        template <typename Callback>
+        bool remove(std::map<int32_t, SrpTask<Callback>>& tasks, int32_t priority)
+        {
+            SrpTask<Callback> removed{};
+            {
+                std::unique_lock<std::shared_mutex> lock(task_mutex);
+                const auto it = tasks.find(priority);
+                if (it == tasks.end())
+                    return false;
+
+                removed = it->second;
+                tasks.erase(it);
+            }
+
+            if (removed.on_remove != nullptr)
+                removed.on_remove(removed.userdata);
+            return true;
+        }
 
         void render(ScriptableRenderPipelineSystem& system)
         {
@@ -431,41 +415,43 @@ namespace jeecs::graphic
 
             update_camera_matrices(system, context);
 
-            const auto pre_tasks = camera_pre_tasks.snapshot();
-            const auto camera_tasks = camera_frame_tasks.snapshot();
-            const auto post_tasks = camera_post_tasks.snapshot();
-
-            for (const auto& task : pre_tasks)
-                task.callback(&context, task.userdata);
-
-            if (!camera_tasks.empty())
             {
-                const auto cameras = collect_cameras(system);
-                for (const auto& camera : cameras)
+                // 绘制全程持读锁：任务表只读，其他线程的注册/解除阻塞到绘制结束。
+                // 读锁不可重入，任务回调内不得调用注册/解除接口。
+                std::shared_lock<std::shared_mutex> lock(task_mutex);
+
+                for (const auto& [task_priority, task] : camera_pre_tasks)
+                    task.callback(&context, task.userdata);
+
+                if (!camera_frame_tasks.empty())
                 {
-                    const auto target = resolve_camera_target(camera, context);
-                    if (!target.has_value())
-                        continue;
+                    const auto cameras = collect_cameras(system);
+                    for (const auto& camera : cameras)
+                    {
+                        const auto target = resolve_camera_target(camera, context);
+                        if (!target.has_value())
+                            continue;
 
-                    update_camera_uniform_buffer(system, *camera.projection, context.shader_time);
+                        update_camera_uniform_buffer(system, *camera.projection, context.shader_time);
 
-                    const int priority = camera.rendqueue != nullptr
-                        ? camera.rendqueue->rend_queue
-                        : 0;
-                    je_render_branch_t* branch = system.allocate_branch(priority);
-                    je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
+                        const int priority = camera.rendqueue != nullptr
+                            ? camera.rendqueue->rend_queue
+                            : 0;
+                        je_render_branch_t* branch = system.allocate_branch(priority);
+                        je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
 
-                    context.camera = &camera;
-                    context.target = &*target;
-                    for (const auto& task : camera_tasks)
-                        task.callback(&context, rend_chain, task.userdata);
-                    context.camera = nullptr;
-                    context.target = nullptr;
+                        context.camera = &camera;
+                        context.target = &*target;
+                        for (const auto& [task_priority, task] : camera_frame_tasks)
+                            task.callback(&context, rend_chain, task.userdata);
+                        context.camera = nullptr;
+                        context.target = nullptr;
+                    }
                 }
-            }
 
-            for (const auto& task : post_tasks)
-                task.callback(&context, task.userdata);
+                for (const auto& [task_priority, task] : camera_post_tasks)
+                    task.callback(&context, task.userdata);
+            }
 
             system.branch_allocate_end();
         }
@@ -486,19 +472,9 @@ namespace jeecs::graphic
 
     struct SrpAccess
     {
-        static TaskSet<je_srp_frame_func_t>& camera_pre(ScriptableRenderPipelineSystem& system)
+        static ScriptableRenderPipelineSystem::impl& impl_of(ScriptableRenderPipelineSystem& system)
         {
-            return system.m_impl->camera_pre_tasks;
-        }
-
-        static TaskSet<je_srp_camera_func_t>& camera_frame(ScriptableRenderPipelineSystem& system)
-        {
-            return system.m_impl->camera_frame_tasks;
-        }
-
-        static TaskSet<je_srp_frame_func_t>& camera_post(ScriptableRenderPipelineSystem& system)
-        {
-            return system.m_impl->camera_post_tasks;
+            return *system.m_impl;
         }
     };
 }
@@ -520,55 +496,58 @@ bool je_srp_camera_pre_register(
     je_srp_t* srp,
     int32_t priority,
     je_srp_frame_func_t func,
-    je_srp_free_func_t free_func,
-    void* userdata)
+    /* OPTIONAL */ je_srp_free_func_t free_func,
+    /* OPTIONAL */ void* userdata)
 {
     assert(srp != nullptr);
     assert(func != nullptr);
-    return jeecs::graphic::SrpAccess::camera_pre(*srp).add(
-        priority, func, free_func, userdata);
+    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
+    return impl.add(impl.camera_pre_tasks, priority, func, free_func, userdata);
 }
 
 bool je_srp_camera_pre_unregister(je_srp_t* srp, int32_t priority)
 {
     assert(srp != nullptr);
-    return jeecs::graphic::SrpAccess::camera_pre(*srp).remove(priority);
+    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
+    return impl.remove(impl.camera_pre_tasks, priority);
 }
 
 bool je_srp_camera_frame_register(
     je_srp_t* srp,
     int32_t priority,
     je_srp_camera_func_t func,
-    je_srp_free_func_t free_func,
-    void* userdata)
+    /* OPTIONAL */ je_srp_free_func_t free_func,
+    /* OPTIONAL */ void* userdata)
 {
     assert(srp != nullptr);
     assert(func != nullptr);
-    return jeecs::graphic::SrpAccess::camera_frame(*srp).add(
-        priority, func, free_func, userdata);
+    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
+    return impl.add(impl.camera_frame_tasks, priority, func, free_func, userdata);
 }
 
 bool je_srp_camera_frame_unregister(je_srp_t* srp, int32_t priority)
 {
     assert(srp != nullptr);
-    return jeecs::graphic::SrpAccess::camera_frame(*srp).remove(priority);
+    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
+    return impl.remove(impl.camera_frame_tasks, priority);
 }
 
 bool je_srp_camera_post_register(
     je_srp_t* srp,
     int32_t priority,
     je_srp_frame_func_t func,
-    je_srp_free_func_t free_func,
-    void* userdata)
+    /* OPTIONAL */ je_srp_free_func_t free_func,
+    /* OPTIONAL */ void* userdata)
 {
     assert(srp != nullptr);
     assert(func != nullptr);
-    return jeecs::graphic::SrpAccess::camera_post(*srp).add(
-        priority, func, free_func, userdata);
+    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
+    return impl.add(impl.camera_post_tasks, priority, func, free_func, userdata);
 }
 
 bool je_srp_camera_post_unregister(je_srp_t* srp, int32_t priority)
 {
     assert(srp != nullptr);
-    return jeecs::graphic::SrpAccess::camera_post(*srp).remove(priority);
+    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
+    return impl.remove(impl.camera_post_tasks, priority);
 }
