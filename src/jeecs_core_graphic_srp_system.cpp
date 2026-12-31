@@ -39,7 +39,7 @@ namespace jeecs::graphic
 
     struct SrpCameraTarget
     {
-        framebuffer* framebuffer;
+        framebuffer* target_framebuffer;
         size_t width;
         size_t height;
         size_t display_width;
@@ -303,7 +303,7 @@ namespace jeecs::graphic
             assert(rect.width > 0 && rect.height > 0);
 
             je_gl_frame_buffer_t* framebuffer =
-                target.framebuffer != nullptr ? target.framebuffer->resource() : nullptr;
+                target.target_framebuffer != nullptr ? target.target_framebuffer->resource() : nullptr;
             je_gl_command_buffer_t* command =
                 je_graphic_branch_new_command_buffer(branch, framebuffer, &rect);
 
@@ -328,7 +328,7 @@ namespace jeecs::graphic
             data.rend_chain = rend_chain;
             data.camera = camera.entity;
             data.target_framebuffer =
-                target.framebuffer != nullptr ? target.framebuffer->resource() : nullptr;
+                target.target_framebuffer != nullptr ? target.target_framebuffer->resource() : nullptr;
             data.target_width = target.width;
             data.target_height = target.height;
             data.display_width = target.display_width;
