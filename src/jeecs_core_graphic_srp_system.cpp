@@ -423,30 +423,27 @@ namespace jeecs::graphic
                 for (const auto& [task_priority, task] : camera_pre_tasks)
                     task.callback(&context, task.userdata);
 
-                if (!camera_frame_tasks.empty())
+                const auto cameras = collect_cameras(system);
+                for (const auto& camera : cameras)
                 {
-                    const auto cameras = collect_cameras(system);
-                    for (const auto& camera : cameras)
-                    {
-                        const auto target = resolve_camera_target(camera, context);
-                        if (!target.has_value())
-                            continue;
+                    const auto target = resolve_camera_target(camera, context);
+                    if (!target.has_value())
+                        continue;
 
-                        update_camera_uniform_buffer(system, *camera.projection, context.shader_time);
+                    update_camera_uniform_buffer(system, *camera.projection, context.shader_time);
 
-                        const int priority = camera.rendqueue != nullptr
-                            ? camera.rendqueue->rend_queue
-                            : 0;
-                        je_render_branch_t* branch = system.allocate_branch(priority);
-                        je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
+                    const int priority = camera.rendqueue != nullptr
+                        ? camera.rendqueue->rend_queue
+                        : 0;
+                    je_render_branch_t* branch = system.allocate_branch(priority);
+                    je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
 
-                        context.camera = &camera;
-                        context.target = &*target;
-                        for (const auto& [task_priority, task] : camera_frame_tasks)
-                            task.callback(&context, rend_chain, task.userdata);
-                        context.camera = nullptr;
-                        context.target = nullptr;
-                    }
+                    context.camera = &camera;
+                    context.target = &*target;
+                    for (const auto& [task_priority, task] : camera_frame_tasks)
+                        task.callback(&context, rend_chain, task.userdata);
+                    context.camera = nullptr;
+                    context.target = nullptr;
                 }
 
                 for (const auto& [task_priority, task] : camera_post_tasks)
