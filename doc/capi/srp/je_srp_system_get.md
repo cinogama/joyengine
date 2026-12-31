@@ -26,9 +26,10 @@ JE_API /* OPTIONAL */ je_srp_t* je_srp_system_get(je_game_world_t* world);
 
 - SRP 系统是引擎内置系统类型，需要先把 `Graphic::ScriptableRenderPipelineSystem` 加入世界
 - 每个世界至多一个 SRP 系统实例；返回的指针在 SRP 系统被移出世界前有效，不得跨世界使用
-- 注册与管理渲染阶段请使用 [je_srp_stage_register](je_srp_stage_register.md) / [je_srp_stage_unregister](je_srp_stage_unregister.md)
+- 注册与管理渲染任务请按类型使用下面三组接口（各自任务表内优先级唯一）
 
 ## 相关接口
 
-- [je_srp_stage_register](je_srp_stage_register.md) - 向 SRP 注册渲染阶段
-- [je_srp_stage_unregister](je_srp_stage_unregister.md) - 解除 SRP 渲染阶段
+- [je_srp_camera_pre_register](je_srp_camera_pre_register.md) / [je_srp_camera_pre_unregister](je_srp_camera_pre_unregister.md) - 摄像机渲染前任务
+- [je_srp_camera_frame_register](je_srp_camera_frame_register.md) / [je_srp_camera_frame_unregister](je_srp_camera_frame_unregister.md) - 摄像机帧内任务
+- [je_srp_camera_post_register](je_srp_camera_post_register.md) / [je_srp_camera_post_unregister](je_srp_camera_post_unregister.md) - 摄像机渲染后任务

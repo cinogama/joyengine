@@ -72,10 +72,12 @@ C-API 是 JoyEngine 的外部实现与引擎核心的交互接口。出于规避
 - `je_font_*` - 字体管理
 
 ### [srp/](srp/) - 脚本化渲染管线（SRP）
-从世界获取内置 SRP 系统，并按优先级注册/解除渲染阶段。
+从世界获取内置 SRP 系统，并按任务类型与优先级注册/解除渲染任务。
 
 - `je_srp_system_get` - 从世界获取 SRP 系统不透明指针
-- `je_srp_stage_register` / `je_srp_stage_unregister` - 注册/解除渲染阶段（同一 SRP 内优先级唯一）
+- `je_srp_camera_pre_register` / `je_srp_camera_pre_unregister` - 摄像机渲染前任务（每帧摄像机遍历前执行一次）
+- `je_srp_camera_frame_register` / `je_srp_camera_frame_unregister` - 摄像机帧内任务（逐摄像机执行，回调接收 `rend_chain`）
+- `je_srp_camera_post_register` / `je_srp_camera_post_unregister` - 摄像机渲染后任务（每帧摄像机遍历后执行一次）
 
 ### [gui/](gui/) - GUI 接口
 图形用户界面支持。
