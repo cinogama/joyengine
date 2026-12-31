@@ -58,7 +58,7 @@ if (srp != nullptr)
 | `target_width` / `target_height` | `size_t` | 渲染目标像素尺寸 |
 | `display_width` / `display_height` | `size_t` | 画面显示/布局尺寸 |
 | `pixel_scale_x` / `pixel_scale_y` | `float` | 目标像素 / 显示尺寸 |
-| `view` / `projection` / `view_projection` | `float[4][4]` | 本帧摄像机矩阵 |
+| `view` / `projection` / `view_projection` | `float[4][4]` | 本帧摄像机矩阵：行主序，行向量约定 `v * M`，平移位于第 3 行，与共用 UBO 中的布局一致 |
 | `znear` / `zfar` | `float` | 近/远裁剪面 |
 | `viewport` | `float[4]` | 归一化视口 `(x, y, width, height)`，未指定时为 `(0, 0, 1, 1)` |
 
@@ -70,7 +70,7 @@ if (srp != nullptr)
 - `camera_data` 仅在回调执行期间有效，不可跨帧保存或跨线程使用
 - `free_func` 仅在注册成功后生效：解除注册时（或 SRP 系统销毁时任务仍注册）以 `userdata` 调用一次
 - 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，此时的注册/解除阻塞到绘制结束，变更从下一帧生效。回调由 SRP 在其 `GraphicUpdate` 所在线程按优先级升序执行
-- 绘制任务回调中不得调用任何 `je_srp_*` 注册/解除接口：读锁不可重入，否则会死锁
+- 绘制任务回调在任务表读锁保护下执行，其中不得调用任何 `je_srp_*` 注册/解除接口：同线程再申请注册/解除所需的写锁会死锁
 
 ## 相关接口
 

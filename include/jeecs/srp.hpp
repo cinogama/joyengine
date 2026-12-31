@@ -41,8 +41,9 @@ je_srp_camera_data_t [类型]
     * target_framebuffer 为 nullptr 时表示渲染到屏幕
     * target_width/height 是渲染目标像素尺寸，display_width/height 是画面
       显示/布局尺寸，pixel_scale_x/y 是二者之比
-    * view / projection / view_projection 是本帧摄像机矩阵；znear/zfar 为
-      摄像机近/远裁剪面
+    * view / projection / view_projection 是本帧摄像机矩阵（行主序 float[4][4]，
+      行向量约定 v * M，平移位于第 3 行），与共用 UBO 中的布局一致；
+      znear/zfar 为摄像机近/远裁剪面
     * viewport 是归一化视口 (x, y, width, height)，未指定时为 (0, 0, 1, 1)
     * 仅在摄像机帧内任务回调执行期间有效，不可跨帧保存
 */
@@ -112,22 +113,27 @@ typedef je_srp_free_func_t je_SrpFreeFunc;
 je_srp_system_get [基本接口]
 从指定世界获取 SRP 系统实例的不透明指针
     * 世界未安装 `Graphic::ScriptableRenderPipelineSystem` 时返回 nullptr
+    * 系统经世界命令缓冲落地：通过 je_ecs_world_system_instance_add 添加后，要到
+      下一次世界更新才能在此获取到，此前返回 nullptr
 请参见：
     je_srp_t
+    je_ecs_world_system_instance_add
 */
 JE_API /* OPTIONAL */ je_srp_t* je_srp_system_get(je_game_world_t* world);
 
 /*
 je_srp_camera_pre_register [基本接口]
-注册摄像机渲染前任务（每帧所有摄像机之前执行一次）
+注册摄像机渲染前任务（每帧在所有摄像机更新之前执行一次）
+    * SRP 先执行该类任务，再更新相机矩阵与视锥并遍历摄像机：任务对相机的修改
+      在本帧生效
     * 同一任务表内优先级唯一：该优先级已被注册时注册失败，返回 false
     * free_func 在任务解除注册时（或 SRP 系统销毁时任务仍注册）以 userdata
       调用一次；可为 nullptr 表示不需要清理
     * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
       此时的注册/解除阻塞到绘制结束。回调由 SRP 在其 GraphicUpdate 所在线程
       按优先级升序执行
-    * 绘制任务回调中不得调用任何 je_srp_* 注册/解除接口：读锁不可重入，
-      否则会死锁
+    * 绘制任务回调在任务表读锁保护下执行，其中不得调用任何 je_srp_* 注册/解除
+      接口：同线程再申请注册/解除所需的写锁会死锁
 请参见：
     je_srp_camera_pre_unregister
     je_srp_frame_func_t
@@ -162,8 +168,8 @@ je_srp_camera_frame_register [基本接口]
     * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
       此时的注册/解除阻塞到绘制结束。回调由 SRP 在其 GraphicUpdate 所在线程
       按优先级升序执行
-    * 绘制任务回调中不得调用任何 je_srp_* 注册/解除接口：读锁不可重入，
-      否则会死锁
+    * 绘制任务回调在任务表读锁保护下执行，其中不得调用任何 je_srp_* 注册/解除
+      接口：同线程再申请注册/解除所需的写锁会死锁
 请参见：
     je_srp_camera_frame_unregister
     je_srp_camera_func_t
@@ -196,8 +202,8 @@ je_srp_camera_post_register [基本接口]
     * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
       此时的注册/解除阻塞到绘制结束。回调由 SRP 在其 GraphicUpdate 所在线程
       按优先级升序执行
-    * 绘制任务回调中不得调用任何 je_srp_* 注册/解除接口：读锁不可重入，
-      否则会死锁
+    * 绘制任务回调在任务表读锁保护下执行，其中不得调用任何 je_srp_* 注册/解除
+      接口：同线程再申请注册/解除所需的写锁会死锁
 请参见：
     je_srp_camera_post_unregister
     je_srp_frame_func_t

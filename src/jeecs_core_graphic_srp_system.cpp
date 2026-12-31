@@ -182,9 +182,11 @@ namespace jeecs::graphic
             }
         }
 
-        std::vector<SrpCameraView> collect_cameras(ScriptableRenderPipelineSystem& system)
+        void collect_cameras(
+            ScriptableRenderPipelineSystem& system,
+            std::vector<SrpCameraView>& cameras)
         {
-            std::vector<SrpCameraView> cameras;
+            cameras.clear();
             for (auto&& [
                 entity,
                 projection,
@@ -222,7 +224,6 @@ namespace jeecs::graphic
                     const int b_queue = b.rendqueue != nullptr ? b.rendqueue->rend_queue : 0;
                     return a_queue < b_queue;
                 });
-            return cameras;
         }
 
         std::optional<SrpCameraTarget> resolve_camera_target(
@@ -361,12 +362,17 @@ namespace jeecs::graphic
         }
 
         // 执行任务表中全部任务的清理回调（仅在析构中使用，不加锁）。
+        // 与 remove 一致：先移出任务表再回调，清理回调内调用解除接口（含解除自己）安全。
         template <typename Callback>
         void release_all(std::map<int32_t, SrpTask<Callback>>& tasks)
         {
-            for (const auto& [priority, task] : tasks)
+            while (!tasks.empty())
+            {
+                const SrpTask<Callback> task = tasks.begin()->second;
+                tasks.erase(tasks.begin());
                 if (task.on_remove != nullptr)
                     task.on_remove(task.userdata);
+            }
         }
     }
 
@@ -378,6 +384,9 @@ namespace jeecs::graphic
         std::map<int32_t, SrpTask<je_srp_frame_func_t>> camera_pre_tasks;
         std::map<int32_t, SrpTask<je_srp_camera_func_t>> camera_frame_tasks;
         std::map<int32_t, SrpTask<je_srp_frame_func_t>> camera_post_tasks;
+
+        // 摄像机列表缓冲：跨帧复用容量，每帧清空重填（不跨帧保留内容）。
+        std::vector<SrpCameraView> cameras;
 
         ~impl()
         {
@@ -432,17 +441,20 @@ namespace jeecs::graphic
             const math::vec4 shader_time = current_shader_time();
 
             system.branch_allocate_begin();
-            update_camera_matrices(system, framebuffer_width, framebuffer_height);
 
             {
                 // 绘制全程持读锁：任务表只读，其他线程的注册/解除阻塞到绘制结束。
-                // 读锁不可重入，任务回调内不得调用注册/解除接口。
+                // 任务回调内不得调用注册/解除接口：同线程持有读锁时再申请写锁会死锁。
                 std::shared_lock<std::shared_mutex> lock(task_mutex);
 
                 for (const auto& [task_priority, task] : camera_pre_tasks)
                     task.callback(task.userdata);
 
-                const auto cameras = collect_cameras(system);
+                // 摄像机遍历前的准备：矩阵与视锥在渲染前任务之后更新，
+                // 渲染前任务对相机的修改在本帧生效。
+                update_camera_matrices(system, framebuffer_width, framebuffer_height);
+
+                collect_cameras(system, cameras);
                 for (const auto& camera : cameras)
                 {
                     const auto target = resolve_camera_target(
