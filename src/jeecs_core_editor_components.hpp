@@ -7,7 +7,6 @@
 #include "jeecs/logging.hpp"
 #include "jeecs/prefix.hpp"
 #include "jeecs/typing.hpp"
-#include "jeecs_core_render_helpers.hpp"
 
 #include <optional>
 #include <variant>
