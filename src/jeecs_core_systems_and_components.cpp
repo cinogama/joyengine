@@ -10,6 +10,7 @@
 #include "jeecs_core_translation_system.hpp"
 #include "jeecs_core_animation_system.hpp"
 #include "jeecs_core_particle_system.hpp"
+#include "jeecs_core_graphic_srp_system.hpp"
 #include "jeecs_core_editor_components.hpp"
 #include "jeecs_core_physics_system.hpp"
 #include "jeecs_core_audio_system.hpp"
@@ -44,6 +45,7 @@ namespace jeecs::core_components_and_systems
         typing::register_type<physics::Physics2DUpdatingSystem>(&core_type_guard, "Physics::Physics2DUpdatingSystem");
         typing::register_type<animation::AnimatorSystem>(&core_type_guard, "Animation::AnimatorSystem");
         typing::register_type<particle::ParticleSystem>(&core_type_guard, "Particle::ParticleSystem");
+        typing::register_type<graphic::ScriptableRenderPipelineSystem>(&core_type_guard, "Graphic::ScriptableRenderPipelineSystem");
         typing::register_type<audio::AudioUpdatingSystem>(&core_type_guard, "Audio::AudioUpdatingSystem");
         typing::register_type<io::VirtualGamepadInputSystem>(&core_type_guard, "Input::VirtualGamepadInputSystem");
         typing::register_type<tilemap::TilemapSystem>(&core_type_guard, "Tilemap::TilemapSystem");
