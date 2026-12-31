@@ -318,6 +318,48 @@ namespace jeecs::graphic
             return command;
         }
 
+        je_srp_camera_data_t make_camera_data(
+            const SrpCameraView& camera,
+            const SrpCameraTarget& target,
+            je_gl_command_buffer_t* rend_chain)
+        {
+            je_srp_camera_data_t data{};
+            data.rend_chain = rend_chain;
+            data.camera = camera.entity;
+            data.target_framebuffer =
+                target.framebuffer != nullptr ? target.framebuffer->resource() : nullptr;
+            data.target_width = target.width;
+            data.target_height = target.height;
+            data.display_width = target.display_width;
+            data.display_height = target.display_height;
+            data.pixel_scale_x = target.pixel_scale_x;
+            data.pixel_scale_y = target.pixel_scale_y;
+
+            std::memcpy(data.view, camera.projection->view, sizeof(data.view));
+            std::memcpy(data.projection, camera.projection->projection,
+                sizeof(data.projection));
+            std::memcpy(data.view_projection, camera.projection->view_projection,
+                sizeof(data.view_projection));
+            data.znear = camera.projection->znear;
+            data.zfar = camera.projection->zfar;
+
+            if (camera.viewport != nullptr)
+            {
+                data.viewport[0] = camera.viewport->viewport.x;
+                data.viewport[1] = camera.viewport->viewport.y;
+                data.viewport[2] = camera.viewport->viewport.z;
+                data.viewport[3] = camera.viewport->viewport.w;
+            }
+            else
+            {
+                data.viewport[0] = 0.f;
+                data.viewport[1] = 0.f;
+                data.viewport[2] = 1.f;
+                data.viewport[3] = 1.f;
+            }
+            return data;
+        }
+
         // 执行任务表中全部任务的清理回调（仅在析构中使用，不加锁）。
         template <typename Callback>
         void release_all(std::map<int32_t, SrpTask<Callback>>& tasks)
@@ -416,8 +458,10 @@ namespace jeecs::graphic
                     je_render_branch_t* branch = system.allocate_branch(priority);
                     je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
 
+                    const je_srp_camera_data_t camera_data =
+                        make_camera_data(camera, *target, rend_chain);
                     for (const auto& [task_priority, task] : camera_frame_tasks)
-                        task.callback(&camera.entity, rend_chain, task.userdata);
+                        task.callback(&camera_data, task.userdata);
                 }
 
                 for (const auto& [task_priority, task] : camera_post_tasks)

@@ -33,6 +33,43 @@ typedef jeecs::graphic::ScriptableRenderPipelineSystem je_srp_t;
 typedef je_srp_t je_Srp;
 
 /*
+je_srp_camera_data_t [类型]
+摄像机帧内任务回调收到的当前摄像机数据快照
+    * rend_chain 是 SRP 为该摄像机开启的渲染命令缓冲（已绑定摄像机目标、
+      视口、清屏与共用 UBO）；回调可直接向其录制绘制命令
+    * camera 是当前摄像机实体，供任务读取摄像机上的其它组件
+    * target_framebuffer 为 nullptr 时表示渲染到屏幕
+    * target_width/height 是渲染目标像素尺寸，display_width/height 是画面
+      显示/布局尺寸，pixel_scale_x/y 是二者之比
+    * view / projection / view_projection 是本帧摄像机矩阵；znear/zfar 为
+      摄像机近/远裁剪面
+    * viewport 是归一化视口 (x, y, width, height)，未指定时为 (0, 0, 1, 1)
+    * 仅在摄像机帧内任务回调执行期间有效，不可跨帧保存
+*/
+typedef struct je_srp_camera_data_t
+{
+    je_gl_command_buffer_t* rend_chain;
+
+    je_game_entity_t camera;
+
+    /* OPTIONAL: nullptr 表示渲染到屏幕 */ je_gl_frame_buffer_t* target_framebuffer;
+    size_t target_width;
+    size_t target_height;
+    size_t display_width;
+    size_t display_height;
+    float pixel_scale_x;
+    float pixel_scale_y;
+
+    float view[4][4];
+    float projection[4][4];
+    float view_projection[4][4];
+    float znear;
+    float zfar;
+    float viewport[4];
+} je_srp_camera_data_t;
+typedef je_srp_camera_data_t je_SrpCameraData;
+
+/*
 je_srp_frame_func_t [类型别名]
 摄像机渲染前 / 摄像机渲染后任务回调函数类型
     * userdata 是注册时传入的用户数据，原样回传（可为 nullptr）
@@ -46,16 +83,14 @@ typedef je_srp_frame_func_t je_SrpFrameFunc;
 /*
 je_srp_camera_func_t [类型别名]
 摄像机帧内任务回调函数类型
-    * camera 是当前遍历到的摄像机实体；仅在回调执行期间有效，不可跨帧保存
-    * rend_chain 是 SRP 为该摄像机开启的渲染命令缓冲（已绑定摄像机目标、
-      视口、清屏与共用 UBO）；回调可直接向其录制绘制命令
+    * camera_data 包含当前摄像机数据与渲染命令缓冲；仅在回调执行期间有效
     * userdata 是注册时传入的用户数据，原样回传（可为 nullptr）
 请参见：
     je_srp_camera_frame_register
+    je_srp_camera_data_t
 */
 typedef void (*je_srp_camera_func_t)(
-    const je_game_entity_t* camera,
-    je_gl_command_buffer_t* rend_chain,
+    const je_srp_camera_data_t* camera_data,
     void* userdata);
 typedef je_srp_camera_func_t je_SrpCameraFunc;
 
@@ -121,7 +156,7 @@ je_srp_camera_frame_register [基本接口]
 注册摄像机帧内任务（SRP 遍历每个摄像机时执行）
     * 同一任务表内优先级唯一：该优先级已被注册时注册失败，返回 false
     * SRP 遍历每个摄像机：准备目标、更新该摄像机共用 UBO、开启摄像机 pass 后，
-      将当前摄像机实体与 rend_chain 传给按优先级升序执行的全部帧内任务回调
+      将当前摄像机数据快照传给按优先级升序执行的全部帧内任务回调
     * free_func 在任务解除注册时（或 SRP 系统销毁时任务仍注册）以 userdata
       调用一次；可为 nullptr 表示不需要清理
     * 注册/解除由读写锁保护，可从任意线程调用；SRP 绘制期间任务表持读锁，
