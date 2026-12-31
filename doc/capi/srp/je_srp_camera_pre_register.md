@@ -21,7 +21,7 @@ JE_API bool je_srp_camera_pre_register(
 |--------|------|------|
 | `srp` | `je_srp_t*` | SRP 系统不透明指针（由 `je_srp_system_get` 获取） |
 | `priority` | `int32_t` | 任务优先级，数值越小越先执行；在摄像机渲染前任务表内唯一 |
-| `func` | `je_srp_frame_func_t` | 任务回调：`void (*)(je_srp_frame_context_t* context, void* userdata)` |
+| `func` | `je_srp_frame_func_t` | 任务回调：`void (*)(void* userdata)` |
 | `free_func` | `je_srp_free_func_t` | 解除注册时的清理回调：`void (*)(void* userdata)`；可为 `nullptr` |
 | `userdata` | `void*` | 注册时传入的用户数据，回调时原样回传（可为 `nullptr`） |
 

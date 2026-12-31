@@ -28,7 +28,7 @@ namespace jeecs::graphic
 
     struct SrpCameraView
     {
-        game_entity entity;
+        je_game_entity_t entity;
         const Camera::Projection* projection;
         const Camera::FrustumCulling* frustum_culling;
         const Renderer::Rendqueue* rendqueue;
@@ -46,23 +46,6 @@ namespace jeecs::graphic
         size_t display_height;
         float pixel_scale_x;
         float pixel_scale_y;
-    };
-
-    // 帧上下文（C API 中为不透明指针 je_srp_frame_context_t）。
-    // 仅在当前帧任务回调执行期间有效；camera / target 仅摄像机帧内任务期间非空。
-    struct SrpFrameContext
-    {
-        game_world world;
-        je_graphic_uhost_t* graphic_host;
-        je_gl_context_t* graphic_context;
-        size_t screen_width;
-        size_t screen_height;
-        size_t framebuffer_width;
-        size_t framebuffer_height;
-        math::vec4 shader_time;
-        je_gl_command_buffer_t* update_command;
-        const SrpCameraView* camera;
-        const SrpCameraTarget* target;
     };
 
     // 渲染任务：回调、解除注册时的清理回调与用户数据。
@@ -94,7 +77,8 @@ namespace jeecs::graphic
 
         void update_camera_matrices(
             ScriptableRenderPipelineSystem& system,
-            const SrpFrameContext& context)
+            size_t framebuffer_width,
+            size_t framebuffer_height)
         {
             for (auto&& [
                 translation,
@@ -130,12 +114,12 @@ namespace jeecs::graphic
                     (viewport != nullptr ? viewport->viewport.z : 1.0f) *
                     (rend_aim_buffer != nullptr
                             ? rend_aim_buffer->width()
-                            : context.framebuffer_width));
+                            : framebuffer_width));
                 const size_t height = (size_t)std::llround(
                     (viewport != nullptr ? viewport->viewport.w : 1.0f) *
                     (rend_aim_buffer != nullptr
                             ? rend_aim_buffer->height()
-                            : context.framebuffer_height));
+                            : framebuffer_height));
 
                 // 目标尺寸为 0（窗口最小化）：矩阵与视锥保留上一帧结果。
                 if (width == 0 || height == 0)
@@ -222,7 +206,7 @@ namespace jeecs::graphic
             >())
             {
                 cameras.push_back(SrpCameraView{
-                    entity,
+                    entity._m_raw,
                     &projection,
                     frustum_culling,
                     rendqueue,
@@ -243,7 +227,10 @@ namespace jeecs::graphic
 
         std::optional<SrpCameraTarget> resolve_camera_target(
             const SrpCameraView& camera,
-            const SrpFrameContext& context)
+            size_t screen_width,
+            size_t screen_height,
+            size_t framebuffer_width,
+            size_t framebuffer_height)
         {
             framebuffer* target_framebuffer = nullptr;
             if (camera.rend_to_framebuffer != nullptr)
@@ -256,16 +243,16 @@ namespace jeecs::graphic
 
             const size_t width = target_framebuffer != nullptr
                 ? target_framebuffer->width()
-                : context.framebuffer_width;
+                : framebuffer_width;
             const size_t height = target_framebuffer != nullptr
                 ? target_framebuffer->height()
-                : context.framebuffer_height;
+                : framebuffer_height;
             const size_t display_width = target_framebuffer != nullptr
                 ? width
-                : context.screen_width;
+                : screen_width;
             const size_t display_height = target_framebuffer != nullptr
                 ? height
-                : context.screen_height;
+                : screen_height;
 
             if (width == 0 || height == 0 || display_width == 0 || display_height == 0)
                 return std::nullopt;
@@ -396,24 +383,14 @@ namespace jeecs::graphic
         {
             const auto screen_size = jeecs::input::screensize();
             const auto framebuffer_size = jeecs::input::framebuffersize();
+            const size_t screen_width = (size_t)screen_size.x;
+            const size_t screen_height = (size_t)screen_size.y;
+            const size_t framebuffer_width = (size_t)framebuffer_size.x;
+            const size_t framebuffer_height = (size_t)framebuffer_size.y;
+            const math::vec4 shader_time = current_shader_time();
 
             system.branch_allocate_begin();
-
-            SrpFrameContext context{
-                system.get_world(),
-                system._m_graphic_host,
-                je_graphic_uhost_get_context(system._m_graphic_host),
-                (size_t)screen_size.x,
-                (size_t)screen_size.y,
-                (size_t)framebuffer_size.x,
-                (size_t)framebuffer_size.y,
-                current_shader_time(),
-                system.update_command(),
-                nullptr,
-                nullptr
-            };
-
-            update_camera_matrices(system, context);
+            update_camera_matrices(system, framebuffer_width, framebuffer_height);
 
             {
                 // 绘制全程持读锁：任务表只读，其他线程的注册/解除阻塞到绘制结束。
@@ -421,16 +398,17 @@ namespace jeecs::graphic
                 std::shared_lock<std::shared_mutex> lock(task_mutex);
 
                 for (const auto& [task_priority, task] : camera_pre_tasks)
-                    task.callback(&context, task.userdata);
+                    task.callback(task.userdata);
 
                 const auto cameras = collect_cameras(system);
                 for (const auto& camera : cameras)
                 {
-                    const auto target = resolve_camera_target(camera, context);
+                    const auto target = resolve_camera_target(
+                        camera, screen_width, screen_height, framebuffer_width, framebuffer_height);
                     if (!target.has_value())
                         continue;
 
-                    update_camera_uniform_buffer(system, *camera.projection, context.shader_time);
+                    update_camera_uniform_buffer(system, *camera.projection, shader_time);
 
                     const int priority = camera.rendqueue != nullptr
                         ? camera.rendqueue->rend_queue
@@ -438,16 +416,12 @@ namespace jeecs::graphic
                     je_render_branch_t* branch = system.allocate_branch(priority);
                     je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
 
-                    context.camera = &camera;
-                    context.target = &*target;
                     for (const auto& [task_priority, task] : camera_frame_tasks)
-                        task.callback(&context, rend_chain, task.userdata);
-                    context.camera = nullptr;
-                    context.target = nullptr;
+                        task.callback(&camera.entity, rend_chain, task.userdata);
                 }
 
                 for (const auto& [task_priority, task] : camera_post_tasks)
-                    task.callback(&context, task.userdata);
+                    task.callback(task.userdata);
             }
 
             system.branch_allocate_end();
