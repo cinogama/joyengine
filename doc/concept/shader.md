@@ -220,5 +220,5 @@ if (auto* shaders = entity.get_component<Renderer::Shaders>(); shaders && shad.h
 | 加载、源码编译执行、共享缓存 | `src/jeecs_graphic_api_basic.cpp`（`_jegl_load_shader_source_impl`、`je_graphic_shader_load`） |
 | 数据结构、pipeline 内建 uniform 槽位与 C ABI | `include/jeecs/graphic.hpp` |
 | Woolang 绑定 | `je/graphic.wo`、`src/jeecs_graphic_woolang_api.cpp` |
-| 多 pass 绘制、默认着色器 | `src/jeecs_core_graphic_system.cpp`（`draw_shader_passes`、`DefaultResources`） |
+| 绘制封装与 pipeline 缓存 | `src/jeecs_srp_draw.cpp`（`je_srp_mesh_draw` / `je_srp_fullscreen_draw` / `je_srp_gl_pipeline_get`）；旧实现的 `draw_shader_passes`、`DefaultResources` 随内置管线移除 |
 | 内置着色器 | `builtin/shader/` |

@@ -133,7 +133,7 @@ void render_camera_to_screen_entity(game_entity camera, game_entity screen)
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。C ABI 结构与 C++ 封装见 `include/jeecs/graphic.hpp`；创建与释放实现于 `src/jeecs_graphic_api_basic.cpp`（`je_graphic_framebuf_create` / `je_graphic_framebuf_close`）；渲染系统中的使用见 `src/jeecs_core_graphic_system.cpp`；命令缓冲的录制与提交见 `src/jeecs_graphic_cmd.cpp`；Woolang 绑定见 `src/jeecs_graphic_woolang_api.cpp`。
+> 本部分面向引擎维护者。C ABI 结构与 C++ 封装见 `include/jeecs/graphic.hpp`；创建与释放实现于 `src/jeecs_graphic_api_basic.cpp`（`je_graphic_framebuf_create` / `je_graphic_framebuf_close`）；SRP 中的使用见 `src/jeecs_core_graphic_srp_system.cpp`（摄像机目标解析）与 `src/jeecs_srp_resource.cpp`（摄像机 pass、瞬态目标池）；命令缓冲的录制与提交见 `src/jeecs_graphic_cmd.cpp`；Woolang 绑定见 `src/jeecs_graphic_woolang_api.cpp`。
 
 ### C ABI 结构与创建
 
@@ -158,11 +158,11 @@ je_gl_frame_buffer_t
 
 ### 渲染系统中的使用
 
-`GraphicPipelineBase::resolve_camera_target` 把摄像机解析为 `camera_target`：`RendToFramebuffer` 存在但 `framebuffer` 为空时返回 `nullopt`（本帧跳过）；否则取帧缓冲（或窗口）及其宽高。`update_camera_matrices` 同样以帧缓冲尺寸计算投影宽高比，UI 管线以它像素化元素矩形，`UpdateMouseOn` 对 `framebuffer != nullptr` 的目标直接返回。
+SRP 在收集摄像机时解析目标（`collect_cameras`）：`RendToFramebuffer` 存在但 `framebuffer` 为空时本帧跳过该摄像机；否则取帧缓冲（或窗口）及其宽高，投影宽高比同样以帧缓冲尺寸计算。
 
-`begin_camera_pass` → `new_rend_chain_for_camera` 把 `Viewport` 换算到帧缓冲像素尺寸，经 `je_graphic_branch_new_command_buffer(branch, fb->resource(), &viewport)` 从渲染分支取得命令缓冲；分支在 `reset` 之后立即录制 `begin_pass(target, viewport)`，随后录制清除、绑定与绘制。
+管线的 pass 用 `je_srp_camera_pass_begin` 申请命令缓冲：`target` 为 `nullptr` 表示该摄像机的 `final_target`（即 `RendToFramebuffer::framebuffer`，屏幕时亦为 `nullptr`），SRP 把 `Viewport` 换算到帧缓冲像素尺寸，经 `je_graphic_branch_new_command_buffer(branch, fb, &viewport)` 从渲染分支取得命令缓冲；分支在 `reset` 之后立即录制 `begin_pass(target, viewport)`，随后录制清除、绑定与绘制。中间目标不必自建：`je_srp_target_get` 从瞬态目标池按描述租借（`je_graphic_framebuf_create` 创建，闲置 60 帧后 `je_graphic_framebuf_close` 回收），附件以 `je_graphic_framebuf_attachment_texture_get` 取出绑定到纹理通道。
 
-2D 光照管线在 `GraphicUpdate` 中比较所需尺寸（G-buffer 跟随摄像机目标，阴影缓冲跟随窗口，均乘以各自的分辨率比例），按需 `framebuffer::create` 重建 `CameraPostPass` 与 `ShadowBuffer` 的帧缓冲（新对象赋值给组件的 `basic::optional`，旧对象随最后一份引用释放），绘制时以 `get_attachment(i)` 取出附件绑定到纹理通道。
+2D 光照管线（已移除，供重写参考）在 `GraphicUpdate` 中比较所需尺寸（G-buffer 跟随摄像机目标，阴影缓冲跟随窗口，均乘以各自的分辨率比例），按需 `framebuffer::create` 重建 `CameraPostPass` 与 `ShadowBuffer` 的帧缓冲（新对象赋值给组件的 `basic::optional`，旧对象随最后一份引用释放），绘制时以 `get_attachment(i)` 取出附件绑定到纹理通道。
 
 ### 图形线程上的初始化与目标切换
 
@@ -181,8 +181,8 @@ je_gl_frame_buffer_t
 | `graphic::framebuffer` 封装、`resource_basic` | `include/jeecs/graphic.hpp`（`jeecs::graphic` 命名空间） |
 | 创建、释放、图形线程侧准备 | `src/jeecs_graphic_api_basic.cpp`（`je_graphic_framebuf_create` / `je_graphic_framebuf_close` / `prepare_framebuffer_resource`） |
 | 命令缓冲的目标与提交 | `src/jeecs_graphic_cmd.cpp`（`je_graphic_cmd_begin_pass` / `je_graphic_cmd_commit`） |
-| 摄像机目标解析与 pass | `src/jeecs_core_graphic_system.cpp`（`resolve_camera_target` / `new_rend_chain_for_camera`） |
-| 2D 光照的 G-buffer / 光照缓冲 / 阴影缓冲 | `src/jeecs_core_graphic_defer_light2d_system.cpp` |
+| 摄像机目标解析、摄像机 pass、瞬态目标池 | `src/jeecs_core_graphic_srp_system.cpp`（`collect_cameras`）、`src/jeecs_srp_resource.cpp`（`je_srp_camera_pass_begin` / `je_srp_target_get`） |
+| 附件纹理 | `src/jeecs_graphic_api_basic.cpp`（`je_graphic_framebuf_attachment_texture_get`） |
 | 后端实现（以 OpenGL 为例） | `src/jeecs_graphic_api_impl_opengl3.cpp`（`framebuffer_init` / `gl_render_begin_pass`） |
 | Woolang 封装与绑定 | `je/graphic.wo`、`je/towoo/towoo.wo`（`RendToFramebuffer::get/set`）、`src/jeecs_graphic_woolang_api.cpp` |
 | 编辑器场景视口的实践参考 | `builtin/editor/Editor/WorldEditorViewport/CameraControl.wo`（`updateWalkCameraFramebuffer`）、`WindowLifecycle.wo` |

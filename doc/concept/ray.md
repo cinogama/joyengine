@@ -138,7 +138,7 @@ if (hit.intersected)
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。射线是纯头文件实现（`include/jeecs/ray.hpp`）；Woolang 绑定见 `je/towoo/towoo.wo` 与 `src/jeecs_woolang_towoo_script_basic.cpp`；逆投影矩阵由 `include/jeecs/graphic.hpp` 的 `ortho_inv_projection` / `perspective_inv_projection` 生成，在 `src/jeecs_core_graphic_system.cpp` 的 `update_camera_matrices` 中写入 `Camera::Projection::inv_projection`。
+> 本部分面向引擎维护者。射线是纯头文件实现（`include/jeecs/ray.hpp`）；Woolang 绑定见 `je/towoo/towoo.wo` 与 `src/jeecs_woolang_towoo_script_basic.cpp`；逆投影矩阵由 `include/jeecs/graphic.hpp` 的 `ortho_inv_projection` / `perspective_inv_projection` 生成，由 SRP 每帧在 `collect_cameras`（`src/jeecs_core_graphic_srp_system.cpp`）中写入 `Camera::Projection::inv_projection`。
 
 ### 从 NDC 到世界射线
 
@@ -168,7 +168,7 @@ if (hit.intersected)
 | --- | --- |
 | `math::ray` 与全部相交算法 | `include/jeecs/ray.hpp` |
 | 正交 / 透视投影及其逆矩阵 | `include/jeecs/graphic.hpp`（`ortho_inv_projection`、`perspective_inv_projection`） |
-| 每帧写入 `inv_projection` | `src/jeecs_core_graphic_system.cpp`（`update_camera_matrices`） |
+| 每帧写入 `inv_projection` | `src/jeecs_core_graphic_srp_system.cpp`（SRP 的 `collect_cameras`） |
 | `mat4xvec4` 与四元数旋转 | `include/jeecs/math.hpp` |
 | Woolang 绑定 | `je/towoo/towoo.wo`、`src/jeecs_woolang_towoo_script_basic.cpp` |
 | 编辑器拾取实践参考 | `builtin/editor/Editor/WorldEditorViewport/EntityPicking.wo`、`CameraControl.wo` |

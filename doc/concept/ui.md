@@ -150,7 +150,7 @@ void MenuSystem::Update()
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。布局阶段位于 `src/jeecs_core_translation_system.cpp`（`UserInterfaceStageUpdate`），绘制与鼠标命中位于 `src/jeecs_core_graphic_ui_system.cpp`，文本逐字渲染器位于 `src/jeecs_graphic_ui_text_renderer.hpp/.cpp`，组件与布局数学见 `include/jeecs/components.hpp` 的 `UserInterface` 命名空间。
+> 本部分面向引擎维护者。布局阶段位于 `src/jeecs_core_translation_system.cpp`（`UserInterfaceStageUpdate`），绘制与鼠标命中曾位于 `src/jeecs_core_graphic_ui_system.cpp`（`UserInterfaceGraphicPipelineSystem` 已随 `3dac6d96` 移除，将基于 SRP 重写；本部分中关于它的描述保留作参考），文本逐字渲染器位于 `src/jeecs_graphic_ui_text_renderer.hpp/.cpp`，组件与布局数学见 `include/jeecs/components.hpp` 的 `UserInterface` 命名空间。
 
 ### 两段式流程
 
@@ -208,7 +208,7 @@ towoo 的 `get_layout` / `mouse_on` / `get_display_layout` 由 `src/jeecs_woolan
 | --- | --- |
 | 组件定义与布局数学（`ratio_space` / `affine2` / `resolve_*` / `hit_test`） | `include/jeecs/components.hpp`（`UserInterface`） |
 | 布局阶段 | `src/jeecs_core_translation_system.cpp`（`UserInterfaceStageUpdate`） |
-| UI 渲染管线、鼠标命中 | `src/jeecs_core_graphic_ui_system.cpp`、`src/jeecs_core_graphic_system.hpp` |
+| UI 渲染管线、鼠标命中 | 已随 `3dac6d96` 移除（曾为 `src/jeecs_core_graphic_ui_system.cpp`），待基于 SRP 重写 |
 | 文本逐字渲染器 | `src/jeecs_graphic_ui_text_renderer.hpp/.cpp` |
 | towoo 声明与脚本侧解析 | `je/towoo/components.wo`、`je/towoo/towoo.wo`、`src/jeecs_woolang_towoo_script_basic.cpp` |
 | 编辑器预设与 UI gizmo | `builtin/editor/Editor/ComponentPresets.wo`、`EntityClipboard.wo`、`WorldEditorViewport/UIGizmo.wo` |

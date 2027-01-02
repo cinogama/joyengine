@@ -190,4 +190,4 @@ towoo 的需求种类在 `je/towoo/system.wo` 中定义为 `enum require_type { 
 | `system!` 宏与 towoo 需求声明 | `je/towoo/system.wo` |
 | towoo 需求登记与遍历 | `src/jeecs_woolang_towoo_script_basic.cpp`（`wojeapi_towoo_register_system_job`、`ToWooBaseSystem::_invoke_multi_work`） |
 | `entity_selector` | `je/ecs.wo`；原生侧 `src/jeecs_ecs_woolang_api.cpp` |
-| 引擎内切片用例（摄像机收集等） | `src/jeecs_core_graphic_system.cpp`、`src/jeecs_core_translation_system.cpp` |
+| 引擎内切片用例（摄像机收集、管线相机切片、pass 迭代自己的切片） | `src/jeecs_core_graphic_srp_system.cpp`、`src/jeecs_core_translation_system.cpp` |

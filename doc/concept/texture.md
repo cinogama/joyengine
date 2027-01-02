@@ -225,5 +225,5 @@ Woolang 的 `texture2d` 是包装 `basic::resource<graphic::texture2d>` 的 gcha
 | 图片纹理缓存生成器 | `builtin/script/internal/cache/texture.wo` |
 | Woolang 绑定 | `je/graphic.wo`、`je/ecs.wo`、`src/jeecs_graphic_woolang_api.cpp` |
 | `Renderer::Textures2D` / `Textures2DArray` / `UVTransform` 组件 | `include/jeecs/components.hpp` |
-| 默认纹理与实体纹理绑定 | `src/jeecs_core_graphic_system.cpp`（`DefaultResources`、`bind_entity_textures`） |
+| 实体纹理绑定 | 由各渲染管线在 SRP pass 中自行绑定（`je_graphic_cmd_bind_texture_*`）；旧实现的 `DefaultResources`、`bind_entity_textures` 随内置管线移除 |
 | 后端实现参考 | `src/jeecs_graphic_api_impl_opengl3.cpp`、`src/jeecs_graphic_api_impl_vk120.cpp` |

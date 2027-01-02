@@ -399,7 +399,7 @@
 
 ### 2.8 `Graphic::UserInterfaceGraphicPipelineSystem`
 
-* 实现：`include/jeecs/graphic.hpp`（头）与 `src/jeecs_core_graphic_system.hpp`、`src/jeecs_core_graphic_ui_system.cpp`、`src/jeecs_core_graphic_system.cpp`
+* 已随 `3dac6d96` 移除（实现曾在 `src/jeecs_core_graphic_ui_system.cpp`），将基于 SRP 重写；本节保留作参考。SRP 见 [doc/capi/srp](../capi/srp/)
 * 阶段：`GraphicUpdate`（第 8 阶段）
 * 职责：清零 `MouseOn`、完成逐字文本布局、逐摄像机做 UI 命中测试，并绘制 UI 四边形与逐字文本。
 
@@ -467,7 +467,7 @@
 
 ### 2.9 `Graphic::UnlitGraphicPipelineSystem`
 
-* 实现：`include/jeecs/graphic.hpp`、`src/jeecs_core_graphic_system.{hpp,cpp}`、`src/jeecs_core_graphic_unlit_system.cpp`
+* 已随 `3dac6d96` 移除（实现曾在 `src/jeecs_core_graphic_unlit_system.cpp`），将基于 SRP 重写；本节保留作参考。相机矩阵结算现由 SRP 的 `collect_cameras` 完成
 * 阶段：`GraphicUpdate`（第 8 阶段）
 * 职责：无光照前向渲染，按摄像机绘制世界空间中的普通实体。
 
@@ -509,7 +509,7 @@
 
 ### 2.10 `Graphic::DeferLight2DGraphicPipelineSystem`
 
-* 实现：`include/jeecs/graphic.hpp`、`src/jeecs_core_graphic_system.{hpp,cpp}`、`src/jeecs_core_graphic_defer_light2d_system.cpp`
+* 已随 `3dac6d96` 移除（实现曾在 `src/jeecs_core_graphic_defer_light2d_system.cpp`），将基于 SRP 重写；本节保留作参考
 * 阶段：`GraphicUpdate`（第 8 阶段）
 * 职责：在相同世界渲染体集合上增加 2D 延迟光照：G-buffer → 逐光源光照 → 阴影遮挡物 → 相机合成。
 
@@ -633,7 +633,7 @@
 | 瓦片地图 | `src/jeecs_core_tilemap_system.{hpp,cpp}` |
 | 音频 | `src/jeecs_core_audio_system.{hpp,cpp}` |
 | 虚拟手柄输入 | `src/jeecs_core_input_system.{hpp,cpp}` |
-| 图形管线公共基类与绘制辅助 | `include/jeecs/graphic.hpp`（`BasePipelineInterface`）、`src/jeecs_core_graphic_system.{hpp,cpp}` |
-| UI / Unlit / DeferLight2D 渲染系统 | `src/jeecs_core_graphic_ui_system.cpp`、`src/jeecs_core_graphic_unlit_system.cpp`、`src/jeecs_core_graphic_defer_light2d_system.cpp` |
+| 图形管线基类与 SRP（帧结构、相机、绘制支撑） | `include/jeecs/graphic.hpp`（`BasePipelineInterface`）、`src/jeecs_core_graphic_srp_system.{hpp,cpp}`、`src/jeecs_srp_*.cpp` |
+| UI / Unlit / DeferLight2D 渲染系统 | 已随 `3dac6d96` 移除，待基于 SRP 重写 |
 
 相关文档：[系统](system.md)、[世界](world.md)、[切片](slice.md)、[变换](transform.md)、[物理](physics.md)、[动画](animation.md)、[粒子](particle.md)、[瓦片地图](tilemap.md)、[音频](audio.md)、[输入](input.md)、[渲染](render.md)、[摄像机](camera.md)、[UI](ui.md)、[光照](light.md)。

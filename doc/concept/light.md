@@ -123,7 +123,7 @@ void TorchSystem::Update()
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。实现主体位于 `src/jeecs_core_graphic_defer_light2d_system.cpp`，管线结构体见 `src/jeecs_core_graphic_system.hpp`，组件定义见 `include/jeecs/components.hpp` 的 `Light2D` 命名空间，着色器侧的 G-buffer 绑定约定见 `je/shader/light2d.wo`。
+> 本部分面向引擎维护者。实现（`DeferLight2DGraphicPipelineSystem`）已随 `3dac6d96` 移除，将基于 SRP 重写，本部分保留作参考；实现曾位于 `src/jeecs_core_graphic_defer_light2d_system.cpp`，组件定义见 `include/jeecs/components.hpp` 的 `Light2D` 命名空间，着色器侧的 G-buffer 绑定约定见 `je/shader/light2d.wo`。
 
 ### 收集阶段（`GraphicUpdate`）
 
@@ -164,8 +164,8 @@ ShadowBuffer 的 R 通道存阴影强度（`BLEND(MAX)` 合并），深度附件
 | 内容 | 位置 |
 | --- | --- |
 | 组件定义与成员注释 | `include/jeecs/components.hpp`（`Light2D`） |
-| 延迟光照管线 | `src/jeecs_core_graphic_defer_light2d_system.cpp` |
-| 管线结构体（shadow_pass_set / 各 arch / 资源） | `src/jeecs_core_graphic_system.hpp` |
+| 延迟光照管线 | 已随 `3dac6d96` 移除（曾为 `src/jeecs_core_graphic_defer_light2d_system.cpp`），待基于 SRP 重写 |
+| 管线结构体（shadow_pass_set / 各 arch / 资源） | 已随内置管线移除（曾为 `src/jeecs_core_graphic_system.hpp`） |
 | G-buffer 绑定约定 | `je/shader/light2d.wo` |
 | 光源与合成着色器 | `builtin/shader/Light2D{Point,Range,Parallel}.shader`、`builtin/shader/CameraDefer2D*.shader` |
 | 阴影着色器 | `builtin/shader/internal/defer_light2d_shadow_*.shader` |

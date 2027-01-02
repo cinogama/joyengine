@@ -189,7 +189,7 @@ struct BlendSystem : public game_system
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。三条内置管线位于 `src/jeecs_core_graphic_system.{hpp,cpp}`（公共基类）、`src/jeecs_core_graphic_unlit_system.cpp`、`src/jeecs_core_graphic_defer_light2d_system.cpp` 与 `src/jeecs_core_graphic_ui_system.cpp`；图形宿主与渲染分支见 `src/jeecs_graphic_host.cpp`，命令缓冲见 `src/jeecs_graphic_cmd.cpp`，图形线程与资源生命周期见 `src/jeecs_graphic_api_basic.cpp`，后端虚表、C API 与 C++ 封装见 `include/jeecs/graphic.hpp`。
+> 本部分面向引擎维护者。帧结构与渲染管线的接入框架是 SRP（脚本化渲染管线）：系统本体在 `src/jeecs_core_graphic_srp_system.{hpp,cpp}`，注册表、瞬态目标池与绘制支撑在 `src/jeecs_srp_{registry,resource,draw}.cpp`，接口在 `include/jeecs/srp.hpp`（逐项说明见 `doc/capi/srp/`）。三条内置管线（Unlit / DeferLight2D / UI）已随 `3dac6d96` 移除，将基于 SRP 重写；下文对它们的描述保留作重写时的参考。图形宿主与渲染分支见 `src/jeecs_graphic_host.cpp`，命令缓冲见 `src/jeecs_graphic_cmd.cpp`，图形线程与资源生命周期见 `src/jeecs_graphic_api_basic.cpp`，后端虚表、C API 与 C++ 封装见 `include/jeecs/graphic.hpp`。
 
 ### 分层：管线、渲染 API、中间层与图形实现
 
@@ -210,7 +210,7 @@ struct BlendSystem : public game_system
 
 | 层 | 代码位置 | 负责 |
 | --- | --- | --- |
-| 渲染管线（GraphicSystem） | `src/jeecs_core_graphic_*_system.*`；自定义管线：Woolang 的 `render_branch` / `command_buffer`、C++ 的 `BasePipelineInterface` | 绘制编排：收集与排序待绘制内容，决定画什么、画到哪里 |
+| 渲染管线（GraphicSystem） | SRP：`src/jeecs_core_graphic_srp_system.*`、`src/jeecs_srp_*.cpp`（`je_srp_*`）；渲染管线经"管线 + pass"接入；自定义绘制：Woolang 的 `render_branch` / `command_buffer`、C++ 的 `BasePipelineInterface` | 绘制编排：SRP 决定帧的结构、相机与目标，各管线以切片决定画什么、画到哪里 |
 | 渲染 API（Render API v2） | `src/jeecs_graphic_cmd.cpp`、`src/jeecs_graphic_host.cpp`，即 `je_graphic_cmd_*` / `je_graphic_branch_*` / `je_graphic_uhost_*` | 绘制命令列表的录制与提交接口 |
 | 图形中间层 | `src/jeecs_graphic_api_basic.cpp` | 图形线程与帧流程（`je_graphic_sync_update`）、资源生命周期；经虚表驱动图形实现 |
 | 图形实现（后端） | `src/jeecs_graphic_api_impl_*.cpp` 与对应的 ImGui 后端；自定义后端经 `je_graphic_host_api_set` 接入 | 填写 `je_gl_graphic_api_t`，把统一的绘制接口落到具体图形库 |
@@ -227,34 +227,46 @@ struct BlendSystem : public game_system
 
 ⚠️ 注意 反面形态：某项机制需要一个落在钩子内部的时序点，却没有调整虚表，而是让每个图形实现在钩子里回调中间层的函数。这等于把流程的时序点交给实现层保管——机制能否发生取决于各个后端是否记得回调，漏掉时不会报错，只是静默不生效；实现层与代理层也随之混在一起。
 
-### 管线系统的类层次
+### 管线系统的结构
 
 ```
 game_system
- └─ graphic::BasePipelineInterface    持有图形宿主（uhost），管理本系统的渲染分支
-     └─ GraphicPipelineBase            兜底资源、pipeline 缓存、摄像机矩阵、通用绘制
-         ├─ UnlitGraphicPipelineSystem
-         ├─ DeferLight2DGraphicPipelineSystem
-         └─ UserInterfaceGraphicPipelineSystem
+ └─ graphic::BasePipelineInterface            持有图形宿主（uhost），管理本系统的渲染分支
+     └─ Graphic::ScriptableRenderPipelineSystem   SRP：帧结构、相机处理、瞬态目标池、绘制支撑
+         └─ 注册的渲染管线（数据，不是类）          一个相机切片 + 一组 pass（按事件注入）
 ```
 
-三者在 `src/jeecs_core_systems_and_components.cpp` 中以 `Graphic::*` 类型名注册，都只实现 `GraphicUpdate`，因此只在 `m_graphic_update` 阶段工作。`BasePipelineInterface::OnDisable` 释放本系统持有的全部渲染分支，这就是世界停用后其画面消失的原因。
+SRP 在 `src/jeecs_core_systems_and_components.cpp` 中以 `Graphic::ScriptableRenderPipelineSystem` 类型名注册，只实现 `GraphicUpdate`，因此只在 `m_graphic_update` 阶段工作。每个世界至多一个实例；`BasePipelineInterface::OnDisable` 释放本系统持有的全部渲染分支，这就是世界停用后其画面消失的原因。渲染管线不再以系统类的形式存在，而是经 `je_srp_pipeline_register` 注册到 SRP：管线声明自己的相机切片，pass 按 `je_srp_pass_event_t` 注入帧结构（见 [doc/capi/srp](../capi/srp/)）。
 
-### 一帧的工作流（以 Unlit 为例）
+### 一帧的工作流（SRP）
+
+`ScriptableRenderPipelineSystem::GraphicUpdate` 依次执行：
+
+1. 落地注册表变更：其他线程的注册 / 解除 / 开关在此生效，`on_release` 在锁外调用；
+2. `branch_allocate_begin()` 重置分支分配计数，读取屏幕画面逻辑尺寸与屏幕缓冲区像素尺寸，生成帧事实（`je_srp_frame_data_t`）；
+3. `FRAME_PRE`：对各管线按注册顺序执行——相机矩阵更新之前，改组件、准备帧级资源；
+4. `collect_cameras()`：一次切片迭代更新全部摄像机的视图 / 投影矩阵与视锥平面，解析目标，按 `rend_queue` 稳定排序（见[摄像机](camera.md)）；
+5. 各管线按注册顺序处理自己的相机：迭代管线的相机切片确定归属，对每个相机依次 `CAMERA_SETUP`（渲染设置，无命令缓冲；`skip` 可跳过）→ 首次渲染时上传相机 UBO 并 `allocate_branch(rend_queue)` → `CAMERA_CULL` → `CAMERA_PRE_RENDER` → `CAMERA_RENDER` → `CAMERA_POST_RENDER` → `CAMERA_AFTER_RENDER`；
+6. `FRAME_POST`：全部相机之后的帧级绘制（动态顶点封口、屏幕空间叠加），落在单独的帧分支上；
+7. `branch_allocate_end()` 回收本帧未用到的分支，归还瞬态目标租约并回收闲置目标，再次落地回调内发起的变更。
+
+管线只做“画什么”：pass 迭代自己的切片、用自己的组件集合构建绘制列表，经 `je_srp_camera_pass_begin` / `je_srp_frame_pass_begin` 取命令缓冲，用 `je_srp_mesh_draw` / `je_srp_fullscreen_draw` 等与组件无关的封装录制绘制。
+
+### 旧 Unlit 管线的工作流（已移除，供重写参考）
 
 `UnlitGraphicPipelineSystem::GraphicUpdate` 依次执行：
 
-1. `begin_frame()`：读取屏幕画面逻辑尺寸与屏幕缓冲区像素尺寸，`branch_allocate_begin()` 重置分支分配计数，并由 `update_camera_matrices()` 更新全部摄像机的视图 / 投影矩阵与视锥平面（见[摄像机](camera.md)）；
+1. `begin_frame()`：读取屏幕画面逻辑尺寸与屏幕缓冲区像素尺寸，`branch_allocate_begin()` 重置分支分配计数，并由 `update_camera_matrices()` 更新全部摄像机的视图 / 投影矩阵与视锥平面（现由 SRP 的 `collect_cameras` 承担）；
 2. `collect_cameras()`：查询所有带 `Camera::Projection` 的实体，每个摄像机 `allocate_branch(rend_queue)` 取得一个渲染分支（优先级即摄像机的 `rend_queue`），再按 `rend_queue` 稳定排序；
 3. 按第一部分的切片收集待渲染实体（`world_renderer_arch`，可选组件为空指针），`sort_by_rend_queue` 稳定排序；
 4. `end_frame()`：`branch_allocate_end()` 回收本帧未用到的分支；
-5. `DrawFrame()`：逐摄像机先 `resolve_camera_target`（`RendToFramebuffer` 存在但未设置帧缓冲时**本帧跳过该摄像机**；屏幕目标携带目标像素尺寸、画面逻辑尺寸与像素比）、再 `update_default_uniform_buffer` 把 V / P / VP 与着色器时间作为本帧完整 UBO 内容录制进更新命令缓冲，然后 `begin_camera_pass`——申请命令缓冲（视口 = `Viewport` 归一化矩形 × 目标像素尺寸）、有 `Clear` 时清颜色附件 0、**总是**把深度清为 1.0、绑定摄像机的 uniform 缓冲——最后 `draw_world_renderers`。
+5. `DrawFrame()`：逐摄像机解析目标（`RendToFramebuffer` 存在但未设置帧缓冲时**本帧跳过该摄像机**；屏幕目标携带目标像素尺寸、画面逻辑尺寸与像素比，现为 SRP 的相机事实）、把 V / P / VP 与着色器时间作为本帧完整 UBO 内容录制进更新命令缓冲，然后开启摄像机 pass（现为 `je_srp_camera_pass_begin`）——申请命令缓冲（视口 = `Viewport` 归一化矩形 × 目标像素尺寸）、有 `Clear` 时清颜色附件 0、把深度清为 1.0、绑定摄像机的 uniform 缓冲——最后 `draw_world_renderers`。
 
 `draw_world_renderers` 对每个实体：摄像机带 `FrustumCulling` 时先做包围球剔除；计算 `MV = V × M`、`MVP = VP × M`（M 取 `Translation::object2world`）；`bind_entity_textures` 按“通道 0 兜底纹理 → `Textures2D` → `Textures2DArray`”的顺序绑定，`pass_uniforms_t` 的 `tiling` / `offset` 取自实体的 `UVTransform` 组件（缺省 `(1,1)` / `(0,0)`），`array_layer` 取自实体的 `Textures2DArray` 组件（缺省 0）；`draw_shader_passes` 遍历着色器列表（空列表换成默认着色器列表），为每个着色器绑定 pipeline 与顶点，只为着色器**实际声明**的内置 uniform 赋值（`JE_CHECK_NEED_AND_SET_UNIFORM`），然后 `draw_indexed`。
 
-pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_cache`：固定功能状态取自着色器（`je_graphic_pipeline_state_from_shader`），拓扑取自网格类型（线带 / 三角形 / 三角形带）；系统析构时统一关闭。
+pipeline 按 **(着色器, 拓扑)** 缓存：固定功能状态取自着色器（`je_graphic_pipeline_state_from_shader`），拓扑取自网格类型（线带 / 三角形 / 三角形带）；SRP 提供同一套缓存（`je_srp_gl_pipeline_get`，SRP 析构时统一关闭），旧实现缓存在 `m_pipeline_cache`。
 
-### DeferLight2D 与 UI 的差异
+### DeferLight2D 与 UI 的差异（已移除，供重写参考）
 
 * **DeferLight2D**：摄像机查询额外要求 `Translation`，并读取 `Light2D::CameraPostPass`、`Shaders`、`Textures2D`、`UVTransform` 与 `Color`。带 `CameraPostPass` 的摄像机走延迟路径（合成 pass 直接使用摄像机的 `Shaders`，因此这类摄像机必须同时挂 `Renderer::Shaders`）：尺寸变化时重建 G-buffer（漫反射、自发光、视空间坐标、视空间法线四个颜色附件 + 深度）与按 `light_rend_ratio` 缩放的光照缓冲；每帧先把各光源的阴影画进其 `ShadowBuffer`，再把场景画进 G-buffer、把光照画进光照缓冲，最后用摄像机自身的 `Shaders` 以全屏四边形合成到摄像机的渲染目标。不带 `CameraPostPass` 的摄像机与 Unlit 一样直接绘制。
 * **UI**：收集带 `UserInterface::Element`、`WorldLayout`、`Shaders` 且带 `Shape` 或 `Text` 的实体；不做视锥剔除；元素按画面的逻辑尺寸布局后乘以目标像素比（`pixel_scale = 帧缓冲像素尺寸 / 画面逻辑尺寸`）得到渲染像素矩形，投影为单位矩阵、视图矩阵把目标像素坐标映射到 NDC；逐摄像机更新 `MouseOn` 命中状态；文本按参考像素密度（屏幕当前像素比）光栅化，并按（字形图集页, 着色器）合批写入动态顶点缓冲。
@@ -318,8 +330,8 @@ pipeline 由 `pipeline_for` 按 **(着色器, 拓扑)** 缓存于 `m_pipeline_ca
 | 内容 | 位置 |
 | --- | --- |
 | Renderer 组件定义 | `include/jeecs/components.hpp`（`Renderer` 命名空间） |
-| 管线公共基类（兜底资源、摄像机矩阵、通用绘制） | `src/jeecs_core_graphic_system.{hpp,cpp}` |
-| Unlit / DeferLight2D / UI 管线 | `src/jeecs_core_graphic_{unlit,defer_light2d,ui}_system.cpp` |
+| SRP：帧结构、相机、瞬态目标池、绘制支撑 | `src/jeecs_core_graphic_srp_system.{hpp,cpp}`、`src/jeecs_srp_{registry,resource,draw}.cpp`；接口 `include/jeecs/srp.hpp`（逐项说明见 `doc/capi/srp/`） |
+| Unlit / DeferLight2D / UI 管线 | 已随 `3dac6d96` 移除（`src/jeecs_core_graphic_{unlit,defer_light2d,ui}_system.cpp`），待基于 SRP 重写 |
 | 管线系统注册 | `src/jeecs_core_systems_and_components.cpp` |
 | 图形宿主、渲染分支 | `src/jeecs_graphic_host.cpp` |
 | 命令缓冲录制与提交 | `src/jeecs_graphic_cmd.cpp`（设计说明见 [render_api_v2.md](../capi/graphic/render_api_v2.md)） |

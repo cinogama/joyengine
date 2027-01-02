@@ -233,7 +233,7 @@ Woolang 的 `mat4` 是 16 个 `real` 的元组，第 i 个元素与 C++ 展平�
 | C++ 数学库（矢量、四元数、颜色、矩阵函数） | `include/jeecs/math.hpp` |
 | 投影矩阵辅助函数 | `include/jeecs/graphic.hpp`（`graphic::ortho_projection`、`perspective_projection` 等） |
 | 物体到世界矩阵的计算 | `src/jeecs_core_translation_system.cpp`（`CommitUpdate`） |
-| 摄像机矩阵与 MVP 的计算 | `src/jeecs_core_graphic_system.cpp` |
+| 摄像机矩阵的计算 | `src/jeecs_core_graphic_srp_system.cpp`（SRP 的 `collect_cameras`）；MVP 由各渲染管线在 SRP pass 中计算（`je_srp_draw_uniforms_set`） |
 | Woolang 类型声明（自动生成） | `je/towoo/types.wo`、`je/towoo/components.wo` |
 | Woolang 运算与 `je::mathf` | `je/towoo/towoo.wo` |
 | Woolang 数学绑定与生成器 | `src/jeecs_woolang_towoo_script_basic.cpp` |

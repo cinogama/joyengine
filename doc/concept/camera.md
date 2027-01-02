@@ -155,34 +155,36 @@ struct SplitScreenSystem : public game_system
 
 ## 第二部分 · 底层实现
 
-> 本部分面向引擎维护者。摄像机组件定义于 `include/jeecs/components.hpp`（`Camera` 命名空间）；矩阵结算、视锥平面与摄像机 pass 位于 `src/jeecs_core_graphic_system.cpp`（`GraphicPipelineBase`）；投影矩阵公式见 `include/jeecs/graphic.hpp`；射线构造见 `include/jeecs/ray.hpp`。
+> 本部分面向引擎维护者。摄像机组件定义于 `include/jeecs/components.hpp`（`Camera` 命名空间）；矩阵结算、视锥平面与摄像机 pass 由 SRP 提供：帧流程在 `src/jeecs_core_graphic_srp_system.cpp`（`collect_cameras`），pass 与命令缓存在 `src/jeecs_srp_resource.cpp`（`je_srp_camera_pass_begin`），接口说明见 `doc/capi/srp/`；投影矩阵公式见 `include/jeecs/graphic.hpp`；射线构造见 `include/jeecs/ray.hpp`。
+>
+> 内置渲染管线（Unlit / DeferLight2D / UI）已随 `3dac6d96` 移除，渲染管线将基于 SRP 重写；下文提到这些管线的行为描述保留作重写时的参考。
 
 ### Projection 的结构与拷贝语义
 
-`Projection` 除 `znear` / `zfar`（反射注册的仅此二者）外，还持有矩阵缓存 `view` / `projection` / `view_projection` / `inv_projection`（每帧由渲染系统整体覆写，是输出而非输入），以及构造时创建、绑定位置 0 的 `default_uniform_buffer`——布局为 `BasePipelineInterface::default_uniform_buffer_data_t`（V、P、VP 与时间向量），着色器中对应 `JE_V` / `JE_P` / `JE_VP` / `JE_TIME`。它的拷贝构造拷贝 `znear` / `zfar`，矩阵缓存按默认初始化（每帧重算，无需拷贝）；uniform 缓冲则各自新建而不是与源摄像机共享——`basic::resource` 是共享指针，若逐成员拷贝，两个摄像机将共用同一份缓冲并互相覆盖矩阵。
+`Projection` 除 `znear` / `zfar`（反射注册的仅此二者）外，还持有矩阵缓存 `view` / `projection` / `view_projection` / `inv_projection`（每帧由 SRP 整体覆写，是输出而非输入），以及构造时创建、绑定位置 0 的 `default_uniform_buffer`——布局为 `BasePipelineInterface::default_uniform_buffer_data_t`（V、P、VP 与时间向量），着色器中对应 `JE_V` / `JE_P` / `JE_VP` / `JE_TIME`。它的拷贝构造拷贝 `znear` / `zfar`，矩阵缓存按默认初始化（每帧重算，无需拷贝）；uniform 缓冲则各自新建而不是与源摄像机共享——`basic::resource` 是共享指针，若逐成员拷贝，两个摄像机将共用一份缓冲并互相覆盖矩阵。
 
 ### 矩阵结算
 
-每条管线在 `begin_frame()` 中调用 `update_camera_matrices()`，遍历本世界中带 `Translation`、`Projection` 且带两种投影组件之一（`anyof`）的摄像机：
+SRP 每帧在 `FRAME_PRE` 之后、各管线处理相机之前，由 `collect_cameras` 一次遍历本世界中带 `Translation`、`Projection` 且带两种投影组件之一（`anyof`）的摄像机：
 
 1. `view = 逆旋转 × 平移(-world_position)`，取自 `Translation` 的世界位置与朝向（变换结算阶段早于图形阶段，用的是本帧结果）；
 2. 以 `Viewport` 宽高 × 目标尺寸（帧缓冲已设置时取帧缓冲，否则取窗口）为画面像素尺寸，`OrthoProjection` 存在则调用 `ortho_projection` / `ortho_inv_projection`，否则调用透视版本——这就是“两个投影组件都挂时按正交处理”的来源；
-3. 计算 `view_projection = projection × view`；相机矩阵在 `DrawFrame` 中由 `update_default_uniform_buffer` 作为**本帧完整 UBO 内容**录制进更新命令缓冲（提交时落实，只对当帧绘制生效）；
-4. 带 `FrustumCulling` 时，由 `view_projection` 的元素组合出左、右、上、下、近、远 6 个平面，经 `set_plane_normal_and_distance` 归一化后写入组件。
+3. 计算 `view_projection = projection × view`；相机矩阵在该相机首次被某条管线渲染时由 SRP 作为**本帧完整 UBO 内容**录制进更新命令缓冲（提交时落实，只对当帧绘制生效），同相机的各管线共用；
+4. 由 `view_projection` 的元素组合出左、右、上、下、近、远 6 个归一化平面，带 `FrustumCulling` 时经 `set_plane_normal_and_distance` 写入组件，同时作为相机事实（`frustum_plane_normals / distances`）交给管线的 pass。
 
-正交投影的半高为 `ORTHO_PROJECTION_RATIO / scale`（常量 5.0），半宽再乘宽高比；透视投影以 `angle` 为垂直视场角。三条管线的 `begin_frame` 都执行这一步，同一世界装有多条管线时，摄像机矩阵会被重复计算（结果相同）。
+正交投影的半高为 `ORTHO_PROJECTION_RATIO / scale`（常量 5.0），半宽再乘宽高比；透视投影以 `angle` 为垂直视场角。摄像机矩阵每帧只结算一次，各管线共用结果。
 
 ### 视锥剔除的实现与开销
 
-剔除发生在 `draw_world_renderers` 中：`get_entity_size` 取“`local_scale` × 网格局部包围盒（按各轴绝对值最大者对称展开）”的尺寸，以其对角线的一半为半径；`FrustumCulling::test_circle` 依次计算球心到 6 个平面的有符号距离，任一小于 `-r` 即判定在视锥外。这是**逐实体、逐摄像机的 CPU 测试**，每帧每个摄像机各做一遍；包围球对细长或偏心的网格偏大，结果偏保守。UI 管线不做剔除；DeferLight2D 还用它剔除非平行光源。
+SRP 只提供视锥平面与测试（`je_srp_camera_frustum_test_sphere` / `je_srp_camera_frustum_test_aabb`），剔除本身由各管线在自己的 `CAMERA_CULL` pass 中进行。旧 Unlit 管线的做法可作参考：`get_entity_size` 取“`local_scale` × 网格局部包围盒（按各轴绝对值最大者对称展开）”的尺寸，以其对角线的一半为半径；`FrustumCulling::test_circle` 依次计算球心到 6 个平面的有符号距离，任一小于 `-r` 即判定在视锥外。这是**逐实体、逐摄像机的 CPU 测试**，每帧每个摄像机各做一遍；包围球对细长或偏心的网格偏大，结果偏保守。
 
 ### 摄像机在渲染流程中的位置
 
-`collect_cameras`（Unlit / UI）收集所有带 `Projection` 的实体（`Rendqueue`、`Viewport`、`RendToFramebuffer`、`FrustumCulling`、`Clear` 均可选），每个摄像机以 `rend_queue`（缺省 0）为优先级分配一个渲染分支，再按 `rend_queue` 稳定排序；DeferLight2D 的摄像机切片另外**要求** `Translation`，并读取 `CameraPostPass` 等组件。
+SRP 的 `collect_cameras` 收集所有带 `Translation`、`Projection` 的摄像机（`Rendqueue`、`Viewport`、`RendToFramebuffer`、`FrustumCulling`、`Clear` 均可选），按 `rend_queue`（缺省 0）稳定排序；每条管线通过自己的相机切片声明要处理其中哪些摄像机（可以要求额外组件），归属由切片求值决定，不是拿到实体再查组件。渲染分支在该相机首次被某条管线渲染时以 `rend_queue` 为优先级分配，同相机的各管线共用。
 
-绘制时，`resolve_camera_target` 解析目标：`RendToFramebuffer` 存在但未设置帧缓冲时返回 `nullopt`，本帧跳过该摄像机；否则取帧缓冲或窗口的尺寸。`begin_camera_pass` 随后申请命令缓冲（视口 = `Viewport` × 目标像素尺寸），有 `Clear` 时清颜色附件 0（颜色先转为线性空间），**无条件**清深度为 1.0，并绑定 `default_uniform_buffer`——编辑器自定义绘制 Gizmo 前同样先绑定它。清除命令由后端实现为整附件清除（OpenGL 的 `glClearBufferfv` 且 pass 开始时关闭了 scissor、DX11 的 `ClearRenderTargetView`、Vulkan 以整个帧缓冲为清除矩形），这正是 `Clear` 不受 `Viewport` 限制的原因。屏幕的每帧清除则由图形宿主在提交全部分支之前统一完成。
+收集时解析目标：`RendToFramebuffer` 存在但未设置帧缓冲时本帧跳过该摄像机；否则取帧缓冲或窗口的尺寸。管线的 pass 以 `je_srp_camera_pass_begin` 申请命令缓冲（视口 = `Viewport` × 目标像素尺寸），按 `clear` 清屏——缺省的清屏意图是有 `Clear` 时清颜色附件 0（颜色先转为线性空间）、深度总是清为 1.0，管线可在 `CAMERA_SETUP` 改写——并绑定 `default_uniform_buffer`，自定义绘制 Gizmo 时同样可以直接取用。清除命令由后端实现为整附件清除（OpenGL 的 `glClearBufferfv` 且 pass 开始时关闭了 scissor、DX11 的 `ClearRenderTargetView`、Vulkan 以整个帧缓冲为清除矩形），这正是 `Clear` 不受 `Viewport` 限制的原因。屏幕的每帧清除则由图形宿主在提交全部分支之前统一完成。
 
-多摄像机的绘制先后由各自渲染分支的优先级决定：图形宿主把宇宙内的全部分支按优先级稳定排序后依次提交。⚠️ 注意 每条管线都会为本世界的**每个**摄像机分配分支并各自执行 `Clear`；同一摄像机被多条管线（例如 Unlit 与 UI）使用时，这些分支优先级相同，提交先后不作保证，挂 `Clear` 的摄像机可能让后提交的管线清掉先提交的内容。
+多摄像机的绘制先后由各自渲染分支的优先级决定：图形宿主把宇宙内的全部分支按优先级稳定排序后依次提交。SRP 的帧以管线为主序：同一相机被多条管线声明时，各管线按注册顺序依次处理它，命令缓冲按申请顺序落在同一个分支里，先后是确定的。
 
 ### 由摄像机构造射线
 
@@ -193,8 +195,8 @@ struct SplitScreenSystem : public game_system
 | 内容 | 位置 |
 | --- | --- |
 | Camera 组件定义 | `include/jeecs/components.hpp`（`Camera` 命名空间） |
-| 矩阵结算、摄像机收集与 pass、视锥剔除 | `src/jeecs_core_graphic_system.cpp`（`update_camera_matrices` / `collect_cameras` / `begin_camera_pass` / `draw_world_renderers`）；投影公式见 `include/jeecs/graphic.hpp`（`ortho_projection` / `perspective_projection` 等） |
-| DeferLight2D 摄像机扩展、UI 逐摄像机命中测试 | `src/jeecs_core_graphic_defer_light2d_system.cpp`（`l2dcamera_arch`）、`src/jeecs_core_graphic_ui_system.cpp`（`UpdateMouseOn`） |
+| 矩阵结算、摄像机收集、视锥平面提取 | `src/jeecs_core_graphic_srp_system.cpp`（`collect_cameras` / `extract_frustum_planes`）；摄像机 pass 见 `src/jeecs_srp_resource.cpp`（`je_srp_camera_pass_begin`），视锥测试见 `src/jeecs_srp_draw.cpp`；投影公式见 `include/jeecs/graphic.hpp`（`ortho_projection` / `perspective_projection` 等） |
+| SRP 接口与帧结构 | `include/jeecs/srp.hpp`、`doc/capi/srp/` |
 | 屏幕每帧清除、分支排序提交 | `src/jeecs_graphic_host.cpp`（`_frame_rend_impl`） |
 | 射线构造、towoo 包装与组件声明 | `include/jeecs/ray.hpp`、`je/towoo/towoo.wo`、`je/towoo/components.wo` |
 | 编辑器调试摄像机（帧缓冲重建、2D/3D 切换）实践参考 | `builtin/editor/Editor/WorldEditorViewport/`（`WorldOpen.wo`、`CameraControl.wo`） |

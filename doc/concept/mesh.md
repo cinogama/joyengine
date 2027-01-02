@@ -198,6 +198,6 @@ if (auto* shape = entity.get_component<Renderer::Shape>(); shape && mesh.has_val
 | 创建、Assimp 加载、动态更新 | `src/jeecs_graphic_api_basic.cpp`（`_jegl_create_vertex_impl`、`je_graphic_vertex_load`、`je_graphic_cmd_update_vertex`） |
 | Woolang 绑定 | `je/graphic.wo`、`je/ecs.wo`、`src/jeecs_graphic_woolang_api.cpp` |
 | `Renderer::Shape` 组件 | `include/jeecs/components.hpp` |
-| 默认四边形、拓扑映射、视锥剔除 | `src/jeecs_core_graphic_system.cpp` |
+| 全屏四边形、拓扑映射、视锥剔除测试 | `src/jeecs_srp_draw.cpp`（`je_srp_fullscreen_draw`、`je_srp_camera_frustum_test_*`）；旧实现的默认四边形随内置管线移除 |
 | 动态网格实践参考 | `src/jeecs_core_particle_system.cpp`、`src/jeecs_core_tilemap_system.cpp` |
 | OpenGL 顶点缓冲实现 | `src/jeecs_graphic_api_impl_opengl3.cpp`（`vertex_init` / `vertex_update`） |
