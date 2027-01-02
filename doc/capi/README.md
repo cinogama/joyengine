@@ -77,7 +77,7 @@ SRP 负责渲染中与"画什么"无关的那一半：帧的结构、相机处�
 
 - `je_srp_system_get` - 从世界获取 SRP 系统
 - `je_srp_pipeline_register` / `je_srp_pipeline_unregister` / `je_srp_pipeline_find` - 渲染管线（一个相机切片 + 一组 pass）
-- `je_srp_pass_register` / `je_srp_pass_unregister` / `je_srp_pass_set_enabled` / `je_srp_pass_find` - pass 与注入事件（`FRAME_PRE` → `CAMERA_SETUP` → `CAMERA_CULL` → `CAMERA_PRE_RENDER` → `CAMERA_RENDER` → `CAMERA_POST_RENDER` → `CAMERA_AFTER_RENDER` → `FRAME_POST`）
+- `je_srp_pass_register` / `je_srp_pass_unregister` / `je_srp_pass_enabled_set` / `je_srp_pass_find` - pass 与注入事件（`FRAME_PRE` → `CAMERA_SETUP` → `CAMERA_CULL` → `CAMERA_PRE_RENDER` → `CAMERA_RENDER` → `CAMERA_POST_RENDER` → `CAMERA_AFTER_RENDER` → `FRAME_POST`）
 - `je_srp_slice_collection_query` - 借出 SRP 系统的切片查询缓存（pass 迭代切片；C++ 侧为 `srp::Context::query`）
 - `je_srp_camera_pass_begin` / `je_srp_frame_pass_begin` / `je_srp_frame_priority_set` - 为 pass 申请命令缓冲
 - `je_srp_target_get` - 瞬态渲染目标池（slot 为上下文内的目标名，跨 pass 共享）

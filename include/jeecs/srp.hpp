@@ -411,10 +411,10 @@ JE_API bool je_srp_pass_unregister(
     je_srp_pass_t* pass);
 
 /*
-je_srp_pass_set_enabled [基本接口]
+je_srp_pass_enabled_set [基本接口]
 启用或停用 pass（停用的 pass 不执行但保留注册），从下一帧起生效
 */
-JE_API void je_srp_pass_set_enabled(
+JE_API void je_srp_pass_enabled_set(
     je_srp_pipeline_t* pipeline,
     je_srp_pass_t* pass,
     bool enabled);
@@ -477,9 +477,12 @@ JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_frame_pass_begin(
 /*
 je_srp_target_get [基本接口]
 取得瞬态渲染目标；借用引用，本帧内有效
-    * slot 是当前上下文内的目标名（上下文 = 本帧内的一个相机，或帧本身——FRAME_PRE 与
-      FRAME_POST 共享同一个帧上下文）：同一上下文内任何 pass 以同 slot 请求都得到同一
-      目标，pass 之间以此传递中间目标；同一 slot 的描述必须一致
+    * slot 是当前上下文内的目标名，同一上下文内任何 pass 以同 slot 请求都得到同一目标，
+      pass 之间以此传递中间目标；同一 slot 的描述必须一致
+    * 上下文是帧本身（FRAME_PRE 与 FRAME_POST 共享同一个帧上下文），或某条管线下的
+      一台相机——按 (管线, 相机) 隔离：同一相机被多条管线声明时，各管线的同名 slot
+      是不同目标，管线之间不会意外别名彼此的中间目标。跨管线共享目标请走
+      scene_target（先处理的管线设置、后处理的管线读取）或管线自己的数据，不要靠 slot
     * 池按描述复用目标，闲置 60 帧后回收；引用计数保证在飞帧安全
     * 返回值归 SRP 所有，不得 close；需要跨帧持有的目标请自行创建
 请参见：
@@ -548,6 +551,8 @@ JE_API void je_srp_mesh_draw(
 je_srp_fullscreen_draw [基本接口]
 用给定着色器画一个覆盖当前 pass 视口的全屏四边形
     * 四边形顶点布局：pos float3（NDC ±1）+ uv float2；着色器的顶点输入须以其为前缀
+    * 固定功能状态（含剔除模式）取自着色器；四边形的正面与引擎精灵四边形同向
+      （COUNTER_CLOCKWISE），按 CULL (BACK) 写的着色器可以直接用于全屏 pass
     * JE_M / JE_MV / JE_MVP 置为单位矩阵，其余内建 uniform 取缺省值
     * 纹理由调用方此前绑定
 */
@@ -659,6 +664,13 @@ namespace jeecs
                     /* OPTIONAL */ const float clear_color[4]) const
                 {
                     return je_srp_camera_pass_begin(_m_context, target, clear, clear_color);
+                }
+                je_gl_command_buffer_t* frame_pass_begin(
+                    /* OPTIONAL: nullptr 表示屏幕 */ je_gl_frame_buffer_t* target,
+                    /* OPTIONAL: nullptr 表示整幅目标 */ const je_gl_viewport_t* viewport,
+                    je_srp_clear_t clear) const
+                {
+                    return je_srp_frame_pass_begin(_m_context, target, viewport, clear, nullptr);
                 }
                 je_gl_command_buffer_t* frame_pass_begin(
                     /* OPTIONAL: nullptr 表示屏幕 */ je_gl_frame_buffer_t* target,
@@ -815,9 +827,9 @@ namespace jeecs
             {
                 return je_srp_pass_unregister(pipeline, pass);
             }
-            inline void pass_set_enabled(je_srp_pipeline_t* pipeline, je_srp_pass_t* pass, bool enabled)
+            inline void pass_enabled_set(je_srp_pipeline_t* pipeline, je_srp_pass_t* pass, bool enabled)
             {
-                je_srp_pass_set_enabled(pipeline, pass, enabled);
+                je_srp_pass_enabled_set(pipeline, pass, enabled);
             }
             inline void frame_priority_set(je_srp_t* srp, int priority)
             {

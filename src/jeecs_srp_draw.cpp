@@ -35,12 +35,14 @@ namespace jeecs::graphic::srp_detail
             }
         }
 
-        // 全屏四边形：TRIANGLESTRIP，顶点 = pos float3（NDC）+ uv float2
+        // 全屏四边形：TRIANGLESTRIP，顶点 = pos float3（NDC）+ uv float2，顶点序 TL, BL, TR, BR。
+        // 绕序必须与引擎的精灵四边形一致（正面 = COUNTER_CLOCKWISE）：剔除模式跟着色器走，
+        // 按 CULL (BACK) 写的着色器经 fullscreen_draw 才不会整面被剔除。
         constexpr float kFullscreenQuadVertices[] = {
-            -1.f, -1.f, 0.f,   0.f, 0.f,
             -1.f,  1.f, 0.f,   0.f, 1.f,
-             1.f, -1.f, 0.f,   1.f, 0.f,
+            -1.f, -1.f, 0.f,   0.f, 0.f,
              1.f,  1.f, 0.f,   1.f, 1.f,
+             1.f, -1.f, 0.f,   1.f, 0.f,
         };
         constexpr uint32_t kFullscreenQuadIndices[] = { 0, 1, 2, 3 };
         constexpr je_gl_vertex_data_layout_t kFullscreenQuadLayout[] = {

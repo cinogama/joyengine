@@ -1,9 +1,9 @@
-# je_srp_pass_set_enabled
+# je_srp_pass_enabled_set
 
 ## 函数签名
 
 ```c
-JE_API void je_srp_pass_set_enabled(
+JE_API void je_srp_pass_enabled_set(
     je_srp_pipeline_t* pipeline,
     je_srp_pass_t* pass,
     bool enabled);

@@ -395,7 +395,7 @@ bool je_srp_pass_unregister(
     return true;
 }
 
-void je_srp_pass_set_enabled(
+void je_srp_pass_enabled_set(
     je_srp_pipeline_t* pipeline,
     je_srp_pass_t* pass,
     bool enabled)

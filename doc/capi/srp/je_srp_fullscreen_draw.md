@@ -24,6 +24,7 @@ JE_API void je_srp_fullscreen_draw(
 ## 注意事项
 
 - 四边形顶点布局：`pos float3`（NDC ±1）+ `uv float2`；着色器的顶点输入须以其为前缀
+- 固定功能状态（含剔除模式）取自着色器。四边形的正面与引擎精灵四边形同向（`COUNTER_CLOCKWISE`），因此按 `CULL (BACK)` 写的着色器可以直接用于全屏 pass，不必改成 `CULL (NONE)`
 - `JE_M` / `JE_MV` / `JE_MVP` 置为单位矩阵，其余内建 uniform 取缺省值，着色器直接以 NDC 坐标出顶点
 - 纹理由调用方此前绑定（例如用 `je_graphic_framebuf_attachment_texture_get` 取中间目标的附件）
 

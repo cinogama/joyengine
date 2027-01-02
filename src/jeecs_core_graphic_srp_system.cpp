@@ -307,7 +307,6 @@ namespace jeecs::graphic
             camera.projection = &projection;
             camera.viewport = viewport;
             camera.clear = clear;
-            camera.rendqueue = rendqueue;
             camera.translation = &translation;
             camera.queue = rendqueue != nullptr ? rendqueue->rend_queue : 0;
 
@@ -381,13 +380,15 @@ namespace jeecs::graphic
         ScriptableRenderPipelineSystem& system,
         je_srp_pipeline_t& pipeline)
     {
-        pipeline.row_count = 0;
         pipeline.row_components.clear();
+        size_t row_count = 0;
         for (srp_detail::FrameCamera& camera : cameras)
             camera.pipeline_row = SIZE_MAX;
 
         // 迭代管线相机切片：行 = 组件指针。按实体键在 SRP 相机列表中确定归属；
         // 不在列表中的实体（SRP 无法处理的相机）不交给管线。
+        // 归属查找是对 cameras 的线性扫描（句柄只做相等比较），整体 O(切片实体数 × 相机数)；
+        // 假设一个世界的相机数很小（个位到十位数），没有为它建索引——相机规模上去后再换。
         const je_requirement_collection_t* collection = pipeline_camera_collection(system, pipeline);
         const size_t view_count = pipeline.camera_view_count;
 
@@ -426,7 +427,7 @@ namespace jeecs::graphic
                     if (owner == nullptr)
                         continue;
 
-                    owner->pipeline_row = pipeline.row_count++;
+                    owner->pipeline_row = row_count++;
                     for (size_t v = 0; v < view_count; ++v)
                     {
                         pipeline.row_components.push_back(

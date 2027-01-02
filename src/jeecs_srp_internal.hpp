@@ -61,8 +61,7 @@ struct je_srp_pipeline_t
 
     std::vector<je_srp_pass_t*> passes;    // 按 (event, queue_index, sequence) 升序
 
-    // 本帧该管线相机切片的行数；行 = 组件指针，存在 row_components，stride = camera_view_count
-    size_t row_count = 0;
+    // 本帧该管线相机切片的行：组件指针，stride = camera_view_count；行下标记在 FrameCamera::pipeline_row
     std::vector<void*> row_components;
 
     je_srp_free_func_t on_release;
@@ -91,7 +90,6 @@ namespace jeecs::graphic
             const Camera::Projection* projection;
             const Camera::Viewport* /* OPTIONAL */ viewport;
             const Camera::Clear* /* OPTIONAL */ clear;
-            const Renderer::Rendqueue* /* OPTIONAL */ rendqueue;
             const Transform::Translation* translation;
 
             int queue;                                   // rend_queue，缺省 0
