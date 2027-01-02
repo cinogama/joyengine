@@ -213,7 +213,6 @@ namespace jeecs::graphic
         // ---- 资源 ----
         std::vector<std::unique_ptr<srp_detail::TargetEntry>> target_entries;
         std::map<std::pair<uint64_t, uint32_t>, srp_detail::TargetEntry*> target_leases;   // (上下文, slot) → 目标
-        std::vector<slice_requirement::base::view_base::component_info> view_infos;   // 当前 arch 的视图项布局缓存
         srp_detail::DrawSupport draw;
 
         // 整帧：落地变更 → FRAME_PRE → 相机矩阵 → 各管线相机循环 → FRAME_POST

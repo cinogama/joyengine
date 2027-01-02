@@ -553,6 +553,17 @@ namespace jeecs
                 reqs.size() - view_requirement_count);
         }
 
+        // je_ecs_world_slice_dependence_query 未命中（刚新建的缓存）时由调用方做的首次初始化：
+        // 填充需求，再按世界当前的 arch-type 状态刷新。系统侧的 _fetch_query_slice_cache 与
+        // SRP 的 srp::Context::query 共用。
+        static void init_slice_cache(
+            je_game_world_t* world,
+            je_requirement_collection_t* collection)
+        {
+            apply_requirements(collection);
+            je_ecs_world_collection_update(world, collection);
+        }
+
     public:
         // CRTP 基类：封装 slice / entity_slice 共享的迭代逻辑与状态。
         // 派生类只需提供 value_type、iterator typedefs、operator* 以及接受
@@ -882,9 +893,8 @@ namespace jeecs
             {
                 // This collection is just created, need to apply requirements
                 // for first-time initialization, then update arch info.
-                collection<SliceView, SliceRequirements...>::apply_requirements(
-                    requirement_collection);
-                je_ecs_world_collection_update(world_inst, requirement_collection);
+                collection<SliceView, SliceRequirements...>::init_slice_cache(
+                    world_inst, requirement_collection);
             }
             return requirement_collection;
         }

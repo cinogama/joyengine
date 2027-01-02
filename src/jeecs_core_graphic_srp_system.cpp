@@ -367,7 +367,10 @@ namespace jeecs::graphic
         je_requirement_collection_t* collection = nullptr;
         if (!je_ecs_world_slice_dependence_query(world, &system, pipeline.slice_key, &collection))
         {
-            // 首次使用：初始化需求并刷新切片缓存（与系统 query 首次使用时的处理一致）
+            // 首次使用：初始化需求并刷新切片缓存（与系统 query 首次使用时的处理一致）。
+            // 新建的缓存经世界命令缓冲登记、下一次世界更新才落到系统名下，所以同一帧内首次
+            // 使用的同 key 管线会各自初始化一份；ECS 登记时按 key 去重，多余的随命令释放，
+            // 之后都命中同一份。
             collection->m_collected_requirement = je_ecs_requirements_collect(
                 pipeline.camera_requirements.data(),
                 pipeline.camera_view_count,
@@ -390,14 +393,13 @@ namespace jeecs::graphic
         // 不在列表中的实体（SRP 无法处理的相机）不交给管线。
         const je_requirement_collection_t* collection = pipeline_camera_collection(system, pipeline);
         const size_t view_count = pipeline.camera_view_count;
-        if (view_infos.size() != view_count)
-            view_infos.resize(view_count);
+
+        // 视图项在当前 arch 上的布局缓存（同 slice_base 进入 arch 时的缓存）；
+        // 组件地址交由 ECS 的同一份实现计算，MAYNOT 项在该 arch 上不存在时为 nullptr
+        std::vector<slice_requirement::base::view_base::component_info> view_infos(view_count);
         for (size_t a = 0; a < collection->m_cached_arch_count; ++a)
         {
             const je_dependence_arch_infos_t& arch = collection->m_cached_archs[a];
-
-            // 视图项在该 arch 上的布局（同 slice_base 进入 arch 时的缓存）；
-            // 组件地址交由 ECS 的同一份实现计算，MAYNOT 项在该 arch 上不存在时为 nullptr
             for (size_t v = 0; v < view_count; ++v)
             {
                 view_infos[v].m_component_offset_in_chunk = arch.m_view_component_offset[v];

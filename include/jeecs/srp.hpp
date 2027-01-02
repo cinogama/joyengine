@@ -656,7 +656,9 @@ namespace jeecs
                     return je_srp_target_get(_m_context, slot, desc);
                 }
 
-                // 迭代切片：借 SRP 系统的切片缓存（同帧同切片只刷新一次）；返回值仅本回调内有效
+                // 迭代切片：借 SRP 系统的切片缓存（同帧同切片只刷新一次）；返回值仅本回调内有效。
+                // 取缓存须经 je_srp_slice_collection_query：公共头里 je_srp_t 不完整，不能当
+                // game_system 用；未命中后的初始化与系统侧共用 collection::init_slice_cache
                 template <typename View, typename... Requirements>
                 typename collection<View, Requirements...>::entity_slice query() const
                 {
@@ -665,8 +667,8 @@ namespace jeecs
                     if (!je_srp_slice_collection_query(_m_context->frame->srp,
                             typeid(slice_collection).hash_code(), &requirement_collection))
                     {
-                        slice_collection::apply_requirements(requirement_collection);
-                        je_ecs_world_collection_update(_m_context->frame->world, requirement_collection);
+                        slice_collection::init_slice_cache(
+                            _m_context->frame->world, requirement_collection);
                     }
                     return typename slice_collection::entity_slice(requirement_collection);
                 }
