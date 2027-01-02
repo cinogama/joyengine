@@ -49,7 +49,7 @@ context->camera->scene_target = je_srp_target_get(context, 0, &desc);
 
 // PRE_RENDER：同一相机的另一个 pass 以同 slot 取回同一个目标，按相机的清屏意图开启 pass
 je_gl_command_buffer_t* cmd = je_srp_camera_pass_begin(
-    context, context->camera->scene_target, context->camera->clear);
+    context, context->camera->scene_target, context->camera->clear, nullptr);
 
 // POST：附件作为纹理采样，写回 final_target
 je_graphic_cmd_bind_texture_2d(cmd, 0,

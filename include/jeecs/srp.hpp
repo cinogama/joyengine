@@ -72,8 +72,8 @@ typedef je_srp_pass_t je_SrpPass;
 /*
 je_srp_pass_event_t [枚举]
 pass 的注入事件，决定它在帧结构中的执行时机；数值即等级
-    * 只能取下列枚举值：间隔 10000 是为日后在相邻事件之间插入新事件预留的余地，
-      不是可以自由取值的等级（中间值不会被调度）
+    * 只能取下列枚举值，分发按相等匹配，中间值没有意义；事件之间的间隔 10000 只是编号上
+      的余地——新增事件时可以插在相邻事件之间而不必改动既有值，不是可以自由取值的等级
     * FRAME_*：每帧一次，对全部管线按注册顺序执行
     * CAMERA_*：每相机一次，只对相机切片包含该相机的管线执行，顺序为
       SETUP → CULL → PRE_RENDER → RENDER → POST_RENDER → AFTER_RENDER。
@@ -187,12 +187,16 @@ typedef struct je_srp_camera_data_t
     je_srp_clear_t clear;
     float clear_color_value[4];
     bool skip;
+
+    /* ---- 内部：je_srp_camera_pass_begin 取命令缓冲用的渲染分支（同相机的各管线共用），
+            首次渲染该相机时分配，CAMERA_SETUP 期间为 nullptr；调用方不得读写 ---- */
+    je_render_branch_t* /* OPTIONAL */ _m_branch;
 } je_srp_camera_data_t;
 typedef je_srp_camera_data_t je_SrpCameraData;
 
 /*
 je_srp_context_t [类型]
-pass 回调的上下文；仅在回调执行期间有效
+pass 回调的上下文；仅在回调执行期间有效，自身携带回调内各接口所需的全部状态
     * frame 总是有效；camera 在 FRAME_* 事件为 nullptr
 */
 typedef struct je_srp_context_t
@@ -201,6 +205,10 @@ typedef struct je_srp_context_t
     je_srp_frame_data_t* frame;
     je_srp_pipeline_t* pipeline;
     je_srp_camera_data_t* /* OPTIONAL: FRAME_* 事件为 nullptr */ camera;
+
+    /* ---- 内部：je_srp_target_get 的租约上下文 id（帧本身，或某条管线下的一台相机）；
+            调用方不得读写 ---- */
+    uint64_t _m_target_context;
 } je_srp_context_t;
 typedef je_srp_context_t je_SrpContext;
 
@@ -423,7 +431,7 @@ JE_API /* OPTIONAL */ je_srp_pass_t* je_srp_pass_find(
 /*
 je_srp_frame_priority_set [基本接口]
 设置帧分支的提交优先级（FRAME_POST 的绘制落在该分支），从下一帧起生效
-    * 帧开始时读取一次，帧内的修改不影响本帧；缺省 INT32_MAX，即排在全部相机之后
+    * 与其它注册变更一样在帧边界落地，不影响正在进行的帧；缺省 INT32_MAX，即排在全部相机之后
 */
 JE_API void je_srp_frame_priority_set(
     je_srp_t* srp,
@@ -436,17 +444,19 @@ je_srp_camera_pass_begin [基本接口]
     * 命令缓冲取自该相机在本帧的渲染分支（各管线、各 pass 共用，按申请顺序提交）
     * target 为 nullptr 表示 final_target；画中间目标（含 scene_target）须显式传入
     * 视口：画到 final_target 时取相机视口矩形（与投影尺寸同一取整规则），其它目标取整幅
-    * 按 clear 清屏（通常即 camera->clear：相机的清屏意图；颜色取 clear_color_value，
-      深度 1.0），随后绑定 camera_uniform（绑定位置 0）；pass 可再绑定其它 UBO 覆盖。
+    * 按 clear 清屏，随后绑定 camera_uniform（绑定位置 0）；pass 可再绑定其它 UBO 覆盖。
       pass 在提交时自动结束
+    * 清屏颜色取 clear_color（如 G-buffer 的法线清屏值）；nullptr 时取相机的 clear_color_value
 请参见：
     je_srp_camera_data_t
+    je_srp_frame_pass_begin
     je_graphic_branch_new_command_buffer
 */
 JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_camera_pass_begin(
     const je_srp_context_t* context,
     /* OPTIONAL: nullptr 表示 final_target */ je_gl_frame_buffer_t* target,
-    je_srp_clear_t clear);
+    je_srp_clear_t clear,
+    /* OPTIONAL: nullptr 表示相机的 clear_color_value；clear 含 COLOR 时使用 */ const float clear_color[4]);
 
 /*
 je_srp_frame_pass_begin [基本接口]
@@ -640,7 +650,15 @@ namespace jeecs
                     /* OPTIONAL: nullptr 表示 final_target */ je_gl_frame_buffer_t* target,
                     je_srp_clear_t clear) const
                 {
-                    return je_srp_camera_pass_begin(_m_context, target, clear);
+                    return je_srp_camera_pass_begin(_m_context, target, clear, nullptr);
+                }
+                // clear_color 为 nullptr 时取相机的 clear_color_value
+                je_gl_command_buffer_t* camera_pass_begin(
+                    /* OPTIONAL: nullptr 表示 final_target */ je_gl_frame_buffer_t* target,
+                    je_srp_clear_t clear,
+                    /* OPTIONAL */ const float clear_color[4]) const
+                {
+                    return je_srp_camera_pass_begin(_m_context, target, clear, clear_color);
                 }
                 je_gl_command_buffer_t* frame_pass_begin(
                     /* OPTIONAL: nullptr 表示屏幕 */ je_gl_frame_buffer_t* target,

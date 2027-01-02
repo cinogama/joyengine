@@ -14,7 +14,6 @@
 #include "jeecs/srp.hpp"
 #include "jeecs_core_graphic_srp_system.hpp"
 
-#include <atomic>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -120,12 +119,14 @@ namespace jeecs::graphic
                 ADD_PASS,
                 REMOVE_PASS,
                 SET_PASS_ENABLED,
+                SET_FRAME_PRIORITY,
             };
 
             Kind kind;
-            je_srp_pipeline_t* pipeline;
-            je_srp_pass_t* /* OPTIONAL */ pass;
-            bool enabled;
+            je_srp_pipeline_t* /* OPTIONAL: SET_FRAME_PRIORITY 不涉及管线，为 nullptr */ pipeline;
+            je_srp_pass_t* /* OPTIONAL */ pass = nullptr;
+            bool enabled = false;   // SET_PASS_ENABLED
+            int priority = 0;       // SET_FRAME_PRIORITY
         };
 
         // 瞬态目标池中的一个目标
@@ -183,7 +184,7 @@ namespace jeecs::graphic
     }
 
     // SRP 系统的内部状态。
-    // * 注册表：结构变更只在帧边界由渲染线程落地；registry_mutex 只保护注册表与待落地队列
+    // * 注册表：变更只在帧边界由渲染线程落地；registry_mutex 只保护注册表与待落地队列
     // * 其余字段只由渲染线程（GraphicUpdate 所在线程）访问
     struct ScriptableRenderPipelineSystem::impl
     {
@@ -195,18 +196,14 @@ namespace jeecs::graphic
         std::deque<srp_detail::PendingOperation> pending_operations;
         uint64_t next_sequence = 0;
         std::unordered_map<je_type_hash_t, srp_detail::SliceKeyEntry> slice_keys;   // 只在锁内改动；与系统同寿命
-        std::atomic<int> frame_priority{ INT32_MAX };
+        int frame_branch_priority = INT32_MAX;                       // 帧分支优先级，随变更落地
 
         // ---- 本帧状态 ----
         je_srp_frame_data_t frame{};
         std::vector<srp_detail::FrameCamera> cameras;                // 按 rend_queue 稳定排序；跨帧复用容量
-        je_srp_pass_t* /* OPTIONAL */ current_pass = nullptr;        // 正在执行的 pass
-        srp_detail::FrameCamera* /* OPTIONAL */ current_camera = nullptr;
-        uint64_t next_context = 0;                                   // 租约上下文 id 发号器
+        uint64_t next_context = 0;                                   // 租约上下文 id 发号器（随 je_srp_context_t 交给回调）
         uint64_t frame_context = 0;                                  // 本帧的帧上下文 id（FRAME_PRE 与 FRAME_POST 共用）
-        uint64_t current_context = 0;                                // 正在执行的 pass 所在的上下文 id：帧本身，或某个 (管线, 相机)
         je_render_branch_t* /* OPTIONAL */ frame_branch = nullptr;   // 本帧 FRAME_POST 用的分支（按需从池中分配）
-        int frame_branch_priority = INT32_MAX;                       // 帧首读取的 frame_priority 快照
         uint64_t frame_index = 0;
         math::vec4 shader_time;
 
@@ -224,10 +221,12 @@ namespace jeecs::graphic
         // 一条管线的相机循环：迭代其相机切片确定归属，逐相机分发事件
         void render_pipeline(ScriptableRenderPipelineSystem& system, je_srp_pipeline_t& pipeline);
 
-        // 执行管线在某事件上的全部已启用 pass
+        // 执行管线在某事件上的全部已启用 pass；target_context 是回调的租约上下文 id
+        // （帧事件传 frame_context，相机事件传该 (管线, 相机) 的 id）
         void dispatch(
             je_srp_pipeline_t& pipeline, je_srp_pass_event_t event,
-            /* OPTIONAL: FRAME_* 事件为 nullptr */ je_srp_camera_data_t* camera);
+            /* OPTIONAL: FRAME_* 事件为 nullptr */ je_srp_camera_data_t* camera,
+            uint64_t target_context);
 
         // 管线相机切片的查询缓存（借 SRP 系统的切片缓存）
         je_requirement_collection_t* pipeline_camera_collection(

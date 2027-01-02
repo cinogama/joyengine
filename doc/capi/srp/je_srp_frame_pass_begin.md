@@ -33,7 +33,7 @@ JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_frame_pass_begin(
 
 ## 注意事项
 
-- 仅 `FRAME_POST` 事件可用；帧分支优先级取 `je_srp_frame_priority_set` 在帧首的值
+- 仅 `FRAME_POST` 事件可用；帧分支优先级由 `je_srp_frame_priority_set` 指定（随注册变更在帧边界落地）
 - 帧缓冲尺寸为 0（窗口最小化）时不得对屏幕申请 pass，此时仍可用 `update_command` 录制资源更新
 - 帧级 pass 之间用 [je_srp_target_get](je_srp_target_get.md) 的帧上下文传递中间目标（FRAME_PRE 准备的目标在此同样可取）
 

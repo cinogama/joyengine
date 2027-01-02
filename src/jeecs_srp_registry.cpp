@@ -151,6 +151,10 @@ namespace jeecs::graphic
                 case OperationKind::SET_PASS_ENABLED:
                     operation.pass->enabled = operation.enabled;
                     break;
+
+                case OperationKind::SET_FRAME_PRIORITY:
+                    frame_branch_priority = operation.priority;
+                    break;
                 }
             }
         }
@@ -180,6 +184,7 @@ namespace jeecs::graphic
             case OperationKind::REMOVE_PIPELINE:
             case OperationKind::REMOVE_PASS:
             case OperationKind::SET_PASS_ENABLED:
+            case OperationKind::SET_FRAME_PRIORITY:
                 break;
             }
         }
@@ -437,5 +442,10 @@ void je_srp_pass_set_enabled(
 void je_srp_frame_priority_set(je_srp_t* srp, int priority)
 {
     assert(srp != nullptr);
-    jeecs::graphic::SrpAccess::impl_of(*srp).frame_priority.store(priority);
+
+    // 与其它注册变更一样走待落地队列，在帧边界生效
+    auto& state = jeecs::graphic::SrpAccess::impl_of(*srp);
+    std::lock_guard<std::mutex> lock(state.registry_mutex);
+    state.pending_operations.push_back(PendingOperation{
+        OperationKind::SET_FRAME_PRIORITY, nullptr, nullptr, false, priority });
 }

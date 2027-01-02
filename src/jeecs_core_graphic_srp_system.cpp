@@ -179,10 +179,8 @@ namespace jeecs::graphic
 
         system.branch_allocate_begin();
         ++frame_index;
-        // 帧的租约上下文：FRAME_PRE 与 FRAME_POST 共用；各 (管线, 相机) 另有自己的上下文
-        current_context = frame_context = ++next_context;
+        frame_context = ++next_context;   // 帧的租约上下文：FRAME_PRE 与 FRAME_POST 共用
         frame_branch = nullptr;
-        frame_branch_priority = frame_priority.load();   // 帧首快照：帧内的修改从下一帧生效
 
         frame = je_srp_frame_data_t{};
         frame.srp = &system;
@@ -199,7 +197,7 @@ namespace jeecs::graphic
         frame.time[3] = shader_time.w;
 
         for (je_srp_pipeline_t* pipeline : pipelines)
-            dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_PRE, nullptr);
+            dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_PRE, nullptr, frame_context);
 
         // 相机矩阵在渲染前 pass 之后更新：渲染前 pass 对相机的修改在本帧生效
         collect_cameras(system);
@@ -207,9 +205,8 @@ namespace jeecs::graphic
         for (je_srp_pipeline_t* pipeline : pipelines)
             render_pipeline(system, *pipeline);
 
-        current_context = frame_context;    // FRAME_POST 回到帧上下文
         for (je_srp_pipeline_t* pipeline : pipelines)
-            dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_POST, nullptr);
+            dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_POST, nullptr, frame_context);
 
         system.branch_allocate_end();
         end_frame_targets();
@@ -446,11 +443,9 @@ namespace jeecs::graphic
                 continue;
 
             je_srp_camera_data_t data = make_camera_data(camera, pipeline, camera.pipeline_row);
+            const uint64_t target_context = ++next_context;
 
-            current_camera = &camera;
-            current_context = ++next_context;
-
-            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_SETUP, &data);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_SETUP, &data, target_context);
             if (data.skip)
                 continue;
 
@@ -460,23 +455,24 @@ namespace jeecs::graphic
                 update_camera_uniform_buffer(system, *camera.projection, shader_time);
                 camera.branch = system.allocate_branch(camera.queue);
             }
+            data._m_branch = camera.branch;
 
-            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_CULL, &data);
-            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_PRE_RENDER, &data);
-            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_RENDER, &data);
-            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_POST_RENDER, &data);
-            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_AFTER_RENDER, &data);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_CULL, &data, target_context);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_PRE_RENDER, &data, target_context);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_RENDER, &data, target_context);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_POST_RENDER, &data, target_context);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_AFTER_RENDER, &data, target_context);
         }
-
-        current_camera = nullptr;
     }
 
     void ScriptableRenderPipelineSystem::impl::dispatch(
         je_srp_pipeline_t& pipeline,
         je_srp_pass_event_t event,
-        je_srp_camera_data_t* camera)
+        je_srp_camera_data_t* camera,
+        uint64_t target_context)
     {
-        je_srp_context_t context{ event, &frame, &pipeline, camera };
+        // 回调内各接口所需的状态全部挂在 context 上，dispatch 不再持有"当前 pass / 相机"
+        je_srp_context_t context{ event, &frame, &pipeline, camera, target_context };
 
         // passes 按 (event, queue_index, sequence) 升序：越过当前事件即可停止
         for (je_srp_pass_t* pass : pipeline.passes)
@@ -490,10 +486,8 @@ namespace jeecs::graphic
             if (!pass->enabled)
                 continue;
 
-            current_pass = pass;
             pass->execute(&context, pass->userdata);
         }
-        current_pass = nullptr;
     }
 
     // ======================================================================

@@ -62,16 +62,15 @@ using jeecs::graphic::srp_detail::target_entry_matches;
 je_gl_command_buffer_t* je_srp_camera_pass_begin(
     const je_srp_context_t* context,
     je_gl_frame_buffer_t* target,
-    je_srp_clear_t clear)
+    je_srp_clear_t clear,
+    const float clear_color[4])
 {
     assert(context != nullptr);
     assert(context->frame != nullptr);
     assert(context->camera != nullptr);
+    assert(clear_color != nullptr || (clear & JE_SRP_CLEAR_COLOR) == JE_SRP_CLEAR_NONE);
 
-    auto& state = jeecs::graphic::SrpAccess::impl_of(*context->frame->srp);
-    assert(&state.frame == context->frame);
-    assert(state.current_camera != nullptr);
-
+    // 回调所需的状态都在 context 上：这里不再回头查 SRP 的"当前相机"
     const je_srp_camera_data_t& camera = *context->camera;
     je_gl_frame_buffer_t* framebuffer = target != nullptr ? target : camera.final_target;
 
@@ -93,12 +92,13 @@ je_gl_command_buffer_t* je_srp_camera_pass_begin(
     assert(viewport.width > 0 && viewport.height > 0);
 
     // 渲染分支在 CAMERA_SETUP 之后、首次渲染该相机时分配：SETUP 阶段没有命令缓冲
-    assert(state.current_camera->branch != nullptr);
+    assert(camera._m_branch != nullptr);
     je_gl_command_buffer_t* command = je_graphic_branch_new_command_buffer(
-        state.current_camera->branch, framebuffer, &viewport);
+        camera._m_branch, framebuffer, &viewport);
 
     if ((clear & JE_SRP_CLEAR_COLOR) != JE_SRP_CLEAR_NONE)
-        je_graphic_cmd_clear_color(command, 0, camera.clear_color_value);
+        je_graphic_cmd_clear_color(command, 0,
+            clear_color != nullptr ? clear_color : camera.clear_color_value);
     if ((clear & JE_SRP_CLEAR_DEPTH) != JE_SRP_CLEAR_NONE)
         je_graphic_cmd_clear_depth(command, 1.0f);
 
@@ -122,7 +122,7 @@ je_gl_command_buffer_t* je_srp_frame_pass_begin(
     auto& system = *context->frame->srp;
     auto& state = jeecs::graphic::SrpAccess::impl_of(system);
 
-    // 帧分支：本帧首次申请时从池中分配，优先级取帧首快照（je_srp_frame_priority_set）
+    // 帧分支：本帧首次申请时从池中分配；优先级随注册变更在帧边界落地（je_srp_frame_priority_set）
     if (state.frame_branch == nullptr)
         state.frame_branch = system.allocate_branch(state.frame_branch_priority);
 
@@ -160,7 +160,6 @@ je_gl_frame_buffer_t* je_srp_target_get(
     assert(desc->color_attachment_count > 0);
 
     auto& state = jeecs::graphic::SrpAccess::impl_of(*context->frame->srp);
-    assert(state.current_pass != nullptr);
 
     // 像素尺寸：为 0 的轴取相对尺寸（上下文像素尺寸 × scale，最小 1 像素）
     size_t width = desc->width;
@@ -188,8 +187,9 @@ je_gl_frame_buffer_t* je_srp_target_get(
             height = std::max<size_t>(1, (size_t)std::llround((float)base_height * desc->scale_y));
     }
 
-    // 已有租约：slot 是上下文内的目标名，同上下文的任何 pass 以同 slot 请求都命中同一目标
-    const auto lease = state.target_leases.find({ state.current_context, slot });
+    // 已有租约：slot 是上下文内的目标名，同上下文的任何 pass 以同 slot 请求都命中同一目标。
+    // 上下文 id 由 dispatch 挂在 context 上，不回头查 SRP 的"当前上下文"
+    const auto lease = state.target_leases.find({ context->_m_target_context, slot });
     if (lease != state.target_leases.end())
     {
         assert(target_entry_matches(*lease->second, width, height, *desc));
@@ -227,6 +227,6 @@ je_gl_frame_buffer_t* je_srp_target_get(
     entry->leased = true;
     entry->last_used_frame = state.frame_index;
     state.target_leases.emplace(
-        std::make_pair(state.current_context, slot), entry);
+        std::make_pair(context->_m_target_context, slot), entry);
     return entry->framebuffer;
 }
