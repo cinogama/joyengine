@@ -150,10 +150,10 @@ je_srp_camera_data_t [类型]
       view_projection 提取，顺序为左、右、上、下、近、远；
       camera_uniform 是绑定位置 0 的相机 UBO，本帧内容已上传
     * 设置（仅 CAMERA_SETUP 期间可改，供管线后续的 pass 读取）：scene_target 为 nullptr
-      表示几何直接画到 final_target；clear_color / clear_depth 是该相机的清屏意图
-      （SRP 缺省取自 Camera::Clear：有则清颜色，深度总是清），清屏色为 clear_color_value。
-      je_srp_camera_pass_begin 本身不读取它们——pass 用 je_srp_camera_clear_flags 把意图
-      换成清屏项传入，或按 pass 的需要自行决定；skip 为 true 时该相机在本管线下不再执行
+      表示几何直接画到 final_target；clear 是该相机的清屏意图（SRP 缺省取自 Camera::Clear：
+      有则清颜色，深度总是清），清屏色为 clear_color_value，pass 把它原样传给
+      je_srp_camera_pass_begin 或按自己的需要另行决定；skip 为 true 时该相机在本管线下
+      不再执行
 */
 typedef struct je_srp_camera_data_t
 {
@@ -184,9 +184,8 @@ typedef struct je_srp_camera_data_t
 
     /* ---- 设置（CAMERA_SETUP 可改） ---- */
     je_gl_frame_buffer_t* /* OPTIONAL: nullptr 表示直接画到 final_target */ scene_target;
-    bool clear_color;
+    je_srp_clear_t clear;
     float clear_color_value[4];
-    bool clear_depth;
     bool skip;
 } je_srp_camera_data_t;
 typedef je_srp_camera_data_t je_SrpCameraData;
@@ -358,7 +357,7 @@ JE_API je_srp_pipeline_t* /* NOT NULL */ je_srp_pipeline_register(
 /*
 je_srp_pipeline_unregister [基本接口]
 解除管线及其全部 pass，从下一帧起不再执行
-    * 管线已解除或不属于该 SRP 时返回 false
+    * 管线已解除时返回 false；pipeline 须属于 srp
     * on_release（先各 pass、后管线）在帧边界由 SRP 所在线程调用；userdata 须在其中
       释放，而不是在本函数返回后
     * 可从任意线程调用
@@ -437,28 +436,17 @@ je_srp_camera_pass_begin [基本接口]
     * 命令缓冲取自该相机在本帧的渲染分支（各管线、各 pass 共用，按申请顺序提交）
     * target 为 nullptr 表示 final_target；画中间目标（含 scene_target）须显式传入
     * 视口：画到 final_target 时取相机视口矩形（与投影尺寸同一取整规则），其它目标取整幅
-    * 按 clear 清屏（颜色取 clear_color_value，深度 1.0），随后绑定 camera_uniform
-      （绑定位置 0）；pass 可再绑定其它 UBO 覆盖。pass 在提交时自动结束
+    * 按 clear 清屏（通常即 camera->clear：相机的清屏意图；颜色取 clear_color_value，
+      深度 1.0），随后绑定 camera_uniform（绑定位置 0）；pass 可再绑定其它 UBO 覆盖。
+      pass 在提交时自动结束
 请参见：
     je_srp_camera_data_t
-    je_srp_camera_clear_flags
     je_graphic_branch_new_command_buffer
 */
 JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_camera_pass_begin(
     const je_srp_context_t* context,
     /* OPTIONAL: nullptr 表示 final_target */ je_gl_frame_buffer_t* target,
     je_srp_clear_t clear);
-
-/*
-je_srp_camera_clear_flags [基本接口]
-相机清屏意图（clear_color / clear_depth）对应的清屏项，作为 je_srp_camera_pass_begin
-的 clear 实参
-    * 意图由 SRP 缺省取自 Camera::Clear，管线可在 CAMERA_SETUP 期间改写
-请参见：
-    je_srp_camera_data_t
-    je_srp_camera_pass_begin
-*/
-JE_API je_srp_clear_t je_srp_camera_clear_flags(const je_srp_camera_data_t* camera);
 
 /*
 je_srp_frame_pass_begin [基本接口]
@@ -654,11 +642,6 @@ namespace jeecs
                 {
                     return je_srp_camera_pass_begin(_m_context, target, clear);
                 }
-                // 当前相机的清屏意图 → camera_pass_begin 的 clear 实参
-                je_srp_clear_t camera_clear_flags() const
-                {
-                    return je_srp_camera_clear_flags(_m_context->camera);
-                }
                 je_gl_command_buffer_t* frame_pass_begin(
                     /* OPTIONAL: nullptr 表示屏幕 */ je_gl_frame_buffer_t* target,
                     /* OPTIONAL: nullptr 表示整幅目标 */ const je_gl_viewport_t* viewport,
@@ -819,10 +802,6 @@ namespace jeecs
             inline void frame_priority_set(je_srp_t* srp, int priority)
             {
                 je_srp_frame_priority_set(srp, priority);
-            }
-            inline je_srp_clear_t camera_clear_flags(const je_srp_camera_data_t* camera)
-            {
-                return je_srp_camera_clear_flags(camera);
             }
 
             // 内建 uniform 的缺省值：不设矩阵、缩放 (1, 1, 1)、不平铺不偏移、白色、层号 0

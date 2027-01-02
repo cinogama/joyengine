@@ -526,13 +526,14 @@ namespace jeecs
                 _apply_requirements_impl<Group, Ts...>(reqs);
         }
     public:
-        // 收集需求到 reqs 末尾：视图需求（CONTAINS/MAYNOT）在前，其后是其它需求
-        // （contain/except/anyof，组号从 1 起）。返回追加的视图项数。
+        // 收集本 collection 的全部需求到 reqs（须为空）：视图需求（CONTAINS/MAYNOT）在前，
+        // 其后是其它需求（contain/except/anyof，组号从 1 起）。返回视图项数。
         // 调用方以此组装 je_ecs_requirements_collect 的实参（视图需求必须排在最前）。
         static size_t collect_requirements(basic::vector<je_component_requirement_t>* reqs)
         {
             static_assert(std::is_base_of_v<slice_requirement::base::view_base, SliceView>,
                 "First template argument of collection must be collection::view.");
+            assert(reqs->empty());
 
             SliceView::apply_dependence(reqs);
             const size_t view_requirement_count = reqs->size();

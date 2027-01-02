@@ -144,12 +144,11 @@ namespace jeecs::graphic
         };
 
         // 管线相机切片缓存键的登记：键 = 相机需求的内容哈希，同内容的管线共用一个键。
-        // ECS 的切片缓存没有按键删除的接口，登记项在最后一个使用者解除时移除，而缓存本身
-        // 留在 SRP 系统名下；内容哈希保证同样的切片再次注册时落回同一个缓存，不会累积。
+        // ECS 的切片缓存按键命中即信任、也没有删除接口，所以登记项与系统同寿命、永不擦除：
+        // 一个键一旦分给某种内容就不再分给别的内容，碰撞时只会向后探测到空闲键。
         struct SliceKeyEntry
         {
             std::vector<je_component_requirement_t> requirements;
-            size_t users;
         };
 
         // 相机需求的内容哈希（FNV-1a，逐项混合 kind 与 typeid）与内容比较
@@ -195,7 +194,7 @@ namespace jeecs::graphic
         std::vector<je_srp_pipeline_t*> pipelines;                   // 注册序
         std::deque<srp_detail::PendingOperation> pending_operations;
         uint64_t next_sequence = 0;
-        std::unordered_map<je_type_hash_t, srp_detail::SliceKeyEntry> slice_keys;   // 只在锁内改动
+        std::unordered_map<je_type_hash_t, srp_detail::SliceKeyEntry> slice_keys;   // 只在锁内改动；与系统同寿命
         std::atomic<int> frame_priority{ INT32_MAX };
 
         // ---- 本帧状态 ----

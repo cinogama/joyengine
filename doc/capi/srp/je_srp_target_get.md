@@ -47,9 +47,9 @@ const je_gl_texture_format_t format = JE_GL_TEXTURE_FORMAT_RGBA;
 const je_srp_target_desc_t desc{ 0, 0, 1.f, 1.f, 1, &format, true };
 context->camera->scene_target = je_srp_target_get(context, 0, &desc);
 
-// PRE_RENDER：同一相机的另一个 pass 以同 slot 取回同一个目标
+// PRE_RENDER：同一相机的另一个 pass 以同 slot 取回同一个目标，按相机的清屏意图开启 pass
 je_gl_command_buffer_t* cmd = je_srp_camera_pass_begin(
-    context, context->camera->scene_target, je_srp_camera_clear_flags(context->camera));
+    context, context->camera->scene_target, context->camera->clear);
 
 // POST：附件作为纹理采样，写回 final_target
 je_graphic_cmd_bind_texture_2d(cmd, 0,
@@ -66,5 +66,4 @@ je_graphic_cmd_bind_texture_2d(cmd, 0,
 ## 相关接口
 
 - [je_srp_camera_pass_begin](je_srp_camera_pass_begin.md) - 把目标作为 pass 的渲染目标
-- [je_srp_camera_clear_flags](je_srp_camera_clear_flags.md) - 相机的清屏意图
 - [je_graphic_framebuf_attachment_texture_get](../graphic/je_graphic_framebuf_attachment_texture_get.md) - 附件纹理

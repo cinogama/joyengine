@@ -142,9 +142,9 @@ namespace jeecs::graphic
 
             data.camera_uniform = projection.default_uniform_buffer->resource();
 
-            // 设置：缺省直接画到 final_target；颜色按 Camera::Clear 清，深度总是清
+            // 设置：缺省直接画到 final_target；清屏意图取自 Camera::Clear（有则清颜色），深度总是清
             data.scene_target = nullptr;
-            data.clear_color = camera.clear != nullptr;
+            data.clear = camera.clear != nullptr ? JE_SRP_CLEAR_COLOR_DEPTH : JE_SRP_CLEAR_DEPTH;
             if (camera.clear != nullptr)
             {
                 const math::vec4 color = camera.clear->color.to_linear();
@@ -153,7 +153,6 @@ namespace jeecs::graphic
                 data.clear_color_value[2] = color.z;
                 data.clear_color_value[3] = color.w;
             }
-            data.clear_depth = true;
             data.skip = false;
 
             return data;

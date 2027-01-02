@@ -124,12 +124,6 @@ namespace jeecs::graphic
                         released_passes.push_back(pass);
                     operation.pipeline->passes.clear();
                     released_pipelines.push_back(operation.pipeline);
-
-                    // 切片缓存键：最后一个使用者解除时撤销登记（缓存本身留在系统名下）
-                    const auto key = slice_keys.find(operation.pipeline->slice_key);
-                    assert(key != slice_keys.end());
-                    if (--key->second.users == 0)
-                        slice_keys.erase(key);
                     break;
                 }
 
@@ -253,7 +247,8 @@ je_srp_pipeline_t* je_srp_pipeline_register(
     {
         std::lock_guard<std::mutex> lock(state.registry_mutex);
 
-        // 切片缓存键：按需求内容去重，同切片的管线共用；哈希撞上不同内容时换键
+        // 切片缓存键：按需求内容去重，同切片的管线共用；哈希撞上不同内容时向后探测到空闲键。
+        // 登记项永不擦除，因此一个键只对应一种内容——ECS 缓存按键命中时不校验内容
         je_type_hash_t key = jeecs::graphic::srp_detail::requirements_hash(
             pipeline->camera_requirements);
         for (;;)
@@ -262,13 +257,12 @@ je_srp_pipeline_t* je_srp_pipeline_register(
             if (found == state.slice_keys.end())
             {
                 state.slice_keys.emplace(
-                    key, SliceKeyEntry{ pipeline->camera_requirements, 1 });
+                    key, SliceKeyEntry{ pipeline->camera_requirements });
                 break;
             }
             if (jeecs::graphic::srp_detail::requirements_equal(
                     found->second.requirements, pipeline->camera_requirements))
             {
-                ++found->second.users;
                 break;
             }
             ++key;
@@ -287,10 +281,11 @@ bool je_srp_pipeline_unregister(
 {
     assert(srp != nullptr);
     assert(pipeline != nullptr);
+    assert(pipeline->owner_srp == srp);
 
     auto& state = jeecs::graphic::SrpAccess::impl_of(*srp);
     std::lock_guard<std::mutex> lock(state.registry_mutex);
-    if (pipeline->owner_srp != srp || !pipeline->registered)
+    if (!pipeline->registered)
         return false;
 
     // 管线及其全部 pass（含尚未落地的）从此不再接受操作
