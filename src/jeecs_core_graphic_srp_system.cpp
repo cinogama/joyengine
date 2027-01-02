@@ -38,32 +38,47 @@ namespace jeecs::graphic
                 triangle(time / 2.0));
         }
 
-        // 由 view_projection 提取 6 个归一化视锥平面（行向量约定：第 3 行为 w）。
-        // 顺序：左、右、上、下、近、远。
+        // 由 view_projection 提取 6 个归一化视锥平面。平面法向指向视锥内部（测试约定：内部为正）。
+        // 顺序：左、右、下、上、近、远。
+        //
+        // 每个平面是裁剪空间的一个边界：ndc[axis] = edge，即 clip[axis] - edge * clip[w] = 0。
+        // 行向量约定（v * M）下 clip[k] = v · M[:, k]，所以平面系数是 M 的列组合：
+        // M[:, axis] - edge * M[:, 3]，对 (x, y, z, 1) 取值即为该点到平面的（带符号）距离。
+        //
+        // 引擎的裁剪体是 x, y ∈ [-1, 1]，z ∈ [0, 1]（D3D 风格；投影函数按此生成）。
+        // GL 后端的 [−1, 1] 由 spirv-cross 的 fixup_depth_convention 在着色器里做 2z - w
+        // 重新编号得到，不改变哪个面是近平面——所有后端的近平面都是 clip.z = 0。
+        // 注意近平面因此不是 w + z（那是 GL 的 ndc.z = -1，在裁剪范围之外）：透视相机落在
+        // 视图空间 z = znear；正交相机落在 z = 0（ortho_projection 的 m[3][2] = 0，GPU 也不在
+        // znear 裁），这里如实提取 GPU 实际裁剪的位置。
         void extract_frustum_planes(
             const float (&view_projection)[4][4],
             float (&normals)[6][3],
             float (&distances)[6])
         {
-            constexpr struct { size_t axis; float sign; } planes[] = {
-                { 0, +1.0f }, { 0, -1.0f },
-                { 1, -1.0f }, { 1, +1.0f },
-                { 2, +1.0f }, { 2, -1.0f },
+            constexpr struct { size_t axis; float edge; } planes[] = {
+                { 0, -1.0f }, { 0, +1.0f },    // 左、右
+                { 1, -1.0f }, { 1, +1.0f },    // 下、上
+                { 2,  0.0f }, { 2, +1.0f },    // 近、远
             };
 
             for (size_t i = 0; i < 6; ++i)
             {
-                const auto [axis, sign] = planes[i];
-                const float nx = view_projection[0][3] + sign * view_projection[0][axis];
-                const float ny = view_projection[1][3] + sign * view_projection[1][axis];
-                const float nz = view_projection[2][3] + sign * view_projection[2][axis];
-                const float d = view_projection[3][3] + sign * view_projection[3][axis];
+                const auto [axis, edge] = planes[i];
+                float plane[4];
+                for (size_t k = 0; k < 4; ++k)
+                    plane[k] = view_projection[k][axis] - edge * view_projection[k][3];
 
-                const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
-                normals[i][0] = nx / length;
-                normals[i][1] = ny / length;
-                normals[i][2] = nz / length;
-                distances[i] = d / length;
+                // 内部为正：上界平面（edge > 0）的边界函数在内部为负（clip[axis] < edge * clip[w]），取反
+                if (edge > 0.f)
+                    for (float& coefficient : plane)
+                        coefficient = -coefficient;
+
+                const float length = std::sqrt(plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2]);
+                normals[i][0] = plane[0] / length;
+                normals[i][1] = plane[1] / length;
+                normals[i][2] = plane[2] / length;
+                distances[i] = plane[3] / length;
             }
         }
 
@@ -367,11 +382,11 @@ namespace jeecs::graphic
             // 新建的缓存经世界命令缓冲登记、下一次世界更新才落到系统名下，所以同一帧内首次
             // 使用的同 key 管线会各自初始化一份；ECS 登记时按 key 去重，多余的随命令释放，
             // 之后都命中同一份。
-            collection->m_collected_requirement = je_ecs_requirements_collect(
+            slice_requirement::init_slice_cache(
+                world, collection,
                 pipeline.camera_requirements.data(),
                 pipeline.camera_view_count,
                 pipeline.camera_requirements.size() - pipeline.camera_view_count);
-            je_ecs_world_collection_update(world, collection);
         }
         return collection;
     }

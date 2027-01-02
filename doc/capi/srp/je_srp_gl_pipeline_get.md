@@ -30,6 +30,8 @@ JE_API je_gl_pipeline_t* /* NOT NULL */ je_srp_gl_pipeline_get(
 ## 注意事项
 
 - 仅可在 pass 回调内使用
+- **驻留语义**：缓存项在 SRP 系统的生命周期内不淘汰，只在系统销毁时统一 `close`。GPU pipeline 持有着色器的引用（`je_graphic_pipeline_create` 对着色器 `jegl_share_resource`），因此一个 (着色器, 拓扑) 组合一旦经本函数——或经 [je_srp_mesh_draw](je_srp_mesh_draw.md) / [je_srp_fullscreen_draw](je_srp_fullscreen_draw.md)——用过，其 GPU pipeline 与着色器程序就会驻留到 SRP 系统销毁；调用方随后对着色器 `je_graphic_shader_close`，引用计数也降不到 0，着色器不会释放。当前引擎的着色器集合在运行期固定，这是可接受的；需要动态加载 / 卸载着色器时须在此引入淘汰策略
+- 这与旧 `GraphicPipelineBase::m_pipeline_cache` 的行为一致，不是回归
 - 需要自定义 uniform 时的绘制序列：本函数 + `je_graphic_cmd_bind_pipeline` / `je_graphic_cmd_bind_vertex`，[je_srp_draw_uniforms_set](je_srp_draw_uniforms_set.md)，`je_graphic_cmd_set_uniform_*`，最后 `je_graphic_cmd_draw_indexed`
 
 ## 相关接口

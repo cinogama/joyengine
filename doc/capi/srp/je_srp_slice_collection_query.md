@@ -30,7 +30,7 @@ JE_API bool je_srp_slice_collection_query(
 ## 注意事项
 
 - 取得的缓存仅当前帧有效；仅可在 pass 回调内、SRP 所在线程调用
-- C++ 侧用 `jeecs::graphic::srp::Context::query<View, Requirements...>()`，它封装了本函数与初始化流程，返回 `collection::entity_slice`
+- C++ 侧用 `jeecs::graphic::srp::Context::query_entity<View, Requirements...>()`，它封装了本函数与初始化流程，返回 `collection::entity_slice`
 
 ## 相关接口
 

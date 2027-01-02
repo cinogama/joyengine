@@ -147,7 +147,10 @@ je_srp_camera_data_t [类型]
       view / projection / view_projection / inv_projection 为行主序 float[4][4]
       （行向量约定 v * M，平移位于第 3 行），与共用 UBO 中的布局一致；
       world_position 是相机世界坐标；frustum_plane_normals / distances 由
-      view_projection 提取，顺序为左、右、上、下、近、远；
+      view_projection 提取，是 GPU 实际裁剪的 6 个平面（法向指向视锥内部），顺序为
+      左、右、下、上、近、远。近平面是裁剪空间 z = 0 的那个面（引擎的 NDC z ∈ [0, 1]，
+      所有后端一致）：透视相机落在视图空间 z = znear；正交相机落在 z = 0——
+      ortho_projection 本身不在 znear 处裁剪，相机原点前方的物体都不会被近平面剔除；
       camera_uniform 是绑定位置 0 的相机 UBO，本帧内容已上传
     * 设置（仅 CAMERA_SETUP 期间可改，供管线后续的 pass 读取）：scene_target 为 nullptr
       表示几何直接画到 final_target；clear 是该相机的清屏意图（SRP 缺省取自 Camera::Clear：
@@ -225,6 +228,9 @@ je_srp_free_func_t [类型别名]
 解除注册时的清理回调：以注册时的 userdata 调用一次，用于释放 userdata
     * 由 SRP 在其 GraphicUpdate 所在线程的帧边界调用（SRP 系统销毁时在析构线程）
     * 仅对注册成功的对象调用；可为 nullptr 表示不需要清理
+    * 回调内可以调用解除接口（含解除自己）。SRP 系统销毁期间（析构线程上）不得调用
+      je_srp_pipeline_register / je_srp_pass_register：此后不会再有帧边界落地变更，
+      新注册的记录会被直接丢弃而泄漏，Debug 构建断言失败
 */
 typedef void (*je_srp_free_func_t)(void* userdata);
 typedef je_srp_free_func_t je_SrpFreeFunc;
@@ -497,7 +503,9 @@ JE_API je_gl_frame_buffer_t* /* NOT NULL */ je_srp_target_get(
 /*
 je_srp_camera_frustum_test_sphere / je_srp_camera_frustum_test_aabb [基本接口]
 包围球 / 轴对齐包围盒与相机视锥相交（或位于其内）时返回 true
-    * 视锥平面取自 camera 的 frustum_plane_normals / distances
+    * 视锥平面取自 camera 的 frustum_plane_normals / distances，即 GPU 实际裁剪的平面
+      （近平面的位置见 je_srp_camera_data_t），所以测试通过而被 GPU 裁掉、或反之的情况
+      只来自测试本身的保守性（球 / AABB 比实际几何大），不来自平面
     * center / min / max 为世界坐标
 */
 JE_API bool je_srp_camera_frustum_test_sphere(
@@ -513,6 +521,11 @@ JE_API bool je_srp_camera_frustum_test_aabb(
 je_srp_gl_pipeline_get [基本接口]
 取得 (着色器, 顶点拓扑) 对应的 GPU pipeline
     * 固定功能状态取自着色器，拓扑取自顶点类型；SRP 缓存并持有，调用方不得 close
+    * 缓存项在 SRP 系统的生命周期内不淘汰，只在系统销毁时统一 close。GPU pipeline 持有着色器
+      的引用，因此一个 (着色器, 拓扑) 组合经本函数（或 je_srp_mesh_draw /
+      je_srp_fullscreen_draw）用过之后，其着色器程序会一直驻留到 SRP 系统销毁——调用方随后
+      对着色器 je_graphic_shader_close 也不会让它释放。当前引擎的着色器集合在运行期是固定的，
+      这样没有问题；若日后需要动态加载 / 卸载着色器，这里要引入淘汰策略
 请参见：
     je_graphic_pipeline_create
 */
@@ -563,7 +576,7 @@ JE_API void je_srp_fullscreen_draw(
 
 /*
 je_srp_slice_collection_query [基本接口]
-借出 SRP 系统的切片查询缓存，供 pass 迭代切片（C++ 封装的 srp::Context::query）
+借出 SRP 系统的切片查询缓存，供 pass 迭代切片（C++ 封装的 srp::Context::query_entity）
     * 语义同 je_ecs_world_slice_dependence_query：返回 false 时由调用方初始化
       requirements 并调用 je_ecs_world_collection_update；取得的缓存仅当前帧有效
     * 仅可在 pass 回调内、SRP 所在线程调用
@@ -687,10 +700,12 @@ namespace jeecs
                 }
 
                 // 迭代切片：借 SRP 系统的切片缓存（同帧同切片只刷新一次）；返回值仅本回调内有效。
+                // 返回 entity_slice（带实体句柄），与 game_system::query_entity 同义——pass 构建绘制
+                // 列表时几乎总要实体句柄作排序键，所以这里只提供这一种，命名跟随 game_system。
                 // 取缓存须经 je_srp_slice_collection_query：公共头里 je_srp_t 不完整，不能当
                 // game_system 用；未命中后的初始化与系统侧共用 collection::init_slice_cache
                 template <typename View, typename... Requirements>
-                typename collection<View, Requirements...>::entity_slice query() const
+                typename collection<View, Requirements...>::entity_slice query_entity() const
                 {
                     using slice_collection = collection<View, Requirements...>;
                     je_requirement_collection_t* requirement_collection;

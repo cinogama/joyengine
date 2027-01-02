@@ -61,7 +61,7 @@ C++ 侧用类型化的切片声明：`jeecs::graphic::srp::pipeline_register<srp
 - 相机切片必须包含 `CONTAINS Camera::Projection`；SRP 交给管线处理的相机 = 管线相机切片 ∩ SRP 可处理的相机，按 `rend_queue` 升序
 - 归属由 ECS 对切片求值决定，不是"拿到相机实体再查组件"；回调拿到的相机是它在切片中的行（`components`），不要用实体句柄索引组件
 - 多条管线的相机切片可以重叠（同一相机被多条管线声明）：各管线按注册顺序依次处理该相机，共用它在 SRP 中本帧的渲染分支与相机 UBO，命令缓冲按申请顺序提交——先注册的管线对该相机的输出先于后注册的管线。`queue_index` 只在同管线内排序，不用于跨管线交错；需要交错的 pass 应放进同一条管线
-- 相机切片需求相同的管线共用同一份切片查询缓存；C++ 侧 `pipeline_register` 与 `Context::query` 以同一份逻辑（`collection::collect_requirements`）描述切片
+- 相机切片需求相同的管线共用同一份切片查询缓存；C++ 侧 `pipeline_register` 与 `Context::query_entity` 以同一份逻辑（`collection::collect_requirements`）描述切片
 - 可从任意线程调用；SRP 系统销毁时仍注册的管线在此清理（调用 `on_release`）
 
 ## 相关接口

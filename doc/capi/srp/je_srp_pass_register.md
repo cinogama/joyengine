@@ -63,7 +63,7 @@ JE_API je_srp_pass_t* /* NOT NULL */ je_srp_pass_register(
 ```c
 static void cull(const je_srp_context_t* context, void* userdata)
 {
-    // 迭代自己的切片（C++ 侧 jeecs::graphic::srp::Context::query），
+    // 迭代自己的切片（C++ 侧 jeecs::graphic::srp::Context::query_entity），
     // 用 context->camera 的视锥测试，把行（组件指针）写入管线自己的列表
 }
 

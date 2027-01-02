@@ -462,6 +462,22 @@ namespace jeecs
                 || std::is_base_of_v<base::except_base, T>
                 || std::is_base_of_v<base::anyof_base, T>;
         }
+
+        // je_ecs_world_slice_dependence_query 未命中（刚新建的缓存）时由调用方做的首次初始化：
+        // 填充需求，再按世界当前的 arch-type 状态刷新。
+        // 这是运行时需求的入口（需求以数组给出，视图项在前）；编译期需求的 collection<V, Rs...>
+        // 经 collection::init_slice_cache 收集后转调这里，SRP 的管线相机切片直接用它。
+        inline void init_slice_cache(
+            je_game_world_t* world,
+            je_requirement_collection_t* collection,
+            const je_component_requirement_t* requirements,
+            size_t view_requirement_count,
+            size_t other_requirement_count)
+        {
+            collection->m_collected_requirement = je_ecs_requirements_collect(
+                requirements, view_requirement_count, other_requirement_count);
+            je_ecs_world_collection_update(world, collection);
+        }
     }
 
     /*
@@ -541,27 +557,18 @@ namespace jeecs
             return view_requirement_count;
         }
 
-        // 首次初始化：收集需求，交由 C ABI 的 je_ecs_requirements_collect 生成不透明的
-        // je_collected_requirements_t 并挂到 collection->m_collected_requirement 上。
-        static void apply_requirements(je_requirement_collection_t* collection)
-        {
-            basic::vector<je_component_requirement_t> reqs;
-            const size_t view_requirement_count = collect_requirements(&reqs);
-            collection->m_collected_requirement = je_ecs_requirements_collect(
-                reqs.data(),
-                view_requirement_count,
-                reqs.size() - view_requirement_count);
-        }
-
-        // je_ecs_world_slice_dependence_query 未命中（刚新建的缓存）时由调用方做的首次初始化：
-        // 填充需求，再按世界当前的 arch-type 状态刷新。系统侧的 _fetch_query_slice_cache 与
-        // SRP 的 srp::Context::query 共用。
+        // 首次初始化：je_ecs_world_slice_dependence_query 未命中（刚新建的缓存）时由调用方调用。
+        // 收集本 collection 的需求，与运行时需求的 slice_requirement::init_slice_cache 走同一条路径。
+        // 系统侧的 _fetch_query_slice_cache 与 SRP 的 srp::Context::query 共用。
         static void init_slice_cache(
             je_game_world_t* world,
             je_requirement_collection_t* collection)
         {
-            apply_requirements(collection);
-            je_ecs_world_collection_update(world, collection);
+            basic::vector<je_component_requirement_t> reqs;
+            const size_t view_requirement_count = collect_requirements(&reqs);
+            slice_requirement::init_slice_cache(
+                world, collection, reqs.data(),
+                view_requirement_count, reqs.size() - view_requirement_count);
         }
 
     public:

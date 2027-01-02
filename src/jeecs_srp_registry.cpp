@@ -198,6 +198,16 @@ namespace jeecs::graphic
         }
 
         release_records(released_passes, released_pipelines);
+
+        // 回调内的解除（含解除自己）是允许的：压入的 REMOVE_* 引用的记录已在上面释放，
+        // 操作本身随 deque 析构丢弃即可。但回调内不得注册——系统正在销毁，不会再有帧边界
+        // 落地，新记录会随 deque 析构被静默丢弃、其 on_release 永不调用（泄漏）。契约违反要响亮失败。
+        for (const PendingOperation& operation : pending_operations)
+        {
+            assert(operation.kind != OperationKind::ADD_PIPELINE
+                && operation.kind != OperationKind::ADD_PASS
+                && "je_srp_*_register must not be called from on_release while the SRP system is being destroyed");
+        }
     }
 }
 
