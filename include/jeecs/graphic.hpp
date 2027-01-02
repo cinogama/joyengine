@@ -1767,7 +1767,12 @@ jegl_share_resource [宏]
 je_graphic_shader_source_load [基本接口]
 从源码加载一个着色器实例，可创建或使用缓存文件以加速着色器的加载
     * 实际上je_graphic_shader_load会读取文件内容之后，调用此函数进行实际上的着色器加载
-        若不需要创建缓存文件，请将 is_virtual_file 指定为 false
+    * is_virtual_file 指定 src 是否为“虚拟文件”：path 上并不存在与 src 对应的源码文件。
+      两种取值都会创建 / 使用缓存（写在 path 旁的 .je4cache），区别只在缓存用什么校验：
+        true  缓存以 src 本身的 crc64 校验，path 只是缓存的名字；
+              源码在内存里（如 graphic::shader::create）时必须用这个值
+        false 缓存以 path 上的源码文件的 crc64 校验；path 上没有该文件时缓存创建失败
+              （告警一次），着色器仍能正常加载
     * 图形资源被创建时，其自动获取一个引用计数；使用 jegl_share_resource可增加引
         用计数，使用 je_graphic_shader_close 可减少引用计数；当资源的引用计数变为 0 时，
         资源将被释放
