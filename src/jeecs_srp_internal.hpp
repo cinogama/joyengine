@@ -21,6 +21,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // ----------------------------------------------------------------------
@@ -30,10 +31,8 @@
 // pass 记录。
 // * registered 只在注册表锁内读写：unregister 调用后立即为 false
 // * enabled 只由渲染线程在帧边界改动
-// * released 由渲染线程在解除落地时置位；记录随后销毁
 struct je_srp_pass_t
 {
-    jeecs::graphic::ScriptableRenderPipelineSystem* owner_srp;
     je_srp_pipeline_t* owner_pipeline;
 
     std::string name;
@@ -46,7 +45,6 @@ struct je_srp_pass_t
 
     bool enabled;
     bool registered;
-    bool released;
 };
 
 // 管线记录。
@@ -60,19 +58,18 @@ struct je_srp_pipeline_t
     std::string name;
     std::vector<je_component_requirement_t> camera_requirements;   // 视图在前
     size_t camera_view_count;
-    je_type_hash_t slice_key;   // 借 SRP 系统切片缓存用的键（按管线唯一）
+    je_type_hash_t slice_key;   // 借 SRP 系统切片缓存用的键：相机需求的内容哈希，同切片的管线共用
 
     std::vector<je_srp_pass_t*> passes;    // 按 (event, queue_index, sequence) 升序
 
-    // 本帧该管线相机切片的迭代结果：行 = 组件指针，stride = camera_view_count
-    std::vector<je_game_entity_t> row_entities;
+    // 本帧该管线相机切片的行数；行 = 组件指针，存在 row_components，stride = camera_view_count
+    size_t row_count = 0;
     std::vector<void*> row_components;
 
     je_srp_free_func_t on_release;
     void* userdata;
 
     bool registered;
-    bool released;
 };
 
 namespace jeecs::graphic
@@ -88,16 +85,12 @@ namespace jeecs::graphic
         // 瞬态目标闲置多少帧后回收
         constexpr uint64_t TARGET_IDLE_FRAMES = 60;
 
-        // 管线相机切片缓存键的基址：与 je_srp_query 使用的 typeid 哈希不重叠
-        constexpr je_type_hash_t SLICE_KEY_BASE = 0x53525000'00000000ull;
-
         // SRP 自己的相机切片中的一行 + 本帧事实
         struct FrameCamera
         {
             je_game_entity_t entity;
             const Camera::Projection* projection;
             const Camera::Viewport* /* OPTIONAL */ viewport;
-            const Camera::RendToFramebuffer* /* OPTIONAL */ rendbuf;
             const Camera::Clear* /* OPTIONAL */ clear;
             const Renderer::Rendqueue* /* OPTIONAL */ rendqueue;
             const Transform::Translation* translation;
@@ -150,14 +143,21 @@ namespace jeecs::graphic
             bool leased = false;
         };
 
-        // 瞬态目标的本帧租约：(上下文, pass, slot) → 目标
-        struct TargetLease
+        // 管线相机切片缓存键的登记：键 = 相机需求的内容哈希，同内容的管线共用一个键。
+        // ECS 的切片缓存没有按键删除的接口，登记项在最后一个使用者解除时移除，而缓存本身
+        // 留在 SRP 系统名下；内容哈希保证同样的切片再次注册时落回同一个缓存，不会累积。
+        struct SliceKeyEntry
         {
-            uint64_t context;
-            je_srp_pass_t* pass;
-            uint32_t slot;
-            TargetEntry* entry;
+            std::vector<je_component_requirement_t> requirements;
+            size_t users;
         };
+
+        // 相机需求的内容哈希（FNV-1a，逐项混合 kind 与 typeid）与内容比较
+        je_type_hash_t requirements_hash(
+            const std::vector<je_component_requirement_t>& requirements);
+        bool requirements_equal(
+            const std::vector<je_component_requirement_t>& a,
+            const std::vector<je_component_requirement_t>& b);
 
         // 目标是否与描述一致（像素尺寸、颜色附件格式与数量、深度附件）
         bool target_entry_matches(
@@ -195,22 +195,26 @@ namespace jeecs::graphic
         std::vector<je_srp_pipeline_t*> pipelines;                   // 注册序
         std::deque<srp_detail::PendingOperation> pending_operations;
         uint64_t next_sequence = 0;
-        uint64_t next_slice_key = 0;
+        std::unordered_map<je_type_hash_t, srp_detail::SliceKeyEntry> slice_keys;   // 只在锁内改动
         std::atomic<int> frame_priority{ INT32_MAX };
 
         // ---- 本帧状态 ----
         je_srp_frame_data_t frame{};
         std::vector<srp_detail::FrameCamera> cameras;                // 按 rend_queue 稳定排序；跨帧复用容量
-        je_srp_pass_t* /* OPTIONAL */ current_pass = nullptr;        // 正在执行的 pass（瞬态目标租约键）
+        je_srp_pass_t* /* OPTIONAL */ current_pass = nullptr;        // 正在执行的 pass
         srp_detail::FrameCamera* /* OPTIONAL */ current_camera = nullptr;
-        uint64_t current_context = 0;                                // 瞬态目标租约的上下文 id：每个 (管线, 相机) 递增
+        uint64_t next_context = 0;                                   // 租约上下文 id 发号器
+        uint64_t frame_context = 0;                                  // 本帧的帧上下文 id（FRAME_PRE 与 FRAME_POST 共用）
+        uint64_t current_context = 0;                                // 正在执行的 pass 所在的上下文 id：帧本身，或某个 (管线, 相机)
         je_render_branch_t* /* OPTIONAL */ frame_branch = nullptr;   // 本帧 FRAME_POST 用的分支（按需从池中分配）
+        int frame_branch_priority = INT32_MAX;                       // 帧首读取的 frame_priority 快照
         uint64_t frame_index = 0;
         math::vec4 shader_time;
 
         // ---- 资源 ----
         std::vector<std::unique_ptr<srp_detail::TargetEntry>> target_entries;
-        std::vector<srp_detail::TargetLease> target_leases;
+        std::map<std::pair<uint64_t, uint32_t>, srp_detail::TargetEntry*> target_leases;   // (上下文, slot) → 目标
+        std::vector<slice_requirement::base::view_base::component_info> view_infos;   // 当前 arch 的视图项布局缓存
         srp_detail::DrawSupport draw;
 
         // 整帧：落地变更 → FRAME_PRE → 相机矩阵 → 各管线相机循环 → FRAME_POST

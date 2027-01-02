@@ -27,8 +27,8 @@ JE_API bool je_srp_pipeline_unregister(
 
 ## 注意事项
 
-- `on_release`（先各 pass、后管线）在帧边界由 SRP 所在线程调用；`userdata` 须在其中释放，而不是在本函数返回后
-- 受理后管线及其 pass（含尚未落地的注册）不再接受操作：`je_srp_pass_register` 断言失败，其余接口返回 `false`
+- `on_release`（先各 pass、后管线）在帧边界由 SRP 所在线程调用；`userdata` 须在其中释放，而不是在本函数返回后；记录在回调之后销毁
+- 受理一经发生（本函数返回 `true`），管线及其 pass（含尚未落地的注册）就不再接受任何操作：`je_srp_pass_register` / `je_srp_pass_set_enabled` 断言失败，`je_srp_pipeline_find` / `je_srp_pass_find` 不再返回它们
 - 可从任意线程调用，包括 pass 回调内
 
 ## 相关接口

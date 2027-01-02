@@ -49,8 +49,9 @@ typedef je_srp_t je_Srp;
 je_srp_pipeline_t [类型]
 渲染管线的不透明句柄：一个相机切片 + 一组 pass
     * 句柄由 je_srp_pipeline_register 返回，立即可用于注册 pass
-    * 解除时（je_srp_pipeline_unregister）连带解除其全部 pass；管线的 on_release
-      跑完后句柄失效
+    * 解除一经受理（je_srp_pipeline_unregister 返回 true）句柄就不再接受任何操作，
+      je_srp_pipeline_find 也不再返回它；其全部 pass 随之解除。on_release（先各 pass、
+      后管线）在帧边界调用，记录在回调之后销毁——userdata 须在其中释放
 请参见：
     je_srp_pipeline_register
     je_srp_pipeline_desc_t
@@ -60,7 +61,8 @@ typedef je_srp_pipeline_t je_SrpPipeline;
 
 /*
 je_srp_pass_t [类型]
-pass 的不透明注册句柄；其 on_release 跑完后失效
+pass 的不透明注册句柄；解除一经受理就不再接受操作，其 on_release 在帧边界调用，
+记录在回调之后销毁
 请参见：
     je_srp_pass_register
 */
@@ -69,11 +71,17 @@ typedef je_srp_pass_t je_SrpPass;
 
 /*
 je_srp_pass_event_t [枚举]
-pass 的注入事件，决定它在帧结构中的执行时机；数值即等级，间隔 10000
-    * FRAME_*：每帧一次，对全部管线执行
+pass 的注入事件，决定它在帧结构中的执行时机；数值即等级
+    * 只能取下列枚举值：间隔 10000 是为日后在相邻事件之间插入新事件预留的余地，
+      不是可以自由取值的等级（中间值不会被调度）
+    * FRAME_*：每帧一次，对全部管线按注册顺序执行
     * CAMERA_*：每相机一次，只对相机切片包含该相机的管线执行，顺序为
-      SETUP → CULL → PRE_RENDER → RENDER → POST_RENDER → AFTER_RENDER
-    * 同一事件内按 (queue_index, 注册序) 升序执行
+      SETUP → CULL → PRE_RENDER → RENDER → POST_RENDER → AFTER_RENDER。
+      帧结构以管线为主序：每条管线按注册顺序处理自己的全部相机，一个相机在一条
+      管线下完整走完上述事件后，才轮到下一个相机或下一条管线
+    * 同一管线、同一事件内按 (queue_index, 注册序) 升序执行；queue_index 不跨管线
+请参见：
+    je_srp_pipeline_register
 */
 typedef enum je_srp_pass_event_t
 {
@@ -141,9 +149,11 @@ je_srp_camera_data_t [类型]
       world_position 是相机世界坐标；frustum_plane_normals / distances 由
       view_projection 提取，顺序为左、右、上、下、近、远；
       camera_uniform 是绑定位置 0 的相机 UBO，本帧内容已上传
-    * 设置（仅 CAMERA_SETUP 期间可改）：scene_target 为 nullptr 表示几何直接画到
-      final_target；clear_color / clear_color_value / clear_depth 决定
-      je_srp_camera_pass_begin 的清屏；skip 为 true 时该相机在本管线下不再执行
+    * 设置（仅 CAMERA_SETUP 期间可改，供管线后续的 pass 读取）：scene_target 为 nullptr
+      表示几何直接画到 final_target；clear_color / clear_depth 是该相机的清屏意图
+      （SRP 缺省取自 Camera::Clear：有则清颜色，深度总是清），清屏色为 clear_color_value。
+      je_srp_camera_pass_begin 本身不读取它们——pass 用 je_srp_camera_clear_flags 把意图
+      换成清屏项传入，或按 pass 的需要自行决定；skip 为 true 时该相机在本管线下不再执行
 */
 typedef struct je_srp_camera_data_t
 {
@@ -220,6 +230,7 @@ je_srp_pipeline_desc_t [类型]
       （即回调中 components 的内容与顺序，kind 只能是 CONTAINS 或 MAYNOT），其余是
       归属规则（CONTAINS / EXCEPT / ANYOF_n）；必须包含 CONTAINS Camera::Projection
     * SRP 交给管线处理的相机 = 管线相机切片 ∩ SRP 可处理的相机，按 rend_queue 升序
+    * 相机切片需求相同的管线共用同一份切片查询缓存
 请参见：
     je_srp_pipeline_register
     je_ecs_requirements_collect
@@ -238,8 +249,8 @@ typedef je_srp_pipeline_desc_t je_SrpPipelineDesc;
 /*
 je_srp_pass_desc_t [类型]
 pass 注册描述
-    * name 用于诊断与 je_srp_pass_find；注册时拷贝，允许重名
-    * queue_index 是同事件内的排序序，越小越先；相同时按注册顺序
+    * name 用于诊断与 je_srp_pass_find；注册时拷贝，允许重名（find 范围为所在管线）
+    * queue_index 是同管线、同事件内的排序序，越小越先；相同时按注册顺序
 */
 typedef struct je_srp_pass_desc_t
 {
@@ -332,6 +343,9 @@ JE_API /* OPTIONAL */ je_srp_t* je_srp_system_get(je_game_world_t* world);
 je_srp_pipeline_register [基本接口]
 注册一条渲染管线
     * 句柄立即可用于注册 pass；管线从下一帧起参与渲染
+    * 多条管线的相机切片可以重叠（同一相机被多条管线声明）：各管线按注册顺序依次
+      处理该相机，共用它在 SRP 中本帧的渲染分支与相机 UBO，命令缓冲按申请顺序提交；
+      因此先注册的管线对该相机的输出先于后注册的管线
     * 可从任意线程调用；SRP 系统销毁时仍注册的管线在此清理（调用 on_release）
 请参见：
     je_srp_pipeline_unregister
@@ -357,7 +371,7 @@ JE_API bool je_srp_pipeline_unregister(
 
 /*
 je_srp_pipeline_find [基本接口]
-按名字查找管线；未找到（含尚未注册）返回 nullptr
+按名字查找管线；未找到或已解除受理时返回 nullptr
     * 允许重名时返回首个匹配（注册顺序）
 */
 JE_API /* OPTIONAL */ je_srp_pipeline_t* je_srp_pipeline_find(
@@ -369,6 +383,7 @@ je_srp_pass_register [基本接口]
 向管线注册一个 pass，从下一帧起执行
     * 回调由 SRP 在其 GraphicUpdate 所在线程执行；执行期间 SRP 不持锁，
       回调内可调用任何 je_srp_* 接口（变更从下一帧起生效）
+    * event 必须是 je_srp_pass_event_t 的枚举值
     * 可从任意线程调用
 请参见：
     je_srp_pass_desc_t
@@ -381,10 +396,11 @@ JE_API je_srp_pass_t* /* NOT NULL */ je_srp_pass_register(
 /*
 je_srp_pass_unregister [基本接口]
 解除 pass，从下一帧起不再执行
-    * pass 已解除或不属于该 SRP 时返回 false；其余约定同 je_srp_pipeline_unregister
+    * pass 已解除时返回 false；pass 须属于 pipeline
+    * 其余约定同 je_srp_pipeline_unregister
 */
 JE_API bool je_srp_pass_unregister(
-    je_srp_t* srp,
+    je_srp_pipeline_t* pipeline,
     je_srp_pass_t* pass);
 
 /*
@@ -398,17 +414,17 @@ JE_API void je_srp_pass_set_enabled(
 
 /*
 je_srp_pass_find [基本接口]
-按名字查找 pass；未找到（含尚未注册）返回 nullptr
+在管线内按名字查找 pass；未找到或已解除受理时返回 nullptr
     * 允许重名时返回首个匹配（注册顺序）
 */
 JE_API /* OPTIONAL */ je_srp_pass_t* je_srp_pass_find(
-    je_srp_t* srp,
+    je_srp_pipeline_t* pipeline,
     const char* name);
 
 /*
 je_srp_frame_priority_set [基本接口]
 设置帧分支的提交优先级（FRAME_POST 的绘制落在该分支），从下一帧起生效
-    * 缺省 INT32_MAX，即排在全部相机之后
+    * 帧开始时读取一次，帧内的修改不影响本帧；缺省 INT32_MAX，即排在全部相机之后
 */
 JE_API void je_srp_frame_priority_set(
     je_srp_t* srp,
@@ -416,14 +432,16 @@ JE_API void je_srp_frame_priority_set(
 
 /*
 je_srp_camera_pass_begin [基本接口]
-为当前相机 pass 申请一个命令缓冲并开启 pass；仅 CAMERA_* 事件可用
-    * 命令缓冲取自该相机在本帧的渲染分支（同相机的全部 pass 共用，按申请顺序提交）
+为当前相机 pass 申请一个命令缓冲并开启 pass；CAMERA_CULL 及之后的事件可用
+    * CAMERA_SETUP 阶段该相机的渲染分支尚未分配，没有命令缓冲
+    * 命令缓冲取自该相机在本帧的渲染分支（各管线、各 pass 共用，按申请顺序提交）
     * target 为 nullptr 表示 final_target；画中间目标（含 scene_target）须显式传入
-    * 视口：画到 final_target 时取相机视口矩形，其它目标取整幅
+    * 视口：画到 final_target 时取相机视口矩形（与投影尺寸同一取整规则），其它目标取整幅
     * 按 clear 清屏（颜色取 clear_color_value，深度 1.0），随后绑定 camera_uniform
       （绑定位置 0）；pass 可再绑定其它 UBO 覆盖。pass 在提交时自动结束
 请参见：
     je_srp_camera_data_t
+    je_srp_camera_clear_flags
     je_graphic_branch_new_command_buffer
 */
 JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_camera_pass_begin(
@@ -432,9 +450,21 @@ JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_camera_pass_begin(
     je_srp_clear_t clear);
 
 /*
+je_srp_camera_clear_flags [基本接口]
+相机清屏意图（clear_color / clear_depth）对应的清屏项，作为 je_srp_camera_pass_begin
+的 clear 实参
+    * 意图由 SRP 缺省取自 Camera::Clear，管线可在 CAMERA_SETUP 期间改写
+请参见：
+    je_srp_camera_data_t
+    je_srp_camera_pass_begin
+*/
+JE_API je_srp_clear_t je_srp_camera_clear_flags(const je_srp_camera_data_t* camera);
+
+/*
 je_srp_frame_pass_begin [基本接口]
 在帧分支上申请一个命令缓冲并开启 pass；仅 FRAME_POST 事件可用
     * target 为 nullptr 表示屏幕；viewport 为 nullptr 表示整幅目标
+    * clear_color 仅在 clear 含 COLOR 时读取
     * 帧缓冲尺寸为 0 时不得对屏幕申请 pass
 请参见：
     je_srp_frame_priority_set
@@ -444,13 +474,14 @@ JE_API je_gl_command_buffer_t* /* NOT NULL */ je_srp_frame_pass_begin(
     /* OPTIONAL: nullptr 表示屏幕 */ je_gl_frame_buffer_t* target,
     /* OPTIONAL: nullptr 表示整幅目标 */ const je_gl_viewport_t* viewport,
     je_srp_clear_t clear,
-    const float clear_color[4]);
+    /* OPTIONAL: clear 含 COLOR 时使用 */ const float clear_color[4]);
 
 /*
 je_srp_target_get [基本接口]
 取得瞬态渲染目标；借用引用，本帧内有效
-    * 按 (当前上下文, 当前 pass, slot) 租借：同一上下文内重复请求同 slot 得到同一目标
-      （上下文 = 本帧内的一个相机，或帧本身）
+    * slot 是当前上下文内的目标名（上下文 = 本帧内的一个相机，或帧本身——FRAME_PRE 与
+      FRAME_POST 共享同一个帧上下文）：同一上下文内任何 pass 以同 slot 请求都得到同一
+      目标，pass 之间以此传递中间目标；同一 slot 的描述必须一致
     * 池按描述复用目标，闲置 60 帧后回收；引用计数保证在飞帧安全
     * 返回值归 SRP 所有，不得 close；需要跨帧持有的目标请自行创建
 请参见：
@@ -623,11 +654,16 @@ namespace jeecs
                 {
                     return je_srp_camera_pass_begin(_m_context, target, clear);
                 }
+                // 当前相机的清屏意图 → camera_pass_begin 的 clear 实参
+                je_srp_clear_t camera_clear_flags() const
+                {
+                    return je_srp_camera_clear_flags(_m_context->camera);
+                }
                 je_gl_command_buffer_t* frame_pass_begin(
                     /* OPTIONAL: nullptr 表示屏幕 */ je_gl_frame_buffer_t* target,
                     /* OPTIONAL: nullptr 表示整幅目标 */ const je_gl_viewport_t* viewport,
                     je_srp_clear_t clear,
-                    const float clear_color[4]) const
+                    /* OPTIONAL: clear 含 COLOR 时使用 */ const float clear_color[4]) const
                 {
                     return je_srp_frame_pass_begin(_m_context, target, viewport, clear, clear_color);
                 }
@@ -704,7 +740,9 @@ namespace jeecs
             template <typename... Components>
             using camera_view = slice_requirement::view<Camera::Projection&, Components...>;
 
-            // 注册管线：CameraView 决定回调中 components 的内容与顺序；Requirements 是归属规则
+            // 注册管线：CameraView 决定回调中 components 的内容与顺序；Requirements 是归属规则。
+            // 需求列表与 collection<CameraView, Requirements...> 的同一份逻辑收集
+            // （collect_requirements），二者描述同一个切片
             template <typename CameraView, typename... Requirements>
             inline je_srp_pipeline_t* pipeline_register(
                 je_srp_t* srp,
@@ -712,14 +750,12 @@ namespace jeecs
                 /* OPTIONAL */ je_srp_free_func_t on_release,
                 /* OPTIONAL */ void* userdata)
             {
+                using slice_collection = collection<CameraView, Requirements...>;
                 static_assert(slice_requirement::traits::is_view<CameraView>,
                     "CameraView must be a slice view (view typesof(...))");
 
                 basic::vector<je_component_requirement_t> requirements;
-                CameraView::apply_dependence(&requirements);
-                const size_t view_count = requirements.size();
-                size_t group = 1;
-                (Requirements::apply_dependence(group++, &requirements), ...);
+                const size_t view_count = slice_collection::collect_requirements(&requirements);
 
                 const std::string name_string(name);
                 const je_srp_pipeline_desc_t desc{
@@ -767,14 +803,14 @@ namespace jeecs
                 const std::string name_string(name);
                 return je_srp_pipeline_find(srp, name_string.c_str());
             }
-            inline je_srp_pass_t* pass_find(je_srp_t* srp, std::string_view name)
+            inline je_srp_pass_t* pass_find(je_srp_pipeline_t* pipeline, std::string_view name)
             {
                 const std::string name_string(name);
-                return je_srp_pass_find(srp, name_string.c_str());
+                return je_srp_pass_find(pipeline, name_string.c_str());
             }
-            inline bool pass_unregister(je_srp_t* srp, je_srp_pass_t* pass)
+            inline bool pass_unregister(je_srp_pipeline_t* pipeline, je_srp_pass_t* pass)
             {
-                return je_srp_pass_unregister(srp, pass);
+                return je_srp_pass_unregister(pipeline, pass);
             }
             inline void pass_set_enabled(je_srp_pipeline_t* pipeline, je_srp_pass_t* pass, bool enabled)
             {
@@ -783,6 +819,10 @@ namespace jeecs
             inline void frame_priority_set(je_srp_t* srp, int priority)
             {
                 je_srp_frame_priority_set(srp, priority);
+            }
+            inline je_srp_clear_t camera_clear_flags(const je_srp_camera_data_t* camera)
+            {
+                return je_srp_camera_clear_flags(camera);
             }
 
             // 内建 uniform 的缺省值：不设矩阵、缩放 (1, 1, 1)、不平铺不偏移、白色、层号 0

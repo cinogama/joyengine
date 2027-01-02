@@ -23,9 +23,9 @@ JE_API je_srp_pass_t* /* NOT NULL */ je_srp_pass_register(
 
 | 字段 | 类型 | 描述 |
 |------|------|------|
-| `name` | `const char*` | 名字，用于诊断与 `je_srp_pass_find`；注册时拷贝，允许重名 |
+| `name` | `const char*` | 名字，用于诊断与 `je_srp_pass_find`（管线范围内）；注册时拷贝，允许重名 |
 | `event` | `je_srp_pass_event_t` | 注入事件，决定执行时机 |
-| `queue_index` | `int` | 同事件内的排序序，越小越先；相同时按注册顺序 |
+| `queue_index` | `int` | 同管线、同事件内的排序序，越小越先；相同时按注册顺序 |
 | `execute` | `je_srp_pass_func_t` | 回调：`void (*)(je_srp_context_t* context, void* userdata)` |
 | `on_release` | `je_srp_free_func_t` | 解除时的清理回调，可为 `nullptr` |
 | `userdata` | `void*` | 回传给回调与 `on_release`，可为 `nullptr` |
@@ -43,7 +43,14 @@ JE_API je_srp_pass_t* /* NOT NULL */ je_srp_pass_register(
 | `JE_SRP_PASS_EVENT_CAMERA_AFTER_RENDER` | 60000 | 每相机：后处理之后的叠加 |
 | `JE_SRP_PASS_EVENT_FRAME_POST` | 100000 | 每帧：全部相机之后 |
 
-`FRAME_*` 对全部管线执行；`CAMERA_*` 只对相机切片包含该相机的管线执行，顺序为 SETUP → CULL → PRE_RENDER → RENDER → POST_RENDER → AFTER_RENDER。
+`event` 只能取上表的枚举值：等级之间 10000 的间隔是为日后在相邻事件之间插入新事件预留的余地，不是可以自由取值的等级（中间值不会被调度，注册时断言失败）。
+
+帧结构：
+
+- `FRAME_*` 每帧一次，对全部管线按注册顺序执行
+- `CAMERA_*` 只对相机切片包含该相机的管线执行，顺序为 SETUP → CULL → PRE_RENDER → RENDER → POST_RENDER → AFTER_RENDER
+- 帧以管线为主序：每条管线按注册顺序处理自己的全部相机，一个相机在一条管线下完整走完上述事件后，才轮到下一个相机或下一条管线
+- 同一管线、同一事件内按 `(queue_index, 注册序)` 升序；`queue_index` 不跨管线、不跨事件排序
 
 ## 返回值
 
@@ -73,5 +80,6 @@ je_srp_pass_t* pass = je_srp_pass_register(pipeline, &desc);
 ## 相关接口
 
 - [je_srp_pass_unregister](je_srp_pass_unregister.md) - 解除 pass
+- [je_srp_pipeline_register](je_srp_pipeline_register.md) - 多条管线重叠时的顺序
 - [je_srp_camera_pass_begin](je_srp_camera_pass_begin.md) - 为相机 pass 申请命令缓冲
 - [je_srp_slice_collection_query](je_srp_slice_collection_query.md) - 借出切片查询缓存

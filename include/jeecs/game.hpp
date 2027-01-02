@@ -526,19 +526,26 @@ namespace jeecs
                 _apply_requirements_impl<Group, Ts...>(reqs);
         }
     public:
-        // 首次初始化：收集视图需求（CONTAINS/MAYNOT）与其它需求（contain/except/anyof），
-        // 交由 C ABI 的 je_ecs_requirements_collect 生成不透明的 je_collected_requirements_t
-        // 并挂到 collection->m_collected_requirement 上。视图需求必须排在最前。
-        static void apply_requirements(je_requirement_collection_t* collection)
+        // 收集需求到 reqs 末尾：视图需求（CONTAINS/MAYNOT）在前，其后是其它需求
+        // （contain/except/anyof，组号从 1 起）。返回追加的视图项数。
+        // 调用方以此组装 je_ecs_requirements_collect 的实参（视图需求必须排在最前）。
+        static size_t collect_requirements(basic::vector<je_component_requirement_t>* reqs)
         {
             static_assert(std::is_base_of_v<slice_requirement::base::view_base, SliceView>,
                 "First template argument of collection must be collection::view.");
 
-            basic::vector<je_component_requirement_t> reqs;
-            SliceView::apply_dependence(&reqs);
-            const size_t view_requirement_count = reqs.size();
-            _apply_requirements<1, SliceRequirements...>(&reqs);
+            SliceView::apply_dependence(reqs);
+            const size_t view_requirement_count = reqs->size();
+            _apply_requirements<1, SliceRequirements...>(reqs);
+            return view_requirement_count;
+        }
 
+        // 首次初始化：收集需求，交由 C ABI 的 je_ecs_requirements_collect 生成不透明的
+        // je_collected_requirements_t 并挂到 collection->m_collected_requirement 上。
+        static void apply_requirements(je_requirement_collection_t* collection)
+        {
+            basic::vector<je_component_requirement_t> reqs;
+            const size_t view_requirement_count = collect_requirements(&reqs);
             collection->m_collected_requirement = je_ecs_requirements_collect(
                 reqs.data(),
                 view_requirement_count,

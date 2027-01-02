@@ -97,8 +97,20 @@ namespace jeecs::graphic::srp_detail
 }
 
 // ======================================================================
-// je_srp_* C API：绘制封装与视锥测试（声明见 include/jeecs/srp.hpp）
+// je_srp_* C API：绘制封装、清屏意图与视锥测试（声明见 include/jeecs/srp.hpp）
 // ======================================================================
+
+je_srp_clear_t je_srp_camera_clear_flags(const je_srp_camera_data_t* camera)
+{
+    assert(camera != nullptr);
+
+    je_srp_clear_t clear = JE_SRP_CLEAR_NONE;
+    if (camera->clear_color)
+        clear = (je_srp_clear_t)(clear | JE_SRP_CLEAR_COLOR);
+    if (camera->clear_depth)
+        clear = (je_srp_clear_t)(clear | JE_SRP_CLEAR_DEPTH);
+    return clear;
+}
 
 je_gl_pipeline_t* je_srp_gl_pipeline_get(
     const je_srp_context_t* context,

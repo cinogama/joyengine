@@ -57,7 +57,6 @@ namespace jeecs::graphic
 // ======================================================================
 
 using jeecs::graphic::srp_detail::TargetEntry;
-using jeecs::graphic::srp_detail::TargetLease;
 using jeecs::graphic::srp_detail::target_entry_matches;
 
 je_gl_command_buffer_t* je_srp_camera_pass_begin(
@@ -79,12 +78,12 @@ je_gl_command_buffer_t* je_srp_camera_pass_begin(
     je_gl_viewport_t viewport;
     if (target == nullptr || target == camera.final_target)
     {
-        // 相机视口矩形：归一化视口 × 目标像素尺寸
+        // 相机视口矩形：归一化视口 × 目标像素尺寸（与投影尺寸同一取整规则）
         viewport = je_gl_viewport_t{
-            (int32_t)(camera.viewport[0] * (float)camera.target_width),
-            (int32_t)(camera.viewport[1] * (float)camera.target_height),
-            (uint32_t)(camera.viewport[2] * (float)camera.target_width),
-            (uint32_t)(camera.viewport[3] * (float)camera.target_height) };
+            (int32_t)std::llround(camera.viewport[0] * (float)camera.target_width),
+            (int32_t)std::llround(camera.viewport[1] * (float)camera.target_height),
+            (uint32_t)std::llround(camera.viewport[2] * (float)camera.target_width),
+            (uint32_t)std::llround(camera.viewport[3] * (float)camera.target_height) };
     }
     else
     {
@@ -93,6 +92,8 @@ je_gl_command_buffer_t* je_srp_camera_pass_begin(
     }
     assert(viewport.width > 0 && viewport.height > 0);
 
+    // 渲染分支在 CAMERA_SETUP 之后、首次渲染该相机时分配：SETUP 阶段没有命令缓冲
+    assert(state.current_camera->branch != nullptr);
     je_gl_command_buffer_t* command = je_graphic_branch_new_command_buffer(
         state.current_camera->branch, framebuffer, &viewport);
 
@@ -116,14 +117,14 @@ je_gl_command_buffer_t* je_srp_frame_pass_begin(
     assert(context != nullptr);
     assert(context->frame != nullptr);
     assert(context->event == JE_SRP_PASS_EVENT_FRAME_POST);
-    assert(clear_color != nullptr);
+    assert(clear_color != nullptr || (clear & JE_SRP_CLEAR_COLOR) == JE_SRP_CLEAR_NONE);
 
     auto& system = *context->frame->srp;
     auto& state = jeecs::graphic::SrpAccess::impl_of(system);
 
-    // 帧分支：本帧首次申请时从池中分配，优先级由 je_srp_frame_priority_set 指定
+    // 帧分支：本帧首次申请时从池中分配，优先级取帧首快照（je_srp_frame_priority_set）
     if (state.frame_branch == nullptr)
-        state.frame_branch = system.allocate_branch(state.frame_priority.load());
+        state.frame_branch = system.allocate_branch(state.frame_branch_priority);
 
     je_gl_viewport_t rect;
     if (viewport != nullptr)
@@ -187,16 +188,12 @@ je_gl_frame_buffer_t* je_srp_target_get(
             height = std::max<size_t>(1, (size_t)std::llround((float)base_height * desc->scale_y));
     }
 
-    // 已有租约：同一上下文、同一 pass、同一 slot
-    for (const TargetLease& lease : state.target_leases)
+    // 已有租约：slot 是上下文内的目标名，同上下文的任何 pass 以同 slot 请求都命中同一目标
+    const auto lease = state.target_leases.find({ state.current_context, slot });
+    if (lease != state.target_leases.end())
     {
-        if (lease.context == state.current_context
-            && lease.pass == state.current_pass
-            && lease.slot == slot)
-        {
-            assert(target_entry_matches(*lease.entry, width, height, *desc));
-            return lease.entry->framebuffer;
-        }
+        assert(target_entry_matches(*lease->second, width, height, *desc));
+        return lease->second->framebuffer;
     }
 
     // 复用：描述一致且本帧未被租出的目标
@@ -229,7 +226,7 @@ je_gl_frame_buffer_t* je_srp_target_get(
 
     entry->leased = true;
     entry->last_used_frame = state.frame_index;
-    state.target_leases.push_back(TargetLease{
-        state.current_context, state.current_pass, slot, entry });
+    state.target_leases.emplace(
+        std::make_pair(state.current_context, slot), entry);
     return entry->framebuffer;
 }

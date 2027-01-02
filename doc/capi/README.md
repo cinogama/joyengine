@@ -73,14 +73,15 @@ C-API 是 JoyEngine 的外部实现与引擎核心的交互接口。出于规避
 - `je_font_*` - 字体管理
 
 ### [srp/](srp/) - 脚本化渲染管线（SRP）
-SRP 负责渲染中与"画什么"无关的那一半：帧的结构、相机处理、渲染目标与命令缓冲。"画什么"由各渲染管线以切片决定，经"管线 + pass"接入；归属由 ECS 对切片求值，回调拿到的是相机在切片中的行而非待索引的实体。
+SRP 负责渲染中与"画什么"无关的那一半：帧的结构、相机处理、渲染目标与命令缓冲。"画什么"由各渲染管线以切片决定，经"管线 + pass"接入；归属由 ECS 对切片求值，回调拿到的是相机在切片中的行而非待索引的实体。帧以管线为主序：每条管线依次处理自己的相机，一个相机走完全部事件后才轮到下一个。
 
 - `je_srp_system_get` - 从世界获取 SRP 系统
 - `je_srp_pipeline_register` / `je_srp_pipeline_unregister` / `je_srp_pipeline_find` - 渲染管线（一个相机切片 + 一组 pass）
 - `je_srp_pass_register` / `je_srp_pass_unregister` / `je_srp_pass_set_enabled` / `je_srp_pass_find` - pass 与注入事件（`FRAME_PRE` → `CAMERA_SETUP` → `CAMERA_CULL` → `CAMERA_PRE_RENDER` → `CAMERA_RENDER` → `CAMERA_POST_RENDER` → `CAMERA_AFTER_RENDER` → `FRAME_POST`）
 - `je_srp_slice_collection_query` - 借出 SRP 系统的切片查询缓存（pass 迭代切片；C++ 侧为 `srp::Context::query`）
 - `je_srp_camera_pass_begin` / `je_srp_frame_pass_begin` / `je_srp_frame_priority_set` - 为 pass 申请命令缓冲
-- `je_srp_target_get` - 瞬态渲染目标池
+- `je_srp_camera_clear_flags` - 相机的清屏意图 → 清屏项
+- `je_srp_target_get` - 瞬态渲染目标池（slot 为上下文内的目标名，跨 pass 共享）
 - `je_srp_camera_frustum_test_sphere` / `je_srp_camera_frustum_test_aabb` - 视锥剔除测试
 - `je_srp_mesh_draw` / `je_srp_fullscreen_draw` / `je_srp_gl_pipeline_get` / `je_srp_draw_uniforms_set` - 绘制封装（不认识组件）
 

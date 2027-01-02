@@ -180,8 +180,10 @@ namespace jeecs::graphic
 
         system.branch_allocate_begin();
         ++frame_index;
-        ++current_context;             // FRAME_PRE 的租约上下文：帧本身
+        // 帧的租约上下文：FRAME_PRE 与 FRAME_POST 共用；各 (管线, 相机) 另有自己的上下文
+        current_context = frame_context = ++next_context;
         frame_branch = nullptr;
+        frame_branch_priority = frame_priority.load();   // 帧首快照：帧内的修改从下一帧生效
 
         frame = je_srp_frame_data_t{};
         frame.srp = &system;
@@ -206,7 +208,7 @@ namespace jeecs::graphic
         for (je_srp_pipeline_t* pipeline : pipelines)
             render_pipeline(system, *pipeline);
 
-        ++current_context;             // FRAME_POST 的租约上下文：帧本身（与各相机区分）
+        current_context = frame_context;    // FRAME_POST 回到帧上下文
         for (je_srp_pipeline_t* pipeline : pipelines)
             dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_POST, nullptr);
 
@@ -308,7 +310,6 @@ namespace jeecs::graphic
             camera.entity = entity._m_raw;
             camera.projection = &projection;
             camera.viewport = viewport;
-            camera.rendbuf = rendbuf;
             camera.clear = clear;
             camera.rendqueue = rendqueue;
             camera.translation = &translation;
@@ -381,7 +382,7 @@ namespace jeecs::graphic
         ScriptableRenderPipelineSystem& system,
         je_srp_pipeline_t& pipeline)
     {
-        pipeline.row_entities.clear();
+        pipeline.row_count = 0;
         pipeline.row_components.clear();
         for (srp_detail::FrameCamera& camera : cameras)
             camera.pipeline_row = SIZE_MAX;
@@ -390,9 +391,20 @@ namespace jeecs::graphic
         // 不在列表中的实体（SRP 无法处理的相机）不交给管线。
         const je_requirement_collection_t* collection = pipeline_camera_collection(system, pipeline);
         const size_t view_count = pipeline.camera_view_count;
+        if (view_infos.size() != view_count)
+            view_infos.resize(view_count);
         for (size_t a = 0; a < collection->m_cached_arch_count; ++a)
         {
             const je_dependence_arch_infos_t& arch = collection->m_cached_archs[a];
+
+            // 视图项在该 arch 上的布局（同 slice_base 进入 arch 时的缓存）；
+            // 组件地址交由 ECS 的同一份实现计算，MAYNOT 项在该 arch 上不存在时为 nullptr
+            for (size_t v = 0; v < view_count; ++v)
+            {
+                view_infos[v].m_component_offset_in_chunk = arch.m_view_component_offset[v];
+                view_infos[v].m_component_offset_of_unit = arch.m_view_component_size[v];
+            }
+
             for (je_chunk_t* chunk = je_arch_chunk_get(arch.m_arch);
                 chunk != nullptr; chunk = je_arch_chunk_next(chunk))
             {
@@ -416,19 +428,12 @@ namespace jeecs::graphic
                     if (owner == nullptr)
                         continue;
 
-                    owner->pipeline_row = pipeline.row_entities.size();
-                    pipeline.row_entities.push_back(je_game_entity_t{
-                        chunk, (je_entity_id_in_chunk_t)i, entity_meta[i].m_version });
+                    owner->pipeline_row = pipeline.row_count++;
                     for (size_t v = 0; v < view_count; ++v)
                     {
-                        // MAYNOT 组件在该 arch 上不存在时（unit == 0）为 nullptr
-                        const size_t unit = arch.m_view_component_size[v];
                         pipeline.row_components.push_back(
-                            unit != 0
-                            ? static_cast<void*>(
-                                reinterpret_cast<char*>(chunk)
-                                + arch.m_view_component_offset[v] + unit * i)
-                            : nullptr);
+                            slice_requirement::base::view_base::get_component_by_cached_info(
+                                &view_infos[v], chunk, (je_entity_id_in_chunk_t)i));
                     }
                 }
             }
@@ -442,7 +447,7 @@ namespace jeecs::graphic
             je_srp_camera_data_t data = make_camera_data(camera, pipeline, camera.pipeline_row);
 
             current_camera = &camera;
-            ++current_context;
+            current_context = ++next_context;
 
             dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_SETUP, &data);
             if (data.skip)

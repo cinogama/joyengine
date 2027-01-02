@@ -27,11 +27,6 @@ namespace jeecs::graphic
             return a->sequence < b->sequence;
         }
 
-        void sort_passes(je_srp_pipeline_t& pipeline)
-        {
-            std::sort(pipeline.passes.begin(), pipeline.passes.end(), pass_before);
-        }
-
         // 回调清理并销毁记录：先各 pass、后管线。
         // 记录已从注册表中移出，清理回调内调用解除接口（含解除自己）安全。
         void release_records(
@@ -50,6 +45,40 @@ namespace jeecs::graphic
                     pipeline->on_release(pipeline->userdata);
                 delete pipeline;
             }
+        }
+    }
+
+    namespace srp_detail
+    {
+        je_type_hash_t requirements_hash(
+            const std::vector<je_component_requirement_t>& requirements)
+        {
+            uint64_t hash = 0xcbf29ce484222325ull;
+            const auto mix = [&hash](uint64_t value)
+            {
+                for (size_t i = 0; i < 8; ++i)
+                {
+                    hash ^= value & 0xFF;
+                    hash *= 0x100000001b3ull;
+                    value >>= 8;
+                }
+            };
+            for (const je_component_requirement_t& requirement : requirements)
+            {
+                mix((uint64_t)(unsigned)requirement.m_kind);
+                mix((uint64_t)requirement.m_typeid);
+            }
+            return (je_type_hash_t)hash;
+        }
+
+        bool requirements_equal(
+            const std::vector<je_component_requirement_t>& a,
+            const std::vector<je_component_requirement_t>& b)
+        {
+            return a.size() == b.size()
+                && std::equal(a.begin(), a.end(), b.begin(),
+                    [](const je_component_requirement_t& x, const je_component_requirement_t& y)
+                        { return x.m_kind == y.m_kind && x.m_typeid == y.m_typeid; });
         }
     }
 
@@ -92,20 +121,27 @@ namespace jeecs::graphic
                     pipelines.erase(it);
 
                     for (je_srp_pass_t* pass : operation.pipeline->passes)
-                    {
-                        pass->released = true;
                         released_passes.push_back(pass);
-                    }
                     operation.pipeline->passes.clear();
-                    operation.pipeline->released = true;
                     released_pipelines.push_back(operation.pipeline);
+
+                    // 切片缓存键：最后一个使用者解除时撤销登记（缓存本身留在系统名下）
+                    const auto key = slice_keys.find(operation.pipeline->slice_key);
+                    assert(key != slice_keys.end());
+                    if (--key->second.users == 0)
+                        slice_keys.erase(key);
                     break;
                 }
 
                 case OperationKind::ADD_PASS:
-                    operation.pass->owner_pipeline->passes.push_back(operation.pass);
-                    sort_passes(*operation.pass->owner_pipeline);
+                {
+                    // passes 有序：定位后插入
+                    auto& passes = operation.pass->owner_pipeline->passes;
+                    passes.insert(
+                        std::upper_bound(passes.begin(), passes.end(), operation.pass, pass_before),
+                        operation.pass);
                     break;
+                }
 
                 case OperationKind::REMOVE_PASS:
                 {
@@ -114,15 +150,12 @@ namespace jeecs::graphic
                     assert(it != passes.end());
                     passes.erase(it);
 
-                    operation.pass->released = true;
                     released_passes.push_back(operation.pass);
                     break;
                 }
 
                 case OperationKind::SET_PASS_ENABLED:
-                    // 同一批次中先解除落地的记录不再响应
-                    if (!operation.pass->released)
-                        operation.pass->enabled = operation.enabled;
+                    operation.pass->enabled = operation.enabled;
                     break;
                 }
             }
@@ -175,6 +208,7 @@ namespace jeecs::graphic
 
 using jeecs::graphic::srp_detail::PendingOperation;
 using OperationKind = jeecs::graphic::srp_detail::PendingOperation::Kind;
+using jeecs::graphic::srp_detail::SliceKeyEntry;
 
 je_srp_pipeline_t* je_srp_pipeline_register(
     je_srp_t* srp,
@@ -218,8 +252,29 @@ je_srp_pipeline_t* je_srp_pipeline_register(
     auto& state = jeecs::graphic::SrpAccess::impl_of(*srp);
     {
         std::lock_guard<std::mutex> lock(state.registry_mutex);
-        pipeline->slice_key = jeecs::graphic::srp_detail::SLICE_KEY_BASE
-            | (state.next_slice_key++ & 0xFFFFFFFFull);
+
+        // 切片缓存键：按需求内容去重，同切片的管线共用；哈希撞上不同内容时换键
+        je_type_hash_t key = jeecs::graphic::srp_detail::requirements_hash(
+            pipeline->camera_requirements);
+        for (;;)
+        {
+            const auto found = state.slice_keys.find(key);
+            if (found == state.slice_keys.end())
+            {
+                state.slice_keys.emplace(
+                    key, SliceKeyEntry{ pipeline->camera_requirements, 1 });
+                break;
+            }
+            if (jeecs::graphic::srp_detail::requirements_equal(
+                    found->second.requirements, pipeline->camera_requirements))
+            {
+                ++found->second.users;
+                break;
+            }
+            ++key;
+        }
+        pipeline->slice_key = key;
+
         state.pending_operations.push_back(PendingOperation{
             OperationKind::ADD_PIPELINE, pipeline, nullptr, false });
     }
@@ -270,7 +325,9 @@ bool je_srp_pipeline_unregister(
     }
     for (const PendingOperation& operation : state.pending_operations)
     {
+        // 同帧注册又解除的管线不再返回
         if (operation.kind == OperationKind::ADD_PIPELINE
+            && operation.pipeline->registered
             && operation.pipeline->name == name)
         {
             return operation.pipeline;
@@ -287,9 +344,17 @@ je_srp_pass_t* je_srp_pass_register(
     assert(desc != nullptr);
     assert(desc->name != nullptr);
     assert(desc->execute != nullptr);
+    // 事件是离散枚举：中间值不会被调度
+    assert(desc->event == JE_SRP_PASS_EVENT_FRAME_PRE
+        || desc->event == JE_SRP_PASS_EVENT_CAMERA_SETUP
+        || desc->event == JE_SRP_PASS_EVENT_CAMERA_CULL
+        || desc->event == JE_SRP_PASS_EVENT_CAMERA_PRE_RENDER
+        || desc->event == JE_SRP_PASS_EVENT_CAMERA_RENDER
+        || desc->event == JE_SRP_PASS_EVENT_CAMERA_POST_RENDER
+        || desc->event == JE_SRP_PASS_EVENT_CAMERA_AFTER_RENDER
+        || desc->event == JE_SRP_PASS_EVENT_FRAME_POST);
 
     auto* pass = new je_srp_pass_t{};
-    pass->owner_srp = pipeline->owner_srp;
     pass->owner_pipeline = pipeline;
     pass->name = desc->name;
     pass->event = desc->event;
@@ -312,20 +377,21 @@ je_srp_pass_t* je_srp_pass_register(
 }
 
 bool je_srp_pass_unregister(
-    je_srp_t* srp,
+    je_srp_pipeline_t* pipeline,
     je_srp_pass_t* pass)
 {
-    assert(srp != nullptr);
+    assert(pipeline != nullptr);
     assert(pass != nullptr);
+    assert(pass->owner_pipeline == pipeline);
 
-    auto& state = jeecs::graphic::SrpAccess::impl_of(*srp);
+    auto& state = jeecs::graphic::SrpAccess::impl_of(*pipeline->owner_srp);
     std::lock_guard<std::mutex> lock(state.registry_mutex);
-    if (pass->owner_srp != srp || !pass->registered)
+    if (!pass->registered)
         return false;
 
     pass->registered = false;
     state.pending_operations.push_back(PendingOperation{
-        OperationKind::REMOVE_PASS, pass->owner_pipeline, pass, false });
+        OperationKind::REMOVE_PASS, pipeline, pass, false });
     return true;
 }
 
@@ -345,25 +411,30 @@ void je_srp_pass_set_enabled(
         OperationKind::SET_PASS_ENABLED, pipeline, pass, enabled });
 }
 
-/* OPTIONAL */ je_srp_pass_t* je_srp_pass_find(je_srp_t* srp, const char* name)
+/* OPTIONAL */ je_srp_pass_t* je_srp_pass_find(
+    je_srp_pipeline_t* pipeline,
+    const char* name)
 {
-    assert(srp != nullptr);
+    assert(pipeline != nullptr);
     assert(name != nullptr);
 
-    auto& state = jeecs::graphic::SrpAccess::impl_of(*srp);
+    auto& state = jeecs::graphic::SrpAccess::impl_of(*pipeline->owner_srp);
     std::lock_guard<std::mutex> lock(state.registry_mutex);
-    for (je_srp_pipeline_t* pipeline : state.pipelines)
+    for (je_srp_pass_t* pass : pipeline->passes)
     {
-        for (je_srp_pass_t* pass : pipeline->passes)
-        {
-            if (pass->registered && pass->name == name)
-                return pass;
-        }
+        if (pass->registered && pass->name == name)
+            return pass;
     }
     for (const PendingOperation& operation : state.pending_operations)
     {
-        if (operation.kind == OperationKind::ADD_PASS && operation.pass->name == name)
+        // 同帧注册又解除的 pass 不再返回；范围限于本管线
+        if (operation.kind == OperationKind::ADD_PASS
+            && operation.pass->owner_pipeline == pipeline
+            && operation.pass->registered
+            && operation.pass->name == name)
+        {
             return operation.pass;
+        }
     }
     return nullptr;
 }

@@ -11,15 +11,15 @@ JE_API je_gl_frame_buffer_t* /* NOT NULL */ je_srp_target_get(
 
 ## 描述
 
-取得瞬态渲染目标（借用引用，本帧内有效）。池按描述复用目标，闲置 60 帧后回收。
+取得瞬态渲染目标（借用引用，本帧内有效）。`slot` 是当前上下文内的目标名：同一上下文内任何 pass 以同 `slot` 请求都得到同一目标，pass 之间以此传递中间目标。池按描述复用目标，闲置 60 帧后回收。
 
 ## 参数
 
 | 参数名 | 类型 | 描述 |
 |--------|------|------|
 | `context` | `const je_srp_context_t*` | 回调上下文 |
-| `slot` | `uint32_t` | 同一上下文、同一 pass 内的槽位号 |
-| `desc` | `const je_srp_target_desc_t*` | 目标描述 |
+| `slot` | `uint32_t` | 上下文内的目标名，由管线自行编号 |
+| `desc` | `const je_srp_target_desc_t*` | 目标描述；同一上下文内同 `slot` 的描述必须一致 |
 
 ### `je_srp_target_desc_t`
 
@@ -42,22 +42,29 @@ JE_API je_gl_frame_buffer_t* /* NOT NULL */ je_srp_target_get(
 ## 用法
 
 ```c
-// SETUP：把几何目标换成中间目标
+// SETUP：租下本相机的几何目标，几何不直接画到 final_target
 const je_gl_texture_format_t format = JE_GL_TEXTURE_FORMAT_RGBA;
 const je_srp_target_desc_t desc{ 0, 0, 1.f, 1.f, 1, &format, true };
 context->camera->scene_target = je_srp_target_get(context, 0, &desc);
-// POST：同一 pass 再取同 slot，拿回同一个目标；附件可作为纹理采样
+
+// PRE_RENDER：同一相机的另一个 pass 以同 slot 取回同一个目标
+je_gl_command_buffer_t* cmd = je_srp_camera_pass_begin(
+    context, context->camera->scene_target, je_srp_camera_clear_flags(context->camera));
+
+// POST：附件作为纹理采样，写回 final_target
 je_graphic_cmd_bind_texture_2d(cmd, 0,
-    je_graphic_framebuf_attachment_texture_get(target, 0));
+    je_graphic_framebuf_attachment_texture_get(je_srp_target_get(context, 0, &desc), 0));
 ```
 
 ## 注意事项
 
-- 按 (当前上下文, 当前 pass, slot) 租借：同一上下文内重复请求同 slot 得到同一目标，描述须一致；上下文是本帧内的一个相机，或帧本身
+- 上下文是本帧内的一个相机，或帧本身；FRAME_PRE 与 FRAME_POST 共享同一个帧上下文，帧级目标在 FRAME_PRE 准备、FRAME_POST 取用
+- 不同相机即使 `slot` 相同也得到不同目标；不同 `slot` 的描述可以不同
 - 返回值不得 `close`；需要跨帧持有的目标请自行创建
 - 在飞帧由帧缓冲的引用计数保护
 
 ## 相关接口
 
 - [je_srp_camera_pass_begin](je_srp_camera_pass_begin.md) - 把目标作为 pass 的渲染目标
+- [je_srp_camera_clear_flags](je_srp_camera_clear_flags.md) - 相机的清屏意图
 - [je_graphic_framebuf_attachment_texture_get](../graphic/je_graphic_framebuf_attachment_texture_get.md) - 附件纹理
