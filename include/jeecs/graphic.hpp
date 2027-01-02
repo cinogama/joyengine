@@ -2051,6 +2051,19 @@ je_graphic_framebuf_close [基本接口]
 JE_API void je_graphic_framebuf_close(je_gl_frame_buffer_t* framebuffer);
 
 /*
+je_graphic_framebuf_attachment_texture_get [基本接口]
+取得帧缓冲区附件的纹理（用于把渲染结果作为纹理采样）
+    * attachment_index 是帧缓冲区附件列表下标（颜色附件在前，深度附件在后）
+    * 返回的纹理归帧缓冲区所有，调用方不得 close；帧缓冲区关闭后不得再使用
+请参见：
+    je_graphic_framebuf_create
+    je_graphic_cmd_bind_texture_2d
+*/
+JE_API je_gl_texture_2d_t* /* NOT NULL */ je_graphic_framebuf_attachment_texture_get(
+    je_gl_frame_buffer_t* framebuffer,
+    size_t attachment_index);
+
+/*
 je_graphic_framebuf_readback_request [基本接口]
 为帧缓冲区的一个颜色附件发起异步像素回读，立即返回回执对象
     * framebuffer 必须已在图形线程初始化（至少被渲染或提交过一次），否则返回 nullptr

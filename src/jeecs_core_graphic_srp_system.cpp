@@ -10,52 +10,15 @@
 #include "jeecs/srp.hpp"
 #include "jeecs/typing.hpp"
 #include "jeecs_core_graphic_srp_system.hpp"
+#include "jeecs_srp_internal.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
 #include <cstring>
-#include <map>
-#include <memory>
-#include <mutex>
-#include <optional>
-#include <shared_mutex>
-#include <vector>
 
 namespace jeecs::graphic
 {
     using namespace slice_requirement;
-
-    struct SrpCameraView
-    {
-        je_game_entity_t entity;
-        const Camera::Projection* projection;
-        const Camera::FrustumCulling* frustum_culling;
-        const Renderer::Rendqueue* rendqueue;
-        const Camera::Viewport* viewport;
-        const Camera::RendToFramebuffer* rend_to_framebuffer;
-        const Camera::Clear* clear;
-    };
-
-    struct SrpCameraTarget
-    {
-        framebuffer* target_framebuffer;
-        size_t width;
-        size_t height;
-        size_t display_width;
-        size_t display_height;
-        float pixel_scale_x;
-        float pixel_scale_y;
-    };
-
-    // 渲染任务：回调、解除注册时的清理回调与用户数据。
-    template <typename Callback>
-    struct SrpTask
-    {
-        Callback callback;
-        je_srp_free_func_t on_remove;
-        void* userdata;
-    };
 
     namespace
     {
@@ -75,197 +38,33 @@ namespace jeecs::graphic
                 triangle(time / 2.0));
         }
 
-        void update_camera_matrices(
-            ScriptableRenderPipelineSystem& system,
-            size_t framebuffer_width,
-            size_t framebuffer_height)
+        // 由 view_projection 提取 6 个归一化视锥平面（行向量约定：第 3 行为 w）。
+        // 顺序：左、右、上、下、近、远。
+        void extract_frustum_planes(
+            const float (&view_projection)[4][4],
+            float (&normals)[6][3],
+            float (&distances)[6])
         {
-            for (auto&& [
-                translation,
-                projection,
-                ortho,
-                perspective,
-                viewport,
-                rendbuf,
-                frustum_culling
-            ] :
-            system.query<
-                view typesof(
-                    Transform::Translation&,
-                    Camera::Projection&,
-                    Camera::OrthoProjection*,
-                    Camera::PerspectiveProjection*,
-                    Camera::Viewport*,
-                    Camera::RendToFramebuffer*,
-                    Camera::FrustumCulling*
-                ),
-                anyof typesof(
-                    Camera::OrthoProjection,
-                    Camera::PerspectiveProjection
-                )
-            >())
+            constexpr struct { size_t axis; float sign; } planes[] = {
+                { 0, +1.0f }, { 0, -1.0f },
+                { 1, -1.0f }, { 1, +1.0f },
+                { 2, +1.0f }, { 2, -1.0f },
+            };
+
+            for (size_t i = 0; i < 6; ++i)
             {
-                framebuffer* rend_aim_buffer =
-                    rendbuf != nullptr && rendbuf->framebuffer.has_value()
-                    ? rendbuf->framebuffer.value().get()
-                    : nullptr;
+                const auto [axis, sign] = planes[i];
+                const float nx = view_projection[0][3] + sign * view_projection[0][axis];
+                const float ny = view_projection[1][3] + sign * view_projection[1][axis];
+                const float nz = view_projection[2][3] + sign * view_projection[2][axis];
+                const float d = view_projection[3][3] + sign * view_projection[3][axis];
 
-                const size_t width = (size_t)std::llround(
-                    (viewport != nullptr ? viewport->viewport.z : 1.0f) *
-                    (rend_aim_buffer != nullptr
-                            ? rend_aim_buffer->width()
-                            : framebuffer_width));
-                const size_t height = (size_t)std::llround(
-                    (viewport != nullptr ? viewport->viewport.w : 1.0f) *
-                    (rend_aim_buffer != nullptr
-                            ? rend_aim_buffer->height()
-                            : framebuffer_height));
-
-                // 目标尺寸为 0（窗口最小化）：矩阵与视锥保留上一帧结果。
-                if (width == 0 || height == 0)
-                    continue;
-
-                float inv_rotation[4][4];
-                translation.world_rotation.create_inv_matrix(inv_rotation);
-
-                float inv_position[4][4] = {};
-                inv_position[0][0] = inv_position[1][1] = inv_position[2][2] = inv_position[3][3] = 1.0f;
-                inv_position[3][0] = -translation.world_position.x;
-                inv_position[3][1] = -translation.world_position.y;
-                inv_position[3][2] = -translation.world_position.z;
-
-                math::mat4xmat4(projection.view, inv_rotation, inv_position);
-
-                if (ortho != nullptr)
-                {
-                    graphic::ortho_projection(projection.projection,
-                        (float)width, (float)height,
-                        ortho->scale, projection.znear, projection.zfar);
-                    graphic::ortho_inv_projection(projection.inv_projection,
-                        (float)width, (float)height,
-                        ortho->scale, projection.znear, projection.zfar);
-                }
-                else
-                {
-                    assert(perspective != nullptr);
-                    graphic::perspective_projection(projection.projection,
-                        (float)width, (float)height,
-                        perspective->angle, projection.znear, projection.zfar);
-                    graphic::perspective_inv_projection(projection.inv_projection,
-                        (float)width, (float)height,
-                        perspective->angle, projection.znear, projection.zfar);
-                }
-
-                math::mat4xmat4(projection.view_projection,
-                    projection.projection, projection.view);
-
-                if (frustum_culling == nullptr)
-                    continue;
-
-                // 左、右、上、下、近、远：第 3 行与第 0/1/2 行的组合。
-                constexpr struct { size_t axis; float sign; } planes[] = {
-                    { 0, +1.0f }, { 0, -1.0f },
-                    { 1, -1.0f }, { 1, +1.0f },
-                    { 2, +1.0f }, { 2, -1.0f },
-                };
-                const auto& vp = projection.view_projection;
-                for (size_t i = 0; i < 6; ++i)
-                {
-                    const auto [axis, sign] = planes[i];
-                    frustum_culling->set_plane_normal_and_distance(
-                        i,
-                        vp[0][3] + sign * vp[0][axis],
-                        vp[1][3] + sign * vp[1][axis],
-                        vp[2][3] + sign * vp[2][axis],
-                        vp[3][3] + sign * vp[3][axis]);
-                }
+                const float length = std::sqrt(nx * nx + ny * ny + nz * nz);
+                normals[i][0] = nx / length;
+                normals[i][1] = ny / length;
+                normals[i][2] = nz / length;
+                distances[i] = d / length;
             }
-        }
-
-        void collect_cameras(
-            ScriptableRenderPipelineSystem& system,
-            std::vector<SrpCameraView>& cameras)
-        {
-            cameras.clear();
-            for (auto&& [
-                entity,
-                projection,
-                rendqueue,
-                viewport,
-                rendbuf,
-                frustum_culling,
-                clear
-            ] :
-            system.query_entity<
-                view typesof(
-                    Camera::Projection&,
-                    Renderer::Rendqueue*,
-                    Camera::Viewport*,
-                    Camera::RendToFramebuffer*,
-                    Camera::FrustumCulling*,
-                    Camera::Clear*
-                )
-            >())
-            {
-                cameras.push_back(SrpCameraView{
-                    entity._m_raw,
-                    &projection,
-                    frustum_culling,
-                    rendqueue,
-                    viewport,
-                    rendbuf,
-                    clear });
-            }
-
-            std::stable_sort(cameras.begin(), cameras.end(),
-                [](const SrpCameraView& a, const SrpCameraView& b)
-                {
-                    const int a_queue = a.rendqueue != nullptr ? a.rendqueue->rend_queue : 0;
-                    const int b_queue = b.rendqueue != nullptr ? b.rendqueue->rend_queue : 0;
-                    return a_queue < b_queue;
-                });
-        }
-
-        std::optional<SrpCameraTarget> resolve_camera_target(
-            const SrpCameraView& camera,
-            size_t screen_width,
-            size_t screen_height,
-            size_t framebuffer_width,
-            size_t framebuffer_height)
-        {
-            framebuffer* target_framebuffer = nullptr;
-            if (camera.rend_to_framebuffer != nullptr)
-            {
-                const auto& attached = camera.rend_to_framebuffer->framebuffer;
-                if (!attached.has_value())
-                    return std::nullopt;
-                target_framebuffer = attached.value().get();
-            }
-
-            const size_t width = target_framebuffer != nullptr
-                ? target_framebuffer->width()
-                : framebuffer_width;
-            const size_t height = target_framebuffer != nullptr
-                ? target_framebuffer->height()
-                : framebuffer_height;
-            const size_t display_width = target_framebuffer != nullptr
-                ? width
-                : screen_width;
-            const size_t display_height = target_framebuffer != nullptr
-                ? height
-                : screen_height;
-
-            if (width == 0 || height == 0 || display_width == 0 || display_height == 0)
-                return std::nullopt;
-
-            return SrpCameraTarget{
-                target_framebuffer,
-                width,
-                height,
-                display_width,
-                display_height,
-                (float)width / (float)display_width,
-                (float)height / (float)display_height };
         }
 
         void update_camera_uniform_buffer(
@@ -287,62 +86,26 @@ namespace jeecs::graphic
                 system.update_command(), &data, sizeof(data));
         }
 
-        je_gl_command_buffer_t* begin_camera_pass(
-            je_render_branch_t* branch,
-            const SrpCameraView& camera,
-            const SrpCameraTarget& target)
-        {
-            const je_gl_viewport_t rect = camera.viewport != nullptr
-                ? je_gl_viewport_t{
-                      (int32_t)(camera.viewport->viewport.x * (float)target.width),
-                      (int32_t)(camera.viewport->viewport.y * (float)target.height),
-                      (uint32_t)(camera.viewport->viewport.z * (float)target.width),
-                      (uint32_t)(camera.viewport->viewport.w * (float)target.height) }
-                : je_gl_viewport_t{
-                      0, 0, (uint32_t)target.width, (uint32_t)target.height };
-            assert(rect.width > 0 && rect.height > 0);
-
-            je_gl_frame_buffer_t* framebuffer =
-                target.target_framebuffer != nullptr ? target.target_framebuffer->resource() : nullptr;
-            je_gl_command_buffer_t* command =
-                je_graphic_branch_new_command_buffer(branch, framebuffer, &rect);
-
-            if (camera.clear != nullptr)
-            {
-                const math::vec4 color = camera.clear->color.to_linear();
-                const float clear_color[] = { color.x, color.y, color.z, color.w };
-                je_graphic_cmd_clear_color(command, 0, clear_color);
-            }
-            je_graphic_cmd_clear_depth(command, 1.0);
-            je_graphic_cmd_bind_uniform_buffer(
-                command, camera.projection->default_uniform_buffer->resource());
-            return command;
-        }
-
         je_srp_camera_data_t make_camera_data(
-            const SrpCameraView& camera,
-            const SrpCameraTarget& target,
-            je_gl_command_buffer_t* rend_chain)
+            const srp_detail::FrameCamera& camera,
+            const je_srp_pipeline_t& pipeline,
+            size_t row)
         {
-            je_srp_camera_data_t data{};
-            data.rend_chain = rend_chain;
-            data.camera = camera.entity;
-            data.target_framebuffer =
-                target.target_framebuffer != nullptr ? target.target_framebuffer->resource() : nullptr;
-            data.target_width = target.width;
-            data.target_height = target.height;
-            data.display_width = target.display_width;
-            data.display_height = target.display_height;
-            data.pixel_scale_x = target.pixel_scale_x;
-            data.pixel_scale_y = target.pixel_scale_y;
+            const Camera::Projection& projection = *camera.projection;
 
-            std::memcpy(data.view, camera.projection->view, sizeof(data.view));
-            std::memcpy(data.projection, camera.projection->projection,
-                sizeof(data.projection));
-            std::memcpy(data.view_projection, camera.projection->view_projection,
-                sizeof(data.view_projection));
-            data.znear = camera.projection->znear;
-            data.zfar = camera.projection->zfar;
+            je_srp_camera_data_t data{};
+            data.camera = camera.entity;
+            data.components = pipeline.row_components.data() + row * pipeline.camera_view_count;
+            data.component_count = pipeline.camera_view_count;
+
+            // 事实
+            data.final_target = camera.final_target;
+            data.target_width = camera.target_width;
+            data.target_height = camera.target_height;
+            data.display_width = camera.display_width;
+            data.display_height = camera.display_height;
+            data.pixel_scale_x = (float)camera.target_width / (float)camera.display_width;
+            data.pixel_scale_y = (float)camera.target_height / (float)camera.display_height;
 
             if (camera.viewport != nullptr)
             {
@@ -358,131 +121,378 @@ namespace jeecs::graphic
                 data.viewport[2] = 1.f;
                 data.viewport[3] = 1.f;
             }
-            return data;
-        }
 
-        // 执行任务表中全部任务的清理回调（仅在析构中使用，不加锁）。
-        // 与 remove 一致：先移出任务表再回调，清理回调内调用解除接口（含解除自己）安全。
-        template <typename Callback>
-        void release_all(std::map<int32_t, SrpTask<Callback>>& tasks)
-        {
-            while (!tasks.empty())
+            std::memcpy(data.view, projection.view, sizeof(data.view));
+            std::memcpy(data.projection, projection.projection, sizeof(data.projection));
+            std::memcpy(data.view_projection, projection.view_projection,
+                sizeof(data.view_projection));
+            std::memcpy(data.inv_projection, projection.inv_projection,
+                sizeof(data.inv_projection));
+            data.znear = projection.znear;
+            data.zfar = projection.zfar;
+
+            data.world_position[0] = camera.translation->world_position.x;
+            data.world_position[1] = camera.translation->world_position.y;
+            data.world_position[2] = camera.translation->world_position.z;
+
+            std::memcpy(data.frustum_plane_normals, camera.frustum_plane_normals,
+                sizeof(data.frustum_plane_normals));
+            std::memcpy(data.frustum_plane_distances, camera.frustum_plane_distances,
+                sizeof(data.frustum_plane_distances));
+
+            data.camera_uniform = projection.default_uniform_buffer->resource();
+
+            // 设置：缺省直接画到 final_target；颜色按 Camera::Clear 清，深度总是清
+            data.scene_target = nullptr;
+            data.clear_color = camera.clear != nullptr;
+            if (camera.clear != nullptr)
             {
-                const SrpTask<Callback> task = tasks.begin()->second;
-                tasks.erase(tasks.begin());
-                if (task.on_remove != nullptr)
-                    task.on_remove(task.userdata);
+                const math::vec4 color = camera.clear->color.to_linear();
+                data.clear_color_value[0] = color.x;
+                data.clear_color_value[1] = color.y;
+                data.clear_color_value[2] = color.z;
+                data.clear_color_value[3] = color.w;
             }
+            data.clear_depth = true;
+            data.skip = false;
+
+            return data;
         }
     }
 
-    struct ScriptableRenderPipelineSystem::impl
+    ScriptableRenderPipelineSystem::impl& SrpAccess::impl_of(je_srp_t& srp)
     {
-        // 任务表读写锁：注册/解除持写锁；每帧绘制全程持读锁（任务表只读）。
-        // 解除只有拿到写锁才会执行清理回调，此时不可能有回调正在运行该任务。
-        std::shared_mutex task_mutex;
-        std::map<int32_t, SrpTask<je_srp_frame_func_t>> camera_pre_tasks;
-        std::map<int32_t, SrpTask<je_srp_camera_func_t>> camera_frame_tasks;
-        std::map<int32_t, SrpTask<je_srp_frame_func_t>> camera_post_tasks;
+        return *srp.m_impl;
+    }
 
-        // 摄像机列表缓冲：跨帧复用容量，每帧清空重填（不跨帧保留内容）。
-        std::vector<SrpCameraView> cameras;
+    // ======================================================================
+    // 帧流程
+    // ======================================================================
 
-        ~impl()
+    void ScriptableRenderPipelineSystem::impl::render(ScriptableRenderPipelineSystem& system)
+    {
+        // 其他线程的注册 / 解除 / 开关在帧首落地；回调内发起的在帧末落地
+        apply_pending();
+
+        const auto screen_size = jeecs::input::screensize();
+        const auto framebuffer_size = jeecs::input::framebuffersize();
+        shader_time = current_shader_time();
+
+        system.branch_allocate_begin();
+        ++frame_index;
+        ++current_context;             // FRAME_PRE 的租约上下文：帧本身
+        frame_branch = nullptr;
+
+        frame = je_srp_frame_data_t{};
+        frame.srp = &system;
+        frame.world = system.get_world().handle();
+        frame.graphic_context = je_graphic_uhost_get_context(system._m_graphic_host);
+        frame.update_command = system.update_command();
+        frame.screen_width = (size_t)screen_size.x;
+        frame.screen_height = (size_t)screen_size.y;
+        frame.framebuffer_width = (size_t)framebuffer_size.x;
+        frame.framebuffer_height = (size_t)framebuffer_size.y;
+        frame.time[0] = shader_time.x;
+        frame.time[1] = shader_time.y;
+        frame.time[2] = shader_time.z;
+        frame.time[3] = shader_time.w;
+
+        for (je_srp_pipeline_t* pipeline : pipelines)
+            dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_PRE, nullptr);
+
+        // 相机矩阵在渲染前 pass 之后更新：渲染前 pass 对相机的修改在本帧生效
+        collect_cameras(system);
+
+        for (je_srp_pipeline_t* pipeline : pipelines)
+            render_pipeline(system, *pipeline);
+
+        ++current_context;             // FRAME_POST 的租约上下文：帧本身（与各相机区分）
+        for (je_srp_pipeline_t* pipeline : pipelines)
+            dispatch(*pipeline, JE_SRP_PASS_EVENT_FRAME_POST, nullptr);
+
+        system.branch_allocate_end();
+        end_frame_targets();
+        apply_pending();
+    }
+
+    void ScriptableRenderPipelineSystem::impl::collect_cameras(
+        ScriptableRenderPipelineSystem& system)
+    {
+        cameras.clear();
+
+        for (auto&& [
+            entity,
+            translation,
+            projection,
+            ortho,
+            perspective,
+            viewport,
+            rendbuf,
+            frustum_culling,
+            clear,
+            rendqueue
+        ] :
+            system.query_entity<
+                view typesof(
+                    Transform::Translation&,
+                    Camera::Projection&,
+                    Camera::OrthoProjection*,
+                    Camera::PerspectiveProjection*,
+                    Camera::Viewport*,
+                    Camera::RendToFramebuffer*,
+                    Camera::FrustumCulling*,
+                    Camera::Clear*,
+                    Renderer::Rendqueue*
+                ),
+                anyof typesof(
+                    Camera::OrthoProjection,
+                    Camera::PerspectiveProjection
+                )
+            >())
         {
-            // 系统销毁：仍在任务表中的任务在此清理。
-            release_all(camera_pre_tasks);
-            release_all(camera_frame_tasks);
-            release_all(camera_post_tasks);
-        }
+            graphic::framebuffer* rend_aim_buffer =
+                rendbuf != nullptr && rendbuf->framebuffer.has_value()
+                ? rendbuf->framebuffer.value().get()
+                : nullptr;
 
-        // 注册任务；该优先级已被注册时失败。
-        template <typename Callback>
-        bool add(
-            std::map<int32_t, SrpTask<Callback>>& tasks,
-            int32_t priority,
-            Callback callback,
-            /* OPTIONAL */ je_srp_free_func_t on_remove,
-            /* OPTIONAL */ void* userdata)
-        {
-            std::unique_lock<std::shared_mutex> lock(task_mutex);
-            return tasks.emplace(
-                priority, SrpTask<Callback>{ callback, on_remove, userdata }).second;
-        }
+            const size_t target_width =
+                rend_aim_buffer != nullptr ? rend_aim_buffer->width() : frame.framebuffer_width;
+            const size_t target_height =
+                rend_aim_buffer != nullptr ? rend_aim_buffer->height() : frame.framebuffer_height;
 
-        // 解除任务，并在锁外执行其清理回调（清理回调内可访问任务表）。
-        template <typename Callback>
-        bool remove(std::map<int32_t, SrpTask<Callback>>& tasks, int32_t priority)
-        {
-            SrpTask<Callback> removed{};
+            // 投影尺寸 = 视口 × 目标
+            const size_t width = (size_t)std::llround(
+                (viewport != nullptr ? viewport->viewport.z : 1.0f) * (float)target_width);
+            const size_t height = (size_t)std::llround(
+                (viewport != nullptr ? viewport->viewport.w : 1.0f) * (float)target_height);
+
+            // 投影尺寸为 0（窗口最小化）：矩阵与视锥保留上一帧结果，本帧不渲染该相机
+            if (width == 0 || height == 0)
+                continue;
+
+            float inv_rotation[4][4];
+            translation.world_rotation.create_inv_matrix(inv_rotation);
+
+            float inv_position[4][4] = {};
+            inv_position[0][0] = inv_position[1][1] = inv_position[2][2] = inv_position[3][3] = 1.0f;
+            inv_position[3][0] = -translation.world_position.x;
+            inv_position[3][1] = -translation.world_position.y;
+            inv_position[3][2] = -translation.world_position.z;
+
+            math::mat4xmat4(projection.view, inv_rotation, inv_position);
+
+            if (ortho != nullptr)
             {
-                std::unique_lock<std::shared_mutex> lock(task_mutex);
-                const auto it = tasks.find(priority);
-                if (it == tasks.end())
-                    return false;
-
-                removed = it->second;
-                tasks.erase(it);
+                graphic::ortho_projection(projection.projection,
+                    (float)width, (float)height,
+                    ortho->scale, projection.znear, projection.zfar);
+                graphic::ortho_inv_projection(projection.inv_projection,
+                    (float)width, (float)height,
+                    ortho->scale, projection.znear, projection.zfar);
+            }
+            else
+            {
+                assert(perspective != nullptr);
+                graphic::perspective_projection(projection.projection,
+                    (float)width, (float)height,
+                    perspective->angle, projection.znear, projection.zfar);
+                graphic::perspective_inv_projection(projection.inv_projection,
+                    (float)width, (float)height,
+                    perspective->angle, projection.znear, projection.zfar);
             }
 
-            if (removed.on_remove != nullptr)
-                removed.on_remove(removed.userdata);
-            return true;
+            math::mat4xmat4(projection.view_projection,
+                projection.projection, projection.view);
+
+            srp_detail::FrameCamera camera{};
+            camera.entity = entity._m_raw;
+            camera.projection = &projection;
+            camera.viewport = viewport;
+            camera.rendbuf = rendbuf;
+            camera.clear = clear;
+            camera.rendqueue = rendqueue;
+            camera.translation = &translation;
+            camera.queue = rendqueue != nullptr ? rendqueue->rend_queue : 0;
+
+            extract_frustum_planes(projection.view_projection,
+                camera.frustum_plane_normals, camera.frustum_plane_distances);
+            if (frustum_culling != nullptr)
+            {
+                for (size_t i = 0; i < 6; ++i)
+                {
+                    frustum_culling->frustum_plane_normals[i] = math::vec3(
+                        camera.frustum_plane_normals[i][0],
+                        camera.frustum_plane_normals[i][1],
+                        camera.frustum_plane_normals[i][2]);
+                    frustum_culling->frustum_plane_distance[i] = camera.frustum_plane_distances[i];
+                }
+            }
+
+            // RendToFramebuffer 存在但未指定帧缓冲：本帧跳过该相机
+            if (rendbuf != nullptr && !rendbuf->framebuffer.has_value())
+                continue;
+
+            // 画面显示 / 布局尺寸：屏幕目标取画面逻辑尺寸，离屏目标即目标像素尺寸
+            const size_t display_width =
+                rend_aim_buffer != nullptr ? target_width : frame.screen_width;
+            const size_t display_height =
+                rend_aim_buffer != nullptr ? target_height : frame.screen_height;
+            if (target_width == 0 || target_height == 0 || display_width == 0 || display_height == 0)
+                continue;
+
+            camera.final_target = rend_aim_buffer != nullptr ? rend_aim_buffer->resource() : nullptr;
+            camera.target_width = target_width;
+            camera.target_height = target_height;
+            camera.display_width = display_width;
+            camera.display_height = display_height;
+            camera.branch = nullptr;
+            camera.pipeline_row = SIZE_MAX;
+            cameras.push_back(camera);
         }
 
-        void render(ScriptableRenderPipelineSystem& system)
-        {
-            const auto screen_size = jeecs::input::screensize();
-            const auto framebuffer_size = jeecs::input::framebuffersize();
-            const size_t screen_width = (size_t)screen_size.x;
-            const size_t screen_height = (size_t)screen_size.y;
-            const size_t framebuffer_width = (size_t)framebuffer_size.x;
-            const size_t framebuffer_height = (size_t)framebuffer_size.y;
-            const math::vec4 shader_time = current_shader_time();
-
-            system.branch_allocate_begin();
-
+        // 同队列保持切片收集顺序
+        std::stable_sort(cameras.begin(), cameras.end(),
+            [](const srp_detail::FrameCamera& a, const srp_detail::FrameCamera& b)
             {
-                // 绘制全程持读锁：任务表只读，其他线程的注册/解除阻塞到绘制结束。
-                // 任务回调内不得调用注册/解除接口：同线程持有读锁时再申请写锁会死锁。
-                std::shared_lock<std::shared_mutex> lock(task_mutex);
+                return a.queue < b.queue;
+            });
+    }
 
-                for (const auto& [task_priority, task] : camera_pre_tasks)
-                    task.callback(task.userdata);
+    je_requirement_collection_t* ScriptableRenderPipelineSystem::impl::pipeline_camera_collection(
+        ScriptableRenderPipelineSystem& system,
+        je_srp_pipeline_t& pipeline)
+    {
+        je_game_world_t* world = system.get_world().handle();
 
-                // 摄像机遍历前的准备：矩阵与视锥在渲染前任务之后更新，
-                // 渲染前任务对相机的修改在本帧生效。
-                update_camera_matrices(system, framebuffer_width, framebuffer_height);
+        je_requirement_collection_t* collection = nullptr;
+        if (!je_ecs_world_slice_dependence_query(world, &system, pipeline.slice_key, &collection))
+        {
+            // 首次使用：初始化需求并刷新切片缓存（与系统 query 首次使用时的处理一致）
+            collection->m_collected_requirement = je_ecs_requirements_collect(
+                pipeline.camera_requirements.data(),
+                pipeline.camera_view_count,
+                pipeline.camera_requirements.size() - pipeline.camera_view_count);
+            je_ecs_world_collection_update(world, collection);
+        }
+        return collection;
+    }
 
-                collect_cameras(system, cameras);
-                for (const auto& camera : cameras)
+    void ScriptableRenderPipelineSystem::impl::render_pipeline(
+        ScriptableRenderPipelineSystem& system,
+        je_srp_pipeline_t& pipeline)
+    {
+        pipeline.row_entities.clear();
+        pipeline.row_components.clear();
+        for (srp_detail::FrameCamera& camera : cameras)
+            camera.pipeline_row = SIZE_MAX;
+
+        // 迭代管线相机切片：行 = 组件指针。按实体键在 SRP 相机列表中确定归属；
+        // 不在列表中的实体（SRP 无法处理的相机）不交给管线。
+        const je_requirement_collection_t* collection = pipeline_camera_collection(system, pipeline);
+        const size_t view_count = pipeline.camera_view_count;
+        for (size_t a = 0; a < collection->m_cached_arch_count; ++a)
+        {
+            const je_dependence_arch_infos_t& arch = collection->m_cached_archs[a];
+            for (je_chunk_t* chunk = je_arch_chunk_get(arch.m_arch);
+                chunk != nullptr; chunk = je_arch_chunk_next(chunk))
+            {
+                const je_game_entity_meta_t* entity_meta = je_arch_entity_meta_addr_in_chunk(chunk);
+                for (size_t i = 0; i < arch.m_entity_count; ++i)
                 {
-                    const auto target = resolve_camera_target(
-                        camera, screen_width, screen_height, framebuffer_width, framebuffer_height);
-                    if (!target.has_value())
+                    if (entity_meta[i].m_stat != JE_ENTITY_STAT_READY)
                         continue;
 
-                    update_camera_uniform_buffer(system, *camera.projection, shader_time);
+                    srp_detail::FrameCamera* owner = nullptr;
+                    for (srp_detail::FrameCamera& camera : cameras)
+                    {
+                        if (camera.entity._m_in_chunk == chunk
+                            && camera.entity._m_id == (je_entity_id_in_chunk_t)i
+                            && camera.entity._m_version == entity_meta[i].m_version)
+                        {
+                            owner = &camera;
+                            break;
+                        }
+                    }
+                    if (owner == nullptr)
+                        continue;
 
-                    const int priority = camera.rendqueue != nullptr
-                        ? camera.rendqueue->rend_queue
-                        : 0;
-                    je_render_branch_t* branch = system.allocate_branch(priority);
-                    je_gl_command_buffer_t* rend_chain = begin_camera_pass(branch, camera, *target);
-
-                    const je_srp_camera_data_t camera_data =
-                        make_camera_data(camera, *target, rend_chain);
-                    for (const auto& [task_priority, task] : camera_frame_tasks)
-                        task.callback(&camera_data, task.userdata);
+                    owner->pipeline_row = pipeline.row_entities.size();
+                    pipeline.row_entities.push_back(je_game_entity_t{
+                        chunk, (je_entity_id_in_chunk_t)i, entity_meta[i].m_version });
+                    for (size_t v = 0; v < view_count; ++v)
+                    {
+                        // MAYNOT 组件在该 arch 上不存在时（unit == 0）为 nullptr
+                        const size_t unit = arch.m_view_component_size[v];
+                        pipeline.row_components.push_back(
+                            unit != 0
+                            ? static_cast<void*>(
+                                reinterpret_cast<char*>(chunk)
+                                + arch.m_view_component_offset[v] + unit * i)
+                            : nullptr);
+                    }
                 }
+            }
+        }
 
-                for (const auto& [task_priority, task] : camera_post_tasks)
-                    task.callback(task.userdata);
+        for (srp_detail::FrameCamera& camera : cameras)
+        {
+            if (camera.pipeline_row == SIZE_MAX)
+                continue;
+
+            je_srp_camera_data_t data = make_camera_data(camera, pipeline, camera.pipeline_row);
+
+            current_camera = &camera;
+            ++current_context;
+
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_SETUP, &data);
+            if (data.skip)
+                continue;
+
+            // 首次真正渲染该相机：上传共用 UBO，分配本帧的渲染分支（同相机的多条管线共用）
+            if (camera.branch == nullptr)
+            {
+                update_camera_uniform_buffer(system, *camera.projection, shader_time);
+                camera.branch = system.allocate_branch(camera.queue);
             }
 
-            system.branch_allocate_end();
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_CULL, &data);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_PRE_RENDER, &data);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_RENDER, &data);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_POST_RENDER, &data);
+            dispatch(pipeline, JE_SRP_PASS_EVENT_CAMERA_AFTER_RENDER, &data);
         }
-    };
+
+        current_camera = nullptr;
+    }
+
+    void ScriptableRenderPipelineSystem::impl::dispatch(
+        je_srp_pipeline_t& pipeline,
+        je_srp_pass_event_t event,
+        je_srp_camera_data_t* camera)
+    {
+        je_srp_context_t context{ event, &frame, &pipeline, camera };
+
+        // passes 按 (event, queue_index, sequence) 升序：越过当前事件即可停止
+        for (je_srp_pass_t* pass : pipeline.passes)
+        {
+            if (pass->event != event)
+            {
+                if (pass->event > event)
+                    break;
+                continue;
+            }
+            if (!pass->enabled)
+                continue;
+
+            current_pass = pass;
+            pass->execute(&context, pass->userdata);
+        }
+        current_pass = nullptr;
+    }
+
+    // ======================================================================
+    // 系统本体
+    // ======================================================================
 
     ScriptableRenderPipelineSystem::ScriptableRenderPipelineSystem(game_world world)
         : BasePipelineInterface(world, nullptr)
@@ -496,14 +506,6 @@ namespace jeecs::graphic
     {
         m_impl->render(*this);
     }
-
-    struct SrpAccess
-    {
-        static ScriptableRenderPipelineSystem::impl& impl_of(ScriptableRenderPipelineSystem& system)
-        {
-            return *system.m_impl;
-        }
-    };
 }
 
 // ======================================================================
@@ -519,62 +521,14 @@ namespace jeecs::graphic
             jeecs::typing::id<jeecs::graphic::ScriptableRenderPipelineSystem>()));
 }
 
-bool je_srp_camera_pre_register(
+bool je_srp_slice_collection_query(
     je_srp_t* srp,
-    int32_t priority,
-    je_srp_frame_func_t func,
-    /* OPTIONAL */ je_srp_free_func_t free_func,
-    /* OPTIONAL */ void* userdata)
+    je_type_hash_t slice_type_hash,
+    je_requirement_collection_t** out_collection)
 {
     assert(srp != nullptr);
-    assert(func != nullptr);
-    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
-    return impl.add(impl.camera_pre_tasks, priority, func, free_func, userdata);
-}
+    assert(out_collection != nullptr);
 
-bool je_srp_camera_pre_unregister(je_srp_t* srp, int32_t priority)
-{
-    assert(srp != nullptr);
-    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
-    return impl.remove(impl.camera_pre_tasks, priority);
-}
-
-bool je_srp_camera_frame_register(
-    je_srp_t* srp,
-    int32_t priority,
-    je_srp_camera_func_t func,
-    /* OPTIONAL */ je_srp_free_func_t free_func,
-    /* OPTIONAL */ void* userdata)
-{
-    assert(srp != nullptr);
-    assert(func != nullptr);
-    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
-    return impl.add(impl.camera_frame_tasks, priority, func, free_func, userdata);
-}
-
-bool je_srp_camera_frame_unregister(je_srp_t* srp, int32_t priority)
-{
-    assert(srp != nullptr);
-    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
-    return impl.remove(impl.camera_frame_tasks, priority);
-}
-
-bool je_srp_camera_post_register(
-    je_srp_t* srp,
-    int32_t priority,
-    je_srp_frame_func_t func,
-    /* OPTIONAL */ je_srp_free_func_t free_func,
-    /* OPTIONAL */ void* userdata)
-{
-    assert(srp != nullptr);
-    assert(func != nullptr);
-    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
-    return impl.add(impl.camera_post_tasks, priority, func, free_func, userdata);
-}
-
-bool je_srp_camera_post_unregister(je_srp_t* srp, int32_t priority)
-{
-    assert(srp != nullptr);
-    auto& impl = jeecs::graphic::SrpAccess::impl_of(*srp);
-    return impl.remove(impl.camera_post_tasks, priority);
+    return je_ecs_world_slice_dependence_query(
+        srp->get_world().handle(), srp, slice_type_hash, out_collection);
 }

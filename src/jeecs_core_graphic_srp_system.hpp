@@ -10,8 +10,9 @@
 
 namespace jeecs::graphic
 {
-    // Scriptable Render Pipeline 系统：帧编排与摄像机渲染前准备。
-    // 任务注册、摄像机遍历与帧上下文等实现细节全部位于对应 cpp。
+    // ScriptableRenderPipelineSystem（SRP）系统：帧流程与相机处理。
+    // 系统拥有整个帧结构（落地注册变更 → FRAME_PRE → 相机矩阵 → 各管线相机循环 →
+    // FRAME_POST）；对外接口见 include/jeecs/srp.hpp，内部状态见 jeecs_srp_internal.hpp。
     struct ScriptableRenderPipelineSystem final : BasePipelineInterface
     {
         explicit ScriptableRenderPipelineSystem(game_world world);

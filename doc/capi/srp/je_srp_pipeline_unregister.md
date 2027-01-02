@@ -1,0 +1,37 @@
+# je_srp_pipeline_unregister
+
+## 函数签名
+
+```c
+JE_API bool je_srp_pipeline_unregister(
+    je_srp_t* srp,
+    je_srp_pipeline_t* pipeline);
+```
+
+## 描述
+
+解除管线及其全部 pass，从下一帧起不再执行。
+
+## 参数
+
+| 参数名 | 类型 | 描述 |
+|--------|------|------|
+| `srp` | `je_srp_t*` | 管线所属的 SRP 系统 |
+| `pipeline` | `je_srp_pipeline_t*` | 管线句柄 |
+
+## 返回值
+
+| 类型 | 描述 |
+|------|------|
+| `bool` | `true` 解除已受理；`false` 管线已解除或不属于该 SRP |
+
+## 注意事项
+
+- `on_release`（先各 pass、后管线）在帧边界由 SRP 所在线程调用；`userdata` 须在其中释放，而不是在本函数返回后
+- 受理后管线及其 pass（含尚未落地的注册）不再接受操作：`je_srp_pass_register` 断言失败，其余接口返回 `false`
+- 可从任意线程调用，包括 pass 回调内
+
+## 相关接口
+
+- [je_srp_pipeline_register](je_srp_pipeline_register.md) - 注册管线
+- [je_srp_pass_unregister](je_srp_pass_unregister.md) - 解除单个 pass

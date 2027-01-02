@@ -64,6 +64,7 @@ C-API 是 JoyEngine 的外部实现与引擎核心的交互接口。出于规避
 - `je_graphic_thread_start` / `je_graphic_thread_terminate` - 图形线程
 - `je_graphic_texture_*` / `je_graphic_shader_*` / `je_graphic_vertex_*` / `je_graphic_framebuf_*` / `je_graphic_uniformbuf_*` - 资源管理
 - `je_graphic_framebuf_readback_request` / `je_graphic_screen_readback_request` / `je_graphic_readback_*` - 帧缓冲颜色附件与屏幕后备缓冲区的异步像素回读
+- `je_graphic_framebuf_attachment_texture_get` - 取得帧缓冲区附件的纹理（把渲染结果作为纹理采样）
 - `je_graphic_cmd_*` / `je_graphic_pipeline_*` / `je_graphic_sampler_*` - 新渲染 API（命令缓冲区/pipeline/采样器），见 [render_api_v2.md](graphic/render_api_v2.md)
 - `je_graphic_cmd_update_*` / `je_graphic_cmd_upload_texture_*` / `je_graphic_branch_new_update_command` - 资源更新（本帧内容 + 持久纹理上传），见 [render_api_v2.md](graphic/render_api_v2.md)
 - `je_graphic_branch_*` / `je_graphic_uhost_*` / `je_graphic_sync_*` - 绘制组、图形上下文与同步
@@ -72,12 +73,16 @@ C-API 是 JoyEngine 的外部实现与引擎核心的交互接口。出于规避
 - `je_font_*` - 字体管理
 
 ### [srp/](srp/) - 脚本化渲染管线（SRP）
-从世界获取内置 SRP 系统，并按任务类型与优先级注册/解除渲染任务。
+SRP 负责渲染中与"画什么"无关的那一半：帧的结构、相机处理、渲染目标与命令缓冲。"画什么"由各渲染管线以切片决定，经"管线 + pass"接入；归属由 ECS 对切片求值，回调拿到的是相机在切片中的行而非待索引的实体。
 
-- `je_srp_system_get` - 从世界获取 SRP 系统不透明指针
-- `je_srp_camera_pre_register` / `je_srp_camera_pre_unregister` - 摄像机渲染前任务（每帧所有摄像机更新前执行一次）
-- `je_srp_camera_frame_register` / `je_srp_camera_frame_unregister` - 摄像机帧内任务（逐摄像机执行，回调接收 `rend_chain`）
-- `je_srp_camera_post_register` / `je_srp_camera_post_unregister` - 摄像机渲染后任务（每帧摄像机遍历后执行一次）
+- `je_srp_system_get` - 从世界获取 SRP 系统
+- `je_srp_pipeline_register` / `je_srp_pipeline_unregister` / `je_srp_pipeline_find` - 渲染管线（一个相机切片 + 一组 pass）
+- `je_srp_pass_register` / `je_srp_pass_unregister` / `je_srp_pass_set_enabled` / `je_srp_pass_find` - pass 与注入事件（`FRAME_PRE` → `CAMERA_SETUP` → `CAMERA_CULL` → `CAMERA_PRE_RENDER` → `CAMERA_RENDER` → `CAMERA_POST_RENDER` → `CAMERA_AFTER_RENDER` → `FRAME_POST`）
+- `je_srp_slice_collection_query` - 借出 SRP 系统的切片查询缓存（pass 迭代切片；C++ 侧为 `srp::Context::query`）
+- `je_srp_camera_pass_begin` / `je_srp_frame_pass_begin` / `je_srp_frame_priority_set` - 为 pass 申请命令缓冲
+- `je_srp_target_get` - 瞬态渲染目标池
+- `je_srp_camera_frustum_test_sphere` / `je_srp_camera_frustum_test_aabb` - 视锥剔除测试
+- `je_srp_mesh_draw` / `je_srp_fullscreen_draw` / `je_srp_gl_pipeline_get` / `je_srp_draw_uniforms_set` - 绘制封装（不认识组件）
 
 ### [gui/](gui/) - GUI 接口
 图形用户界面支持。

@@ -2416,6 +2416,19 @@ void je_graphic_framebuf_close(je_gl_frame_buffer_t* framebuf)
     }
 }
 
+je_gl_texture_2d_t* je_graphic_framebuf_attachment_texture_get(
+    je_gl_frame_buffer_t* framebuffer,
+    size_t attachment_index)
+{
+    assert(framebuffer != nullptr);
+    assert(attachment_index < framebuffer->m_attachment_count);
+
+    const auto* attachments =
+        reinterpret_cast<const basic::resource<texture2d>*>(
+            framebuffer->m_output_attachments);
+    return attachments[attachment_index]->resource();
+}
+
 je_gl_readback_t* je_graphic_framebuf_readback_request(
     je_gl_frame_buffer_t* framebuffer,
     size_t attachment_index)
